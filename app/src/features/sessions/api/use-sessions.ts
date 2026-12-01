@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { pollInterval, type StreamStatus } from '@/lib/api/stream-status'
+import { pollInterval, streamFresh, type StreamStatus } from '@/lib/api/stream-status'
 import { useStreamStatus } from '@/lib/api/streams'
 import { createDaemonClient, unwrap } from '@/lib/api/client'
 import type { Session } from '@/lib/api/types'
@@ -16,6 +16,7 @@ function sessionsQuery(daemon: Daemon, status: StreamStatus | undefined) {
     queryKey: daemonKey(daemon.id, 'sessions'),
     queryFn: async () => unwrap(await createDaemonClient(daemon).GET('/v1/sessions')),
     refetchInterval: pollInterval(status),
+    staleTime: streamFresh(status),
   }
 }
 
@@ -27,6 +28,7 @@ export function useDaemonSessions(daemonId: string) {
     enabled: client !== null,
     queryFn: async () => unwrap(await client!.GET('/v1/sessions')),
     refetchInterval: pollInterval(status),
+    staleTime: streamFresh(status),
   })
 }
 
@@ -40,24 +42,36 @@ export interface DaemonSessions {
   sessions: Session[]
   error: Error | null
   isPending: boolean
-  updatedAt: number // when the sessions were last fetched or streamed (epoch ms; 0 before)
 }
 
 /** Every paired daemon's sessions, for the Inbox. One failing daemon never hides the others. The same
- *  array until a daemon or its sessions change (`combine` kept while the daemons are), so what callers derive
- *  from it (facets, filters, counts) is not worked out again on every render of each. */
+ *  array until a daemon or its sessions change (`combine` kept while the daemons are, its result shared
+ *  structurally), so what callers derive from it (facets, filters, counts) is not worked out again on every
+ *  render of each, nor the list drawn again for a list that came equal (the daemon sends one for each mark,
+ *  read every half minute by an open session among them). When each came: `useSessionsReceived`. */
 export function useAllSessions(): DaemonSessions[] {
   const daemons = usePairedDaemons()
   const status = useStreamStatus((s) => s.status)
   const combine = useCallback(
-    (results: { data?: Session[]; error: Error | null; isPending: boolean; dataUpdatedAt: number }[]) =>
+    (results: { data?: Session[]; error: Error | null; isPending: boolean }[]) =>
       results.map((r, i) => ({
         daemon: daemons[i]!,
         sessions: r.data ?? NO_SESSIONS,
         error: r.error,
         isPending: r.isPending,
-        updatedAt: r.dataUpdatedAt,
       })),
+    [daemons],
+  )
+  return useQueries({ queries: daemons.map((d) => sessionsQuery(d, status[d.id])), combine })
+}
+
+/** When each paired daemon's sessions last came (fetched or streamed, epoch ms; 0 before), by daemon id:
+ *  new for every list that comes, an equal one too. */
+export function useSessionsReceived(): Record<string, number> {
+  const daemons = usePairedDaemons()
+  const status = useStreamStatus((s) => s.status)
+  const combine = useCallback(
+    (results: { dataUpdatedAt: number }[]) => Object.fromEntries(results.map((r, i) => [daemons[i]!.id, r.dataUpdatedAt])),
     [daemons],
   )
   return useQueries({ queries: daemons.map((d) => sessionsQuery(d, status[d.id])), combine })

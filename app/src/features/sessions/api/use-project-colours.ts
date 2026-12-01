@@ -29,6 +29,7 @@ function useHueQuery<T>(select: (hues: ProjectHues) => T, waitingFor?: string) {
     enabled: keeper !== null,
     retry: false,
     refetchInterval: askAgain(waitingFor),
+    staleTime: 10_000, // asked again on its interval, not by each view that mounts (a session opened)
     queryFn: async (): Promise<ProjectHues> => unwrap(await createDaemonClient(keeper!).GET('/v1/project-colours')).hues,
     select,
   })

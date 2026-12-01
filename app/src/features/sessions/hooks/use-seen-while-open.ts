@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { Session } from '@/lib/api/types'
-import { useMarkRead } from '../api/use-session-marks'
+import { useSendRead } from '../api/use-session-marks'
 
 const HEARTBEAT_MS = 30_000 // under the daemon's 45 s "someone is watching" window
 
@@ -8,7 +8,7 @@ const HEARTBEAT_MS = 30_000 // under the daemon's 45 s "someone is watching" win
  *  daemon skips "done" notifications for it). Nothing is sent while the page is hidden, nor for an
  *  archived session (nothing happens in it any more). */
 export function useSeenWhileOpen(daemonId: string, session: Session) {
-  const { mutate } = useMarkRead()
+  const mutate = useSendRead()
   const { id, unread } = session
   const archived = Boolean(session.archived_at)
 

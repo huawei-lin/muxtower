@@ -14,3 +14,7 @@ export const markBlocked = (id: string) => setStreamStatus(id, 'blocked')
 /** How often a daemon's queries poll, given its stream state. */
 export const pollInterval = (status: StreamStatus | undefined): number | false =>
   status === 'open' ? false : status === 'blocked' ? 60_000 : 5_000
+
+/** How long what the stream keeps is fresh: for good while it is open (a view that mounts, a session opened,
+ *  does not ask again for what the stream already gave), else at once (polled, `pollInterval`). */
+export const streamFresh = (status: StreamStatus | undefined): number => (status === 'open' ? Infinity : 0)

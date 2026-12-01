@@ -13,6 +13,7 @@ export function useNodes(daemonId: string, enabled = true) {
     enabled: enabled && client !== null,
     queryFn: async () => unwrap(await client!.GET('/v1/nodes')),
     refetchInterval: 15_000,
+    staleTime: 15_000, // asked again by the interval, not by each view that mounts (a session opened)
   })
 }
 

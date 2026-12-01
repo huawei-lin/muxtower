@@ -7,7 +7,7 @@ import type { Session } from '@/lib/api/types'
 import { daemonKey } from '@/lib/query'
 import { addDaemon } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { useHideSession, useMarkRead, useSessionAutoRead, useSessionNotify } from './use-session-marks'
+import { useHideSession, useMarkRead, useSendRead, useSessionAutoRead, useSessionNotify } from './use-session-marks'
 
 it('tells the daemon and shows the session read at once', async () => {
   const daemon = addDaemon()
@@ -27,6 +27,33 @@ it('tells the daemon and shows the session read at once', async () => {
   await waitFor(() => expect(result.current.isSuccess).toBe(true))
   expect(bodies).toEqual([{ read: true }])
   expect(queryClient.getQueryData<Session[]>(daemonKey(daemon.id, 'sessions'))?.[0].unread).toBe(false)
+})
+
+it('marks read without drawing its caller again as the request starts and ends', async () => {
+  const daemon = addDaemon()
+  const bodies: unknown[] = []
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions/s1/read`, async ({ request }) => {
+      bodies.push(await request.json())
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  const queryClient = new QueryClient()
+  queryClient.setQueryData(daemonKey(daemon.id, 'sessions'), [{ id: 's1', unread: true } as Session])
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  let renders = 0
+  const { result } = renderHook(
+    () => {
+      renders += 1
+      return useSendRead()
+    },
+    { wrapper },
+  )
+  result.current({ daemonId: daemon.id, sessionId: 's1', read: true })
+  await waitFor(() => expect(bodies).toEqual([{ read: true }]))
+  expect(queryClient.getQueryData<Session[]>(daemonKey(daemon.id, 'sessions'))?.[0].unread).toBe(false)
+  await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe('success'))
+  expect(renders).toBe(1)
 })
 
 it('hides a session on its daemon and in the list at once', async () => {

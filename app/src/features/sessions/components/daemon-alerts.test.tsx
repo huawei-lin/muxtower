@@ -25,7 +25,6 @@ const failing: DaemonSessions[] = [
     sessions: [],
     error: new TypeError('Failed to fetch'),
     isPending: false,
-    updatedAt: 0,
   },
 ]
 

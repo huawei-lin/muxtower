@@ -1,4 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
 import { check, createDaemonClient } from '@/lib/api/client'
 import type { NotifyLevel, Session } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
@@ -28,21 +29,44 @@ export interface MarkRead {
   read: boolean
 }
 
-export function useMarkRead() {
-  const patch = usePatch()
-  const queryClient = useQueryClient()
-  return useMutation({
+/** Marking read, as a request and its change to the cached list (only when it changes something: it is
+ *  sent every half minute while a session is open). */
+function markRead(queryClient: QueryClient) {
+  return {
     mutationFn: async ({ daemonId, sessionId, read }: MarkRead) => {
       const client = clientOf(daemonId)
       if (client)
         check(await client.POST('/v1/sessions/{session_id}/read', { params: { path: { session_id: sessionId } }, body: { read } }))
     },
-    onMutate: ({ daemonId, sessionId, read }) => {
-      // Sent every half minute while a session is open: only touch the cache when it changes something.
+    onMutate: ({ daemonId, sessionId, read }: MarkRead) => {
       const list = queryClient.getQueryData<Session[]>(daemonKey(daemonId, 'sessions'))
-      if (list?.some((s) => s.id === sessionId && s.unread === read)) patch(daemonId, sessionId, { unread: !read })
+      if (list?.some((s) => s.id === sessionId && s.unread === read))
+        queryClient.setQueryData<Session[]>(daemonKey(daemonId, 'sessions'), (all) =>
+          all?.map((s) => (s.id === sessionId ? { ...s, unread: !read } : s)),
+        )
     },
-  })
+  }
+}
+
+export function useMarkRead() {
+  const queryClient = useQueryClient()
+  return useMutation(markRead(queryClient))
+}
+
+/** `useMarkRead`'s mutate without following the request's state: the session page, which marks itself
+ *  read as it opens and every half minute, is not drawn again as each request starts and ends (twice per
+ *  session opened, while its views are still coming in). */
+export function useSendRead(): (mark: MarkRead) => void {
+  const queryClient = useQueryClient()
+  return useCallback(
+    (mark: MarkRead) =>
+      void queryClient
+        .getMutationCache()
+        .build(queryClient, markRead(queryClient))
+        .execute(mark)
+        .catch(() => {}),
+    [queryClient],
+  )
 }
 
 export interface HideSession {

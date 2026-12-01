@@ -16,7 +16,7 @@ import { useKeepPushSubscriptions } from '@/features/push/hooks/use-keep-push-su
 import { settledIn, useCloseSettledNotifications, useNotificationClicks } from '@/features/push/hooks/use-notifications'
 import { useReportPushLog } from '@/features/push/hooks/use-report-push-log'
 import { useForgetRemovedScreens } from '@/features/terminal/screen-store'
-import { useAllSessions } from '@/features/sessions/api/use-sessions'
+import { useAllSessions, useSessionsReceived } from '@/features/sessions/api/use-sessions'
 import { isSettled } from '@/features/sessions/model/facets'
 import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
 import { DaemonsEntry } from '@/features/daemons/components/daemons-entry'
@@ -79,6 +79,18 @@ function InboxEntry({ replace }: { replace: boolean }) {
   )
 }
 
+/** Closes this device's notifications of sessions now settled, as each list of them comes: on its own, so
+ *  only it draws again for a list that came equal. */
+function SettledNotifications() {
+  const daemons = useAllSessions()
+  const received = useSessionsReceived()
+  useCloseSettledNotifications((daemonId, sessionId, since) => {
+    const known = daemons.find((d) => d.daemon.id === daemonId)
+    return settledIn(known && { updatedAt: received[daemonId] ?? 0, sessions: known.sessions }, sessionId, since, isSettled)
+  }, Object.values(received).join())
+  return null
+}
+
 /** The quick-add box (Alt+N), with the projects an item can be for. */
 function QuickAdd() {
   return <QuickAddHost projects={useInboxDirectory().projects} />
@@ -100,17 +112,6 @@ function RootLayout() {
   useNotificationClicks()
   useReportPushLog()
   useForgetRemovedScreens()
-  const daemons = useAllSessions()
-  useCloseSettledNotifications(
-    (daemonId, sessionId, since) =>
-      settledIn(
-        daemons.find((d) => d.daemon.id === daemonId),
-        sessionId,
-        since,
-        isSettled,
-      ),
-    daemons.map((d) => d.updatedAt).join(),
-  )
   // A boolean: the shell draws again only when a session opens or closes, not on each switch between two.
   const sessionOpen = Boolean(useMatch({ from: '/_sessions/d/$daemonId/s/$sessionId', shouldThrow: false, select: () => true }))
   const panes = usePanes(sessionOpen)
@@ -141,6 +142,7 @@ function RootLayout() {
       <NewSessionHost />
       <PaletteHost />
       <QuickAdd />
+      <SettledNotifications />
       <PlanUsageIsland />
       {panes.sidebarDocked ? (
         <aside className={`${look.bar.side} flex w-56 shrink-0 flex-col xl:w-64`} aria-label="Navigation" data-component="sidebar">
