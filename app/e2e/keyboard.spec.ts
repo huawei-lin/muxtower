@@ -1,0 +1,81 @@
+// A phone's keyboard going down as text is selected in the conversation (the message box lost the focus), and
+// coming up again for Reply: the text stays under the finger. The keyboard is played by the viewport's
+// height, as Chrome on Android resizes the page for it (`interactive-widget=resizes-content`). On the demo's
+// made-up hub.
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
+
+const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+const WIDTH = 360
+const KEYBOARD_UP = 520
+const KEYBOARD_DOWN = 860
+
+test.setTimeout(90_000) // a cold dev server
+
+async function conversation(browser: Browser, height: number) {
+  const context = await browser.newContext({ viewport: { width: WIDTH, height }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
+  await page.getByRole('radio', { name: 'Conversation' }).click()
+  const log = page.getByRole('log', { name: 'Conversation' })
+  await expect(log).toBeVisible()
+  await expect.poll(() => log.evaluate((el) => el.scrollHeight > el.clientHeight + 200)).toBe(true)
+  await log.evaluate((el) => (el.scrollTop = el.scrollHeight)) // reading the latest, as when typing
+  return { page, log }
+}
+
+/** Selects the first word of the last paragraph wholly in view whose top is at least `from` px into the
+ *  log (as a long press does), and marks that paragraph `data-picked`. Gives where the word's bottom is
+ *  below the paragraph's top. */
+function select(log: Locator, from: number) {
+  return log.evaluate((el, from) => {
+    const box = el.getBoundingClientRect()
+    const shown = [...el.querySelectorAll('p')].filter((p) => {
+      const r = p.getBoundingClientRect()
+      return r.top >= box.top + from && r.bottom <= box.bottom - 4 && (p.textContent ?? '').trim().length > 12
+    })
+    const p = shown.at(-1)!
+    p.dataset.picked = ''
+    const text = [...p.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim().length > 4)!
+    document.getSelection()!.setBaseAndExtent(text, 0, text, text.textContent!.indexOf(' ') > 0 ? text.textContent!.indexOf(' ') : 4)
+    return document.getSelection()!.getRangeAt(0).getBoundingClientRect().bottom - p.getBoundingClientRect().top
+  }, from)
+}
+
+/** Whether the selected word (`word`: its bottom below its paragraph's top) is inside the log's box. */
+async function inView(log: Locator, word: number) {
+  const [p, l] = [(await log.page().locator('[data-picked]').boundingBox())!, (await log.boundingBox())!]
+  return p.y >= l.y && p.y + word <= l.y + l.height + 0.5
+}
+
+/** The picked paragraph's top on screen. */
+const top = (page: Page) => page.evaluate(() => Math.round(document.querySelector('[data-picked]')!.getBoundingClientRect().top))
+
+test('phone: the selection stays put as the keyboard goes down, and its text in view as Reply brings it back', async ({ browser }) => {
+  const { page, log } = await conversation(browser, KEYBOARD_UP)
+  const word = await select(log, 20)
+  const at = await top(page)
+
+  await page.setViewportSize({ width: WIDTH, height: KEYBOARD_DOWN })
+  await expect.poll(() => top(page)).toBe(at)
+  await expect(page.getByRole('button', { name: 'Reply' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Reply' }).tap()
+  await expect(page.getByRole('textbox', { name: 'Reply to this quote' })).toBeFocused()
+  await page.setViewportSize({ width: WIDTH, height: KEYBOARD_UP })
+  // In view (the quote now above the message box takes room too: it moves no further than that needs).
+  await expect.poll(() => inView(log, word)).toBe(true)
+  await page.context().close()
+})
+
+test('phone: text selected low on the screen stays in view as Reply brings the keyboard up', async ({ browser }) => {
+  const { page, log } = await conversation(browser, KEYBOARD_DOWN)
+  const logBox = (await log.boundingBox())!
+  const word = await select(log, logBox.height - 160)
+  await expect(page.getByRole('button', { name: 'Reply' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Reply' }).tap()
+  await page.setViewportSize({ width: WIDTH, height: KEYBOARD_UP })
+  await expect.poll(() => inView(log, word)).toBe(true)
+  await page.context().close()
+})

@@ -14,6 +14,7 @@ import { NextStepCard } from './next-step-card'
 import { Chevron, Spinner } from '@/components/ui/indicators'
 import { bubble, found, ink, look } from '@/components/ui/intents'
 import { Banner } from '@/components/ui/banner'
+import { useHoldSelection } from '@/components/ui/use-hold-selection'
 
 const BOTTOM_SLACK = 24
 const FOUND_MS = 2500 // how long the item a search led to stays outlined
@@ -253,13 +254,17 @@ export function ConversationView({
   const atBottom = useRef(true)
   const [behind, setBehind] = useState(false)
   const shown = conversationRows(items)
+  // Text selected while the phone's keyboard goes down (or comes up for Reply) stays under the finger.
+  const { release, holding } = useHoldSelection(scroller)
 
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el || focus !== undefined) return
-    if (atBottom.current) el.scrollTop = el.scrollHeight
-    else setBehind(true)
-  }, [items, pending.length, focus])
+    if (atBottom.current && !holding()) {
+      release() // following the end: to the last item, not past any slack the hold left
+      el.scrollTop = el.scrollHeight
+    } else setBehind(true) // not while text is being selected either: it would move under the finger
+  }, [items, pending.length, focus, release, holding])
 
   // Led here by a search: to its item, outlined for a moment, once it is shown.
   const hasFocus = focus !== undefined && items.some((i) => i.seq === focus)
@@ -333,6 +338,7 @@ export function ConversationView({
           className="absolute right-3 bottom-3"
           onClick={() => {
             const el = scroller.current!
+            release()
             el.scrollTop = el.scrollHeight
             atBottom.current = true
             setBehind(false)
