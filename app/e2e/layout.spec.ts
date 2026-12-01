@@ -259,6 +259,11 @@ for (const [width, height, layouts] of [
 
 // A phone with a session open: the list's drawer, and from it the sidebar one level further left (a drawer over
 // it), by its panel-left or a swipe right on the list; a swipe left, Esc or Back closes one level at a time.
+/** A level closed by Esc, a swipe or a tap outside takes its history entry back a moment later
+ *  (`useDrawerHistory`): wait for that before the next Back, or the two traversals overlap and the browser
+ *  drops one (a person's Back within those ~50 ms is the same race, rare enough to leave). */
+const historyAt = (page: Page, level: number) =>
+  page.waitForFunction((n) => ((history.state as Record<string, unknown> | null)?.muxtowerDrawer ?? 0) === n, level)
 const sidebarOver = (page: Page) => page.locator('[role="dialog"][aria-label="Navigation"]') // shut, it is inert: out of the a11y tree
 
 /** A finger dragged across the screen through the browser's own touch input (it scrolls what it would). */
@@ -307,12 +312,14 @@ for (const [width, height] of [
     await drag(page, { x: width * 0.6, y }, { x: 10, y: y + 8 })
     await expect(sidebarOver(page)).toHaveAttribute('inert', '')
     await expect(list).toHaveAttribute('aria-modal', 'true')
+    await historyAt(page, 1)
     // Esc, one level at a time too.
     await list.getByRole('button', { name: /^Show the sidebar/ }).click()
     await expect(sidebarOver(page)).toHaveAttribute('aria-modal', 'true')
     await page.keyboard.press('Escape')
     await expect(sidebarOver(page)).toHaveAttribute('inert', '')
     await expect(list).toHaveAttribute('aria-modal', 'true')
+    await historyAt(page, 1)
     // Back from the list's drawer: the session, still open.
     await page.goBack()
     await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
