@@ -12,8 +12,8 @@ import { mergeWithDefaults } from '@/lib/persist-merge'
  * - `callAudio`: `on`: while Live is on, Read aloud and the cues play through the call path (WebRTC,
  *   `call-audio.ts`) and the microphone stays open while it speaks, so a phone stays in hands-free mode
  *   throughout; `off`: the microphone let go while it speaks, and what it says played as media (a loop and
- *   the media session hold the car's buttons, `car-media.ts`); `auto` (the default): `on` on a mobile OS
- *   (a phone or tablet, `mobileOS`), `off` elsewhere: a computer, or a car's own browser, whose media
+ *   the media session hold the car's buttons, `car-media.ts`); `auto` (the default): `on` on a phone OS
+ *   (Android or iOS, any screen, `phoneOS`), `off` elsewhere: a computer, or a car's own browser, whose media
  *   buttons need the media path.
  */
 export type CallAudioSetting = 'auto' | 'on' | 'off'

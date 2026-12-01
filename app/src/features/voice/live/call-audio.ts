@@ -59,21 +59,22 @@ const browserEnv = (): CallAudioEnv => ({
   audio: () => new Audio(),
 })
 
-type Nav = { userAgent: string; userAgentData?: { mobile?: boolean } }
+type Nav = { userAgent: string; userAgentData?: { platform?: string } }
 
-/** Whether this browser runs on a mobile OS (a phone or tablet), where the call path keeps hands-free mode:
- *  what the browser says of itself (`userAgentData.mobile`), or, where it does not, an Android, iPhone or
- *  iPad user agent. A computer, or a car's own browser (it reports a desktop OS), is not one. */
-export function mobileOS(nav: Nav = navigator): boolean {
-  const said = nav.userAgentData?.mobile
-  if (typeof said === 'boolean') return said
+/** Whether this browser runs on a phone OS (Android or iOS, any screen: a tablet or an unfolded phone too),
+ *  whose hands-free mode the call path keeps: the platform the browser says it is on
+ *  (`userAgentData.platform`), or, where it does not say, an Android, iPhone or iPad user agent. A computer,
+ *  or a car's own browser (it reports a desktop OS), is not one; nor is Android's desktop-site mode. */
+export function phoneOS(nav: Nav = navigator): boolean {
+  const platform = nav.userAgentData?.platform
+  if (platform) return platform === 'Android' || platform === 'iOS'
   return /Android|iPhone|iPad|iPod/.test(nav.userAgent)
 }
 
 /** Which way Read aloud's hub voice (and Live's cues) go: through the call path while Live is on and the
- *  setting says so (`auto`: on a mobile OS) and the browser can, else as media, as outside Live. */
-export function readAloudPath(live: boolean, setting: CallAudioSetting, possible: boolean, mobile: boolean): 'webrtc' | 'media' {
-  const wanted = setting === 'on' || (setting === 'auto' && mobile)
+ *  setting says so (`auto`: on a phone OS) and the browser can, else as media, as outside Live. */
+export function readAloudPath(live: boolean, setting: CallAudioSetting, possible: boolean, phone: boolean): 'webrtc' | 'media' {
+  const wanted = setting === 'on' || (setting === 'auto' && phone)
   return live && wanted && possible ? 'webrtc' : 'media'
 }
 
@@ -190,8 +191,8 @@ export const callAudio = () => open
  *  on Live's start (its tap) and stop, and when the setting changes. */
 export async function syncCallAudio(live: boolean, env?: CallAudioEnv): Promise<void> {
   const setting = useLiveAudio.getState().callAudio
-  const mobile = mobileOS()
-  const path = readAloudPath(live, setting, env !== undefined || callAudioPossible(), mobile)
+  const phone = phoneOS()
+  const path = readAloudPath(live, setting, env !== undefined || callAudioPossible(), phone)
   if (path === 'webrtc') {
     if (open || opening) return
     opening = openCallAudio(env).then(
@@ -201,7 +202,7 @@ export async function syncCallAudio(live: boolean, env?: CallAudioEnv): Promise<
     const made = await opening
     opening = null
     // Turned off (Live, or the setting) while it opened: let it go at once.
-    if (made && readAloudPath(liveNow, useLiveAudio.getState().callAudio, true, mobile) !== 'webrtc') await made.close()
+    if (made && readAloudPath(liveNow, useLiveAudio.getState().callAudio, true, phone) !== 'webrtc') await made.close()
     else open = made
   } else {
     await opening
@@ -214,7 +215,7 @@ export async function syncCallAudio(live: boolean, env?: CallAudioEnv): Promise<
     path: open ? 'webrtc' : 'media',
     live,
     setting,
-    ...(setting === 'auto' ? { auto: mobile ? 'mobile' : 'not mobile' } : {}),
+    ...(setting === 'auto' ? { auto: phone ? 'phone os' : 'not phone os' } : {}),
   })
 }
 

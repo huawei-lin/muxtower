@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLiveAudio } from './audio-prefs'
-import { callAudio, liveChanged, mobileOS, openCallAudio, readAloudPath, useCallRoute, type CallAudioEnv } from './call-audio'
+import { callAudio, liveChanged, phoneOS, openCallAudio, readAloudPath, useCallRoute, type CallAudioEnv } from './call-audio'
 import { logMedia } from './media-log'
 
 vi.mock('./media-log', async (actual) => ({ ...(await actual<typeof import('./media-log')>()), logMedia: vi.fn() }))
@@ -142,18 +142,22 @@ const IPHONE =
 const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36'
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Safari/605.1.15'
 
-it('knows a mobile OS by what the browser says of itself, else by its user agent', () => {
-  expect(mobileOS({ userAgent: LINUX, userAgentData: { mobile: true } })).toBe(true)
-  expect(mobileOS({ userAgent: ANDROID, userAgentData: { mobile: false } })).toBe(false) // it says so: believed
-  expect(mobileOS({ userAgent: LINUX, userAgentData: { mobile: false } })).toBe(false) // a desktop Chrome, a car's browser
-  expect(mobileOS({ userAgent: ANDROID })).toBe(true)
-  expect(mobileOS({ userAgent: IPHONE })).toBe(true)
-  expect(mobileOS({ userAgent: LINUX })).toBe(false)
-  expect(mobileOS({ userAgent: MAC })).toBe(false)
+const TABLET = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36'
+
+it('knows a phone OS by the platform the browser says it is on, else by its user agent', () => {
+  expect(phoneOS({ userAgent: TABLET, userAgentData: { platform: 'Android' } })).toBe(true) // a tablet, an unfolded phone
+  expect(phoneOS({ userAgent: IPHONE, userAgentData: { platform: 'iOS' } })).toBe(true)
+  expect(phoneOS({ userAgent: LINUX, userAgentData: { platform: 'Linux' } })).toBe(false) // a desktop Chrome, a car's browser
+  expect(phoneOS({ userAgent: MAC, userAgentData: { platform: 'macOS' } })).toBe(false)
+  expect(phoneOS({ userAgent: ANDROID })).toBe(true)
+  expect(phoneOS({ userAgent: TABLET })).toBe(true)
+  expect(phoneOS({ userAgent: IPHONE })).toBe(true)
+  expect(phoneOS({ userAgent: LINUX })).toBe(false) // also Android's desktop-site mode: On covers it
+  expect(phoneOS({ userAgent: MAC })).toBe(false)
 })
 
-it('takes the call path while Live is on and the browser able: on, or auto on a mobile OS; else media', () => {
-  expect(readAloudPath(true, 'auto', true, true)).toBe('webrtc') // a phone
+it('takes the call path while Live is on and the browser able: on, or auto on a phone OS; else media', () => {
+  expect(readAloudPath(true, 'auto', true, true)).toBe('webrtc') // a phone OS
   expect(readAloudPath(true, 'auto', true, false)).toBe('media') // a computer, a car's own browser
   expect(readAloudPath(true, 'on', true, false)).toBe('webrtc') // the setting wins over auto
   expect(readAloudPath(true, 'off', true, true)).toBe('media')
@@ -161,16 +165,16 @@ it('takes the call path while Live is on and the browser able: on, or auto on a 
   expect(readAloudPath(true, 'on', false, true)).toBe('media')
 })
 
-it('auto on a desktop OS keeps the media path, and the route says why', async () => {
-  vi.stubGlobal('navigator', { userAgent: LINUX, userAgentData: { mobile: false } })
+it('auto on a desktop OS keeps the media path, on an Android tablet takes the call path; the route says why', async () => {
+  vi.stubGlobal('navigator', { userAgent: LINUX, userAgentData: { mobile: false, platform: 'Linux' } })
   useLiveAudio.setState({ callAudio: 'auto' })
   await liveChanged(true, env())
   expect(callAudio()).toBeNull()
-  expect(logMedia).toHaveBeenLastCalledWith('route', { path: 'media', live: true, setting: 'auto', auto: 'not mobile' })
-  vi.stubGlobal('navigator', { userAgent: ANDROID, userAgentData: { mobile: true } })
+  expect(logMedia).toHaveBeenLastCalledWith('route', { path: 'media', live: true, setting: 'auto', auto: 'not phone os' })
+  vi.stubGlobal('navigator', { userAgent: TABLET, userAgentData: { mobile: false, platform: 'Android' } }) // mobile false: a tablet
   await liveChanged(true, env())
   expect(callAudio()).not.toBeNull()
-  expect(logMedia).toHaveBeenLastCalledWith('route', { path: 'webrtc', live: true, setting: 'auto', auto: 'mobile' })
+  expect(logMedia).toHaveBeenLastCalledWith('route', { path: 'webrtc', live: true, setting: 'auto', auto: 'phone os' })
   vi.unstubAllGlobals()
 })
 

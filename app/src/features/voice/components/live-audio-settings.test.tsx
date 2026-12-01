@@ -37,7 +37,7 @@ it('sets the microphone, voice processing and the car’s ⏭, and says what is 
 it('read-aloud through the call audio is auto by default, on or off by choice; the line says which', () => {
   render(<LiveAudioSettings />)
   expect(screen.getByRole('radio', { name: 'Auto' })).toBeChecked()
-  expect(screen.getByText(/Auto: on for a phone or tablet \(a mobile OS\), off elsewhere/)).toBeInTheDocument()
+  expect(screen.getByText(/Auto: on for a phone or tablet \(Android or iOS\), off elsewhere/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
   expect(useLiveAudio.getState().callAudio).toBe('off')
   fireEvent.click(screen.getByRole('radio', { name: 'On' }))

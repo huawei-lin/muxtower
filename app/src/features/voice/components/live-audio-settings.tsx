@@ -49,7 +49,7 @@ export function LiveAudioSettings() {
           <span className={ink.quiet}>
             · On: the phone stays in hands-free (call) mode while Live is on, and what is read aloud plays on the call's volume and route.
             Off: read-aloud plays as media, the phone leaving call mode while it speaks, and the car's media buttons work during Live. Auto:
-            on for a phone or tablet (a mobile OS), off elsewhere, such as a computer or a car's own browser.
+            on for a phone or tablet (Android or iOS), off elsewhere, such as a computer or a car's own browser.
           </span>
         </span>
         <Segmented<CallAudioSetting>
