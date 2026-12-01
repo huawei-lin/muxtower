@@ -68,9 +68,15 @@ test.beforeAll(async () => {
   base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`
 })
 
+// A worker may come back to this file for its other test after this ran (fullyParallel): it then builds and
+// serves again, not at the closed server's address.
 test.afterAll(async () => {
-  await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
+  if (!server) return
+  await new Promise<void>((resolve) => server!.close(() => resolve()))
   if (dir) rmSync(dir, { recursive: true, force: true })
+  server = undefined
+  dir = undefined
+  base = ''
 })
 
 /** A result to wait for in the page: each condition true at once. `changed`: the list's rows differ from
