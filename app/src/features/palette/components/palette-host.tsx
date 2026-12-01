@@ -1,5 +1,5 @@
 import { useMatch, useNavigate } from '@tanstack/react-router'
-import { chordMatches, paletteKeys, SHORTCUTS } from '@/lib/shortcuts'
+import { chordMatches, overlayOpen, paletteKeys, SHORTCUTS } from '@/lib/shortcuts'
 import { useEffect, useMemo } from 'react'
 import { CommandPalette, type PaletteItem, type PaletteSection } from '@/components/ui/command-palette'
 import { ink, look } from '@/components/ui/intents'
@@ -34,13 +34,7 @@ const editable = (el: Element | null) => el instanceof HTMLElement && (el.isCont
  *  dialog. Cmd+F stays the browser's find. */
 export function paletteKey(e: KeyboardEvent): boolean {
   const k = chordMatches(SHORTCUTS.palette.keys[0], e)
-  const slash =
-    e.key === '/' &&
-    !e.metaKey &&
-    !e.ctrlKey &&
-    !e.altKey &&
-    !editable(document.activeElement) &&
-    !document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')
+  const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !editable(document.activeElement) && !overlayOpen()
   return k || slash
 }
 

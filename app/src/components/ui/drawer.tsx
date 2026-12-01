@@ -115,6 +115,7 @@ export function Drawer({
       <div
         ref={panel}
         role={drawer ? 'dialog' : undefined}
+        data-drawer={drawer ? '' : undefined} // navigation, not a dialog, for Live's ⌘↵ (`overlayOpen`)
         aria-modal={shown || undefined}
         aria-label={drawer ? label : undefined}
         inert={drawer && !open}
@@ -123,7 +124,11 @@ export function Drawer({
           drawer
             ? cn(
                 'fixed inset-y-0 left-0 flex bg-bg transition-transform duration-200 ease-out motion-reduce:transition-none',
-                push ? 'w-[min(85vw,18rem)] border-r border-border' : wide ? 'w-[min(92vw,36rem)] shadow-card' : 'w-[min(85vw,24rem)] shadow-card',
+                push
+                  ? 'w-[min(85vw,18rem)] border-r border-border'
+                  : wide
+                    ? 'w-[min(92vw,36rem)] shadow-card'
+                    : 'w-[min(85vw,24rem)] shadow-card',
                 'z-50',
               )
             : 'contents',

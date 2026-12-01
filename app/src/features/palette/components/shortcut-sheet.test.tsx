@@ -63,7 +63,7 @@ it('lists every shortcut of the registry, by area, with its keys', async () => {
   const dialog = sheet()!
   const rows = [...dialog.querySelectorAll('[data-shortcut-id]')]
   expect(rows.map((r) => r.getAttribute('data-shortcut-id')).sort()).toEqual(Object.keys(SHORTCUTS).sort())
-  for (const area of ['Anywhere', 'An open session', 'The message box', 'The session list', "A session's menu (open)", 'Live'])
+  for (const area of ['Anywhere', 'An open session', 'The message box', 'The session list', "A session's menu (open)", 'Live, anywhere'])
     expect(within(dialog).getByRole('region', { name: area })).toBeInTheDocument()
   const interrupt = dialog.querySelector('[data-shortcut-id="interrupt"]')!
   expect(interrupt.textContent).toContain(SHORTCUTS.interrupt.label)

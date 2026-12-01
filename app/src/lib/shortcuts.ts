@@ -31,7 +31,7 @@ export const AREA_LABEL: Record<ShortcutArea, string> = {
   list: 'The session list',
   menu: "A session's menu (open)",
   chipMenu: "A chip's menu (open)",
-  live: 'Live',
+  live: 'Live, anywhere',
 }
 
 export interface Shortcut {
@@ -109,7 +109,7 @@ export const SHORTCUTS = {
   chipDelete: { area: 'chipMenu', label: 'Delete the group (or the Delete key)', keys: [letter(CHIP_MENU_KEYS.delete)] },
   chipTeam: { area: 'chipMenu', label: "A project's team (in the menu's order)", keys: CHIP_TEAM_KEYS.map((d) => ({ char: d })) },
   chipMoreTeams: { area: 'chipMenu', label: 'More teams', keys: [letter(CHIP_MENU_KEYS.moreTeams)] },
-  liveSend: { area: 'live', label: 'Send what is being said', keys: [{ code: 'Enter', cmd: true }] },
+  liveSend: { area: 'live', label: 'Send the message box, with what is still being said', keys: [{ code: 'Enter', cmd: true }] },
   liveCancel: { area: 'live', label: 'Let a waiting send go', keys: [{ code: 'Escape' }] },
 } satisfies Record<string, Shortcut>
 
@@ -172,9 +172,15 @@ export const withKeys = (label: string, id: ShortcutId, mac = MAC) => `${label} 
 export const paletteKeys = (id: ShortcutId, mac = MAC) => capsOf(SHORTCUTS[id].keys[0]!, mac).join('+')
 
 /** Whether a dialog (a Radix dialog, an alert, a sheet or drawer) or a menu is open: the app's own keys then
- *  leave the page alone. */
-export const overlayOpen = () =>
-  typeof document !== 'undefined' && document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null
+ *  leave the page alone. A closed drawer stays mounted, a dialog made inert (`Drawer`, below the sidebar's
+ *  and the list's width): that one is not open. `drawers: false` leaves an open navigation drawer out too
+ *  (`data-drawer`: the sidebar, the session list), for a key that works from the list as well. */
+export function overlayOpen({ drawers = true }: { drawers?: boolean } = {}): boolean {
+  if (typeof document === 'undefined') return false
+  return [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"]')].some(
+    (el) => !el.closest('[inert]') && el.getAttribute('data-state') !== 'closed' && (drawers || !el.hasAttribute('data-drawer')),
+  )
+}
 
 /** Whether a key goes to a text field or to a box that takes keys itself (`data-own-keys`: the terminal). */
 export function typedInto(target: EventTarget | null): boolean {

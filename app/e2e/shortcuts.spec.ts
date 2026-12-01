@@ -81,3 +81,18 @@ test('the cheat sheet in the dark', async ({ browser }) => {
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/cheat-sheet-dark.png` })
 })
+
+// Narrower, the sidebar (or the list) is a drawer, mounted while closed: closed, it is no dialog, so the
+// app's keys still work (Live's ⌘↵ reads the same `overlayOpen`).
+test('Alt+V with the sidebar in its closed drawer', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 900, height: 900 } })
+  const page = await context.newPage()
+  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[role="dialog"][inert]')).toHaveCount(1) // the closed drawer
+  const terminal = page.getByRole('radio', { name: 'Terminal', exact: true })
+  const before = await terminal.getAttribute('aria-checked')
+  await page.keyboard.press('Alt+KeyV')
+  await expect(terminal).not.toHaveAttribute('aria-checked', before!)
+  await context.close()
+})

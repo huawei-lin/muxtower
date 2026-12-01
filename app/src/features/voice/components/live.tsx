@@ -1,5 +1,5 @@
 import { AudioLines, BookOpenText, Ear, Pause, Play, Square, Volume2, VolumeX, X } from 'lucide-react'
-import { keysOf, matches } from '@/lib/shortcuts'
+import { keysOf, matches, overlayOpen } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
@@ -22,18 +22,24 @@ import { keepFocus } from '@/components/ui/gesture'
 const NOTE_KEY = 'muxtower.live.phone-note'
 const FEEDBACK_MS = 2000 // how long what became of the last thing heard stays in place of the hint
 const SHORTCUT = keysOf('live')
+const SEND = keysOf('liveSend') // ⌘↵ wherever focus is (`sendKey`)
 /** Sends while Live is on, from anywhere on the page (`sendKey`). */
 export { SEND_KEYS }
 
-/** ⌘↵ (Ctrl+Enter off a Mac), never with Shift or Alt, sends while Live is on, wherever focus is on the
- *  session page: in the message box, or nowhere in particular. Not in another field (a dialog's, a rename,
- *  a new session's first message, where it is that form's own), nor while a dialog is open. */
+/** Live's own message box: the box itself, or a quote's reply inside it. */
+const COMPOSER = 'textarea[aria-label="Message the agent"], textarea[data-quote]'
+
+/** ⌘↵ (Ctrl+Enter off a Mac), never with Shift or Alt, sends while Live is on, wherever focus is: the
+ *  message box, the conversation, the terminal, the session list, or nowhere in particular. Not in another
+ *  field (a rename, a search, a new session's first message: its keys are that field's own), nor while a
+ *  dialog or menu is open. */
 export function sendKey(e: KeyboardEvent): boolean {
   if (!isSendShortcut(e)) return false
-  if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return false
-  const at = document.activeElement as HTMLElement | null
-  const editable = at && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))
-  if (editable && at.getAttribute('aria-label') !== 'Message the agent') return false
+  if (overlayOpen({ drawers: false })) return false // the session list in its drawer is no dialog
+  const at = document.activeElement
+  // A text field other than Live's box keeps its own Enter; the terminal (keys of its own, but no field) does not.
+  const field = at instanceof HTMLElement && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))
+  if (field && !at.matches(COMPOSER)) return false
   // Busy with what is said (heard, on its way, or just paused): ⌘↵ sends that (armed until it is written).
   // Idle, the box empty and a suggestion showing: ⌘↵ takes it, as with Live off.
   if (!liveBusy() && takeSuggestion()) return true
@@ -56,7 +62,7 @@ export function LiveButton() {
     // Before the message box's own keys (capture): with Live on, ⌘↵ there waits for speech still landing.
     const onSend = (e: KeyboardEvent) => {
       // Esc lets a ⌘↵ that waits for the speech go (nothing sent), unless a dialog takes Esc.
-      if (e.key === 'Escape' && !document.querySelector('[role="dialog"], [role="alertdialog"]') && cancelArmedSend()) {
+      if (e.key === 'Escape' && !overlayOpen() && cancelArmedSend()) {
         e.preventDefault()
         return
       }
@@ -85,7 +91,7 @@ export function LiveButton() {
           ? `Live: speak hands-free into the message box (${SHORTCUT})`
           : commandsOnly
             ? `Live, commands only: nothing is written (${SHORTCUT} writes again)`
-            : `Live, writing what you say: ${SEND_KEYS} sends (${SHORTCUT} turns it off)`
+            : `Live, writing what you say: ${SEND} sends (${SHORTCUT} turns it off)`
       }
       onPointerDown={keepFocus} // keep the phone keyboard as it is
       onClick={() => void toggleLive()}
@@ -183,7 +189,7 @@ export function LiveBar({
       ? `say ${say('resume')} to write again`
       : 'tap to resume'
     : [
-        phase === 'listening' ? `say ${say('send')}${phone ? '' : ` or ${SEND_KEYS}`} to send, ${say('pause')} to stop writing` : null,
+        phase === 'listening' ? `say ${say('send')}${phone ? '' : ` or ${SEND}`} to send, ${say('pause')} to stop writing` : null,
         status ?? (commands.state === 'ready' && phase === 'listening' ? 'commands on device' : null),
       ]
         .filter(Boolean)
