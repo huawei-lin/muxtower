@@ -118,16 +118,22 @@ function Control({ setting: s, disabled, onChange }: { setting: SettingView; dis
     )
   if (s.kind === 'choice')
     return disabled ? (
-      <span className={ink.body}>{String(s.value)}</span>
+      <span className={ink.body}>{labelOf(s, String(s.value))}</span>
     ) : (
       <Segmented
         aria-label={s.label}
         value={String(s.value)}
-        options={s.choices.map((c) => ({ value: c, label: c }))}
+        options={s.choices.map((c) => ({ value: c, label: labelOf(s, c) }))}
         onChange={onChange}
       />
     )
   return <TextControl key={String(s.value)} setting={s} disabled={disabled} onChange={onChange} />
+}
+
+/** What to show for one of a setting's choices: its label where the daemon gives one, else the choice. */
+function labelOf(s: SettingView, choice: string): string {
+  const i = s.choices.indexOf(choice)
+  return (i >= 0 ? s.choice_labels?.[i] : undefined) || choice
 }
 
 /** A choice per runtime (its own permission modes); unset, it follows the New sessions default. Each pick

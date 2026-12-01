@@ -3818,6 +3818,11 @@ export interface components {
              * @enum {string}
              */
             applies: "now" | "restart";
+            /**
+             * Choice Labels
+             * @description what to show for each of `choices`, in order; empty: the choices themselves
+             */
+            choice_labels?: string[];
             /** Choices */
             choices: string[];
             /** Default */

@@ -20,6 +20,9 @@ read state. Marking it unread by hand still holds.
 
 Placed: where the owner says it runs (a machine, a folder), for sessions whose source does not say.
 
+Started by: the session that started it through MCP `start_session` (None: the owner did, or it was not
+started here). Kept with the pushes and auto-read that start gave it (`notify.agent_started`).
+
 Kept in memory, written through to SQLite one column at a time: a write sets only the marks it changes, so
 another writer's older copy of the rest (a thread a moment behind, another instance on the database) never
 puts them back.
@@ -45,6 +48,7 @@ class Marks:
     notify: str = "all"
     pinned: bool = False
     auto_read: bool = False
+    started_by: str | None = None
 
 
 class MarksRepository(Protocol):
@@ -74,7 +78,7 @@ def _upsert(column: str) -> str:
 _UPSERT = {
     name: _upsert(name)
     for name in ("finished_at", "seen_at", "marked_unread", "hidden", "machine", "folder", "notify", "pinned",
-                 "auto_read")
+                 "auto_read", "started_by")
 }  # fmt: skip
 
 
@@ -95,6 +99,7 @@ class SqliteMarksRepository:
             return Marks(
                 _time(r["finished_at"]), _time(r["seen_at"]), bool(r["marked_unread"]), bool(r["hidden"]),
                 r["machine"], r["folder"], r["notify"], bool(r["pinned"]), bool(r["auto_read"]),
+                r["started_by"],
             )  # fmt: skip
 
         with self.db.connect() as conn:
@@ -144,6 +149,17 @@ class SessionMarks:
 
     def set_auto_read(self, session_id: str, auto_read: bool) -> None:
         self._change(session_id, auto_read=auto_read)
+
+    def started_by_agent(self, session_id: str, starter: str, notify: str) -> None:
+        """Started by another session: who, and its pushes (`NotifyLevel`) at once; below "all", its turns
+        are also read as they end. Only for a session new here: a starter already recorded stays, and so do
+        the marks it was given then."""
+        if self.get(session_id).started_by is not None:
+            return
+        changes: dict[str, object] = {"started_by": starter}
+        if notify != Marks.notify:
+            changes.update(notify=notify, auto_read=True)
+        self._change(session_id, **changes)
 
     def carry(self, old: str, new: str, unread: bool) -> None:
         """A session that goes on as another (Continue in terminal): hidden, pinned, its pushes and auto-read

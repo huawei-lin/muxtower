@@ -20,6 +20,7 @@ class Field:
     applies: Literal["now", "restart"]
     help: str = ""
     choices: tuple[str, ...] = ()  # per_runtime: each runtime's own (its permission modes), not listed here
+    labels: tuple[str, ...] = ()  # what the app shows for each choice, in order; none: the choices themselves
 
     @property
     def hub_only(self) -> bool:
@@ -28,9 +29,13 @@ class Field:
         return self.key.startswith(HUB_ONLY)
 
 
-HUB_ONLY = ("triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.")
+HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.")
 
 FIELDS: tuple[Field, ...] = (
+    Field("notify.agent_started", "Notifications", "Sessions started by an agent", "choice", "now",
+          "set as each one starts (its menu changes it later). When it needs me: an approval, a question, a plan, "
+          "an error; its finished turns are marked read. Silent: no notification, turns marked read",
+          ("needs", "all", "off"), ("When it needs me", "Like any session", "Silent")),
     Field("recovery.mode", "After a restart", "Interrupted sessions", "choice", "now",
           "ask: listed to start again; auto: started again at once; off: let go", ("ask", "auto", "off")),
     Field("archive.hide_after_days", "Archive", "List archived sessions for (days)", "number", "now",

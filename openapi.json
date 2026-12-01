@@ -4443,6 +4443,14 @@
             "title": "Applies",
             "type": "string"
           },
+          "choice_labels": {
+            "description": "what to show for each of `choices`, in order; empty: the choices themselves",
+            "items": {
+              "type": "string"
+            },
+            "title": "Choice Labels",
+            "type": "array"
+          },
           "choices": {
             "items": {
               "type": "string"

@@ -31,6 +31,9 @@ class SettingView(BaseModel):
     help: str
     kind: Literal["choice", "bool", "number", "text", "args", "multiline", "per_runtime"]
     choices: list[str]
+    choice_labels: list[str] = Field(
+        default_factory=list, description="what to show for each of `choices`, in order; empty: the choices themselves"
+    )
     runtime_choices: dict[str, list[str]] = Field(
         default_factory=dict, description="per_runtime: each runtime's choices (its permission modes); value maps some"
     )
@@ -153,7 +156,8 @@ class SettingsService:
             source, value = "default", default
         return SettingView(
             key=key, section=field.section, label=field.label, help=field.help, kind=field.kind,
-            choices=list(field.choices), runtime_choices=self.modes() if field.kind == "per_runtime" else {},
+            choices=list(field.choices), choice_labels=list(field.labels),
+            runtime_choices=self.modes() if field.kind == "per_runtime" else {},
             value=value, default=default, source=source, applies=field.applies,
             pending=field.applies == "restart" and value != self.running[key], hub_only=field.hub_only,
         )  # fmt: skip

@@ -291,6 +291,15 @@ class UpdatesSettings(BaseModel):
     check: bool = True
 
 
+class NotifySettings(BaseModel):
+    """`[notify]`: the pushes of sessions another session started (MCP `start_session`), set once, as each
+    starts (`NotifyLevel`; the caller may ask for another). needs: only when it needs the owner, its finished
+    turns read as they end; all: like any session; off: none, its turns read as they end. Sessions the owner
+    starts, and those started already, are not touched."""
+
+    agent_started: Literal["needs", "all", "off"] = "needs"
+
+
 class Settings(BaseModel):
     name: str | None = None  # display name in the app; defaults to the hostname
     host: str = "127.0.0.1"
@@ -320,6 +329,7 @@ class Settings(BaseModel):
     usage: UsageSettings = Field(default_factory=UsageSettings)
     plan_usage: PlanUsageSettings = Field(default_factory=PlanUsageSettings)
     updates: UpdatesSettings = Field(default_factory=UpdatesSettings)
+    notify: NotifySettings = Field(default_factory=NotifySettings)
     recovery: RecoverySettings = Field(default_factory=RecoverySettings)
     archive: ArchiveSettings = Field(default_factory=ArchiveSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
@@ -369,6 +379,7 @@ _ENV_KEYS: dict[str, tuple[str, ...]] = {
     "MUXTOWER_TTS_API_KEY": ("tts", "api_key"),
     "MUXTOWER_CONCIERGE_ENABLED": ("concierge", "enabled"),
     "MUXTOWER_UPDATES_CHECK": ("updates", "check"),
+    "MUXTOWER_NOTIFY_AGENT_STARTED": ("notify", "agent_started"),
 }
 
 

@@ -2,10 +2,17 @@ import type { MachineSettings, SettingView } from '@/lib/api/types'
 
 type Row = Omit<SettingView, 'source' | 'pending' | 'value'> & { value?: unknown; file?: boolean }
 const row = (key: string, section: string, label: string, kind: SettingView['kind'], applies: SettingView['applies'],
-  fallback: unknown, more: Partial<Row> = {}): Row => ({ key, section, label, kind, applies, default: fallback, help: '', choices: [], hub_only: /^(triggers|listen|tts|plan_usage)\./.test(key), ...more }) // prettier-ignore
+  fallback: unknown, more: Partial<Row> = {}): Row => ({ key, section, label, kind, applies, default: fallback, help: '', choices: [], hub_only: /^(notify|triggers|listen|tts|plan_usage)\./.test(key), ...more }) // prettier-ignore
 
 /** A daemon's feature settings, as `GET /v1/settings` lists them (one set by its config file). */
 const ROWS: Row[] = [
+  row('notify.agent_started', 'Notifications', 'Sessions started by an agent', 'choice', 'now', 'needs', {
+    choices: ['needs', 'all', 'off'],
+    choice_labels: ['When it needs me', 'Like any session', 'Silent'],
+    help:
+      'set as each one starts (its menu changes it later). When it needs me: an approval, a question, a plan, an error; ' +
+      'its finished turns are marked read. Silent: no notification, turns marked read',
+  }),
   row('recovery.mode', 'After a restart', 'Interrupted sessions', 'choice', 'now', 'ask', {
     choices: ['ask', 'auto', 'off'],
     help: 'ask: listed to start again; auto: started again at once; off: let go',
@@ -30,13 +37,21 @@ const ROWS: Row[] = [
   row('plan_usage.enabled', 'Plan usage', 'Read Claude and Codex plan usage', 'bool', 'now', true, {
     help: 'every machine reads the plans its own CLIs are signed into, every 5 minutes; off: no machine reads them',
   }),
-  row('triggers.start_mode', 'Triggers', 'Sessions a trigger starts: permission mode', 'per_runtime', 'now', { 'claude-code': 'auto', codex: 'on-request' }, {
-    help: 'per agent; never above its New sessions default unless agents may start sessions above it',
-    runtime_choices: {
-      'claude-code': ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'],
-      codex: ['untrusted', 'on-request', 'full-auto', 'full-access'],
+  row(
+    'triggers.start_mode',
+    'Triggers',
+    'Sessions a trigger starts: permission mode',
+    'per_runtime',
+    'now',
+    { 'claude-code': 'auto', codex: 'on-request' },
+    {
+      help: 'per agent; never above its New sessions default unless agents may start sessions above it',
+      runtime_choices: {
+        'claude-code': ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'],
+        codex: ['untrusted', 'on-request', 'full-auto', 'full-access'],
+      },
     },
-  }),
+  ),
 ]
 
 /** What the demo daemon keeps: changes from the page, over the defaults; the file's stay. */

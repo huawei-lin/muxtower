@@ -71,6 +71,35 @@ describe('SettingsForm', () => {
     await waitFor(() => expect(sent).toEqual([{ values: { 'recovery.mode': 'auto' } }, { values: { 'summaries.min_chars': null } }]))
   })
 
+  it('shows a choice by its label where the daemon gives one, and sends the choice', async () => {
+    const sent: unknown[] = []
+    const listed: MachineSettings = {
+      machine: 'hub',
+      settings: [
+        setting('notify.agent_started', {
+          section: 'Notifications',
+          label: 'Sessions started by an agent',
+          choices: ['needs', 'all', 'off'],
+          choice_labels: ['When it needs me', 'Like any session', 'Silent'],
+          value: 'needs',
+          default: 'needs',
+        }),
+      ],
+    }
+    server.use(
+      http.get(`${DAEMON_URL}/v1/settings`, () => HttpResponse.json(listed)),
+      http.patch(`${DAEMON_URL}/v1/settings`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json(listed)
+      }),
+    )
+    renderForm()
+    expect(await screen.findByRole('radio', { name: 'When it needs me' })).toBeChecked()
+    expect(screen.queryByRole('radio', { name: 'needs' })).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: 'Silent' }))
+    await waitFor(() => expect(sent).toEqual([{ values: { 'notify.agent_started': 'off' } }]))
+  })
+
   it('a long list is picked from a list (empty: by language), a prompt is a box with its default shown', async () => {
     const sent: unknown[] = []
     const voices = ['', 'zh-CN-XiaoxiaoNeural', 'en-US-AvaMultilingualNeural', 'a', 'b', 'c']

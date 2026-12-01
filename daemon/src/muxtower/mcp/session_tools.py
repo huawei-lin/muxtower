@@ -6,7 +6,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -27,9 +27,14 @@ SAME_START_SECONDS = 120.0  # the same start asked again within this gets the se
 
 
 def _untitled(schema: dict[str, Any]) -> None:
-    """Its fields without their titles (their names say as much): fewer characters in every agent's context."""
+    """Its fields without their titles (their names say as much), and an optional one as its type alone (not
+    `anyOf` it or null, default null: leaving it out says as much): fewer characters in every agent's context."""
     for field in schema.get("properties", {}).values():
         field.pop("title", None)
+        kinds = field.get("anyOf")
+        if kinds and len(kinds) == 2 and kinds[1] == {"type": "null"} and field.get("default", 0) is None:
+            del field["anyOf"], field["default"]
+            field.update(kinds[0])
 
 
 class StartArgs(BaseModel):
@@ -53,6 +58,9 @@ class StartArgs(BaseModel):
     )
     permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
     idempotency_key: str | None = Field(default=None, description="same key within 2 minutes: the same session")
+    notify: Literal["all", "needs", "off"] | None = Field(
+        default=None, description="its notifications (needs: only when it needs the owner); default: the owner's"
+    )
 
 
 class RenameArgs(BaseModel):
@@ -80,6 +88,8 @@ class SessionTools:
         # An archived muxtower session started again (`RecoveryService.resume`), set by the app.
         self.resume_archived: Callable[[str], Session] | None = None
         self.clock: Callable[[], float] = time.monotonic
+        # Pushes of a session another session starts (`notify.agent_started`), set by the app; unset: as any.
+        self.agent_started: Callable[[], str] = lambda: "all"
         self._lock = threading.Lock()
         self._starting: dict[str, threading.Lock] = {}  # one start per key at a time
         self._started: dict[str, tuple[float, str]] = {}  # key → (when, the session it started)
@@ -135,7 +145,7 @@ class SessionTools:
                 if (earlier := self._started.get(key)) is not None and (again := self._already(earlier[1])):
                     outcome, session_id = "already started", earlier[1]
                     return again
-                text, session_id = self._start(self._in_callers_project(args))
+                text, session_id = self._start(self._in_callers_project(args), CALLER.get().session_id)
                 self._started[key] = (self.clock(), session_id)
                 outcome = "started"
                 return text
@@ -191,7 +201,8 @@ class SessionTools:
             "2 minutes, so no second session was started."
         )
 
-    def _start(self, args: StartArgs) -> tuple[str, str]:
+    def _start(self, args: StartArgs, starter: str | None = None) -> tuple[str, str]:
+        """`starter`: the session asking (None: the owner, a device, a trigger)."""
         if args.resume and self.resume_archived and self._archived(args.resume):
             started = self.resume_archived(args.resume)  # its own machine, folder and options
             where = started.node or self.hub
@@ -221,6 +232,10 @@ class SessionTools:
             raise type(exc)(f"could not start it on {node}: {exc}") from exc
         # It runs: from here nothing fails the call (a caller told it failed starts it again: a duplicate).
         notes: list[str] = []
+        try:
+            self._quiet(created.id, starter, args.notify)
+        except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
+            notes.append(f"its notifications were not set ({exc})")
         if args.name:  # a name an agent chose for a teammate: kept like a rename (`sessions/naming.py`)
             try:
                 created = self.directory.update(created.id, UpdateSession(name=args.name))
@@ -234,6 +249,18 @@ class SessionTools:
         note = "".join(f" NOTE: {n}." for n in notes)
         text = f"Started {created.name} ({created.id}) on {node or self.hub} in {created.cwd}{default}.{team}{note}"
         return text, created.id
+
+    def _quiet(self, session_id: str, starter: str | None, asked: str | None) -> None:
+        """Started by another session: kept as its starter, with the pushes the owner gives such sessions
+        (`notify.agent_started`) or those the starter asked for. Asked by no session: only what was asked."""
+        marks = getattr(self.directory, "marks", None)  # none: a directory that keeps no marks
+        if marks is None:
+            return
+        if starter is not None:
+            marks.started_by_agent(session_id, starter, asked or self.agent_started())
+        elif asked is not None:
+            marks.set_notify(session_id, asked)
+            marks.set_auto_read(session_id, asked != "all")
 
     def _join_team(self, created: Session, args: StartArgs) -> tuple[str, list[str]]:
         """Its role and project, each on its own: one that cannot be set costs the other nothing. A role too

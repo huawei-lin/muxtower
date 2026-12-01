@@ -333,6 +333,7 @@ def create_app(
         forward=hub.team_tool, watches=watches,
     )  # fmt: skip
     mcp.session_tools.may_escalate = lambda: settings.launch.agents_may_escalate
+    mcp.session_tools.agent_started = lambda: settings.notify.agent_started
     mcp.session_tools.audit = audit
     mcp.share.audit = audit
     mcp.share.changed = lambda _: bus.publish("sessions", None)  # unread now, as after a finished reply
