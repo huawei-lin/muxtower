@@ -47,7 +47,9 @@ class StartArgs(BaseModel):
     )
     role: str | None = Field(default=None, description="free text, up to 200 chars (any more: its note)")
     project: str | None = Field(
-        default=None, description="default: yours; another: its exact name as list_sessions shows it"
+        default=None,
+        description="default: yours; another: its exact name as list_sessions shows it (any other spelling: a new "
+        "project)",
     )
     permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
     idempotency_key: str | None = Field(default=None, description="same key within 2 minutes: the same session")
