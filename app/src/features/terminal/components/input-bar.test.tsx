@@ -202,7 +202,13 @@ describe('InputBar', () => {
 
   it('says one quiet line about where messages wait, when given', () => {
     device(false)
-    render(<InputBar daemonId="nas" sessionId="s1" note="This session is open in the Claude app on build-box: messages wait for Deliver there" />)
+    render(
+      <InputBar
+        daemonId="nas"
+        sessionId="s1"
+        note="This session is open in the Claude app on build-box: messages wait for Deliver there"
+      />,
+    )
     expect(screen.getByText(/messages wait for Deliver there/)).toBeInTheDocument()
     expect(screen.queryByRole('status')).toBeNull() // a hint, not a banner
   })
@@ -400,5 +406,77 @@ describe("the agent's suggested prompt", () => {
     acceptState.isError = false
     acceptState.error = null
     vi.useRealTimers()
+  })
+
+  describe("a computer's keyboard drives the key pad while it shows and the box is empty", () => {
+    const openPad = () => fireEvent.click(screen.getByRole('button', { name: /^Show keys/ }))
+    const sentKeys = () => mutate.mock.calls.map(([body]) => (body as { key?: string }).key).filter(Boolean)
+
+    it('an arrow goes to the agent, shown pressed while held, and repeats; Enter sends Enter, not a message', () => {
+      device(false)
+      render(<InputBar daemonId="nas" sessionId="pad1" />)
+      openPad()
+      fireEvent.keyDown(box(), { key: 'ArrowUp' })
+      expect(screen.getByRole('button', { name: 'Up' })).toHaveAttribute('data-held')
+      fireEvent.keyDown(box(), { key: 'ArrowUp', repeat: true })
+      fireEvent.keyUp(box(), { key: 'ArrowUp' })
+      expect(screen.getByRole('button', { name: 'Up' })).not.toHaveAttribute('data-held')
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      fireEvent.keyDown(box(), { key: 'Tab', shiftKey: true })
+      expect(sentKeys()).toEqual(['Up', 'Up', 'Enter', 'BTab'])
+      expect(mutate.mock.calls.every(([body]) => !(body as { text?: string }).text)).toBe(true) // no message
+    })
+
+    it('Escape goes to the agent and stops there: nothing else closes on it', () => {
+      device(false)
+      const outside = vi.fn()
+      document.addEventListener('keydown', outside)
+      render(<InputBar daemonId="nas" sessionId="pad2" />)
+      openPad()
+      fireEvent.keyDown(box(), { key: 'Escape' })
+      document.removeEventListener('keydown', outside)
+      expect(sentKeys()).toEqual(['Escape'])
+      expect(outside).not.toHaveBeenCalled()
+      expect(screen.getByRole('toolbar', { name: 'Keys' })).toBeInTheDocument()
+    })
+
+    it('with text in the box, the keys edit and send it as always', () => {
+      device(false)
+      render(<InputBar daemonId="nas" sessionId="pad3" />)
+      openPad()
+      fireEvent.change(box(), { target: { value: 'hello' } })
+      fireEvent.keyDown(box(), { key: 'ArrowLeft' })
+      expect(mutate).not.toHaveBeenCalled()
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      expect(mutate).toHaveBeenCalledTimes(1)
+      expect(sentKeys()).toEqual([]) // the message, not a key
+    })
+
+    it('not ^C nor ^U, not with the pad closed, not keys the session lacks, and never on a phone', () => {
+      device(false)
+      const { unmount } = render(<InputBar daemonId="nas" sessionId="pad4" keys={['Escape']} />)
+      fireEvent.keyDown(box(), { key: 'Escape' }) // the pad closed
+      openPad()
+      fireEvent.keyDown(box(), { key: 'c', ctrlKey: true })
+      fireEvent.keyDown(box(), { key: 'u', ctrlKey: true })
+      fireEvent.keyDown(box(), { key: 'ArrowUp' }) // a Remote Control session: only Escape
+      expect(sentKeys()).toEqual([])
+      fireEvent.keyDown(box(), { key: 'Escape' })
+      expect(sentKeys()).toEqual(['Escape'])
+      unmount()
+      mutate.mockClear()
+      device(true)
+      render(<InputBar daemonId="nas" sessionId="pad5" />)
+      openPad()
+      fireEvent.keyDown(box(), { key: 'ArrowUp' })
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      expect(mutate).not.toHaveBeenCalled()
+    })
+
+    it('says so on the + button, on a computer', () => {
+      device(false)
+      render(<InputBar daemonId="nas" sessionId="pad6" />)
+      expect(screen.getByRole('button', { name: /^Show keys/ }).title).toContain('Keyboard drives these keys while the box is empty')
+    })
   })
 })

@@ -32,8 +32,9 @@ const buttonVariants = cva(
         icon: 'size-10',
         'icon-sm': 'size-8',
         'icon-xs': 'size-6 [&_svg]:size-3.5',
-        /** A key of the key pad: a column's width, machine text. */
-        key: 'h-9 touch-none px-0 font-mono text-xs select-none [&_svg]:size-4',
+        /** A key of the key pad: a column's width, machine text; pressed while `data-held` (a computer's
+         *  keyboard driving it). */
+        key: 'h-9 touch-none px-0 font-mono text-xs select-none data-held:bg-border [&_svg]:size-4',
       },
       /** Over other content (a button floating at a view's edge). */
       floating: { true: 'shadow-card' },

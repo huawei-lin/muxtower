@@ -39,11 +39,14 @@ export function KeyPad({
   keys,
   onKey,
   guarded = [],
+  held,
   className,
 }: {
   keys: string[]
   onKey: (key: string) => void
   guarded?: string[]
+  /** The key a computer's keyboard holds down for it (`InputBar`): shown pressed. */
+  held?: string | null
   className?: string
 }) {
   const fire = (key: string) => {
@@ -71,6 +74,7 @@ export function KeyPad({
             key={k.key}
             name={k.name}
             className={cn(!sparse && k.at, sparse && 'px-3')}
+            held={held === k.key}
             fire={() => fire(k.key)}
             repeat={Boolean(k.repeat) && !guarded.includes(k.key)}
           >
@@ -85,12 +89,14 @@ export function KeyPad({
 /** One key: sent on a tap (on release), repeated while held still, nothing when a scroll starts on it. */
 function PadKey({
   name,
+  held,
   className,
   fire,
   repeat,
   children,
 }: {
   name: string
+  held?: boolean
   className?: string
   fire: () => void
   repeat: boolean
@@ -98,7 +104,15 @@ function PadKey({
 }) {
   const press = useRepeatPress(fire, repeat)
   return (
-    <Button variant="secondary" size="key" aria-label={name} title={name} className={cn('touch-manipulation', className)} {...press}>
+    <Button
+      variant="secondary"
+      size="key"
+      aria-label={name}
+      title={name}
+      data-held={held || undefined}
+      className={cn('touch-manipulation', className)}
+      {...press}
+    >
       {children}
     </Button>
   )

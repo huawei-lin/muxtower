@@ -33,6 +33,25 @@ import { useAttachPickers } from '@/lib/attach-picker'
 
 const NO_QUOTES: Quote[] = []
 const TOUCH = '(pointer: coarse)' // a phone: its keyboard covers half the screen, its return key is a new line
+/** While the key pad shows and the box is empty, a computer's keys that drive its keys (`padKeyOf`). Not
+ *  ^C and ^U: a browser's and a Mac's copy and editing keys. */
+const PAD_OF: Record<string, string> = {
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Enter: 'Enter',
+  Escape: 'Escape',
+}
+const REPEATS = new Set(['Up', 'Down', 'Left', 'Right'])
+const DRIVES = 'Keyboard drives these keys while the box is empty'
+
+/** The pad key a key press stands for, or none: one of `PAD_OF` alone, or Shift+Tab. */
+export function padKeyOf(e: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return undefined
+  if (e.key === 'Tab') return e.shiftKey ? 'BTab' : undefined
+  return e.shiftKey ? undefined : PAD_OF[e.key]
+}
 
 /** One row: the keys toggle, the message textarea (sent followed by Enter) and Send. The keys a phone
  *  keyboard lacks open above it, and stay open or closed as last left. What the message quotes (text
@@ -276,7 +295,26 @@ export function InputBar({
     return () => clearTimeout(timer)
   }, [accept.isError, accept])
 
+  // The key pad driven from a computer's keyboard: while it shows and the box is empty (nothing typed, quoted
+  // or attached), a key of `PAD_OF` (or Shift+Tab) goes to the agent as a tap of its pad key would, and the
+  // key shows pressed. Anything in the box: the keys edit and send it as always. Not on a phone.
+  const blank = !draft && !quotes.length && !pictures.items.length && !files.items.length
+  const [held, setHeld] = useState<string | null>(null)
+  const padKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!open || touch || !blank || e.nativeEvent.isComposing || e.keyCode === 229) return undefined
+    const key = padKeyOf(e)
+    return key && PAD_KEYS.includes(key) && (!keys.length || keys.includes(key)) ? key : undefined
+  }
+
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    const pad = padKey(e)
+    if (pad) {
+      e.preventDefault()
+      e.stopPropagation() // Escape is the agent's here: no panel or overlay closes on it
+      setHeld(pad)
+      if (!e.repeat || (REPEATS.has(pad) && !guardedKeys.includes(pad))) guarded.press(pad)
+      return
+    }
     if (mentions.onKeyDown(e)) return // the mention menu's: Up/Down, Enter/Tab to insert, Esc
     if (editing.onKeyDown(e)) return
     const command = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
@@ -344,7 +382,7 @@ export function InputBar({
                 {guarded.hint}
               </Banner>
             ) : null}
-            <KeyPad keys={keys} guarded={guardedKeys} onKey={guarded.press} />
+            <KeyPad keys={keys} guarded={guardedKeys} onKey={guarded.press} held={held} />
           </div>
         </Fold>
         {cover ? <div className="flex items-end">{cover}</div> : null}
@@ -363,7 +401,7 @@ export function InputBar({
             size="icon"
             aria-label={`${open ? 'Hide' : 'Show'} keys${narrow ? (images ? ', pictures and files' : ' and files') : ''}`}
             aria-expanded={open}
-            title={open ? 'Hide keys' : 'Keys: esc, ^C, ^U, ⇧tab, arrows, enter'}
+            title={`${open ? 'Hide keys' : 'Keys: esc, ^C, ^U, ⇧tab, arrows, enter'}${touch ? '' : `\n${DRIVES}`}`}
             className="shrink-0"
             onPointerDown={keepFocus} // keep the phone keyboard as it is
             onClick={() => setOpen(!open)}
@@ -419,8 +457,12 @@ export function InputBar({
               aria-label="Message the agent"
               onChange={(e) => setText(e.target.value)}
               onKeyDown={keyDown}
+              onKeyUp={() => setHeld(null)}
               onSelect={mentions.sync}
-              onBlur={mentions.close}
+              onBlur={() => {
+                setHeld(null)
+                mentions.close()
+              }}
               onPaste={(e) => {
                 if (!e.clipboardData.files.length) return
                 e.preventDefault() // a screenshot or a copied file: attached, not its file name typed
