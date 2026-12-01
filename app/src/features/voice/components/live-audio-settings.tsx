@@ -3,7 +3,7 @@ import { ink } from '@/components/ui/intents'
 import { Label } from '@/components/ui/label'
 import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
-import { useLiveAudio, type MicSource, type NextTrack } from '../live/audio-prefs'
+import { useLiveAudio, type CallAudioSetting, type MicSource, type NextTrack } from '../live/audio-prefs'
 import { useAudioStatus, type AudioStatus } from '../live/status'
 import { useCallRoute } from '../live/call-audio'
 
@@ -43,16 +43,26 @@ export function LiveAudioSettings() {
           </span>
         </span>
       </label>
-      <label className={`${ink.body} flex items-start gap-2`}>
-        <Checkbox checked={callAudio} onChange={(e) => setCallAudio(e.target.checked)} aria-label="In Live, play read-aloud through the call audio" />
-        <span>
+      <div className="flex flex-col gap-1.5">
+        <span className={ink.body}>
           In Live, play read-aloud through the call audio{' '}
           <span className={ink.quiet}>
-            · the phone stays in hands-free (call) mode while Live is on, and what is read aloud plays on the call's volume and route. Off, as
-            before: read-aloud plays as media, the phone leaving call mode while it speaks, and the car's media buttons work during Live.
+            · On: the phone stays in hands-free (call) mode while Live is on, and what is read aloud plays on the call's volume and route.
+            Off: read-aloud plays as media, the phone leaving call mode while it speaks, and the car's media buttons work during Live. Auto:
+            on for a phone or tablet (a mobile OS), off elsewhere, such as a computer or a car's own browser.
           </span>
         </span>
-      </label>
+        <Segmented<CallAudioSetting>
+          aria-label="Read-aloud through the call audio"
+          value={callAudio}
+          options={[
+            { value: 'auto', label: 'Auto' },
+            { value: 'on', label: 'On' },
+            { value: 'off', label: 'Off' },
+          ]}
+          onChange={setCallAudio}
+        />
+      </div>
       <div className="flex flex-col gap-1.5">
         <span className={ink.body}>The car's ⏭ button, while Live and Read aloud are on (when read-aloud plays as media)</span>
         <Segmented<NextTrack>

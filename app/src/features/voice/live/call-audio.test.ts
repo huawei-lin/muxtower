@@ -1,6 +1,9 @@
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLiveAudio } from './audio-prefs'
-import { callAudio, liveChanged, openCallAudio, readAloudPath, useCallRoute, type CallAudioEnv } from './call-audio'
+import { callAudio, liveChanged, mobileOS, openCallAudio, readAloudPath, useCallRoute, type CallAudioEnv } from './call-audio'
+import { logMedia } from './media-log'
+
+vi.mock('./media-log', async (actual) => ({ ...(await actual<typeof import('./media-log')>()), logMedia: vi.fn() }))
 
 // Stand-ins for the browser's Web Audio, WebRTC and <audio>: what the loopback makes, connects and lets go.
 // They prove the set-up and the teardown; that Android then plays it on the call path is not provable here.
@@ -126,17 +129,49 @@ beforeEach(() => {
   contexts = []
   connections = []
   elements = []
-  useLiveAudio.setState({ callAudio: true })
+  useLiveAudio.setState({ callAudio: 'on' })
+  vi.mocked(logMedia).mockClear()
 })
 afterEach(async () => {
   await liveChanged(false, env())
 })
 
-it('takes the call path only while Live is on, the setting on and the browser able; else media', () => {
-  expect(readAloudPath(true, true, true)).toBe('webrtc')
-  expect(readAloudPath(false, true, true)).toBe('media')
-  expect(readAloudPath(true, false, true)).toBe('media')
-  expect(readAloudPath(true, true, false)).toBe('media')
+const ANDROID = 'Mozilla/5.0 (Linux; Android 15; SM-F956B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36'
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1'
+const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36'
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Safari/605.1.15'
+
+it('knows a mobile OS by what the browser says of itself, else by its user agent', () => {
+  expect(mobileOS({ userAgent: LINUX, userAgentData: { mobile: true } })).toBe(true)
+  expect(mobileOS({ userAgent: ANDROID, userAgentData: { mobile: false } })).toBe(false) // it says so: believed
+  expect(mobileOS({ userAgent: LINUX, userAgentData: { mobile: false } })).toBe(false) // a desktop Chrome, a car's browser
+  expect(mobileOS({ userAgent: ANDROID })).toBe(true)
+  expect(mobileOS({ userAgent: IPHONE })).toBe(true)
+  expect(mobileOS({ userAgent: LINUX })).toBe(false)
+  expect(mobileOS({ userAgent: MAC })).toBe(false)
+})
+
+it('takes the call path while Live is on and the browser able: on, or auto on a mobile OS; else media', () => {
+  expect(readAloudPath(true, 'auto', true, true)).toBe('webrtc') // a phone
+  expect(readAloudPath(true, 'auto', true, false)).toBe('media') // a computer, a car's own browser
+  expect(readAloudPath(true, 'on', true, false)).toBe('webrtc') // the setting wins over auto
+  expect(readAloudPath(true, 'off', true, true)).toBe('media')
+  expect(readAloudPath(false, 'on', true, true)).toBe('media')
+  expect(readAloudPath(true, 'on', false, true)).toBe('media')
+})
+
+it('auto on a desktop OS keeps the media path, and the route says why', async () => {
+  vi.stubGlobal('navigator', { userAgent: LINUX, userAgentData: { mobile: false } })
+  useLiveAudio.setState({ callAudio: 'auto' })
+  await liveChanged(true, env())
+  expect(callAudio()).toBeNull()
+  expect(logMedia).toHaveBeenLastCalledWith('route', { path: 'media', live: true, setting: 'auto', auto: 'not mobile' })
+  vi.stubGlobal('navigator', { userAgent: ANDROID, userAgentData: { mobile: true } })
+  await liveChanged(true, env())
+  expect(callAudio()).not.toBeNull()
+  expect(logMedia).toHaveBeenLastCalledWith('route', { path: 'webrtc', live: true, setting: 'auto', auto: 'mobile' })
+  vi.unstubAllGlobals()
 })
 
 it('sends a context’s stream from one connection to the other, and plays the far end in an element', async () => {
@@ -186,13 +221,13 @@ it('opens with Live and closes with it; follows the setting turned off while Liv
   await liveChanged(true, env())
   expect(callAudio()).not.toBeNull()
   expect(useCallRoute.getState().open).toBe(true)
-  useLiveAudio.setState({ callAudio: false })
+  useLiveAudio.setState({ callAudio: 'off' })
   await new Promise((r) => setTimeout(r, 0))
   await liveChanged(true, env()) // settles what the setting started
   expect(callAudio()).toBeNull()
   expect(useCallRoute.getState().open).toBe(false)
   expect(connections.every((c) => c.connectionState === 'closed')).toBe(true)
-  useLiveAudio.setState({ callAudio: true })
+  useLiveAudio.setState({ callAudio: 'on' })
   await liveChanged(true, env())
   expect(useCallRoute.getState().open).toBe(true)
   await liveChanged(false, env())

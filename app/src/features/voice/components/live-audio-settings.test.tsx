@@ -6,7 +6,7 @@ import { useCallRoute } from '../live/call-audio'
 import { LiveAudioSettings } from './live-audio-settings'
 
 afterEach(() => {
-  useLiveAudio.setState({ mic: 'default', processing: true, nextTrack: 'read', callAudio: true })
+  useLiveAudio.setState({ mic: 'default', processing: true, nextTrack: 'read', callAudio: 'auto' })
   useCallRoute.setState({ open: false })
   useAudioStatus.setState({ input: null, processing: null, note: null, handlers: false, loop: 'off' })
 })
@@ -34,12 +34,14 @@ it('sets the microphone, voice processing and the car’s ⏭, and says what is 
   )
 })
 
-it('plays read-aloud through the call audio in Live by default, a setting to turn off; the line says which', () => {
+it('read-aloud through the call audio is auto by default, on or off by choice; the line says which', () => {
   render(<LiveAudioSettings />)
-  const setting = screen.getByRole('checkbox', { name: 'In Live, play read-aloud through the call audio' })
-  expect(setting).toBeChecked()
-  fireEvent.click(setting)
-  expect(useLiveAudio.getState().callAudio).toBe(false)
+  expect(screen.getByRole('radio', { name: 'Auto' })).toBeChecked()
+  expect(screen.getByText(/Auto: on for a phone or tablet \(a mobile OS\), off elsewhere/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
+  expect(useLiveAudio.getState().callAudio).toBe('off')
+  fireEvent.click(screen.getByRole('radio', { name: 'On' }))
+  expect(useLiveAudio.getState().callAudio).toBe('on')
   act(() => {
     useAudioStatus.setState({ input: 'Bluetooth headset', processing: true, note: null, handlers: false, loop: 'off' })
     useCallRoute.setState({ open: true })
@@ -47,4 +49,16 @@ it('plays read-aloud through the call audio in Live by default, a setting to tur
   expect(screen.getByRole('status', { name: 'Live audio now' }).textContent).toBe(
     'Now: Bluetooth headset · voice processing on · read-aloud through the call audio · media controls not held',
   )
+})
+
+it('takes a kept yes/no from before: off stays off, on (the old default) becomes auto', async () => {
+  for (const [kept, now] of [
+    [false, 'off'],
+    [true, 'auto'],
+  ] as const) {
+    localStorage.setItem('muxtower.live.audio', JSON.stringify({ state: { mic: 'phone', callAudio: kept }, version: 1 }))
+    await useLiveAudio.persist.rehydrate()
+    expect(useLiveAudio.getState()).toMatchObject({ mic: 'phone', callAudio: now })
+  }
+  localStorage.removeItem('muxtower.live.audio')
 })

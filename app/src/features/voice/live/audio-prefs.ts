@@ -9,10 +9,14 @@ import { mergeWithDefaults } from '@/lib/persist-merge'
  * - `processing`: the browser's voice processing (echo cancellation, noise suppression, auto gain). On, as
  *   always before; off, Chrome on Android need not put the phone in call mode, so a car may stay on media.
  * - `nextTrack`: what a car's ⏭ does while Live and Read aloud are on: Read all, or Live's send.
- * - `callAudio`: while Live is on, Read aloud and the cues play through the call path (WebRTC, `call-audio.ts`)
- *   and the microphone stays open while it speaks, so the phone stays in hands-free mode throughout; off,
- *   as before: the microphone let go while it speaks, and what it says played as media.
+ * - `callAudio`: `on`: while Live is on, Read aloud and the cues play through the call path (WebRTC,
+ *   `call-audio.ts`) and the microphone stays open while it speaks, so a phone stays in hands-free mode
+ *   throughout; `off`: the microphone let go while it speaks, and what it says played as media (a loop and
+ *   the media session hold the car's buttons, `car-media.ts`); `auto` (the default): `on` on a mobile OS
+ *   (a phone or tablet, `mobileOS`), `off` elsewhere: a computer, or a car's own browser, whose media
+ *   buttons need the media path.
  */
+export type CallAudioSetting = 'auto' | 'on' | 'off'
 export type MicSource = 'default' | 'phone' | 'bluetooth'
 export type NextTrack = 'read' | 'send'
 
@@ -20,11 +24,11 @@ interface LiveAudioPrefs {
   mic: MicSource
   processing: boolean
   nextTrack: NextTrack
-  callAudio: boolean
+  callAudio: CallAudioSetting
   setMic: (mic: MicSource) => void
   setProcessing: (on: boolean) => void
   setNextTrack: (next: NextTrack) => void
-  setCallAudio: (on: boolean) => void
+  setCallAudio: (setting: CallAudioSetting) => void
 }
 
 export const useLiveAudio = create<LiveAudioPrefs>()(
@@ -33,7 +37,7 @@ export const useLiveAudio = create<LiveAudioPrefs>()(
       mic: 'default',
       processing: true,
       nextTrack: 'read',
-      callAudio: true,
+      callAudio: 'auto',
       setMic: (mic) => set({ mic }),
       setProcessing: (processing) => set({ processing }),
       setNextTrack: (nextTrack) => set({ nextTrack }),
@@ -41,7 +45,12 @@ export const useLiveAudio = create<LiveAudioPrefs>()(
     }),
     {
       name: 'muxtower.live.audio',
-      version: 1,
+      version: 2,
+      // Version 1 kept a yes/no, on unless turned off: on (the default, rarely chosen) is auto now, off stays off.
+      migrate: (kept, version) => {
+        const was = (kept ?? {}) as Record<string, unknown>
+        return version < 2 ? { ...was, callAudio: was.callAudio === false ? 'off' : 'auto' } : was
+      },
       merge: mergeWithDefaults,
       partialize: (s) => ({ mic: s.mic, processing: s.processing, nextTrack: s.nextTrack, callAudio: s.callAudio }),
     },
