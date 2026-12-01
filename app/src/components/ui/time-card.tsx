@@ -9,6 +9,20 @@ interface Shown {
   row: HTMLElement
   at: string
   by: 'hover' | 'tap'
+  /** Where its message is in the scroller's content (px from its top and left, its width and height). */
+  place: { top: number; left: number; width: number; height: number }
+}
+
+/** Where `row` is in `box`'s content, read from the boxes on screen (it may sit in a positioned row of a
+ *  virtualised list: its offsets would be that row's, not the scroller's). */
+function placeIn(box: HTMLElement, row: HTMLElement): Shown['place'] {
+  const [r, b] = [row.getBoundingClientRect(), box.getBoundingClientRect()]
+  return {
+    top: r.top - b.top - box.clientTop + box.scrollTop,
+    left: r.left - b.left - box.clientLeft + box.scrollLeft,
+    width: r.width,
+    height: r.height,
+  }
 }
 
 /**
@@ -16,7 +30,8 @@ interface Shown {
  * on the message, or a tap on it (a phone); Escape, a tap elsewhere or the mouse leaving put it away.
  * Messages mark themselves (`data-time`: their ISO time; `data-time-side="end"`: drawn at the right, the
  * card aligned there). Listens on `scroller` alone, not per message, and makes the card's text (`describe`)
- * only once shown. `scroller` must be positioned (`relative`): the card is placed in its content.
+ * only once shown. `scroller` must be positioned (`relative`): the card is placed in its content, where its
+ * message is on screen.
  */
 export function TimeCard({ scroller, describe }: { scroller: RefObject<HTMLElement | null>; describe: (at: string) => string }) {
   const [shown, setShown] = useState<Shown | null>(null)
@@ -36,7 +51,7 @@ export function TimeCard({ scroller, describe }: { scroller: RefObject<HTMLEleme
       const row = target instanceof Element ? target.closest<HTMLElement>('[data-time]') : null
       return row && el.contains(row) ? row : null
     }
-    const show = (row: HTMLElement, by: Shown['by']) => setShown({ row, at: row.dataset.time ?? '', by })
+    const show = (row: HTMLElement, by: Shown['by']) => setShown({ row, at: row.dataset.time ?? '', by, place: placeIn(el, row) })
     const hide = () => setShown(null)
     const over = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return
@@ -89,10 +104,9 @@ export function TimeCard({ scroller, describe }: { scroller: RefObject<HTMLEleme
   }, [shown, id])
 
   if (!shown || !shown.row.isConnected) return null
-  const { row } = shown
-  const end = row.dataset.timeSide === 'end'
-  const below = row.offsetTop < 40 // no room above the first message: under it
-  const parent = row.offsetParent as HTMLElement | null
+  const { top, left, width, height } = shown.place
+  const end = shown.row.dataset.timeSide === 'end'
+  const below = top < 40 // no room above the first message: under it
   return (
     <span
       id={id}
@@ -100,9 +114,9 @@ export function TimeCard({ scroller, describe }: { scroller: RefObject<HTMLEleme
       data-time-card
       className="pointer-events-none absolute z-10 rounded-md border border-border bg-surface px-2 py-1 text-xs whitespace-nowrap text-fg tabular-nums shadow-card"
       style={{
-        top: below ? row.offsetTop + row.offsetHeight + 4 : row.offsetTop,
+        top: below ? top + height + 4 : top,
         transform: below ? undefined : 'translateY(calc(-100% - 4px))',
-        ...(end ? { right: (parent?.clientWidth ?? 0) - row.offsetLeft - row.offsetWidth } : { left: row.offsetLeft }),
+        ...(end ? { right: `calc(100% - ${left + width}px)` } : { left }),
       }}
     >
       <time dateTime={shown.at}>{describe(shown.at)}</time>

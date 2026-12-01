@@ -24,7 +24,8 @@ export function installDemo() {
   // The clip recorder can hold the demo's own story (its scenes' timed steps), so that only it moves things.
   let held = false
   // `?sessions=<n>`: made-up sessions added until the hub lists n (measuring the list at size, e2e).
-  const cast = scenes()
+  // `?long=<n>`: the launch conversation grown to n items over 20 days (how a long one opens, e2e).
+  const cast = scenes(Number(new URLSearchParams(location.search).get('long') ?? 0))
   const listed = cast.filter((s) => !s.session.archived_at).length
   const total = Number(new URLSearchParams(location.search).get('sessions') ?? 0)
   const world = new World([...cast, ...crowd(listed, total)], (run, ms) => void setTimeout(() => held || run(), ms))
@@ -36,8 +37,7 @@ export function installDemo() {
   const failing = (request: Request) => inputFails && request.method === 'POST' && request.url.endsWith('/input')
   // `?latency=<ms>`: every answer that long in coming, as over a real connection (measuring, e2e).
   const latency = Number(new URLSearchParams(location.search).get('latency') ?? 0)
-  const later = <T,>(answer: () => Promise<T>) =>
-    latency > 0 ? new Promise<T>((r) => setTimeout(() => r(answer()), latency)) : answer()
+  const later = <T>(answer: () => Promise<T>) => (latency > 0 ? new Promise<T>((r) => setTimeout(() => r(answer()), latency)) : answer())
 
   const fetchOut = globalThis.fetch.bind(globalThis)
   globalThis.fetch = (input, init) => {

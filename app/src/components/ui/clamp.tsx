@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from './button'
 import { fadeOut } from './intents'
 import { cn } from '@/lib/cn'
@@ -8,12 +8,29 @@ import { cn } from '@/lib/cn'
  * look), faded at the cut, with Show more / Show less. Clamped from the first paint, so nothing jumps:
  * whether it is cut is read after, from its height. Everything stays in the page: copying it, selecting
  * into the cut-off part or the browser's find landing there opens it. Open or not lives here, per message
- * and view (not kept); `open`: shown whole from the start (a search led to it).
+ * and view; `open`: shown whole from the start (a search led to it, or the reader opened it before
+ * it was last drawn: `onToggle` says when they open or close it).
  */
-export function Clamp({ lines = 8, open: start = false, children }: { lines?: number; open?: boolean; children: ReactNode }) {
+export function Clamp({
+  lines = 8,
+  open: start = false,
+  onToggle,
+  children,
+}: {
+  lines?: number
+  open?: boolean
+  onToggle?: (open: boolean) => void
+  children: ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [cut, setCut] = useState(false)
   const [open, setOpen] = useState(start)
+  const told = useRef(onToggle)
+  useLayoutEffect(() => void (told.current = onToggle))
+  const toggle = useCallback((next: boolean) => {
+    setOpen(next)
+    told.current?.(next)
+  }, [])
 
   useLayoutEffect(() => {
     const el = ref.current
@@ -30,13 +47,13 @@ export function Clamp({ lines = 8, open: start = false, children }: { lines?: nu
     const el = ref.current
     if (!el || open || !cut) return
     // Find in page scrolls the clamped box to its hit; a selection reaching in from it: open it.
-    const reveal = () => el.scrollTop > 0 && ((el.scrollTop = 0), setOpen(true))
+    const reveal = () => el.scrollTop > 0 && ((el.scrollTop = 0), toggle(true))
     const selected = () => {
       const s = document.getSelection()
       if (s && !s.isCollapsed && s.rangeCount && s.getRangeAt(0).intersectsNode(el)) {
         const box = el.getBoundingClientRect()
         const end = s.getRangeAt(0).getBoundingClientRect()
-        if (end.bottom > box.bottom - 4) setOpen(true)
+        if (end.bottom > box.bottom - 4) toggle(true)
       }
     }
     el.addEventListener('scroll', reveal)
@@ -45,7 +62,7 @@ export function Clamp({ lines = 8, open: start = false, children }: { lines?: nu
       el.removeEventListener('scroll', reveal)
       document.removeEventListener('selectionchange', selected)
     }
-  }, [open, cut])
+  }, [open, cut, toggle])
 
   return (
     <div className="flex flex-col">
@@ -61,7 +78,7 @@ export function Clamp({ lines = 8, open: start = false, children }: { lines?: nu
         <Button
           variant="plain"
           aria-expanded={open}
-          onClick={() => setOpen(!open)}
+          onClick={() => toggle(!open)}
           className="mt-1 self-start text-sm font-medium underline-offset-2 hover:underline"
         >
           {open ? 'Show less' : 'Show more'}

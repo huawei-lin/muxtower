@@ -1,0 +1,238 @@
+// The conversation's rows: an item (a prompt, a reply, a question or approval, a shared file), a run of tool
+// calls, and the messages on their way (waiting to be taken in, or sent and not in it yet).
+import { Clamp } from '@/components/ui/clamp'
+import { CircleX, RotateCw, X } from 'lucide-react'
+import { memo, useEffect, useMemo, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Markdown } from '@/components/ui/markdown'
+import type { ConversationItem } from '@/lib/api/types'
+import { cn } from '@/lib/cn'
+import type { ShownOutgoing } from '@/lib/outbox'
+import { itemMedia } from '../model/gallery'
+import { toolName, toolRunSummary } from '../model/rows'
+import { ConversationImages } from './conversation-images'
+import { SharedFileItem } from './shared-file'
+import { Chevron, Spinner } from '@/components/ui/indicators'
+import { bubble, found, ink, look } from '@/components/ui/intents'
+
+/** How long a message the agent has not taken in waits before it offers to be sent again. */
+export const SEND_AGAIN_MS = 10 * 60_000
+
+/** Where the conversation is read from, for the images and shared files its items show. */
+export interface ConversationSource {
+  daemonId: string
+  sessionId: string
+}
+
+// A row is drawn again only when what it shows changed (items that did not keep their objects, `mergeItems`):
+// a new item at the end of a long conversation does not parse every reply's Markdown again.
+const sameSource = (a?: ConversationSource, b?: ConversationSource) =>
+  a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId)
+const sameItem = (a: { item: ConversationItem; source?: ConversationSource; focused?: boolean }, b: typeof a) =>
+  a.item === b.item && a.focused === b.focused && sameSource(a.source, b.source)
+const sameRun = (a: { tools: ConversationItem[]; source?: ConversationSource }, b: typeof a) =>
+  a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i]) && sameSource(a.source, b.source)
+
+/** Whether the reader opened a row (a tool run, a long prompt's Show more), kept by the view: a row drawn
+ *  again after it was scrolled far away opens as it was left. */
+export interface Opened {
+  opened?: boolean
+  onToggle?: (open: boolean) => void
+}
+
+/** What these items show under them (`itemMedia`), each once. */
+function Images({ source, items }: { source?: ConversationSource; items: ConversationItem[] }) {
+  const media = useMemo(() => [...new Map(items.flatMap(itemMedia).map((m) => [m.key, m])).values()], [items])
+  return source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} /> : null
+}
+
+/** A run of tool calls as one line ("Ran 4 commands (2 failed)", or a single call's own description)
+ *  that opens to the calls themselves, so the prose stays readable. */
+export const ToolRun = memo(function ToolRun({
+  tools,
+  source,
+  opened = false,
+  onToggle,
+}: { tools: ConversationItem[]; source?: ConversationSource } & Opened) {
+  const [open, setOpen] = useState(opened)
+  const summary = toolRunSummary(tools)
+  return (
+    <div>
+      <Button
+        variant="plain"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open)
+          onToggle?.(!open)
+        }}
+        className={`${ink.quietAction} flex max-w-full items-start gap-1.5 text-left`}
+      >
+        {summary.running ? <Spinner className="mt-0.5" /> : null}
+        <span className="min-w-0">
+          {summary.text}
+          {summary.failed ? <span className={ink.danger}> ({summary.failed} failed)</span> : null}
+        </span>
+        <Chevron open={open} className="mt-0.5 size-4" />
+      </Button>
+      {open ? (
+        <ul className={`${look.rule.left} mt-2 flex flex-col gap-2 pl-3`}>
+          {tools.map((tool) => (
+            <li key={tool.seq} className="flex flex-col gap-1">
+              <p className={`${ink.meta} flex items-center gap-1.5`}>
+                {tool.status === 'running' ? <Spinner className="size-3.5" label="Running" /> : null}
+                {tool.status === 'error' ? <CircleX className={`${ink.danger} size-3.5`} aria-label="Failed" /> : null}
+                <span className={ink.strong}>{toolName(tool)}</span>
+                {tool.description ? <span className="min-w-0 truncate">{tool.description}</span> : null}
+              </p>
+              {tool.text ? (
+                <pre className={`${look.output} max-h-40 overflow-auto px-2 py-1 break-all whitespace-pre-wrap`}>{tool.text}</pre>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="mt-2 empty:hidden">
+        <Images source={source} items={tools} />
+      </div>
+    </div>
+  )
+}, sameRun)
+
+export const ItemView = memo(function ItemView({
+  item,
+  source,
+  focused = false,
+  opened = false,
+  onToggle,
+}: {
+  item: ConversationItem
+  source?: ConversationSource
+  focused?: boolean
+} & Opened) {
+  if (item.kind === 'prompt')
+    return (
+      <div className="flex flex-col items-end gap-2">
+        <div className={bubble({ state: 'prompt', focused })}>
+          <Clamp key={String(focused)} open={focused || opened} onToggle={onToggle}>
+            {item.text}
+          </Clamp>
+        </div>
+        <Images source={source} items={[item]} />
+      </div>
+    )
+  if (item.kind === 'reply')
+    return (
+      <div className={cn('flex flex-col gap-2', found(focused))}>
+        <Markdown>{item.text ?? ''}</Markdown>
+        <Images source={source} items={[item]} />
+      </div>
+    )
+  if (item.kind === 'shared' && item.shared)
+    return (
+      <div className={found(focused)}>
+        <SharedFileItem item={item} source={source} />
+      </div>
+    )
+  const label = item.kind === 'question' ? 'Question' : (item.tool_name ?? 'Approval')
+  return (
+    <div className={`${look.alertCard} ${ink.body} px-3 py-2`}>
+      <p className={ink.strong}>
+        {label} · <span className={ink.quiet}>{item.status}</span>
+      </p>
+      {item.text ? <pre className={`${ink.codeSmall} mt-1 whitespace-pre-wrap`}>{item.text}</pre> : null}
+    </div>
+  )
+}, sameItem)
+
+/** A message the conversation has that the agent has not taken in yet (a `pending` prompt): faded, with
+ *  where it waits (`waiting`: the Claude app's Deliver, for a session open there); a while on, still not
+ *  taken in (denied there, or the dialog put away), it offers to be sent again. */
+export function WaitingPrompt({
+  item,
+  waiting,
+  onSendAgain,
+}: {
+  item: ConversationItem
+  waiting: string
+  onSendAgain?: (text: string) => void
+}) {
+  const [seen] = useState(() => Date.now())
+  const since = item.at ? Date.parse(item.at) : seen
+  const [late, setLate] = useState(() => Date.now() - since >= SEND_AGAIN_MS)
+  useEffect(() => {
+    if (late) return
+    const timer = setTimeout(() => setLate(true), Math.max(0, since + SEND_AGAIN_MS - Date.now()))
+    return () => clearTimeout(timer)
+  }, [late, since])
+  return (
+    <div className="flex flex-col items-end gap-1" data-waiting>
+      <div className={bubble({ state: 'pending' })}>
+        <Clamp>{item.text}</Clamp>
+      </div>
+      <p className={cn('flex flex-wrap items-center justify-end gap-x-1', ink.meta)}>
+        <span>{waiting}</span>
+        {late && onSendAgain ? (
+          <Button size="xs" variant="ghost" onClick={() => onSendAgain(item.text ?? '')}>
+            <RotateCw aria-hidden /> Not delivered? Send again
+          </Button>
+        ) : null}
+      </p>
+    </div>
+  )
+}
+
+const OUTGOING_LABEL: Record<ShownOutgoing['state'], string> = {
+  sending: 'Sending',
+  held: 'Waiting · goes in when the session is back at its prompt',
+  queued: 'Queued · goes in at the agent’s next step',
+  waiting: 'Sent',
+  unconfirmed: 'Sent, not in the conversation yet',
+  undelivered: 'Not delivered',
+  failed: 'Not sent',
+}
+
+/** A message sent that the conversation does not have yet: a prompt, faded until it does. Queued while the
+ *  agent works; one it did not take in (it stopped working without it) can be sent again; one either way
+ *  not in the conversation can be put away (its text stays readable until then). */
+export function OutgoingView({
+  message,
+  onDismiss,
+  onResend,
+  sessionName,
+}: {
+  message: ShownOutgoing
+  sessionName?: string
+  onDismiss?: (id: string) => void
+  onResend?: (message: ShownOutgoing) => void
+}) {
+  const stuck = message.state === 'unconfirmed' || message.state === 'undelivered' || message.state === 'failed'
+  const failed = message.state === 'failed'
+  return (
+    <div className="flex flex-col items-end gap-1" data-outgoing={message.state}>
+      <div className={bubble({ state: message.state === 'undelivered' || failed ? 'undelivered' : 'pending' })}>
+        <Clamp>{message.text}</Clamp>
+      </div>
+      <p
+        role={failed ? 'alert' : undefined}
+        className={cn('flex items-center gap-1', failed ? ink.noteDanger : message.state === 'undelivered' ? ink.noteWarning : ink.meta)}
+      >
+        {message.state === 'sending' ? <Spinner className="size-3" /> : null}
+        {failed && message.failed
+          ? `Not sent: ${message.failed}`
+          : message.state === 'held' && sessionName
+            ? `Waiting · goes in when ${sessionName} is back at its prompt`
+            : OUTGOING_LABEL[message.state]}
+        {(message.state === 'undelivered' || failed) && onResend ? (
+          <Button size="xs" variant="ghost" onClick={() => onResend(message)}>
+            <RotateCw aria-hidden /> {failed ? 'Retry' : 'Resend'}
+          </Button>
+        ) : null}
+        {stuck && onDismiss ? (
+          <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => onDismiss(message.id)}>
+            <X aria-hidden />
+          </Button>
+        ) : null}
+      </p>
+    </div>
+  )
+}

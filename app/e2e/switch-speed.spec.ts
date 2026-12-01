@@ -5,7 +5,8 @@
 // the new session's header, both; a chip marked and the list changed), every task in between counted. CPU
 // time, not wall clock, and a median of several clicks: steady on a loaded machine.
 //
-// The guard (the default): a session switch in a crowded list (80 sessions), CPU ×1, under BUDGET_MS.
+// The guards (the default): a session switch in a crowded list (80 sessions), and a 400-item conversation
+// opened (the demo's "Plan the launch", grown with `?long=400`), CPU ×1, each under BUDGET_MS.
 //
 // The full table (every interaction, 28 and 80 sessions, CPU ×1 and ×4):
 //   MUXTOWER_SWITCH_REPORT=1 npx playwright test switch-speed
@@ -299,11 +300,12 @@ const quantile = (xs: number[], q: number) => {
 }
 const median = (xs: number[]) => quantile(xs, 0.5)
 
-async function open(page: Page, url: string, sessions: number, cpu: number) {
+async function open(page: Page, url: string, sessions: number, cpu: number, long = 0) {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(installResultWatch)
   if (PROFILE) await page.addInitScript(installReactProfile)
-  await page.goto(`${url}${sessions ? `?sessions=${sessions}` : ''}#/d/demo/s/web-app`)
+  const query = new URLSearchParams({ ...(sessions ? { sessions: String(sessions) } : {}), ...(long ? { long: String(long) } : {}) })
+  await page.goto(`${url}${query.size ? `?${query}` : ''}#/d/demo/s/web-app`)
   await expect(page.locator('textarea').first()).toBeVisible({ timeout: 30_000 })
   await expect(list(page).locator('[data-row-link]').first()).toBeVisible()
   await page.waitForTimeout(1500)
@@ -325,6 +327,37 @@ const sessionSwitch: Kind = {
     return {
       act: () => row.click(),
       conditions: [{ sel: `[data-row="${key}"] [aria-current="page"]` }, { sel: 'section:has(textarea) header h1', text: name }],
+    }
+  },
+}
+
+/** Items in the long conversation the demo grows "Plan the launch" to (`?long=`; its own 19 below that). */
+const LONG = Number(process.env.MUXTOWER_SWITCH_LONG ?? 400)
+const LAST_SEQ = Math.max(LONG, 19)
+const LONG_NAME = 'Plan the launch'
+
+/** A long conversation opened: from another session, a click on "Plan the launch" (a conversation, no
+ *  terminal), its header shown and its last item drawn. Each step first goes back to another session (not
+ *  measured), so every click opens the conversation. */
+const conversationOpen: Kind = {
+  name: 'long conversation',
+  step: async (page, i) => {
+    const away = list(page)
+      .locator('[data-row-link]:visible')
+      .filter({ hasNotText: LONG_NAME })
+      .nth(i % 3)
+    await away.scrollIntoViewIfNeeded()
+    await away.click()
+    await expect(page.locator('section:has(textarea) header h1')).not.toHaveText(LONG_NAME)
+    await page.waitForTimeout(400)
+    const row = list(page).locator('[data-row-link]').filter({ hasText: LONG_NAME }).first()
+    await row.scrollIntoViewIfNeeded()
+    return {
+      act: () => row.click(),
+      conditions: [
+        { sel: 'section:has(textarea) header h1', text: LONG_NAME },
+        { sel: `[role="log"][aria-label="Conversation"] [data-seq="${LAST_SEQ}"]` },
+      ],
     }
   },
 }
@@ -401,7 +434,7 @@ function print(label: string, sessions: number, cpu: number, m: Measured) {
       `${sessions || 'demo'} sessions`,
       `×${cpu}`,
       m.name.padEnd(16),
-      `to paint ${median(paint)} ms CPU (min ${quantile(paint, 0)}, p25 ${quantile(paint, 0.25)}, max ${quantile(paint, 1)})`,
+      `to paint ${median(paint)} ms CPU (min ${quantile(paint, 0)}, p25 ${quantile(paint, 0.25)}, max ${quantile(paint, 1)}, first ${paint[0] ?? -1})`,
       `wall ${median(r.map((x) => x.wallToPaint))}`,
       `event timing ${median(m.eventTiming)}`,
       `all it set off ${median(r.map((x) => x.total))}`,
@@ -459,12 +492,12 @@ const TARGETS = (process.env.MUXTOWER_SWITCH_URLS ?? '')
   .map((t) => t.split('=') as [string, string])
 const LABELS = TARGETS.length ? TARGETS.map(([l]) => l) : ['this build']
 
-async function pagesFor(browser: Browser, sessions: number, cpu: number): Promise<Page[]> {
+async function pagesFor(browser: Browser, sessions: number, cpu: number, long = 0): Promise<Page[]> {
   const urls = TARGETS.length ? TARGETS.map(([, u]) => u) : [base]
   const pages: Page[] = []
   for (const url of urls) {
     const page = await (await browser.newContext()).newPage()
-    await open(page, url, sessions, cpu)
+    await open(page, url, sessions, cpu, long)
     pages.push(page)
   }
   return pages
@@ -494,12 +527,31 @@ if (REPORT) {
         show(m)
         for (const page of pages) await page.context().close()
       })
+  // A long conversation opened (pages of its own: the demo grows it only with `?long=`).
+  for (const cpu of CPUS)
+    test(`report: ${LONG}-item conversation, CPU ×${cpu}`, async ({ browser }) => {
+      test.setTimeout(900_000)
+      const pages = await pagesFor(browser, 0, cpu, LONG)
+      let m: Measured[] = []
+      await reactProfile(pages, `${LONG} items ×${cpu} long conversation`, async () => (m = await measure(pages, conversationOpen, CLICKS)))
+      m.forEach((x, k) => print(LABELS[k]!, 0, cpu, x))
+      for (const page of pages) await page.context().close()
+    })
 } else {
   test('a session switch paints within its budget (main-thread CPU, 80 sessions)', async ({ browser }) => {
     test.setTimeout(180_000)
     const pages = await pagesFor(browser, 80, 1)
     const [m] = await measure(pages.slice(0, 1), sessionSwitch, CLICKS)
     print('', 80, 1, m!)
+    expect(m!.runs.filter((r) => !r.missing).length).toBeGreaterThanOrEqual(5)
+    expect(median(m!.runs.map((r) => r.toPaint))).toBeLessThan(BUDGET_MS)
+  })
+
+  test(`a ${LONG}-item conversation opens within the same budget (main-thread CPU)`, async ({ browser }) => {
+    test.setTimeout(180_000)
+    const pages = await pagesFor(browser, 0, 1, LONG)
+    const [m] = await measure(pages.slice(0, 1), conversationOpen, CLICKS)
+    print('', 0, 1, m!)
     expect(m!.runs.filter((r) => !r.missing).length).toBeGreaterThanOrEqual(5)
     expect(median(m!.runs.map((r) => r.toPaint))).toBeLessThan(BUDGET_MS)
   })

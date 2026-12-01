@@ -11,12 +11,20 @@ const KEYBOARD_DOWN = 860
 
 test.setTimeout(90_000) // a cold dev server
 
+/** The conversations played: a short one, every row in the page; and a long one (400 items), drawn only
+ *  where it is seen (`VirtualRows`). */
+const SCENES = [
+  { name: 'short', path: '#/d/demo/s/web-app', pick: true },
+  { name: 'long', path: '?long=400#/d/demo/s/plan-launch', pick: false },
+]
+let scene = SCENES[0]!
+
 async function conversation(browser: Browser, height: number) {
   const context = await browser.newContext({ viewport: { width: WIDTH, height }, hasTouch: true, isMobile: true })
   const page = await context.newPage()
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  await page.goto(`${DEMO}${scene.path}`)
   await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
-  await page.getByRole('radio', { name: 'Conversation' }).click()
+  if (scene.pick) await page.getByRole('radio', { name: 'Conversation' }).click()
   const log = page.getByRole('log', { name: 'Conversation' })
   await expect(log).toBeVisible()
   await expect.poll(() => log.evaluate((el) => el.scrollHeight > el.clientHeight + 200)).toBe(true)
@@ -51,31 +59,36 @@ async function inView(log: Locator, word: number) {
 /** The picked paragraph's top on screen. */
 const top = (page: Page) => page.evaluate(() => Math.round(document.querySelector('[data-picked]')!.getBoundingClientRect().top))
 
-test('phone: the selection stays put as the keyboard goes down, and its text in view as Reply brings it back', async ({ browser }) => {
-  const { page, log } = await conversation(browser, KEYBOARD_UP)
-  const word = await select(log, 20)
-  const at = await top(page)
+for (const played of SCENES)
+  test.describe(`${played.name} conversation`, () => {
+    test.beforeEach(() => void (scene = played))
 
-  await page.setViewportSize({ width: WIDTH, height: KEYBOARD_DOWN })
-  await expect.poll(() => top(page)).toBe(at)
-  await expect(page.getByRole('button', { name: 'Reply' })).toBeVisible()
+    test('phone: the selection stays put as the keyboard goes down, and its text in view as Reply brings it back', async ({ browser }) => {
+      const { page, log } = await conversation(browser, KEYBOARD_UP)
+      const word = await select(log, 20)
+      const at = await top(page)
 
-  await page.getByRole('button', { name: 'Reply' }).tap()
-  await expect(page.getByRole('textbox', { name: 'Reply to this quote' })).toBeFocused()
-  await page.setViewportSize({ width: WIDTH, height: KEYBOARD_UP })
-  // In view (the quote now above the message box takes room too: it moves no further than that needs).
-  await expect.poll(() => inView(log, word)).toBe(true)
-  await page.context().close()
-})
+      await page.setViewportSize({ width: WIDTH, height: KEYBOARD_DOWN })
+      await expect.poll(() => top(page)).toBe(at)
+      await expect(page.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
 
-test('phone: text selected low on the screen stays in view as Reply brings the keyboard up', async ({ browser }) => {
-  const { page, log } = await conversation(browser, KEYBOARD_DOWN)
-  const logBox = (await log.boundingBox())!
-  const word = await select(log, logBox.height - 160)
-  await expect(page.getByRole('button', { name: 'Reply' })).toBeVisible()
+      await page.getByRole('button', { name: 'Reply', exact: true }).tap()
+      await expect(page.getByRole('textbox', { name: 'Reply to this quote' })).toBeFocused()
+      await page.setViewportSize({ width: WIDTH, height: KEYBOARD_UP })
+      // In view (the quote now above the message box takes room too: it moves no further than that needs).
+      await expect.poll(() => inView(log, word)).toBe(true)
+      await page.context().close()
+    })
 
-  await page.getByRole('button', { name: 'Reply' }).tap()
-  await page.setViewportSize({ width: WIDTH, height: KEYBOARD_UP })
-  await expect.poll(() => inView(log, word)).toBe(true)
-  await page.context().close()
-})
+    test('phone: text selected low on the screen stays in view as Reply brings the keyboard up', async ({ browser }) => {
+      const { page, log } = await conversation(browser, KEYBOARD_DOWN)
+      const logBox = (await log.boundingBox())!
+      const word = await select(log, logBox.height - 160)
+      await expect(page.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+
+      await page.getByRole('button', { name: 'Reply', exact: true }).tap()
+      await page.setViewportSize({ width: WIDTH, height: KEYBOARD_UP })
+      await expect.poll(() => inView(log, word)).toBe(true)
+      await page.context().close()
+    })
+  })

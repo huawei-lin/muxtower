@@ -9,8 +9,9 @@ import { TEAM_TASKS, team } from './team'
 import { webApp } from './web-app'
 import { launch } from './launch'
 
-/** Every session of the demo, fresh: a reader's actions change only this copy. */
-export const scenes = (): Scene[] =>
+/** Every session of the demo, fresh: a reader's actions change only this copy. `long`: "Plan the launch"
+ *  grown to that many items (`?long=<n>`). */
+export const scenes = (long = 0): Scene[] =>
   withTasks([
     shopApi(),
     webApp(),
@@ -27,7 +28,7 @@ export const scenes = (): Scene[] =>
     ...moreProjects(),
     ...billingTeam(),
     ...archived(),
-    launch(),
+    launch(long),
   ])
 
 /** Gives each scene the team's tasks it sent or was sent, with its own, newest first (as the hub lists them). */

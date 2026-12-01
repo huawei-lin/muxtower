@@ -1,0 +1,146 @@
+// A long conversation (the demo's "Plan the launch" grown to 400 items over 20 days, `?long=400`) is drawn
+// only where it is seen (`VirtualRows`): what the reader does with it still works as with every row in the
+// page. On the demo's made-up hub.
+import { expect, test, type Locator, type Page } from '@playwright/test'
+
+const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+const LAST = 400
+
+test.setTimeout(90_000) // a cold dev server
+
+async function open(page: Page, query = '') {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(`${DEMO}?long=${LAST}${query}#/d/demo/s/plan-launch`)
+  const log = page.getByRole('log', { name: 'Conversation' })
+  await expect(log.locator(`[data-seq="${LAST}"]`)).toBeVisible({ timeout: 30_000 })
+  return log
+}
+
+/** How far the log is from its end (px). */
+const fromEnd = (log: Locator) => log.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))
+/** The rows drawn. */
+const drawn = (log: Locator) => log.locator('[data-index]').count()
+/** The first message wholly in view: its seq and its top on screen. */
+const firstInView = (log: Locator) =>
+  log.evaluate((el) => {
+    const top = el.getBoundingClientRect().top
+    const row = [...el.querySelectorAll<HTMLElement>('[data-seq]')].find((r) => r.getBoundingClientRect().top >= top)!
+    return { seq: row.dataset.seq!, top: Math.round(row.getBoundingClientRect().top) }
+  })
+const topOf = (log: Locator, seq: string) =>
+  log.evaluate((el, seq) => Math.round(el.querySelector(`[data-seq="${seq}"]`)!.getBoundingClientRect().top), seq)
+const newMessages = (page: Page) => page.getByRole('button', { name: 'New messages' })
+
+test('opens at its end, with only the rows around it drawn', async ({ page }) => {
+  const log = await open(page)
+  await expect.poll(() => fromEnd(log)).toBeLessThanOrEqual(1)
+  await expect(log.locator(`[data-seq="${LAST}"]`)).toBeInViewport()
+  expect(await drawn(log)).toBeLessThan(60)
+  await expect(newMessages(page)).toHaveCount(0)
+  // The rows come in as it is scrolled: the first message is there at the top.
+  await log.evaluate((el) => (el.scrollTop = 0))
+  await expect(log.locator('[data-seq="1"]')).toBeInViewport()
+  expect(await drawn(log)).toBeLessThan(60)
+})
+
+test('follows new messages at its end; scrolled up, says so, and New messages takes it back', async ({ page }) => {
+  const log = await open(page)
+  const box = page.getByPlaceholder('Message the agent')
+  await box.fill('One more thing: the FAQ link.')
+  await box.press('Enter')
+  await expect(log.getByText('One more thing: the FAQ link.')).toBeInViewport()
+  await expect.poll(() => fromEnd(log)).toBeLessThanOrEqual(1)
+  await expect(newMessages(page)).toHaveCount(0)
+
+  await log.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
+  await expect(newMessages(page)).toBeVisible()
+  // Read halfway up: the first message wholly in view, where it is on screen once its rows have settled.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const read = await firstInView(log)
+  const height = await log.evaluate((el) => el.scrollHeight)
+  await box.fill('And the footer.')
+  await box.press('Enter')
+  // In the list, at its end (not drawn while it is not in view): the list is taller.
+  await expect.poll(() => log.evaluate((el) => el.scrollHeight)).toBeGreaterThan(height)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  expect(await topOf(log, read.seq)).toBe(read.top) // left where it was read
+  await newMessages(page).click()
+  await expect(log.getByText('And the footer.')).toBeInViewport()
+  await expect.poll(() => fromEnd(log)).toBeLessThanOrEqual(1)
+})
+
+test('a selected row stays drawn when scrolled far away, and Reply quotes it', async ({ page }) => {
+  const log = await open(page)
+  const picked = await log.evaluate((el) => {
+    const p = [...el.querySelectorAll('[data-seq] p')].filter((p) => (p.textContent ?? '').length > 20).at(-1)!
+    p.setAttribute('data-picked', '')
+    const text = [...p.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim().length > 8)!
+    document.getSelection()!.setBaseAndExtent(text, 0, text, 8)
+    return document.getSelection()!.toString()
+  })
+  await expect(page.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+  await log.evaluate((el) => (el.scrollTop = 0))
+  await expect(log.locator('[data-seq="1"]')).toBeInViewport()
+  // Far out of view, still in the page, still selected.
+  expect(await log.locator('[data-picked]').count()).toBe(1)
+  expect(await page.evaluate(() => document.getSelection()!.toString())).toBe(picked)
+  await log.evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await expect(log.locator('[data-picked]')).toBeInViewport()
+  await page.getByRole('button', { name: 'Reply', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Reply to this quote' })).toBeFocused()
+})
+
+test('a picture that loads above the view moves nothing on screen', async ({ page }) => {
+  // Every answer slow to come, the pictures too: each loads well after its row is drawn.
+  const log = await open(page, '&latency=600')
+  // Halfway up, then to the first row with a picture still loading: put just above the view.
+  await log.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
+  await expect
+    .poll(
+      () =>
+        log.evaluate((el) => {
+          const loading = [...el.querySelectorAll<HTMLElement>('[data-index]')].find((r) => r.textContent?.includes('billing-vat.png'))
+          if (!loading || loading.querySelector('img')) {
+            el.scrollTop -= 300
+            return false
+          }
+          el.scrollTop += loading.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 8
+          loading.dataset.loading = ''
+          return true
+        }),
+      { timeout: 20_000 },
+    )
+    .toBe(true)
+  // The first message wholly in view, where it is now.
+  const first = await firstInView(log)
+  const grew = log.locator('[data-loading] img')
+  await expect(grew).toBeAttached({ timeout: 20_000 })
+  await expect.poll(() => grew.evaluate((img) => (img as HTMLImageElement).complete)).toBe(true)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  expect(Math.abs((await topOf(log, first.seq)) - first.top)).toBeLessThanOrEqual(1)
+})
+
+test("a message's time shows in its card, just above it", async ({ page }) => {
+  const log = await open(page)
+  const row = log.locator('[data-time]').last()
+  await row.hover()
+  const card = page.locator('[data-time-card]')
+  await expect(card).toBeVisible()
+  const [r, c] = [(await row.boundingBox())!, (await card.boundingBox())!]
+  expect(Math.abs(c.y + c.height + 4 - r.y)).toBeLessThanOrEqual(2) // above it, 4 px off
+  // The day separators are drawn with their rows.
+  await expect(log.locator('[data-time-divider]').first()).toBeVisible()
+})
+
+test('a search leads to an early message: drawn, in view and outlined', async ({ page }) => {
+  const log = await open(page)
+  await page.keyboard.press('Control+KeyK')
+  await page.getByRole('combobox').fill('Brazil price round')
+  const hit = page.getByRole('option', { name: /Brazil price round/ }).first()
+  await expect(hit).toBeVisible({ timeout: 10_000 })
+  await hit.click()
+  const found = log.locator('[data-seq]').filter({ hasText: 'Why does the Brazil price round differently?' }).first()
+  await expect(found).toBeInViewport()
+  expect(Number(await found.getAttribute('data-seq'))).toBeLessThan(LAST)
+  await expect(found.locator('[class*="ring-accent"]')).toHaveCount(1) // outlined for a moment
+})

@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactElement } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
@@ -53,11 +53,23 @@ const components: Components = {
  *  is shown as text, never rendered. Wide tables and code scroll on their own, never the page; code blocks
  *  have a Copy button. */
 export function Markdown({ children, className }: { children: string; className?: ComponentProps<'div'>['className'] }) {
-  return (
-    <div className={cn('flex min-w-0 flex-col gap-2 break-words', className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkCjkFriendly]} components={components}>
-        {children}
-      </ReactMarkdown>
-    </div>
-  )
+  return <div className={cn('flex min-w-0 flex-col gap-2 break-words', className)}>{parsed(children)}</div>
+}
+
+const PLUGINS = [remarkGfm, remarkCjkFriendly]
+/** How many texts keep what they were parsed into: a long conversation's replies (400 items at most),
+ *  with room for a few others. */
+const KEEP = 600
+const kept = new Map<string, ReactElement>()
+
+/** A text's elements, parsed once (`ReactMarkdown` is a plain function of its text: the same text gives
+ *  the same elements, which can be drawn again anywhere): a conversation opened again, or a reply scrolled
+ *  back into view in a long one, is not parsed again. The latest `KEEP` texts are kept. */
+function parsed(text: string): ReactElement {
+  let elements = kept.get(text)
+  if (elements) kept.delete(text)
+  else elements = ReactMarkdown({ children: text, remarkPlugins: PLUGINS, components })
+  kept.set(text, elements)
+  if (kept.size > KEEP) kept.delete(kept.keys().next().value!)
+  return elements
 }

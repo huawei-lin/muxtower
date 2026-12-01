@@ -1,6 +1,7 @@
 import type { Scene } from '../world'
 import { HOME, ago, demoSession, prompt, reply, tool } from './session'
 import { talk } from './talk'
+import { longLaunch } from './long-launch'
 
 /** A conversation over four days (the Claude desktop app, so no terminal): its days and pauses show as
  *  times between the messages. Minutes before the demo was opened. */
@@ -38,7 +39,7 @@ const ITEMS = [
 ]
 
 /** Planning a launch with Claude over several days. */
-export function launch(): Scene {
+export function launch(long = 0): Scene {
   return {
     session: demoSession({
       id: 'plan-launch',
@@ -76,7 +77,7 @@ export function launch(): Scene {
     }),
     history: [],
     footer: [],
-    items: ITEMS,
+    items: long > ITEMS.length ? longLaunch(long, ITEMS) : ITEMS,
     reply: talk(null, 30),
   }
 }
