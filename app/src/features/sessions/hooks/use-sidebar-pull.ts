@@ -16,13 +16,14 @@ export function startsPull(target: EventTarget | null, x: number, root: HTMLElem
 }
 
 /** A swipe right on the session list (`el`), anywhere but where `startsPull` says no, pulls the sidebar
- *  open with the finger: one level up, as a swipe right in a session pulls the list. */
-export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolean) {
+ *  open with the finger: one level up, as a swipe right in a session pulls the list. `over`: the list is in
+ *  its drawer (a phone, a session open), so the sidebar is the drawer over it (`sidebarPull`), not the one. */
+export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolean, over = false) {
   useEffect(() => {
     const root = el.current
     if (!active || !root) return
     let g: { x: number; y: number; axis?: 'x' | 'y'; speed: Speed } | null = null
-    const pull = () => useLayoutDrawer.getState().pull
+    const pull = () => (over ? useLayoutDrawer.getState().sidebarPull : useLayoutDrawer.getState().pull)
     const down = (e: TouchEvent) => {
       const t = e.touches[0]
       g = e.touches.length === 1 && t && startsPull(e.target, t.clientX, root) ? { x: t.clientX, y: t.clientY, speed: new Speed() } : null
@@ -63,5 +64,5 @@ export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolea
       root.removeEventListener('touchend', up)
       root.removeEventListener('touchcancel', up)
     }
-  }, [el, active])
+  }, [el, active, over])
 }

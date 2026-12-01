@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
 import { EDGE_PX, startsPull, useSidebarPull } from './use-sidebar-pull'
 
-function List() {
+function List({ over = false }: { over?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
-  useSidebarPull(ref, true)
+  useSidebarPull(ref, true, over)
   return (
     <div ref={ref} data-testid="list">
       <nav data-own-swipe data-testid="chips">
@@ -33,7 +33,7 @@ const swipe = (el: Element, from: number, to: number) => {
   fireEvent.touchEnd(el, { changedTouches: [{ clientX: to, clientY: 102 }] })
 }
 
-afterEach(() => useLayoutDrawer.setState({ open: false, pull: null }))
+afterEach(() => useLayoutDrawer.setState({ open: false, pull: null, sidebarPull: null }))
 
 describe('where a swipe right may pull the sidebar', () => {
   it('not at the screen’s edge, not on the chip rows, not on a row showing its actions; a row counts', () => {
@@ -58,6 +58,32 @@ describe('where a swipe right may pull the sidebar', () => {
     swipe(getByTestId('row'), 10, 200) // from the edge
     expect(pull.move).not.toHaveBeenCalled()
     expect(pull.end).not.toHaveBeenCalled()
+  })
+})
+
+describe('on a phone, from the list’s drawer', () => {
+  it('a swipe right pulls the sidebar over it (its own pull), not the list’s drawer', () => {
+    const list = pullSpy()
+    const sidebar = { move: vi.fn(), end: vi.fn() }
+    useLayoutDrawer.setState({ sidebarPull: sidebar })
+    const { getByTestId } = render(<List over />)
+    swipe(getByTestId('row'), 60, 200)
+    expect(sidebar.move).toHaveBeenCalled()
+    expect(sidebar.end).toHaveBeenCalledWith(140, expect.any(Number))
+    expect(list.move).not.toHaveBeenCalled()
+  })
+
+  it('a scroll up the list, drifting sideways, pulls nothing', () => {
+    const sidebar = { move: vi.fn(), end: vi.fn() }
+    useLayoutDrawer.setState({ sidebarPull: sidebar })
+    const { getByTestId } = render(<List over />)
+    const row = getByTestId('row')
+    fireEvent.touchStart(row, { touches: [{ clientX: 100, clientY: 400 }] })
+    fireEvent.touchMove(row, { touches: [{ clientX: 106, clientY: 360 }] })
+    fireEvent.touchMove(row, { touches: [{ clientX: 130, clientY: 200 }] })
+    fireEvent.touchEnd(row, { changedTouches: [{ clientX: 130, clientY: 200 }] })
+    expect(sidebar.move).not.toHaveBeenCalled()
+    expect(sidebar.end).not.toHaveBeenCalled()
   })
 })
 

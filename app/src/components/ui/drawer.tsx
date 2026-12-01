@@ -88,9 +88,10 @@ export function Drawer({
   useEffect(() => {
     if (!shown) return
     // Esc closes the drawer, unless it is for something over it or inside it: a menu or a dialog opened
-    // from it (each closes itself on that Esc), or a field's open list.
+    // from it (each closes itself on that Esc), or a field's open list, or a drawer over this one (which
+    // leaves this one inert: the sidebar over the list's, on a phone): one level at a time.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || escapeForPopup(e.target)) return
+      if (e.key !== 'Escape' || escapeForPopup(e.target) || panel.current?.closest('[inert]')) return
       if (document.querySelector('[role="menu"], [role="dialog"][data-state="open"]')) return
       onOpenChange(false)
     }

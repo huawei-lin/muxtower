@@ -112,3 +112,16 @@ it('shows while a finger pulls it in from shut, and is hidden again if let go sh
   expect(panel).toHaveClass('invisible')
   vi.useRealTimers()
 })
+
+it('Esc closes only the drawer on top: one left inert under another keeps still', () => {
+  const under = vi.fn()
+  render(
+    <div inert>
+      <Drawer drawer open onOpenChange={under} label="Sessions">
+        <p>the list</p>
+      </Drawer>
+    </div>,
+  )
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(under).not.toHaveBeenCalled()
+})

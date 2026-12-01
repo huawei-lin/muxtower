@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
 import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
@@ -19,6 +20,31 @@ export function ShowPanes({ list }: { list: boolean }) {
   const base = list ? 'Show sessions' : 'Show the sidebar'
   const label = needs ? `${base} (${needs} need${needs === 1 ? 's' : ''} you)` : look ? `${base} (${look})` : base
   return <ShowPanesButton label={label} count={needs} alert={Boolean(look)} expanded={open} onClick={() => setOpen(true)} />
+}
+
+/** On a phone, in the list's drawer over a session: the panel-left that opens the sidebar over it, one
+ *  level further left (a swipe right on the list does too). Closed again (Back, Esc, a swipe left, a tap
+ *  outside), the focus comes back here rather than being lost with the inert list. */
+export function ShowSidebarOver() {
+  const look = useDaemonsNeedALook()
+  const open = useLayoutDrawer((s) => s.sidebarOpen)
+  const setOpen = useLayoutDrawer((s) => s.setSidebarOpen)
+  const wasOpen = useRef(open)
+  const here = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (wasOpen.current && !open) {
+      const active = document.activeElement
+      if (!active || active === document.body || active.closest('[inert]'))
+        here.current?.querySelector('button')?.focus({ preventScroll: true })
+    }
+    wasOpen.current = open
+  }, [open])
+  const label = look ? `Show the sidebar (${look})` : 'Show the sidebar'
+  return (
+    <span ref={here} className="contents">
+      <ShowPanesButton label={label} alert={Boolean(look)} expanded={open} onClick={() => setOpen(true)} />
+    </span>
+  )
 }
 
 /** The layout switch: the layouts this screen can show, the one shown filled; none on a phone. At the

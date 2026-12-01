@@ -41,7 +41,7 @@ import { cn } from '@/lib/cn'
 import { useUnpairedDaemons } from '@/lib/daemons/store'
 import { usePanes } from '@/lib/layout-prefs'
 import { ink, look } from '@/components/ui/intents'
-import { PanesLead } from './-panes'
+import { PanesLead, ShowSidebarOver } from './-panes'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 
 export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSearch, component: SessionsLayout })
@@ -74,7 +74,8 @@ function SessionsLayout() {
   const panes = usePanes(Boolean(open))
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const listPane = useRef<HTMLElement>(null)
-  useSidebarPull(listPane, panes.sidebarAlone) // a swipe right on the list: the sidebar, one level up
+  const sidebarOver = panes.listInDrawer && !panes.split // a phone: the sidebar is a drawer over the list's
+  useSidebarPull(listPane, panes.sidebarAlone || sidebarOver, sidebarOver) // a swipe right on the list: the sidebar, one level up
   const listRef = useRef<HTMLDivElement>(null)
   const listKey = JSON.stringify(query)
   const drawerOpen = useLayoutDrawer((s) => s.open)
@@ -139,7 +140,7 @@ function SessionsLayout() {
           data-component="session list"
         >
           <PaneHeader
-            leading={panes.sidebarAlone ? <PanesLead list={false} /> : null}
+            leading={panes.sidebarAlone ? <PanesLead list={false} /> : sidebarOver ? <ShowSidebarOver /> : null}
             title={
               <h1 className="truncate" title={title}>
                 {query.folder ? folderName(title) : title}

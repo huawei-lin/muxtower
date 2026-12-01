@@ -119,10 +119,16 @@ function RootLayout() {
   const setOpen = useLayoutDrawer((s) => s.setOpen)
   const setPull = useLayoutDrawer((s) => s.setPull)
   const slot = useLayoutDrawer((s) => s.sidebarSlot)
+  const sidebarOpen = useLayoutDrawer((s) => s.sidebarOpen)
+  const setSidebarOpen = useLayoutDrawer((s) => s.setSidebarOpen)
+  const setSidebarPull = useLayoutDrawer((s) => s.setSidebarPull)
+  // A phone with a session open: the list's drawer has no room for the sidebar beside it, so the sidebar is
+  // a drawer over it, one level further left, pushing the list's drawer (and the session under it) aside.
+  const sidebarOver = panes.listInDrawer && !panes.split
   // The drawer is the list's (in `_sessions`, the sidebar beside the list from `md`) or the sidebar's alone.
   useDrawerHistory(panes.listInDrawer || panes.sidebarAlone)
   const content = useRef<HTMLDivElement>(null)
-  const pushed = open && panes.sidebarAlone
+  const pushed = open && (panes.sidebarAlone || (sidebarOver && sidebarOpen))
   // Another drawer, or none (docked again: a wider layout, the window widened; a phone back on its list):
   // what was open is gone, and is not open when it next comes back.
   const kind = panes.listInDrawer ? 'list' : panes.sidebarAlone ? 'sidebar' : null
@@ -142,6 +148,12 @@ function RootLayout() {
         </aside>
       ) : panes.sidebarAlone ? (
         <Drawer drawer open={open} onOpenChange={setOpen} onPull={setPull} label="Navigation" push={content}>
+          <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
+            <Sidebar inDrawer />
+          </div>
+        </Drawer>
+      ) : sidebarOver ? (
+        <Drawer drawer open={open && sidebarOpen} onOpenChange={setSidebarOpen} onPull={setSidebarPull} label="Navigation" push={content}>
           <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
             <Sidebar inDrawer />
           </div>

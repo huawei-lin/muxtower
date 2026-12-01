@@ -206,8 +206,7 @@ test('phone 390: one pane at a time, panel-left one level up, no switch', async 
   await panelLeft(page, 'Show sessions').click()
   const open = page.getByRole('dialog', { name: 'Sessions' })
   await expect(open).toBeInViewport()
-  await expect(open.getByRole('navigation', { name: 'Sessions' })).toHaveCount(0) // the list alone
-  await expect(open.getByRole('button', { name: /^Show the sidebar/ })).toHaveCount(0) // no drawer in a drawer
+  await expect(open.getByRole('navigation', { name: 'Sessions' })).toHaveCount(0) // the list alone: no room for the sidebar beside it
   await page.goto(`${DEMO}#/`)
   await panelLeft(page, 'Show the sidebar').click()
   await expect(page.getByRole('link', { name: 'Daemons' })).toBeInViewport()
@@ -257,3 +256,97 @@ for (const [width, height, layouts] of [
     }
   })
 }
+
+// A phone with a session open: the list's drawer, and from it the sidebar one level further left (a drawer over
+// it), by its panel-left or a swipe right on the list; a swipe left, Esc or Back closes one level at a time.
+const sidebarOver = (page: Page) => page.locator('[role="dialog"][aria-label="Navigation"]') // shut, it is inert: out of the a11y tree
+
+/** A finger dragged across the screen through the browser's own touch input (it scrolls what it would). */
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, steps = 10) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+  for (let i = 1; i <= steps; i++) {
+    const at = { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at] })
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
+}
+
+async function openList(page: Page) {
+  await panelLeft(page, 'Show sessions').click()
+  await expect(page.getByRole('dialog', { name: 'Sessions' })).toHaveAttribute('aria-modal', 'true')
+}
+
+for (const [width, height] of [
+  [360, 800],
+  [412, 900],
+] as const) {
+  test(`phone ${width}: the sidebar one level left of the list's drawer, by its button or a swipe; one level back at a time`, async ({
+    browser,
+  }) => {
+    const page = await start(browser, width, height, true)
+    await openList(page)
+    const list = page.getByRole('dialog', { name: 'Sessions' })
+    await expect(sidebarOver(page)).toHaveAttribute('inert', '') // shut: out of reach
+    // The button in the list's header.
+    await list.getByRole('button', { name: /^Show the sidebar/ }).click()
+    await expect(sidebarOver(page)).toHaveAttribute('aria-modal', 'true')
+    await expect(page.getByRole('link', { name: 'Daemons' })).toBeInViewport()
+    // Back closes the sidebar only; the list's drawer stays.
+    await page.goBack()
+    await expect(sidebarOver(page)).toHaveAttribute('inert', '')
+    await expect(list).toHaveAttribute('aria-modal', 'true')
+    await expect(list.getByRole('button', { name: /^Show the sidebar/ })).toBeFocused() // the focus back where it was
+    // A swipe right on the list pulls the sidebar; a swipe left on it puts it back.
+    const box = (await list.boundingBox())!
+    const y = box.y + box.height * 0.6
+    await drag(page, { x: 60, y }, { x: width - 40, y: y + 8 })
+    await expect(sidebarOver(page)).toHaveAttribute('aria-modal', 'true')
+    await expect(page.getByRole('link', { name: 'Daemons' })).toBeInViewport()
+    await drag(page, { x: width * 0.6, y }, { x: 10, y: y + 8 })
+    await expect(sidebarOver(page)).toHaveAttribute('inert', '')
+    await expect(list).toHaveAttribute('aria-modal', 'true')
+    // Esc, one level at a time too.
+    await list.getByRole('button', { name: /^Show the sidebar/ }).click()
+    await expect(sidebarOver(page)).toHaveAttribute('aria-modal', 'true')
+    await page.keyboard.press('Escape')
+    await expect(sidebarOver(page)).toHaveAttribute('inert', '')
+    await expect(list).toHaveAttribute('aria-modal', 'true')
+    // Back from the list's drawer: the session, still open.
+    await page.goBack()
+    await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
+    await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
+    expect(page.url()).toContain('/s/web-app')
+  })
+}
+
+test('phone 360: a scroll down the list in its drawer scrolls it, and pulls no sidebar', async ({ browser }) => {
+  const page = await start(browser, 360, 800, true)
+  await openList(page)
+  const body = page.getByRole('dialog', { name: 'Sessions' }).locator('[data-component="session list"] > :last-child')
+  const before = await body.evaluate((el) => el.scrollTop)
+  // Up the screen, drifting a little to the right as a thumb does.
+  await drag(page, { x: 120, y: 650 }, { x: 150, y: 250 })
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 100)
+  await expect(sidebarOver(page)).toHaveAttribute('inert', '')
+})
+
+test('phone 360: a scope picked in the sidebar over the list shows that list, and Back skips no dead entry', async ({ browser }) => {
+  const page = await start(browser, 360, 800, true)
+  await openList(page)
+  await page
+    .getByRole('dialog', { name: 'Sessions' })
+    .getByRole('button', { name: /^Show the sidebar/ })
+    .click()
+  await sidebarOver(page)
+    .getByRole('link', { name: /^Archived/ })
+    .click()
+  await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Archived' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible() // the session it was opened from
+  expect(page.url()).toContain('/s/web-app')
+  // Not the list's drawer entry left under the sidebar's (the same address): stepped over, to the session's own.
+  await expect.poll(() => page.evaluate(() => (history.state as Record<string, unknown> | null)?.muxtowerDrawer ?? null)).toBeNull()
+})
