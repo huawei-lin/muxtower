@@ -50,6 +50,7 @@ from muxtower.infra.db import Database
 from muxtower.infra.tmux import TmuxCli
 from muxtower.infra.watchdog import LoopWatchdog
 from muxtower.listen.service import ListenService
+from muxtower.mcp.flag_tools import FlagTools
 from muxtower.mcp.service import McpTools
 from muxtower.net import ClientAddress
 from muxtower.nodes import protocol as node_protocol
@@ -366,7 +367,8 @@ def create_app(
         bus.publish("inbox", None)
 
     inbox.changed = inbox_changed
-    mcp.concierge_tools = {t.name: t for t in InboxTools(inbox).tools()}
+    flags = FlagTools(directory, lambda: bus.publish("sessions", None))
+    mcp.concierge_tools = {t.name: t for t in [*InboxTools(inbox).tools(), *flags.tools()]}
     mcp.is_node = lambda: hub_store.load() is not None
     teams.renames = ProjectRenames(
         db,

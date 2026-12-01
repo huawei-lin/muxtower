@@ -59,8 +59,7 @@ class EventsArgs(BaseModel):
 class MessageArgs(SessionArg):
     text: str = Field(
         min_length=1, max_length=20000,
-        description="what to type into that session; it arrives headed with who sent it (you), unless it answers "
-        "what the session asks now or is a slash command",
+        description="headed with who sent it, unless it answers its prompt or is a slash command",
     )  # fmt: skip
 
 
@@ -97,11 +96,9 @@ class McpTools:
             Tool("read_session", "A session's pending prompt (with option keys), the next step it offers (replies "
                  "to pick, sent with send_message), latest reply and recent conversation (or its terminal screen).",
                  ReadArgs, self.read_session),
-            Tool("send_message", "Type into a session at once, only to answer the prompt it is stopped on, send a "
-                 "slash command, or pass on the owner's own words (say so: \"the owner says: …\"). It can cut in on "
-                 "what the session does, or be taken as the answer to its prompt; for work, reports and anything "
-                 "long use send_task. Arrives headed \"[muxtower message from <you>]\", except an answer or a "
-                 "slash command, which arrive as they are.", MessageArgs, self.send_message),
+            Tool("send_message", "Type into a session at once: only to answer its prompt, send a slash "
+                 "command, or pass on the owner's words (say so). It can cut in or be taken as its answer; "
+                 "otherwise use send_task.", MessageArgs, self.send_message),
             Tool("approve", "Answer a session's pending permission prompt or question with an option.",
                  ApproveArgs, self.approve),
             Tool("deny", "Decline a session's pending prompt.", SessionArg, self.deny),

@@ -62,7 +62,7 @@ src/muxtower/
               (`project_colours.py`: given as the hub first lists a project, under a lock), kept on the hub;
               a node asks its hub (HUB_METHODS)
   mcp/        MCP over HTTP at /v1/mcp (JSON-RPC, JSON responses): tools to list, read, message, approve sessions;
-              `McpTools.listed`: the concierge alone also gets `concierge_tools` (the Inbox's); no other list changes
+              `McpTools.listed`: the concierge alone also gets `concierge_tools` (the Inbox's, and `flag_tools.py`: read, pinned, hidden); no other list changes
   inbox/      the owner's Inbox, kept on the hub (a node asks it, HUB_METHODS): items with a version (a stale
               edit is a 409), handed as one team task, due dates acted on by the hub's own loop (schedule.py,
               firing.py: claimed in the same transaction, so exactly once), the weekly nudge to the concierge

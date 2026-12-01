@@ -1,0 +1,48 @@
+"""What muxtower's MCP adds to every agent's context: the tools/list it lists (an ordinary session's and the
+concierge's) and the instructions, in characters. Kept under a budget, so a description that grows shows up
+here. `pytest -s tests/test_mcp_size.py` prints the numbers. Made-up data only."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from tests.fakes import FakeTmux
+from tests.test_inbox_mcp import _hub, _rpc
+
+# Characters of the tools as listed (JSON, compact), and of the instructions.
+EVERYONES_BUDGET = 10000
+CONCIERGES_BUDGET = 16500
+INSTRUCTIONS_BUDGET = 2300
+START_SESSION_BUDGET = 1750
+
+
+def _size(tools: list[dict[str, object]]) -> int:
+    return sum(len(json.dumps(t, ensure_ascii=False, separators=(",", ":"))) for t in tools)
+
+
+def test_what_every_agent_is_given_stays_small(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux
+) -> None:
+    app, concierge, worker, _ = _hub(make_app, tmp_path, tmux)
+    client = TestClient(app)
+    everyones = _rpc(client, worker, "tools/list").json()["result"]["tools"]
+    concierges = _rpc(client, concierge, "tools/list").json()["result"]["tools"]
+    instructions = _rpc(client, worker, "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]
+    start = next(t for t in everyones if t["name"] == "start_session")
+    sizes = {
+        "tools (an ordinary session)": (len(everyones), _size(everyones)),
+        "tools (the concierge)": (len(concierges), _size(concierges)),
+        "instructions": (1, len(instructions["instructions"])),
+        "start_session": (1, _size([start])),
+    }
+    for what, (count, chars) in sizes.items():
+        print(f"{what}: {count} tool(s), {chars} chars")
+    for t in sorted(everyones, key=lambda t: -_size([t]))[:6]:
+        print(f"  {t['name']}: {_size([t])}")
+    assert sizes["tools (an ordinary session)"][1] <= EVERYONES_BUDGET
+    assert sizes["tools (the concierge)"][1] <= CONCIERGES_BUDGET
+    assert sizes["instructions"][1] <= INSTRUCTIONS_BUDGET
+    assert sizes["start_session"][1] <= START_SESSION_BUDGET

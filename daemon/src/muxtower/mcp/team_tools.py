@@ -171,11 +171,8 @@ class TeamTools:
         ]  # fmt: skip
         if self.tasks is not None:
             found.append(
-                Tool("send_task", "Use this by default to write to a teammate: work for it, results to report back, "
-                     "anything long. `to` is a role in your project, role@project for another one, or a session id "
-                     "(list_sessions shows who is in which project). It "
-                     "arrives headed [muxtower task from <you>]; while it waits on a prompt the task is queued "
-                     "and goes out once that is answered, and every task is kept on record.", TaskArgs,
+                Tool("send_task", "Write to a teammate (the default): work, reports, anything long. Arrives headed "
+                     "[muxtower task from <you>]; queued while it is on a prompt; kept on record.", TaskArgs,
                      self.send_task)
             )  # fmt: skip
         return [Tool(t.name, t.description, t.args, self._via_hub(t.name, t.run)) for t in found]

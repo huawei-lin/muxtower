@@ -6,8 +6,9 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
@@ -25,49 +26,31 @@ RESUME_ARGS = {"claude-code": ["--resume"], "codex": ["resume"]}  # then the age
 SAME_START_SECONDS = 120.0  # the same start asked again within this gets the session already started
 
 
+def _untitled(schema: dict[str, Any]) -> None:
+    """Its fields without their titles (their names say as much): fewer characters in every agent's context."""
+    for field in schema.get("properties", {}).values():
+        field.pop("title", None)
+
+
 class StartArgs(BaseModel):
-    cwd: str | None = Field(
-        default=None,
-        description="directory to work in, on the machine it starts on; omit cwd for the machine's default folder "
-        "(my_team says each machine's)",
-    )
-    prompt: str | None = Field(default=None, description="first message for the new agent")
+    model_config = ConfigDict(json_schema_extra=_untitled)
+
+    cwd: str | None = Field(default=None, description="folder on that machine; default: its default folder (my_team)")
+    prompt: str | None = Field(default=None, description="its first message")
     name: str | None = None
     runtime: str = Field(default="claude-code", description="claude-code, codex, …")
-    machine: str | None = Field(
-        default=None,
-        description="the machine to start it on: any list_sessions shows (@name); default: the one you run on",
-    )
+    machine: str | None = Field(default=None, description="a machine list_sessions shows (@name); default: yours")
     resume: str | None = Field(
         default=None,
-        description="resume this conversation (Claude Code's session id, Codex's thread id, or an archived "
-        "muxtower session's id: started again on its machine as that session) instead of a new one; it keeps "
-        "the role and project it had",
+        description="a Claude Code session id, Codex thread id or archived muxtower session id to resume (keeps "
+        "its role and project)",
     )
-    role: str | None = Field(
-        default=None,
-        description=(
-            "its role in its team (free text, up to 200 characters; a longer one: its first part the role, "
-            "the rest its note)"
-        ),
-    )
+    role: str | None = Field(default=None, description="free text, up to 200 chars (any more: its note)")
     project: str | None = Field(
-        default=None,
-        description=(
-            "its project: defaults to yours (the calling session's); give one to start in another (its exact "
-            "name, as list_sessions shows it: any other spelling makes a new project)"
-        ),
+        default=None, description="default: yours; another: its exact name as list_sessions shows it"
     )
-    permission_mode: str | None = Field(
-        default=None,
-        description="one of the runtime's permission modes (list_runtimes… see the app); never above the owner's "
-        "default, nor one that asks nothing or has no sandbox; default: the owner's",
-    )
-    idempotency_key: str | None = Field(
-        default=None,
-        description="optional: a start asked again with the same key (or by you with the same arguments) within "
-        "2 minutes returns the session already started, never a second one",
-    )
+    permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
+    idempotency_key: str | None = Field(default=None, description="same key within 2 minutes: the same session")
 
 
 class RenameArgs(BaseModel):
@@ -101,12 +84,10 @@ class SessionTools:
 
     def tools(self) -> list[Tool]:
         found = [
-            Tool("start_session", "Start an agent session in tmux, on the hub or on another device joined to it "
-                 "(machine): a new one, or one resuming an earlier conversation (resume), with its role and "
-                 "project. Omit cwd for the machine's default folder. Returns once it runs; the first message "
-                 "(prompt) is its first input, not waited for. Asking again with the same arguments within 2 "
-                 "minutes returns the session already started. If a start reports an error, check list_sessions "
-                 "before retrying.", StartArgs, self.start_session),
+            Tool("start_session", "Start an agent session in tmux, here or on another machine: new, or resuming "
+                 "a conversation. Returns once it runs (prompt sent, not waited for). The same start within 2 "
+                 "minutes returns the same session; after an error, check list_sessions before retrying.",
+                 StartArgs, self.start_session),
             Tool("rename_session", "Rename a session.", RenameArgs, self.rename_session),
         ]  # fmt: skip
         if self.archiver is not None:
