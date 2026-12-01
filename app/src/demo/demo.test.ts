@@ -167,6 +167,7 @@ describe('the demo daemon over HTTP', () => {
       'old-1',
       'old-2',
       'laptop~old-3',
+      'plan-launch',
     ])
     const screen = await (await call(w, 'GET', '/v1/sessions/shop-api/screen')).json()
     expect(screen.text).toContain('Do you want to proceed?')

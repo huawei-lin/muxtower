@@ -41,14 +41,14 @@ export function talk(screen: 'claude' | 'codex' | null, firstSeq: number, answer
         session: { state: 'busy', pending: null },
         add: screen === 'codex' ? codexSaid(text) : screen ? said(text) : undefined,
         footer: screen ? busy : undefined,
-        items: [prompt(asked, { text })],
+        items: [prompt(asked, { text, at: new Date().toISOString() })],
       },
       {
         after: 1600,
         session: { state: 'idle', unread: true, last_message: answerText, finished_at: new Date().toISOString() },
         add: screen === 'codex' ? codexAnswered(answerText) : screen ? answered(answerText) : undefined,
         footer: screen === 'codex' ? codexInput : screen ? claudeInput : undefined,
-        items: [reply(answer, { text: answerText })],
+        items: [reply(answer, { text: answerText, at: new Date().toISOString() })],
       },
     ]
   }
@@ -69,7 +69,7 @@ export function heldTalk(firstSeq: number, waiting: () => ConversationItem[]) {
       {
         after: 1600,
         session: { state: 'idle', unread: true, last_message: DEMO_ANSWER, finished_at: new Date().toISOString() },
-        items: [reply(answer, { text: DEMO_ANSWER })],
+        items: [reply(answer, { text: DEMO_ANSWER, at: new Date().toISOString() })],
       },
     ]
   }

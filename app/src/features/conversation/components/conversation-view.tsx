@@ -1,6 +1,6 @@
 import { Clamp } from '@/components/ui/clamp'
 import { ArrowDown, CircleX, RotateCw, X } from 'lucide-react'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/ui/markdown'
 import type { ConversationItem } from '@/lib/api/types'
@@ -15,6 +15,10 @@ import { Chevron, Spinner } from '@/components/ui/indicators'
 import { bubble, found, ink, look } from '@/components/ui/intents'
 import { Banner } from '@/components/ui/banner'
 import { useHoldSelection } from '@/components/ui/use-hold-selection'
+import { TimeCard } from '@/components/ui/time-card'
+import { TimeDivider } from '@/components/ui/time-divider'
+import { fullTime, timeMarks } from '../model/times'
+import { useToday } from '../hooks/use-today'
 
 const BOTTOM_SLACK = 24
 const FOUND_MS = 2500 // how long the item a search led to stays outlined
@@ -253,7 +257,10 @@ export function ConversationView({
   const [focused, setFocused] = useState<number | undefined>(undefined)
   const atBottom = useRef(true)
   const [behind, setBehind] = useState(false)
-  const shown = conversationRows(items)
+  const shown = useMemo(() => conversationRows(items), [items])
+  // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
+  const today = useToday()
+  const marks = useMemo(() => timeMarks(shown, new Date(today)), [shown, today])
   // Text selected while the phone's keyboard goes down (or comes up for Reply) stays under the finger.
   const { release, holding } = useHoldSelection(scroller)
 
@@ -289,7 +296,7 @@ export function ConversationView({
         data-component="conversation"
         data-bounded // its items are kept to a bound (diagnostics measure growth without them)
         tabIndex={0}
-        className={`${ink.body} flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain p-3`}
+        className={`${ink.body} relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain p-3`}
         onScroll={() => {
           const el = scroller.current!
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK
@@ -309,26 +316,37 @@ export function ConversationView({
           </Banner>
         ) : null}
         {shown.length === 0 && pending.length === 0 ? <p className={ink.quiet}>No messages yet.</p> : null}
-        {shown.map((row) =>
-          row.kind === 'tools' ? (
-            <ToolRun key={`t${row.items[0].seq}`} tools={row.items} source={source} />
-          ) : row.kind === 'next' ? (
-            pending.length ? null : (
-              <NextStepCard key={`n${row.item.seq}`} item={row.item} onReply={onReply} />
-            )
-          ) : row.item.kind === 'prompt' && row.item.status === 'pending' ? (
-            <div key={row.item.seq} data-seq={row.item.seq}>
-              <WaitingPrompt item={row.item} waiting={waiting} onSendAgain={onSendAgain} />
-            </div>
-          ) : (
-            <div key={row.item.seq} data-seq={row.item.seq}>
-              <ItemView item={row.item} source={source} focused={row.item.seq === focused} />
-            </div>
-          ),
-        )}
+        {shown.map((row, i) => {
+          const mark = marks[i]
+          return (
+            <Fragment key={row.kind === 'tools' ? `t${row.items[0].seq}` : `${row.kind === 'next' ? 'n' : ''}${row.item.seq}`}>
+              {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} /> : null}
+              {row.kind === 'tools' ? (
+                <ToolRun tools={row.items} source={source} />
+              ) : row.kind === 'next' ? (
+                pending.length ? null : (
+                  <NextStepCard item={row.item} onReply={onReply} />
+                )
+              ) : (
+                <div
+                  data-seq={row.item.seq}
+                  data-time={row.item.at ?? undefined}
+                  data-time-side={row.item.kind === 'prompt' ? 'end' : undefined}
+                >
+                  {row.item.kind === 'prompt' && row.item.status === 'pending' ? (
+                    <WaitingPrompt item={row.item} waiting={waiting} onSendAgain={onSendAgain} />
+                  ) : (
+                    <ItemView item={row.item} source={source} focused={row.item.seq === focused} />
+                  )}
+                </div>
+              )}
+            </Fragment>
+          )
+        })}
         {pending.map((message) => (
           <OutgoingView key={message.id} message={message} onDismiss={onDismiss} onResend={onResend} sessionName={sessionName} />
         ))}
+        <TimeCard scroller={scroller} describe={fullTime} />
       </div>
       {behind ? (
         <Button

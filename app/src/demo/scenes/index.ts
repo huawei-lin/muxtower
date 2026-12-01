@@ -7,6 +7,7 @@ import { moreProjects } from './projects'
 import { shopApi } from './shop-api'
 import { TEAM_TASKS, team } from './team'
 import { webApp } from './web-app'
+import { launch } from './launch'
 
 /** Every session of the demo, fresh: a reader's actions change only this copy. */
 export const scenes = (): Scene[] =>
@@ -26,6 +27,7 @@ export const scenes = (): Scene[] =>
     ...moreProjects(),
     ...billingTeam(),
     ...archived(),
+    launch(),
   ])
 
 /** Gives each scene the team's tasks it sent or was sent, with its own, newest first (as the hub lists them). */
