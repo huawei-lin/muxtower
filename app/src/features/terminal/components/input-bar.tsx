@@ -363,7 +363,7 @@ export function InputBar({
             size="icon"
             aria-label={`${open ? 'Hide' : 'Show'} keys${narrow ? (images ? ', pictures and files' : ' and files') : ''}`}
             aria-expanded={open}
-            title={open ? 'Hide keys' : 'Keys: esc, tab, arrows, enter…'}
+            title={open ? 'Hide keys' : 'Keys: esc, ^C, ^U, ⇧tab, arrows, enter'}
             className="shrink-0"
             onPointerDown={keepFocus} // keep the phone keyboard as it is
             onClick={() => setOpen(!open)}

@@ -67,9 +67,10 @@ def test_input_validation(app: FastAPI, client: TestClient, auth: dict[str, str]
     sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
     assert client.post(f"/v1/sessions/{sid}/input", json={"text": "hi", "enter": True}, headers=auth).status_code == 204
     assert client.post(f"/v1/sessions/{sid}/input", json={"key": "C-c"}, headers=auth).status_code == 204
+    assert client.post(f"/v1/sessions/{sid}/input", json={"key": "C-u"}, headers=auth).status_code == 204
     assert client.post(f"/v1/sessions/{sid}/input", json={"key": "; rm -rf /"}, headers=auth).status_code == 422
     assert client.post(f"/v1/sessions/{sid}/input", json={}, headers=auth).status_code == 422
-    assert pane.sent == [("text", "hi"), ("key", "Enter"), ("key", "C-c")]
+    assert pane.sent == [("text", "hi"), ("key", "Enter"), ("key", "C-c"), ("key", "C-u")]
 
 
 def test_auto_approve_needs_a_capable_runtime(app: FastAPI, client: TestClient, auth: dict[str, str],

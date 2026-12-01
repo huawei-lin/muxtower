@@ -39,7 +39,7 @@ describe('KeyPad', () => {
     fireEvent.pointerUp(up, at(10, 10))
     fireEvent.click(up, { clientX: 10, clientY: 10, detail: 1 }) // the click a tap ends with (none after a scroll)
     expect(onKey).toHaveBeenCalledExactlyOnceWith('Up')
-    expect(screen.getAllByRole('button')).toHaveLength(11)
+    expect(screen.getAllByRole('button')).toHaveLength(9)
   })
 
   it('a scroll starting on a key sends nothing: the browser cancels the press, or the finger moves', () => {
@@ -70,6 +70,30 @@ describe('KeyPad', () => {
     fireEvent.click(left, { clientX: 10, clientY: 10, detail: 1 })
     act(() => void vi.advanceTimersByTime(1000))
     expect(onKey).toHaveBeenCalledTimes(3) // none more on letting go
+  })
+
+  it('has esc, ^C, ^U, ⇧tab, the arrows and Enter, in that order; ^U clears the input line and never repeats', () => {
+    vi.useFakeTimers()
+    const onKey = vi.fn()
+    render(<KeyPad keys={[]} onKey={onKey} />)
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Escape',
+      'Control C',
+      'Control U',
+      'Shift Tab',
+      'Left',
+      'Up',
+      'Down',
+      'Right',
+      'Enter',
+    ])
+    const ctrlU = screen.getByRole('button', { name: 'Control U' })
+    expect(ctrlU).toHaveTextContent('^U')
+    fireEvent.pointerDown(ctrlU, at(10, 10))
+    act(() => void vi.advanceTimersByTime(1000)) // held: no repeat
+    fireEvent.pointerUp(ctrlU, at(10, 10))
+    fireEvent.click(ctrlU, { clientX: 10, clientY: 10, detail: 1 })
+    expect(onKey).toHaveBeenCalledExactlyOnceWith('C-u')
   })
 
   it('shows a lone interrupt key as one labelled button', () => {
