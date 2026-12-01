@@ -1,16 +1,19 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
-/** How long a mouse rests on a message before its time shows. */
-const HOVER_MS = 350
+/** The space between a conversation's rows (`VirtualRows`' gap): the time fits in it, on no text. */
+const GAP = 12
 /** What a tap is meant for when it lands on it, not the message's time. */
 const OWN_TAP = 'a, button, input, textarea, select, summary, img, video, [role="button"], [role="link"]'
 
 interface Shown {
   row: HTMLElement
   at: string
-  by: 'hover' | 'tap'
   /** Where its message is in the scroller's content (px from its top and left, its width and height). */
   place: { top: number; left: number; width: number; height: number }
+  /** The scroller's scrollTop when placed. */
+  scrollTop: number
+  /** In the gap below it: the one above is out of view. */
+  below: boolean
 }
 
 /** Where `row` is in `box`'s content, read from the boxes on screen (it may sit in a positioned row of a
@@ -25,9 +28,20 @@ function placeIn(box: HTMLElement, row: HTMLElement): Shown['place'] {
   }
 }
 
+/** `row`'s time, placed in `box`: in the gap above it, unless that gap is out of view (the first message at
+ *  the top, a long message's start scrolled up) and the one below is in view. */
+function shownAt(box: HTMLElement, row: HTMLElement): Shown {
+  const place = placeIn(box, row)
+  const view = { top: box.scrollTop, bottom: box.scrollTop + box.clientHeight }
+  const below = place.top - GAP < view.top && place.top + place.height + GAP <= view.bottom
+  return { row, at: row.dataset.time ?? '', place, scrollTop: box.scrollTop, below }
+}
+
 /**
- * A message's whole time, in a small card just above it, over the page (nothing moves): on a mouse's rest
- * on the message, or a tap on it (a phone); Escape, a tap elsewhere or the mouse leaving put it away.
+ * A message's whole time, on a click or a tap on the message (not on its links, buttons or media, nor one
+ * that ends a selection): one quiet line in the gap just above it (below it when that gap is out of view),
+ * over the page, so nothing moves and no text is covered. Clicked again, Escape, a press elsewhere or a
+ * scroll put it away. No hover: a resting mouse shows nothing.
  * Messages mark themselves (`data-time`: their ISO time; `data-time-side="end"`: drawn at the right, the
  * card aligned there). Listens on `scroller` alone, not per message, and makes the card's text (`describe`)
  * only once shown. `scroller` must be positioned (`relative`): the card is placed in its content, where its
@@ -44,47 +58,34 @@ export function TimeCard({ scroller, describe }: { scroller: RefObject<HTMLEleme
   useEffect(() => {
     const el = scroller.current
     if (!el) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let pointer = '' // what pressed last: a click's own pointerType is not in every browser
-    const down = (e: PointerEvent) => (pointer = e.pointerType)
     const rowOf = (target: EventTarget | null) => {
       const row = target instanceof Element ? target.closest<HTMLElement>('[data-time]') : null
       return row && el.contains(row) ? row : null
     }
-    const show = (row: HTMLElement, by: Shown['by']) => setShown({ row, at: row.dataset.time ?? '', by, place: placeIn(el, row) })
     const hide = () => setShown(null)
-    const over = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse') return
-      const row = rowOf(e.target)
-      const now = current.current
-      if (now?.by === 'tap' || (now && row === now.row)) return
-      clearTimeout(timer)
-      if (now) hide()
-      if (row) timer = setTimeout(() => show(row, 'hover'), HOVER_MS)
-    }
-    const leave = () => {
-      clearTimeout(timer)
-      if (current.current?.by === 'hover') hide()
-    }
     const click = (e: MouseEvent) => {
-      if (pointer === 'mouse') return // a mouse has hover
       const target = e.target instanceof Element ? e.target : null
+      if (e.detail > 1) return hide() // a double or triple click selects words
       if (target?.closest(OWN_TAP) || !document.getSelection()?.isCollapsed) return
       const row = rowOf(target)
       if (!row) return
       if (current.current?.row === row) hide()
-      else show(row, 'tap')
+      else setShown(shownAt(el, row))
     }
-    el.addEventListener('pointerdown', down)
-    el.addEventListener('pointerover', over)
-    el.addEventListener('pointerleave', leave)
+    // A scroll puts it away once its message moves on screen; the list keeping its rows in place as they
+    // are measured (scrollTop changed, nothing moved) only places it again.
+    const scroll = () => {
+      const now = current.current
+      if (!now) return
+      const next = shownAt(el, now.row)
+      if (Math.abs(next.place.top - next.scrollTop - (now.place.top - now.scrollTop)) > 2) hide()
+      else if (next.place.top !== now.place.top) setShown(next)
+    }
     el.addEventListener('click', click)
+    el.addEventListener('scroll', scroll, { passive: true })
     return () => {
-      clearTimeout(timer)
-      el.removeEventListener('pointerdown', down)
-      el.removeEventListener('pointerover', over)
-      el.removeEventListener('pointerleave', leave)
       el.removeEventListener('click', click)
+      el.removeEventListener('scroll', scroll)
     }
   }, [scroller])
 
@@ -105,17 +106,16 @@ export function TimeCard({ scroller, describe }: { scroller: RefObject<HTMLEleme
 
   if (!shown || !shown.row.isConnected) return null
   const { top, left, width, height } = shown.place
+  const below = shown.below
   const end = shown.row.dataset.timeSide === 'end'
-  const below = top < 40 // no room above the first message: under it
   return (
     <span
       id={id}
       role="tooltip"
       data-time-card
-      className="pointer-events-none absolute z-10 rounded-md border border-border bg-surface px-2 py-1 text-xs whitespace-nowrap text-fg tabular-nums shadow-card"
+      className="pointer-events-none absolute z-10 text-xs leading-3 whitespace-nowrap text-fg-muted tabular-nums"
       style={{
-        top: below ? top + height + 4 : top,
-        transform: below ? undefined : 'translateY(calc(-100% - 4px))',
+        top: below ? top + height : top - GAP,
         ...(end ? { right: `calc(100% - ${left + width}px)` } : { left }),
       }}
     >

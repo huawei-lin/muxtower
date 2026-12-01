@@ -121,16 +121,29 @@ test('a picture that loads above the view moves nothing on screen', async ({ pag
   expect(Math.abs((await topOf(log, first.seq)) - first.top)).toBeLessThanOrEqual(1)
 })
 
-test("a message's time shows in its card, just above it", async ({ page }) => {
+test("a message's time shows on a click, in the gap above it, on none of its text", async ({ page }) => {
   const log = await open(page)
   const row = log.locator('[data-time]').last()
-  await row.hover()
   const card = page.locator('[data-time-card]')
+  await row.hover({ position: { x: 4, y: 4 } })
+  await page.waitForTimeout(800)
+  await expect(card).toHaveCount(0) // a resting mouse shows nothing
+  await row.click({ position: { x: 4, y: 4 } })
   await expect(card).toBeVisible()
   const [r, c] = [(await row.boundingBox())!, (await card.boundingBox())!]
-  expect(Math.abs(c.y + c.height + 4 - r.y)).toBeLessThanOrEqual(2) // above it, 4 px off
-  // The day separators are drawn with their rows.
-  await expect(log.locator('[data-time-divider]').first()).toBeVisible()
+  // Between the rows: its bottom at the message's top, its top no higher than the 12 px gap above.
+  expect(c.y + c.height).toBeLessThanOrEqual(r.y + 0.5)
+  expect(c.y).toBeGreaterThanOrEqual(r.y - 12 - 0.5)
+  await row.click({ position: { x: 4, y: 4 } })
+  await expect(card).toHaveCount(0)
+  // The day separators are drawn with their rows, and open in place to the whole time.
+  const mark = log.locator('[data-time-divider] > span:not([aria-hidden])').filter({ visible: true }).last() // one in view, not a row drawn beyond it
+  await expect(mark).toBeVisible()
+  const short = await mark.textContent()
+  await mark.hover()
+  await expect(mark).toHaveText(/\d{4}, \d\d:\d\d:\d\d$/)
+  await page.mouse.move(0, 0)
+  await expect(mark).toHaveText(short!)
 })
 
 test('a search leads to an early message: drawn, in view and outlined', async ({ page }) => {

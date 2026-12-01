@@ -141,13 +141,17 @@ export function ConversationView({
     const key = entryKey(entry)
     return (
       <div className="flex flex-col gap-3">
-        {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} /> : null}
+        {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
         {row.kind === 'tools' ? (
           <ToolRun tools={row.items} source={source} opened={opened.current.has(key)} onToggle={(open) => toggle(key, open)} />
         ) : row.kind === 'next' ? (
           <NextStepCard item={row.item} onReply={onReply} />
         ) : (
-          <div data-seq={row.item.seq} data-time={row.item.at ?? undefined} data-time-side={row.item.kind === 'prompt' ? 'end' : undefined}>
+          <div
+            data-seq={row.item.seq}
+            data-time={(!mark && row.item.at) || undefined}
+            data-time-side={row.item.kind === 'prompt' ? 'end' : undefined}
+          >
             {row.item.kind === 'prompt' && row.item.status === 'pending' ? (
               <WaitingPrompt item={row.item} waiting={waiting} onSendAgain={onSendAgain} />
             ) : (

@@ -49,8 +49,8 @@ function span(row: Row): [Date, Date] | undefined {
 
 /** What goes before a row: a new day ("Yesterday · 21:14", the day's first time), or a quiet time after a
  *  pause of more than `GAP_MS`. A row without a time gets none and does not break the count: the time
- *  before it carries on. */
-export type Mark = { kind: 'day' | 'gap'; label: string }
+ *  before it carries on. `at`: the time it stands for (its row's first), whole when the mark is opened. */
+export type Mark = { kind: 'day' | 'gap'; label: string; at: string }
 export function timeMarks(rows: Row[], now: Date): (Mark | undefined)[] {
   let last: Date | undefined
   return rows.map((row) => {
@@ -59,8 +59,9 @@ export function timeMarks(rows: Row[], now: Date): (Mark | undefined)[] {
     const [start, end] = times
     const before = last
     last = end
-    if (!before || dayStart(before) !== dayStart(start)) return { kind: 'day', label: `${dayLabel(start, now)} · ${clock(start)}` }
-    if (start.getTime() - before.getTime() > GAP_MS) return { kind: 'gap', label: clock(start) }
+    if (!before || dayStart(before) !== dayStart(start))
+      return { kind: 'day', label: `${dayLabel(start, now)} · ${clock(start)}`, at: start.toISOString() }
+    if (start.getTime() - before.getTime() > GAP_MS) return { kind: 'gap', label: clock(start), at: start.toISOString() }
     return undefined
   })
 }
