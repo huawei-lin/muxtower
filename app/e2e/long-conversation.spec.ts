@@ -95,22 +95,23 @@ test('a picture that loads above the view moves nothing on screen', async ({ pag
   const log = await open(page, '&latency=600')
   // Halfway up, then to the first row with a picture still loading: put just above the view.
   await log.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
-  await expect
-    .poll(
-      () =>
-        log.evaluate((el) => {
-          const loading = [...el.querySelectorAll<HTMLElement>('[data-index]')].find((r) => r.textContent?.includes('billing-vat.png'))
-          if (!loading || loading.querySelector('img')) {
-            el.scrollTop -= 300
-            return false
-          }
-          el.scrollTop += loading.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 8
-          loading.dataset.loading = ''
-          return true
-        }),
-      { timeout: 20_000 },
-    )
-    .toBe(true)
+  // Looked for in the page, a frame at a time: the pictures come 600 ms after their rows are drawn, sooner than
+  // a poll from here comes round again on a loaded machine.
+  const found = await log.evaluate(async (el) => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    for (let i = 0; i < 200; i++) {
+      const loading = [...el.querySelectorAll<HTMLElement>('[data-index]')].find((r) => r.textContent?.includes('billing-vat.png'))
+      if (loading && !loading.querySelector('img')) {
+        el.scrollTop += loading.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 8
+        loading.dataset.loading = ''
+        return true
+      }
+      el.scrollTop -= 300
+      await frame()
+    }
+    return false
+  })
+  expect(found).toBe(true)
   // The first message wholly in view, where it is now.
   const first = await firstInView(log)
   const grew = log.locator('[data-loading] img')
