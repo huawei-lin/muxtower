@@ -157,6 +157,16 @@ How much of their Claude and Codex plans the owner has left, read where those pl
 - **On the hub.** A node tells its hub what it read (`plan_usage` event: every account, whole, each time it changes and on every link). The hub keeps each machine's newest reports, in memory (a node says them again as it links), and `GET /v1/plan-usage` lists each account once, with its newest report and every machine using it. A removed node's are dropped.
 - **The setting.** `plan_usage.enabled` (on by default) is the hub's alone and applies to every machine: off, no machine reads its plans and the hub lists none. The hub tells each node as it links and when it changes (`plan_usage` event); a node whose hub never said (an older hub) reads none.
 
+## Newer releases
+
+The hub (or a daemon on its own) tells its owner that a newer muxtower is out, without nagging: releases come several a day (`updates/`).
+
+- **Asked.** At most once a day, while `updates.check` is on (the hub's setting; a node never asks: it follows its hub, `hub.update`; a source checkout never asks): a plain GET of `https://pypi.org/pypi/muxtower/json`, `User-Agent: muxtower`, nothing else. Only when PyPI has a release newer than the installed one, also `https://muxtower.dev/important-releases.json`. A failure counts as the day's attempt, is logged at debug only, and keeps what was learned before (`update_check`, one row).
+- **Shown.** `GET /v1/update`: a notice only when a newer final release exists and either the installed release was uploaded to PyPI at least 7 days ago, or a newer one is marked important. Never a push: a line on the hub's row in Daemons and a small dot on the Daemons entry.
+- **Dismissed.** `POST /v1/update/dismiss`, kept on the hub (every device): hidden for 7 days, or until a release marked important comes out after the newest one when it was dismissed.
+- **Important releases.** `site/public/important-releases.json` (`{"important": {"0.1.230": "security"}}`), published with the website on each release tag. Why there and not on PyPI: PyPI's JSON has no free field per release (only `yanked_reason`, which would yank it), and marking it in the latest release's own metadata would show on PyPI's page and could not be corrected without another release.
+- **How to update.** Read from the install: uv's `uv-receipt.toml` (uv tool), `pipx_metadata.json` or pipx's `venvs/<app>` (pipx), else the distribution's `INSTALLER` (`pip`, `uv`: the command names this Python); otherwise the usual commands, one per way.
+
 ## Reply summaries and voice
 
 - **Summaries.** A reply longer than `summaries.min_chars` gets a few lines in its own language that keep what the owner must decide, commands proposed and failures. They are made by a coding agent CLI already logged in on the daemon's machine (`claude -p` with haiku, or `codex exec`), so a subscription is used instead of an API key. The CLI runs with no tools, settings or MCP servers in an empty directory, and gets the reply on stdin. Each reply is summarized once (keyed by its hash, cached in SQLite), in the background: when a client asks (`POST /v1/sessions/{id}/summary`) and, with `summaries.eager`, as soon as a session starts needing the owner. Sessions carry it as `reply_summary`; the stream pushes the list again when one is ready.

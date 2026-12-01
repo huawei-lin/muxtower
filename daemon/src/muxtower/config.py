@@ -284,6 +284,13 @@ class PlanUsageSettings(BaseModel):
     enabled: bool = True
 
 
+class UpdatesSettings(BaseModel):
+    """`[updates]`: whether the hub looks for newer muxtower releases on PyPI (`updates/`), at most once a day,
+    sending nothing about the user. A node never looks: it follows its hub (`[hub] update`)."""
+
+    check: bool = True
+
+
 class Settings(BaseModel):
     name: str | None = None  # display name in the app; defaults to the hostname
     host: str = "127.0.0.1"
@@ -312,6 +319,7 @@ class Settings(BaseModel):
     concierge: ConciergeSettings = Field(default_factory=ConciergeSettings)
     usage: UsageSettings = Field(default_factory=UsageSettings)
     plan_usage: PlanUsageSettings = Field(default_factory=PlanUsageSettings)
+    updates: UpdatesSettings = Field(default_factory=UpdatesSettings)
     recovery: RecoverySettings = Field(default_factory=RecoverySettings)
     archive: ArchiveSettings = Field(default_factory=ArchiveSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
@@ -360,6 +368,7 @@ _ENV_KEYS: dict[str, tuple[str, ...]] = {
     "MUXTOWER_ASR_API_KEY": ("asr", "api_key"),
     "MUXTOWER_TTS_API_KEY": ("tts", "api_key"),
     "MUXTOWER_CONCIERGE_ENABLED": ("concierge", "enabled"),
+    "MUXTOWER_UPDATES_CHECK": ("updates", "check"),
 }
 
 

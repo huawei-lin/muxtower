@@ -260,6 +260,7 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
     return json({ groups: chipGroups(world) })
   },
   'GET /v1/plan-usage': (world) => json(planUsage(world, SETTINGS.value('plan_usage.enabled') !== false)),
+  'GET /v1/update': () => json({ enabled: true, notice: null }), // the demo's daemon is always current
   'GET /v1/project-order': (world) => json({ projects: projectOrder(world) }),
   'PUT /v1/project-order': (world, body) => {
     const projects = Array.isArray(body.projects) ? body.projects.filter((p): p is string => typeof p === 'string') : []

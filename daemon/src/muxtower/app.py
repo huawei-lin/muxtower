@@ -113,6 +113,7 @@ from muxtower.triggers.modes import StartModes
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
 from muxtower.tts.service import TtsService
+from muxtower.updates.wiring import wire_update_check
 from muxtower.usage.sampler import UsageSampler
 from muxtower.writes.tracker import WriteTracker, Writing
 
@@ -236,6 +237,7 @@ def create_app(
     plan_reader, plan_book = wire_plan_usage(
         settings, daemon_name, hub, nodes, node_api, feature_settings, push, remote_control
     )
+    update_check = wire_update_check(settings, db, hub_store, feature_settings)
     monitor.after_tick = directory.deliver_held  # the owner's messages held for a dialog go in after it
 
     teams = TeamService(directory, SqliteTeamRepository(db), transcript_of=directory.local.transcript_of)
@@ -283,6 +285,7 @@ def create_app(
                 "shared": shared.run_loop(),
                 "inbox": inbox_schedule.run_loop(),
                 "plan-usage": plan_reader.run_loop(),
+                "update-check": update_check.run_loop(),
             }
             if summaries.available:
 
@@ -410,7 +413,7 @@ def create_app(
         placements=placements, archiver=archiver, launcher=launcher, nodes=nodes, hub=hub, summaries=summaries,
         concierge=concierge, teams=teams, remote_places=remote_places, team_tasks=team_tasks, usage=usage,
         plan_book=plan_book, plan_reader=plan_reader, recovery=recovery, writes=writes, continuer=continuer,
-        watches=watches,
+        watches=watches, update_check=update_check,
         direct=DirectAccess(nodes, node_sessions.call), feature_settings=feature_settings,
         chip_groups=chip_groups, project_order=project_order, playbook=playbook,
         project_colours=project_colours, inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,

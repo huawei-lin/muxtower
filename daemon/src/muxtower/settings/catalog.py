@@ -28,7 +28,7 @@ class Field:
         return self.key.startswith(HUB_ONLY)
 
 
-HUB_ONLY = ("triggers.", "listen.", "tts.", "inbox.", "plan_usage.")
+HUB_ONLY = ("triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.")
 
 FIELDS: tuple[Field, ...] = (
     Field("recovery.mode", "After a restart", "Interrupted sessions", "choice", "now",
@@ -108,6 +108,9 @@ FIELDS: tuple[Field, ...] = (
     Field("plan_usage.enabled", "Plan usage", "Read Claude and Codex plan usage", "bool", "now",
           "every machine reads the plans its own CLIs are signed into, every 5 minutes, without ever signing them in "
           "again; off: no machine reads them"),
+    Field("updates.check", "Updates", "Tell me when a newer muxtower is out", "bool", "now",
+          "the hub asks PyPI once a day, sending nothing about you; a line in Daemons once yours is a week old, "
+          "or at once for a security or data-loss fix; never a notification"),
     Field("triggers.start_mode", "Triggers", "Sessions a trigger starts: permission mode", "per_runtime", "now",
           "per agent; never above its New sessions default unless agents may start sessions above it"),
     Field("inbox.cleanup", "Inbox", "Weekly: the concierge asks you about stale items", "bool", "now",

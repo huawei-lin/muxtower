@@ -110,3 +110,17 @@ WantedBy=default.target
 ```sh
 systemctl --user enable --now muxtower && loginctl enable-linger "$USER"
 ```
+
+## Updating
+
+Update with the tool you installed it with, then restart the daemon (`systemctl --user restart muxtower` for the service above):
+
+```sh
+pipx upgrade muxtower            # pipx
+uv tool upgrade muxtower         # uv tool
+python -m pip install --upgrade muxtower   # pip, with the Python of muxtower's environment
+```
+
+**Being told about a newer release.** Once a day the hub asks PyPI's public JSON (`https://pypi.org/pypi/muxtower/json`) which releases exist, with a plain GET that sends nothing about you; when PyPI has a newer one, it also reads the project's list of releases marked important (`https://muxtower.dev/important-releases.json`). Without internet it stays silent. When it is worth saying, a quiet line shows under the hub in the app's Daemons page ("0.1.229 is available · you have 0.1.201 · how to update"), with a small dot on the Daemons entry; never a notification. It is worth saying when the release you run came out at least 7 days ago, or at once when a newer release fixes a security or data-loss problem. *How to update* shows the command for the way this install was made (pipx, uv tool, pip or uv pip, read from the install itself; otherwise each of them) and links to the release history. × hides it on every device for 7 days, or until a newer important release. Turn it off with `updates.check = false` (Settings → Updates). A daemon run from a source checkout never asks.
+
+Computers joined to a hub never ask: they follow their hub's version as `hub.update` says ([More than one computer](multi-machine.md)), so update the hub and they come along.

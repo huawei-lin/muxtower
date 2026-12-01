@@ -1618,6 +1618,25 @@
         "title": "ImageInput",
         "type": "object"
       },
+      "ImportantRelease": {
+        "properties": {
+          "reason": {
+            "description": "why it matters, e.g. `security` or `data loss`",
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "reason"
+        ],
+        "title": "ImportantRelease",
+        "type": "object"
+      },
       "Inbox": {
         "properties": {
           "done": {
@@ -1940,6 +1959,17 @@
         ],
         "title": "IndexStatus",
         "type": "object"
+      },
+      "InstallKind": {
+        "enum": [
+          "pipx",
+          "uv_tool",
+          "pip",
+          "uv_pip",
+          "unknown"
+        ],
+        "title": "InstallKind",
+        "type": "string"
       },
       "ItemStatus": {
         "enum": [
@@ -5888,6 +5918,78 @@
         "title": "TurnSummary",
         "type": "object"
       },
+      "UpdateNotice": {
+        "properties": {
+          "changes_url": {
+            "description": "where to see the releases",
+            "title": "Changes Url",
+            "type": "string"
+          },
+          "commands": {
+            "description": "the command that updates it; unknown: one per usual way",
+            "items": {
+              "type": "string"
+            },
+            "title": "Commands",
+            "type": "array"
+          },
+          "important": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportantRelease"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the newest release after the installed one that fixes something serious (security, data loss)"
+          },
+          "install": {
+            "$ref": "#/components/schemas/InstallKind",
+            "description": "how this muxtower was installed, as far as can be told"
+          },
+          "installed": {
+            "description": "the muxtower this daemon runs",
+            "title": "Installed",
+            "type": "string"
+          },
+          "installed_released_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: that version is not on PyPI",
+            "title": "Installed Released At"
+          },
+          "latest": {
+            "description": "the newest release on PyPI",
+            "title": "Latest",
+            "type": "string"
+          },
+          "latest_released_at": {
+            "format": "date-time",
+            "title": "Latest Released At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "latest",
+          "installed",
+          "latest_released_at",
+          "installed_released_at",
+          "important",
+          "install",
+          "commands",
+          "changes_url"
+        ],
+        "title": "UpdateNotice",
+        "type": "object"
+      },
       "UpdateSession": {
         "properties": {
           "auto_approve": {
@@ -5916,6 +6018,32 @@
           }
         },
         "title": "UpdateSession",
+        "type": "object"
+      },
+      "UpdateState": {
+        "properties": {
+          "enabled": {
+            "description": "this daemon looks for newer releases (`updates.check`, and not a node)",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateNotice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nothing to say (current, too recent, or dismissed)"
+          }
+        },
+        "required": [
+          "enabled",
+          "notice"
+        ],
+        "title": "UpdateState",
         "type": "object"
       },
       "UpdateTeam": {
@@ -10576,6 +10704,50 @@
         "summary": "Tts Say",
         "tags": [
           "tts"
+        ]
+      }
+    },
+    "/v1/update": {
+      "get": {
+        "description": "Whether a newer muxtower is worth mentioning: the hub looks on PyPI at most once a day (`updates.check`).\nNull unless this one is at least 7 days old or a newer release is important, and not dismissed.",
+        "operationId": "update_v1_update_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Update",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/v1/update/dismiss": {
+      "post": {
+        "description": "Hides the notice on every device for 7 days, or until a newer release is marked important.",
+        "operationId": "dismiss_v1_update_dismiss_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Dismiss",
+        "tags": [
+          "updates"
         ]
       }
     },

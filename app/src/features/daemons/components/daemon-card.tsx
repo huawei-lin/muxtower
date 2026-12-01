@@ -14,6 +14,7 @@ import { useDaemonMe } from '../api/use-daemon-me'
 import { DevicesList } from './devices-list'
 import { MachinesList } from './nodes-list'
 import { UsageList } from './usage-list'
+import { UpdateNoticeLine } from './update-notice'
 
 import { Chevron } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
@@ -80,6 +81,12 @@ export function DaemonCard({ daemon, actions }: { daemon: Daemon; actions?: Reac
           </DropdownMenu>
         </div>
       </div>
+      {/* Outside what opens: a quiet line about a newer muxtower shows on the row itself. */}
+      {paired ? (
+        <div className="px-4 pb-2 empty:hidden">
+          <UpdateNoticeLine daemonId={daemon.id} />
+        </div>
+      ) : null}
       {open ? (
         <div className={`${look.rule.top} flex flex-col gap-4 px-4 pt-4 pb-4`}>
           {actions}

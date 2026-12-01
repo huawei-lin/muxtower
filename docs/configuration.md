@@ -40,6 +40,7 @@
 | `concierge.enabled` | `MUXTOWER_CONCIERGE_ENABLED` | `false` | keep an assistant session running that you talk to instead of each session ([Teams](teams.md#the-concierge)) |
 | `concierge.model` / `.name` / `.cwd` | — | `sonnet` / `Assistant` / `~` | its model, display name and working directory |
 | `concierge.remote_control` / `.args` | — | `true` / `[]` | also reachable from the Claude apps; extra `claude` arguments |
+| `updates.check` | `MUXTOWER_UPDATES_CHECK` | `true` | on the hub: once a day, ask PyPI whether a newer muxtower is out, sending nothing about you, and say so quietly in the app's Daemons page (once the installed release is 7 days old, or at once for an important fix; [Updating](install.md#updating)). Nodes never ask: they follow `hub.update` |
 | `hub.headers` | — | `{}` | as a node: headers sent with every request to the hub, for a gate in front of it |
 | `hub.update` | — | `incompatible` | as a node: install the hub's version from PyPI and restart on it when the hub no longer speaks this one's protocol (`incompatible`), whenever the hub runs a later one (`always`), or never |
 

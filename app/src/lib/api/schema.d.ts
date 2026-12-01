@@ -1699,6 +1699,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Update
+         * @description Whether a newer muxtower is worth mentioning: the hub looks on PyPI at most once a day (`updates.check`).
+         *     Null unless this one is at least 7 days old or a newer release is important, and not dismissed.
+         */
+        get: operations["update_v1_update_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/update/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss
+         * @description Hides the notice on every device for 7 days, or until a newer release is marked important.
+         */
+        post: operations["dismiss_v1_update_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/usage": {
         parameters: {
             query?: never;
@@ -2510,6 +2551,16 @@ export interface components {
              */
             media_type: "image/png" | "image/jpeg" | "image/gif" | "image/webp";
         };
+        /** ImportantRelease */
+        ImportantRelease: {
+            /**
+             * Reason
+             * @description why it matters, e.g. `security` or `data loss`
+             */
+            reason: string;
+            /** Version */
+            version: string;
+        };
         /** Inbox */
         Inbox: {
             /**
@@ -2648,6 +2699,11 @@ export interface components {
              */
             state: "off" | "indexing" | "caught_up";
         };
+        /**
+         * InstallKind
+         * @enum {string}
+         */
+        InstallKind: "pipx" | "uv_tool" | "pip" | "uv_pip" | "unknown";
         /**
          * ItemStatus
          * @enum {string}
@@ -4406,12 +4462,59 @@ export interface components {
              */
             status?: string | null;
         };
+        /** UpdateNotice */
+        UpdateNotice: {
+            /**
+             * Changes Url
+             * @description where to see the releases
+             */
+            changes_url: string;
+            /**
+             * Commands
+             * @description the command that updates it; unknown: one per usual way
+             */
+            commands: string[];
+            /** @description the newest release after the installed one that fixes something serious (security, data loss) */
+            important: components["schemas"]["ImportantRelease"] | null;
+            /** @description how this muxtower was installed, as far as can be told */
+            install: components["schemas"]["InstallKind"];
+            /**
+             * Installed
+             * @description the muxtower this daemon runs
+             */
+            installed: string;
+            /**
+             * Installed Released At
+             * @description null: that version is not on PyPI
+             */
+            installed_released_at: string | null;
+            /**
+             * Latest
+             * @description the newest release on PyPI
+             */
+            latest: string;
+            /**
+             * Latest Released At
+             * Format: date-time
+             */
+            latest_released_at: string;
+        };
         /** UpdateSession */
         UpdateSession: {
             /** Auto Approve */
             auto_approve?: boolean | null;
             /** Name */
             name?: string | null;
+        };
+        /** UpdateState */
+        UpdateState: {
+            /**
+             * Enabled
+             * @description this daemon looks for newer releases (`updates.check`, and not a node)
+             */
+            enabled: boolean;
+            /** @description null: nothing to say (current, too recent, or dismissed) */
+            notice: components["schemas"]["UpdateNotice"] | null;
         };
         /**
          * UpdateTeam
@@ -7747,6 +7850,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_v1_update_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+        };
+    };
+    dismiss_v1_update_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateState"];
                 };
             };
         };

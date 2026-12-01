@@ -1,5 +1,5 @@
 import { Link, Outlet, createRootRoute, useMatch } from '@tanstack/react-router'
-import { Inbox, Server } from 'lucide-react'
+import { Inbox } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { NavCount, navItemClass } from '@/components/ui/nav'
@@ -19,8 +19,7 @@ import { useForgetRemovedScreens } from '@/features/terminal/screen-store'
 import { useAllSessions } from '@/features/sessions/api/use-sessions'
 import { isSettled } from '@/features/sessions/model/facets'
 import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
-import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
-import { Dot } from '@/components/ui/indicators'
+import { DaemonsEntry } from '@/features/daemons/components/daemons-entry'
 import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
 import { useConfiguredDaemons } from '@/lib/runtime-config'
 import { useColorScheme } from '@/lib/use-color-scheme'
@@ -38,7 +37,6 @@ export const Route = createRootRoute({ component: RootLayout })
  *  their folders, agents, sources; the daemons. In the drawer, a scope chosen replaces the page the drawer
  *  opened on (`useDrawerHistory`), and closes it. */
 function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
-  const needsALook = useDaemonsNeedALook()
   return (
     <>
       <div className="flex h-14 shrink-0 items-center gap-2 px-4">
@@ -62,10 +60,7 @@ function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
         <SessionsNav replace={inDrawer} />
       </div>
       <div className={`${look.rule.top} shrink-0 p-2`}>
-        <Link to="/daemons" replace={inDrawer} className={navItemClass} title={needsALook ?? undefined}>
-          <Server aria-hidden /> Daemons
-          {needsALook ? <Dot tone="warning" className="ml-auto" /> : null}
-        </Link>
+        <DaemonsEntry replace={inDrawer} />
       </div>
     </>
   )
