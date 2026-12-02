@@ -40,14 +40,16 @@ SESSIONS = [
 class Daemon:
     url = "http://127.0.0.1:1"
     settings = load_settings(config_file=Path("/nonexistent/muxtower.toml"), env={})
+    version = __version__
+    sessions = SESSIONS
 
     def running(self) -> bool:
         return True
 
     def request(self, method: str, path: str, body: Any = None) -> Any:
         return {
-            "/v1/sessions": [s.model_dump(mode="json") for s in SESSIONS],
-            "/v1/health": {"version": __version__}, "/v1/hub": {}, "/v1/nodes": [],
+            "/v1/sessions": [s.model_dump(mode="json") for s in self.sessions],
+            "/v1/health": {"version": self.version}, "/v1/hub": {}, "/v1/nodes": [],
         }[path]  # fmt: skip
 
 
@@ -91,3 +93,30 @@ def test_attach_never_matches_an_archived_session(capsys: pytest.CaptureFixture[
 def test_attach_opens_a_hidden_session_by_name(attached: list[str]) -> None:
     assert cli_main.cmd_attach(argparse.Namespace(name="side-pane"), Daemon()) == 0
     assert attached == ["side-pane"]
+
+
+class OlderDaemon(Daemon):
+    """Still running the version before an upgrade: its sessions lack a field this CLI requires."""
+
+    version = "0.0.1"
+
+    def request(self, method: str, path: str, body: Any = None) -> Any:
+        if path == "/v1/sessions":
+            return [{k: v for k, v in s.items() if k != "can_auto_approve"} for s in super().request(method, path)]
+        return super().request(method, path, body)
+
+
+@pytest.mark.parametrize("command", [[], ["attach"]], ids=["status", "attach"])
+def test_a_daemon_of_another_version_is_named_not_a_traceback(
+    command: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], attached: list[str]
+) -> None:
+    monkeypatch.setattr(cli_main, "load_settings", lambda: Daemon.settings)
+    monkeypatch.setattr(cli_main, "LocalDaemon", lambda _: OlderDaemon())
+    with pytest.raises(SystemExit) as done:
+        cli_main.main(command)
+    assert done.value.code == 1 and attached == []
+    err = capsys.readouterr().err
+    assert err.strip() == (
+        f"muxtower: cannot read the daemon's sessions: the daemon runs muxtower 0.0.1, this command {__version__}; "
+        "restart the daemon"
+    )

@@ -3,10 +3,12 @@ and offers to start them again (all, those picked, or not now), and `muxtower at
 again first. For a daemon nobody reaches from the app, or before one does."""
 
 import sys
+from typing import Any
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
-from muxtower.cli.client import Daemon
+from muxtower import __version__
+from muxtower.cli.client import Daemon, DaemonError
 from muxtower.sessions.models import Session
 
 SESSIONS = TypeAdapter(list[Session])
@@ -14,7 +16,22 @@ SESSIONS = TypeAdapter(list[Session])
 
 def sessions_of(daemon: Daemon) -> list[Session]:
     """Every session the daemon lists (archived and hidden ones too), as the API's model."""
-    return SESSIONS.validate_python(daemon.request("GET", "/v1/sessions"))
+    return _sessions(daemon, daemon.request("GET", "/v1/sessions"))
+
+
+def _sessions(daemon: Daemon, data: Any) -> list[Session]:
+    """`data` as sessions; one this CLI cannot read means the running daemon is another version (after an
+    upgrade, before its restart): said in one line, not a traceback."""
+    try:
+        return SESSIONS.validate_python(data)
+    except ValidationError as exc:
+        running = daemon.request("GET", "/v1/health").get("version")
+        raise DaemonError(
+            f"cannot read the daemon's sessions: the daemon runs muxtower {running}, this command "
+            f"{__version__}; restart the daemon"
+            if running != __version__
+            else f"cannot read the daemon's sessions ({exc.error_count()} problems)"
+        ) from exc
 
 
 def _pick(sessions: list[Session], answer: str) -> list[Session] | None:
@@ -52,4 +69,4 @@ def offer(daemon: Daemon, sessions: list[Session]) -> None:
 
 
 def start_again(daemon: Daemon, sessions: list[Session]) -> list[Session]:
-    return SESSIONS.validate_python(daemon.request("POST", "/v1/recovery", {"session_ids": [s.id for s in sessions]}))
+    return _sessions(daemon, daemon.request("POST", "/v1/recovery", {"session_ids": [s.id for s in sessions]}))

@@ -96,7 +96,7 @@ Each domain folder keeps four roles in separate files: `routes.py` (parse, call 
 
 Split a file past 250 lines or once it mixes two domains.
 
-How a session is listed (listed, hidden, archived) is decided once, on the model (`Session.listing`); the CLI, MCP and the rest read it, never `archived_at`/`hidden` directly. The CLI reads the API's responses into their models (`cli/recover.py` `sessions_of`), not raw dicts.
+Whether a session shows in a list (listed, hidden, archived) is decided once, by `Session.listing`; code that lists or counts sessions for the owner (CLI, MCP) uses it. `archived_at` still answers "has it ended?". The CLI reads the API's responses into their models (`cli/recover.py` `sessions_of`), not raw dicts.
 
 ## FE/BE type contract
 
