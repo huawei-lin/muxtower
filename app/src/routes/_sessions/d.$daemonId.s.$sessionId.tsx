@@ -227,7 +227,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       <SessionHeader
         daemonId={daemonId}
         session={session}
-        zone={listInDrawer ? <ShowPanes list back={phone} large /> : null}
+        zone={listInDrawer ? <ShowPanes list variant={phone ? 'back' : 'panel'} size="md" /> : null}
         actions={
           <>
             {phone ? null : <PlayButton {...play} />}

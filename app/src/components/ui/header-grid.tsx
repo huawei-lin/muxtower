@@ -8,20 +8,22 @@ import { Button } from './button'
  * a strip's text).
  *
  * With a lead zone (the layout hides the panes to the left): the header's first cell is the zone, a fixed
- * column (`ZONE_WIDTH`) holding only the control that shows them, ruled on its right for the header's full
- * height; the title starts `TITLE_INSET` past the rule. Without one, the title starts at the header's own
- * left padding, and a strip's icon there too, its text after it.
+ * column holding only the control that shows them, ruled on its right for the header's full height; the title
+ * starts a fixed inset past the rule. Without one, the title starts at the header's own left padding, and a
+ * strip's icon there too, its text after it.
  *
- * The pane says which (`headerGridScope(zone)` on it): the strips read it from there (a `group` variant), so
- * no strip carries a number of its own. (Class names written out whole, so Tailwind finds them: the zone's
- * width and the title's inset are said again in the strip's classes.)
+ * Both measures are said once, as CSS variables set on the pane (`headerGridScope`): `--lead-zone`, the zone's
+ * width (48 px on a phone, 52 px wider), and `--lead-inset`, the title's inset past it. The zone, the title
+ * block and the strips all read them, and the strips read from there whether the header has a zone (a
+ * `group` variant), so no strip carries a number of its own. A header with a zone sits in such a pane.
  */
-const ZONE_WIDTH = 'w-12 sm:w-13' // 48 px on a phone, 52 px wider
-const TITLE_INSET = 'pl-3'
+const SCOPE =
+  'group/header-grid [--lead-zone:calc(var(--spacing)*12)] sm:[--lead-zone:calc(var(--spacing)*13)] [--lead-inset:calc(var(--spacing)*3)]'
 
-/** On the pane whose header and strips share the grid: whether its header has the lead zone. */
+/** On the pane whose header and strips share the grid: the grid's measures, and whether its header has the
+ *  lead zone. */
 export function headerGridScope(zone: boolean) {
-  return { className: 'group/header-grid', 'data-lead-zone': zone ? '' : undefined } as const
+  return { className: SCOPE, 'data-lead-zone': zone ? '' : undefined } as const
 }
 
 /** The header's lead zone: the one control, centred, and the rule on its right, the header's full height. */
@@ -29,22 +31,22 @@ export function HeaderZone({ children }: { children: ReactNode }) {
   return (
     <div
       data-component="lead zone"
-      className={cn(ZONE_WIDTH, 'flex shrink-0 items-center justify-center self-stretch border-r border-border')}
+      className="flex w-(--lead-zone) shrink-0 items-center justify-center self-stretch border-r border-border"
     >
       {children}
     </div>
   )
 }
 
-/** Where the title block starts: past the zone's rule, else at the header's left padding (`PaneHeader`). */
-export const headerTitleInset = TITLE_INSET
+/** Where the title block starts past the zone's rule (`PaneHeader` with a zone). */
+export const headerTitleInset = 'pl-(--lead-inset)'
 
 /** A strip's icon cell: as wide as the zone and its icon centred there; else at the header's padding. */
 const STRIP_ICON =
   'flex shrink-0 items-center self-stretch pr-2 pl-3 sm:pl-4 [&_svg]:size-3.5 ' +
-  'group-data-[lead-zone]/header-grid:w-12 group-data-[lead-zone]/header-grid:justify-center group-data-[lead-zone]/header-grid:p-0 sm:group-data-[lead-zone]/header-grid:w-13'
+  'group-data-[lead-zone]/header-grid:w-(--lead-zone) group-data-[lead-zone]/header-grid:justify-center group-data-[lead-zone]/header-grid:p-0'
 /** Its text: on the title's left edge (with the zone), and the header's right padding. */
-const STRIP_TEXT = 'min-w-0 flex-1 pr-3 sm:pr-4 group-data-[lead-zone]/header-grid:pl-3'
+const STRIP_TEXT = 'min-w-0 flex-1 pr-3 sm:pr-4 group-data-[lead-zone]/header-grid:pl-(--lead-inset)'
 
 /**
  * A strip under a pane's header (a quiet note about the view: earlier output elsewhere, the conversation gone

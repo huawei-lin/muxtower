@@ -2,13 +2,13 @@ import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { MetaLine, StateText } from '@/components/ui/meta-line'
 import { PaneHeader } from '@/components/ui/pane'
-import { ProjectName } from '@/components/ui/project-hue'
+import { ProjectInk } from '@/components/ui/project-hue'
 import { stateLabel } from '@/lib/agent-state'
 import type { Session } from '@/lib/api/types'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useProjectHue } from '../api/use-project-colours'
 import { headerTags } from '../model/details'
-import { projectGroupOf } from '../model/facets'
+import { STANDING_LABEL, projectGroupOf, standingOf } from '../model/facets'
 import { SessionDetails } from './session-details'
 import { StateBadge } from './state-badge'
 import { StreamMark } from './stream-mark'
@@ -18,11 +18,6 @@ import { StreamMark } from './stream-mark'
  *  so none is lost while another is whole; on a header narrower still the line is cut at its end. The ⓘ,
  *  after the line, always shows. */
 const FIT = { role: 'min-w-8 max-w-28 truncate', project: 'min-w-10', machine: 'min-w-8 max-w-28 truncate' } as const
-
-/** What the session is, when not its agent's state: interrupted, archived, offline. */
-function standing(session: Session): string | null {
-  return session.interrupted_at ? 'Interrupted' : session.archived_at ? 'Archived' : session.offline ? 'Offline' : null
-}
 
 /** The top of a session page, on the header grid (`components/ui/header-grid.tsx`): in its lead zone what
  *  shows the panes the layout hides (`zone`, from the page; none while they show); then the title block,
@@ -46,7 +41,8 @@ export function SessionHeader({
   const grouped = projectGroupOf(session) // where it belongs, when a project (`belongs.ts`' first step): its colour's key
   const hue = useProjectHue(grouped)
   const kind = session.needs_attention ? session.pending?.kind : null
-  const other = standing(session)
+  const standing = standingOf(session)
+  const other = standing && STANDING_LABEL[standing]
   const state = other ? <Badge>{other}</Badge> : <StateBadge state={session.state} kind={kind} />
   return (
     <PaneHeader
@@ -68,9 +64,9 @@ export function SessionHeader({
           ) : null}
           {tags.map((t) =>
             t.key === 'project' ? (
-              <ProjectName key={t.key} data-tag={t.key} title={t.title} hue={t.text === grouped ? hue : null} className={FIT.project}>
+              <ProjectInk key={t.key} data-tag={t.key} title={t.title} hue={t.text === grouped ? hue : null} className={FIT.project}>
                 {t.text}
-              </ProjectName>
+              </ProjectInk>
             ) : (
               <span key={t.key} data-tag={t.key} title={t.title} className={FIT[t.key]}>
                 {t.text}

@@ -1,13 +1,14 @@
 // The session header on its grid (components/ui/header-grid.tsx), on the demo's made-up hub: the lead zone
 // (only the panel-left, ruled for the header's full height) while the layout hides the list, none while it
 // shows; one left edge for the title's two lines; the attention badge on the button's corner; a phone's
-// header with a back chevron, the state first in the meta line and nothing wider than the screen.
+// header with a back chevron, the state first in the meta line and nothing wider than the screen; a strip
+// under the header on the same grid.
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 
-async function start(browser: Browser, width: number, height: number, touch = false) {
+async function start(browser: Browser, width: number, height: number, touch = false, query = '') {
   const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch })).newPage()
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  await page.goto(`${DEMO}${query}#/d/demo/s/web-app`)
   await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
   return page
 }
@@ -81,4 +82,38 @@ test('phone 390: a back chevron in the zone, the state first in the meta line, r
   expect(h.scroll).toBeLessThanOrEqual(h.client)
   expect((await box(meta)).height).toBeLessThan(30) // one line (the ⓘ, 24 px, sets its height)
   expect((await box(header(page))).x + (await box(header(page))).width).toBeLessThanOrEqual(390)
+})
+
+// A strip under the header (the demo's `?fullscreen=`: earlier output is in the conversation) on the header's
+// grid: its icon centred where the toggle is, its text on the title's edge; with the panes shown, at the
+// header's padding like the title.
+for (const [width, height, touch] of [
+  [1280, 800, false],
+  [390, 844, true],
+] as const) {
+  test(`${width}: a strip's icon centred on the lead zone, its text on the title's edge`, async ({ browser }) => {
+    const page = await start(browser, width, height, touch, '?fullscreen=web-app')
+    if (width > 400) await page.getByRole('radio', { name: 'Session only', exact: true }).click()
+    const strip = page.getByRole('button', { name: /^Full-screen app: earlier output/ })
+    await expect(strip).toBeVisible()
+    await expect(zone(page)).toBeVisible()
+    const [z, icon, text, title] = [
+      await box(zone(page)),
+      await box(strip.locator('svg')),
+      await box(strip.getByText(/^Full-screen app/)),
+      await box(header(page).getByRole('heading', { level: 1 })),
+    ]
+    expect(Math.abs(icon.x + icon.width / 2 - (z.x + z.width / 2))).toBeLessThanOrEqual(1)
+    // Where its text starts: the span's box plus its own left padding (the inset past the zone).
+    const inset = await strip.getByText(/^Full-screen app/).evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft))
+    expect(Math.abs(text.x + inset - title.x)).toBeLessThanOrEqual(1)
+  })
+}
+
+test('1280, the panes shown: no zone, a strip’s icon at the header’s padding, where the title starts', async ({ browser }) => {
+  const page = await start(browser, 1280, 800, false, '?fullscreen=web-app')
+  await expect(zone(page)).toHaveCount(0)
+  const strip = page.getByRole('button', { name: /^Full-screen app: earlier output/ })
+  const [icon, title] = [await box(strip.locator('svg')), await box(header(page).getByRole('heading', { level: 1 }))]
+  expect(Math.abs(icon.x - title.x)).toBeLessThanOrEqual(1)
 })

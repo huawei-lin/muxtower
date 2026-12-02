@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ComponentProps } from 'react'
 import { LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
 import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
@@ -11,8 +11,17 @@ const PANES: Record<Layout, 1 | 2 | 3> = { full: 3, list: 2, session: 1 }
 /** The panel-left at the top-left of the leftmost pane showing, while the layout hides some: opens the
  *  one drawer. "Show sessions" when the list is hidden too (with the sidebar, from `md`), else "Show the
  *  sidebar". It carries how many sessions need the owner, and a dot when a daemon wants a look. In the
- *  session header's lead zone it is `large`, and on a phone a back chevron (`back`): the list is one level up. */
-export function ShowPanes({ list, back = false, large = false }: { list: boolean; back?: boolean; large?: boolean }) {
+ *  session header's lead zone it is touch-sized (`size="md"`), and on a phone a back chevron (`variant="back"`): the list
+ *  is one level up. */
+export function ShowPanes({
+  list,
+  variant,
+  size,
+}: {
+  list: boolean
+  variant?: ComponentProps<typeof ShowPanesButton>['variant']
+  size?: ComponentProps<typeof ShowPanesButton>['size']
+}) {
   const { entries } = useSessionEntries()
   const needs = facetsOf(entries).views.needs
   const look = useDaemonsNeedALook()
@@ -26,8 +35,8 @@ export function ShowPanes({ list, back = false, large = false }: { list: boolean
       count={needs}
       alert={Boolean(look)}
       expanded={open}
-      back={back}
-      large={large}
+      variant={variant}
+      size={size}
       onClick={() => setOpen(true)}
     />
   )

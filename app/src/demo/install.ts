@@ -25,7 +25,12 @@ export function installDemo() {
   let held = false
   // `?sessions=<n>`: made-up sessions added until the hub lists n (measuring the list at size, e2e).
   // `?long=<n>`: the launch conversation grown to n items over 20 days (how a long one opens, e2e).
-  const cast = scenes(Number(new URLSearchParams(location.search).get('long') ?? 0))
+  // `?fullscreen=<id>`: that session runs a full-screen app (Claude Code's fullscreen TUI), so its terminal
+  // shows the strip that says where earlier output is (the header grid's strips, e2e).
+  const fullScreen = new URLSearchParams(location.search).get('fullscreen')
+  const cast = scenes(Number(new URLSearchParams(location.search).get('long') ?? 0)).map((s) =>
+    s.session.id === fullScreen ? { ...s, session: { ...s.session, alt_screen: true } } : s,
+  )
   const listed = cast.filter((s) => !s.session.archived_at).length
   const total = Number(new URLSearchParams(location.search).get('sessions') ?? 0)
   const world = new World([...cast, ...crowd(listed, total)], (run, ms) => void setTimeout(() => held || run(), ms))

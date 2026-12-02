@@ -79,40 +79,46 @@ export function LayoutSwitch<T extends string>({
   )
 }
 
+/** How the panel-left is drawn: `panel`, the panel-left glyph; `back`, on a phone where the list is one
+ *  level up, a back chevron ("back to the list, N waiting"), drawn a step larger. */
+const PANES_VARIANT = { panel: { Icon: PanelLeft, icon: '' }, back: { Icon: ChevronLeft, icon: '[&_svg]:size-5' } } as const
+/** Its target: `sm` 32 px (beside the switch), `md` 40 px, touch-sized (a header's lead zone). */
+const PANES_SIZE = { sm: 'icon-sm', md: 'icon' } as const
+
 /** Shows the panes the layout hides (the one drawer): a panel-left at the top-left of the leftmost pane
  *  showing. Carries how many need the owner (`count`) as a number on its top-right corner, or a dot there
  *  when something else wants a look; either ringed in the header's ground, so it reads as the button's, not
- *  as the state of what is beside it. `back`: on a phone, where the list is one level up, a back chevron
- *  ("back to the list, N waiting"). `large`: a touch-sized target (40 px), as in a header's lead zone. */
+ *  as the state of what is beside it. */
 export function ShowPanesButton({
   label,
   count = 0,
   alert = false,
   expanded,
-  back = false,
-  large = false,
+  variant = 'panel',
+  size = 'sm',
   onClick,
 }: {
   label: string
   count?: number
   alert?: boolean
   expanded?: boolean
-  back?: boolean
-  large?: boolean
+  variant?: keyof typeof PANES_VARIANT
+  size?: keyof typeof PANES_SIZE
   onClick: () => void
 }) {
+  const { Icon, icon } = PANES_VARIANT[variant]
   return (
     <Button
       variant="ghost"
-      size={large || back ? 'icon' : 'icon-sm'}
+      size={PANES_SIZE[size]}
       aria-label={label}
       title={label}
       aria-expanded={expanded}
       data-badge={count > 0 ? 'count' : alert ? 'dot' : undefined}
       onClick={onClick}
-      className="relative"
+      className={cn('relative', icon)}
     >
-      {back ? <ChevronLeft className="size-5!" /> : <PanelLeft />}
+      <Icon />
       {count > 0 ? (
         <span
           aria-hidden

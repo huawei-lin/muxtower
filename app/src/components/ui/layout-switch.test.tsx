@@ -57,7 +57,7 @@ it('the count is a number badge on the button, ringed in the header ground; past
 })
 
 it('on a phone it is a back chevron, a 40 px target, with the same name', () => {
-  render(<ShowPanesButton label="Show sessions (2 need you)" count={2} back onClick={() => {}} />)
+  render(<ShowPanesButton label="Show sessions (2 need you)" count={2} variant="back" size="md" onClick={() => {}} />)
   const button = screen.getByRole('button', { name: 'Show sessions (2 need you)' })
   expect(button.querySelector('svg')!.getAttribute('class')).toMatch(/chevron-left/)
   expect(button.className).toMatch(/size-10/)

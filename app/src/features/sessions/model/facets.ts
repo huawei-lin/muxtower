@@ -42,6 +42,18 @@ export type Place = 'listed' | 'hidden' | 'archived' | 'interrupted'
 export const placeOf = (session: Session): Place =>
   session.interrupted_at ? 'interrupted' : session.archived_at ? 'archived' : session.hidden ? 'hidden' : 'listed'
 
+/** What a session is when its agent's state does not say it (its header shows this in place of the state):
+ *  interrupted or archived (its place, `placeOf`), else offline (its node is); null otherwise. */
+export type Standing = 'interrupted' | 'archived' | 'offline'
+
+export function standingOf(session: Session): Standing | null {
+  const place = placeOf(session)
+  if (place === 'interrupted' || place === 'archived') return place
+  return session.offline ? 'offline' : null
+}
+
+export const STANDING_LABEL: Record<Standing, string> = { interrupted: 'Interrupted', archived: 'Archived', offline: 'Offline' }
+
 // --- device -------------------------------------------------------------------------------------
 
 /** Sessions whose source names no machine (the Claude desktop app's, for one) and no folder that tells
