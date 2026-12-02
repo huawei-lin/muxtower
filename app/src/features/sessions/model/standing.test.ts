@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { demoSession } from '@/demo/scenes/session'
 import type { Session } from '@/lib/api/types'
 import { STANDING_LABEL, standingOf } from './facets'
 
-const session = (over: Partial<Session> = {}) => ({ id: 's', name: 's', state: 'busy', hidden: false, offline: false, ...over }) as Session
+/** A whole session, as a daemon lists it (the demo's typed builder), with the fields under test changed. */
+const session = (over: Partial<Session> = {}) => demoSession({ id: 's', name: 's', cwd: '/home/dev/code/s', state: 'busy', ...over })
 
 describe('standingOf', () => {
   it('is null for a session its state says all about, hidden or not', () => {

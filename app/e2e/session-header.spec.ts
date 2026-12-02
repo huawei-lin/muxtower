@@ -59,7 +59,7 @@ test('desktop 1280, the panes shown: no lead zone, the title at the header’s p
   expect(Math.round(title.x - h.x)).toBe(16)
 })
 
-test('phone 390: a back chevron in the zone, the state first in the meta line, read aloud out of the header, no overflow', async ({
+test('phone 390: a back chevron in the zone, the whole state first in the meta line, no machine, 40 px switch and ⋯, no overflow', async ({
   browser,
 }) => {
   const page = await start(browser, 390, 844, true)
@@ -76,6 +76,19 @@ test('phone 390: a back chevron in the zone, the state first in the meta line, r
   await expect(header(page).getByRole('button', { name: 'More actions' })).toBeInViewport({ ratio: 1 })
   await expect(header(page).getByRole('radiogroup', { name: 'Show' })).toBeInViewport({ ratio: 1 })
   await expect(header(page).getByRole('button', { name: /Read the last reply aloud|Stop reading/ })).toHaveCount(0)
+  // Both 40 px touch targets on a phone (the view switch's segments and ⋯).
+  for (const target of [header(page).getByRole('button', { name: 'More actions' }), ...(await header(page).getByRole('radio').all())]) {
+    const [t, name] = [await box(target), (await target.getAttribute('aria-label')) ?? (await target.getAttribute('title'))]
+    expect(t.width, `${name}: width`).toBeGreaterThanOrEqual(40)
+    expect(t.height, `${name}: height`).toBeGreaterThanOrEqual(40)
+  }
+  // The long state is whole (never cut); the machine is left out of the line (the ⓘ still says it).
+  const state = meta.getByText('Has a question', { exact: true })
+  expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expect(meta.locator('[data-tag="machine"]')).toHaveCount(0)
+  // Every item there shows, each cut with its ellipsis: none is clipped off the line's end.
+  const [project, items] = [await box(meta.locator('[data-tag="project"]')), await box(meta.locator('[data-tag]').first().locator('..'))]
+  expect(project.x + project.width).toBeLessThanOrEqual(items.x + items.width + 1)
   // Nothing wider than the screen: the page, the header, and the meta line (cut, never wrapped).
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   const h = await header(page).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }))

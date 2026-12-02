@@ -98,7 +98,18 @@ export function SessionEndItems({ session, actions }: { session: Session; action
 
 /** The session page's "⋯" menu: other features' entries first (`items`, e.g. terminal settings), then
  *  what can be done to the session, auto-approve where its runtime allows it, and its notifications. */
-export function SessionActionsMenu({ daemonId, session, items }: { daemonId: string; session: Session; items?: ReactNode }) {
+/** `large`: its ⋯ a 40 px touch target (the session header on a phone); else 32 px. */
+export function SessionActionsMenu({
+  daemonId,
+  session,
+  items,
+  large = false,
+}: {
+  daemonId: string
+  session: Session
+  items?: ReactNode
+  large?: boolean
+}) {
   const update = useUpdateSession(daemonId, session.id)
   return (
     <SessionActions daemonId={daemonId} session={session} open>
@@ -107,7 +118,7 @@ export function SessionActionsMenu({ daemonId, session, items }: { daemonId: str
           <PageKeys actions={actions} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="More actions" title="More">
+              <Button variant="ghost" size={large ? 'icon' : 'icon-sm'} aria-label="More actions" title="More">
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>

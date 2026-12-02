@@ -83,8 +83,40 @@ describe('the session header', () => {
     renderHeader({ ...base, state: 'busy' } as Session)
     await screen.findByRole('heading', { name: 'Plan the launch' })
     const meta = document.querySelector('[data-component="session meta"]')!
-    expect(meta.textContent).toBe('Working·worker·acme/shop·build-box')
+    expect(meta.textContent).toBe('Working·worker·acme/shop') // no machine on a phone
+    expect(meta.querySelector('[data-tag="machine"]')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Plan the launch' }).parentElement).not.toHaveTextContent('Working')
+  })
+
+  it('keeps the machine in the line on a wider screen', async () => {
+    renderHeader(base)
+    await screen.findByRole('heading', { name: 'Plan the launch' })
+    expect(tag('machine')).toHaveTextContent('build-box')
+  })
+
+  it('on a phone, still says the machine in the ⓘ', async () => {
+    phone()
+    renderHeader(base)
+    fireEvent.click(await screen.findByRole('button', { name: 'Session details' }))
+    const details = await screen.findByRole('dialog', { name: 'Session details' })
+    const machine = [...details.querySelectorAll('dt')].find((dt) => dt.textContent === 'Machine')
+    expect(machine?.nextElementSibling).toHaveTextContent('build-box')
+  })
+
+  it('gives way in order: the project first (a far larger shrink factor), then the role; the state never', async () => {
+    phone()
+    renderHeader({ ...base, state: 'needs_answer', needs_attention: true } as Session)
+    await screen.findByRole('heading', { name: 'Plan the launch' })
+    const meta = document.querySelector('[data-component="session meta"]')!
+    const shrink = (el: Element | null) =>
+      (el!.className.match(/\bshrink(?:-(\d+))?\b/) ?? [])[1] ?? (el!.className.match(/\bshrink\b/) ? '1' : '0')
+    const state = meta.querySelector('[data-tag]')!.parentElement!.firstElementChild
+    expect(state).toHaveTextContent('Has a question')
+    expect(shrink(state)).toBe('0')
+    expect(Number(shrink(tag('project')))).toBeGreaterThan(10 * Number(shrink(tag('role'))))
+    expect(Number(shrink(tag('role')))).toBeGreaterThan(0)
+    expect(tag('project')!.className).toMatch(/min-w-/) // down to a few letters, not to nothing
+    expect(tag('role')!.className).toMatch(/min-w-/)
   })
 
   it('leaves out a tag it has nothing for, with no placeholder', async () => {

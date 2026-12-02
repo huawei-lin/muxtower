@@ -215,7 +215,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // is not held up by this one's views. Their room is kept meanwhile, so nothing moves.
   const viewsReady = useDeferredValue(true, false)
   const fullScreen = canFullScreen()
-  // A phone's header keeps the view switch and the menu; read aloud goes into the menu.
+  // A phone's header keeps the view switch and the menu, both 40 px touch targets; read aloud goes into the menu.
   const phone = useMediaQuery(PHONE_QUERY)
   const play = { daemonId, sessionId: session.id, reply: session.last_message, name: session.name }
   const playItem = phone && !!session.last_message
@@ -234,6 +234,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
             {screen && hasConversation ? (
               <Segmented
                 aria-label="Show"
+                size={phone ? 'lg' : 'md'}
                 value={view}
                 onChange={setView}
                 options={[
@@ -253,6 +254,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
             <SessionActionsMenu
               daemonId={daemonId}
               session={session}
+              large={phone}
               items={
                 termItems || fullScreen || playItem ? (
                   <>

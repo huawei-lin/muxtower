@@ -19,7 +19,7 @@ export function MetaLine({
   return (
     <div className={cn('flex min-w-0 items-center gap-1.5 text-xs whitespace-nowrap text-fg-muted', className)} {...rest}>
       {items.length ? (
-        <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+        <span className="flex min-w-0 items-center gap-1 overflow-hidden">
           {items.map((item, i) => (
             <Fragment key={i}>
               {i ? (
