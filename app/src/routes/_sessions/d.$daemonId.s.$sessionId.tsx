@@ -1,9 +1,10 @@
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { BookPlus, History, MessagesSquare, Reply, SquareTerminal, Unplug } from 'lucide-react'
+import { BookPlus, History, Info, MessagesSquare, Reply, SquareTerminal, Unplug } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { QueryState } from '@/components/query-state'
 import { Banner } from '@/components/ui/banner'
 import { EmptyState } from '@/components/ui/empty-state'
+import { HeaderStrip, headerGridScope } from '@/components/ui/header-grid'
 import { Pane } from '@/components/ui/pane'
 import { Pager } from '@/components/ui/pager'
 import { Segmented } from '@/components/ui/segmented'
@@ -21,7 +22,7 @@ import { ContinueLink } from '@/features/sessions/components/continue-dialog'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
-import { PanesLead } from '../-panes'
+import { ShowPanes } from '../-panes'
 import { SessionHeader } from '@/features/sessions/components/session-header'
 import { InterruptedState } from '@/features/sessions/components/interrupted'
 import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
@@ -34,7 +35,8 @@ import { useSessionTerminal } from '@/features/terminal/hooks/use-session-termin
 import { draftKey, useDrafts, useTerminalPrefs } from '@/features/terminal/store'
 import { MicButton } from '@/features/voice/components/mic-button'
 import { LiveBar, LiveButton } from '@/features/voice/components/live'
-import { PlayButton, ReadAloudDock } from '@/features/voice/components/play-button'
+import { PlayButton, PlayMenuItem, ReadAloudDock } from '@/features/voice/components/play-button'
+import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { DictionaryQuickAdd } from '@/features/voice/components/dictionary'
 import { useLive } from '@/features/voice/live/engine'
 import { setLiveOps, setLiveTarget } from '@/features/voice/live/engine'
@@ -52,7 +54,6 @@ import { useShortcut } from '@/lib/use-shortcut'
 import { directPlace, useFallback } from '@/lib/daemons/fallback'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { FooterBar } from '@/components/ui/bar'
-import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 
 /** States in which an agent shows a dialog of its own instead of its prompt. */
@@ -214,15 +215,22 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // is not held up by this one's views. Their room is kept meanwhile, so nothing moves.
   const viewsReady = useDeferredValue(true, false)
   const fullScreen = canFullScreen()
+  // A phone's header keeps the view switch and the menu; read aloud goes into the menu.
+  const phone = useMediaQuery(PHONE_QUERY)
+  const play = { daemonId, sessionId: session.id, reply: session.last_message, name: session.name }
+  const playItem = phone && !!session.last_message
+  // The header grid: with the list in the drawer, the header's lead zone holds what shows it (a back
+  // chevron on a phone), and the strips under the header line up with it (`header-grid.tsx`).
+  const grid = headerGridScope(listInDrawer)
   return (
-    <Pane className="flex-1" aria-label={session.name} data-component="session">
+    <Pane className={`flex-1 ${grid.className}`} data-lead-zone={grid['data-lead-zone']} aria-label={session.name} data-component="session">
       <SessionHeader
         daemonId={daemonId}
         session={session}
-        leading={listInDrawer ? <PanesLead list /> : null}
+        zone={listInDrawer ? <ShowPanes list back={phone} large /> : null}
         actions={
           <>
-            <PlayButton daemonId={daemonId} sessionId={session.id} reply={session.last_message} name={session.name} />
+            {phone ? null : <PlayButton {...play} />}
             {screen && hasConversation ? (
               <Segmented
                 aria-label="Show"
@@ -246,8 +254,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               daemonId={daemonId}
               session={session}
               items={
-                termItems || fullScreen ? (
+                termItems || fullScreen || playItem ? (
                   <>
+                    {playItem ? <PlayMenuItem {...play} /> : null}
                     {termItems ? <TerminalMenuItems sessionId={session.id} fit={terminal.fit} /> : null}
                     {fullScreen ? <FullScreenItem /> : null}
                   </>
@@ -266,9 +275,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
 
       {session.in_background ? (
         // Claude Code moved the conversation to a process of its own: it runs on there, listed here as before.
-        <div className={`${look.bar.bottom} shrink-0 p-3 sm:px-4`}>
-          <Banner>Claude Code moved this conversation to the background. It goes on there; Enter in the terminal shows it again.</Banner>
-        </div>
+        <HeaderStrip icon={<Info />} wrap>
+          Claude Code moved this conversation to the background. It goes on there; Enter in the terminal shows it again.
+        </HeaderStrip>
       ) : null}
 
       {session.interrupted_at ? <InterruptedState daemonId={daemonId} session={session} /> : null}
@@ -296,15 +305,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                   {terminal.error ? <Banner tone="error">{terminal.error.message}</Banner> : null}
                   {session.alt_screen && hasConversation ? (
                     // A full-screen agent (Claude Code's fullscreen TUI) leaves tmux no scrollback to scroll.
-                    <Button
-                      variant="plain"
-                      onClick={() => setView('conversation')}
-                      className={`${look.bar.bottom} ${ink.quietAction} ${ink.meta} flex shrink-0 items-center gap-2 px-3 py-1.5 text-left sm:px-4`}
-                    >
-                      <History className="size-3.5 shrink-0" aria-hidden />
-                      <span className="min-w-0 flex-1 truncate">Full-screen app: earlier output is in the conversation</span>
-                      <span className={`${ink.accent} shrink-0`}>Show</span>
-                    </Button>
+                    <HeaderStrip icon={<History />} action="Show" onClick={() => setView('conversation')}>
+                      Full-screen app: earlier output is in the conversation
+                    </HeaderStrip>
                   ) : null}
                   <TerminalView
                     ansi={terminal.ansi}

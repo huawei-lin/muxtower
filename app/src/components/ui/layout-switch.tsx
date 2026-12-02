@@ -1,4 +1,4 @@
-import { PanelLeft } from 'lucide-react'
+import { ChevronLeft, PanelLeft } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { Button } from './button'
 import { focusRing } from './styles'
@@ -52,7 +52,12 @@ export function LayoutSwitch<T extends string>({
   className?: string
 }) {
   return (
-    <div role="radiogroup" aria-label="Layout" data-component="layout switch" className={cn('flex shrink-0 gap-0.5 rounded-md border border-border bg-surface p-0.5', className)}>
+    <div
+      role="radiogroup"
+      aria-label="Layout"
+      data-component="layout switch"
+      className={cn('flex shrink-0 gap-0.5 rounded-md border border-border bg-surface p-0.5', className)}
+    >
       {options.map((o) => (
         <button
           key={o.value}
@@ -75,32 +80,53 @@ export function LayoutSwitch<T extends string>({
 }
 
 /** Shows the panes the layout hides (the one drawer): a panel-left at the top-left of the leftmost pane
- *  showing. Carries how many need the owner (`count`), or a dot when something else wants a look. */
+ *  showing. Carries how many need the owner (`count`) as a number on its top-right corner, or a dot there
+ *  when something else wants a look; either ringed in the header's ground, so it reads as the button's, not
+ *  as the state of what is beside it. `back`: on a phone, where the list is one level up, a back chevron
+ *  ("back to the list, N waiting"). `large`: a touch-sized target (40 px), as in a header's lead zone. */
 export function ShowPanesButton({
   label,
   count = 0,
   alert = false,
   expanded,
+  back = false,
+  large = false,
   onClick,
 }: {
   label: string
   count?: number
   alert?: boolean
   expanded?: boolean
+  back?: boolean
+  large?: boolean
   onClick: () => void
 }) {
   return (
-    <Button variant="ghost" size="icon-sm" aria-label={label} title={label} aria-expanded={expanded} onClick={onClick} className="relative">
-      <PanelLeft />
+    <Button
+      variant="ghost"
+      size={large || back ? 'icon' : 'icon-sm'}
+      aria-label={label}
+      title={label}
+      aria-expanded={expanded}
+      data-badge={count > 0 ? 'count' : alert ? 'dot' : undefined}
+      onClick={onClick}
+      className="relative"
+    >
+      {back ? <ChevronLeft className="size-5!" /> : <PanelLeft />}
       {count > 0 ? (
         <span
           aria-hidden
-          className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-state-permission px-1 text-center text-xs leading-4 font-semibold text-bg tabular-nums"
+          data-component="attention badge"
+          className="absolute top-0 right-0 min-w-4.5 rounded-full bg-state-permission px-1 text-center text-xs leading-4.5 font-semibold text-bg tabular-nums ring-2 ring-bg"
         >
           {count > 99 ? '99+' : count}
         </span>
       ) : alert ? (
-        <span aria-hidden className="absolute top-0.5 right-0.5 size-2 rounded-full bg-state-permission" />
+        <span
+          aria-hidden
+          data-component="attention badge"
+          className="absolute top-1 right-1 size-2.5 rounded-full bg-state-permission ring-2 ring-bg"
+        />
       ) : null}
     </Button>
   )

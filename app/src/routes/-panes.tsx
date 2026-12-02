@@ -10,8 +10,9 @@ const PANES: Record<Layout, 1 | 2 | 3> = { full: 3, list: 2, session: 1 }
 
 /** The panel-left at the top-left of the leftmost pane showing, while the layout hides some: opens the
  *  one drawer. "Show sessions" when the list is hidden too (with the sidebar, from `md`), else "Show the
- *  sidebar". It carries how many sessions need the owner, and a dot when a daemon wants a look. */
-export function ShowPanes({ list }: { list: boolean }) {
+ *  sidebar". It carries how many sessions need the owner, and a dot when a daemon wants a look. In the
+ *  session header's lead zone it is `large`, and on a phone a back chevron (`back`): the list is one level up. */
+export function ShowPanes({ list, back = false, large = false }: { list: boolean; back?: boolean; large?: boolean }) {
   const { entries } = useSessionEntries()
   const needs = facetsOf(entries).views.needs
   const look = useDaemonsNeedALook()
@@ -19,7 +20,17 @@ export function ShowPanes({ list }: { list: boolean }) {
   const setOpen = useLayoutDrawer((s) => s.setOpen)
   const base = list ? 'Show sessions' : 'Show the sidebar'
   const label = needs ? `${base} (${needs} need${needs === 1 ? 's' : ''} you)` : look ? `${base} (${look})` : base
-  return <ShowPanesButton label={label} count={needs} alert={Boolean(look)} expanded={open} onClick={() => setOpen(true)} />
+  return (
+    <ShowPanesButton
+      label={label}
+      count={needs}
+      alert={Boolean(look)}
+      expanded={open}
+      back={back}
+      large={large}
+      onClick={() => setOpen(true)}
+    />
+  )
 }
 
 /** On a phone, in the list's drawer over a session: the panel-left that opens the sidebar over it, one

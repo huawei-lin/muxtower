@@ -64,6 +64,29 @@ describe('the session header', () => {
     expect(screen.getByRole('button', { name: 'Session details' })).toBeInTheDocument()
   })
 
+  it('says them as plain text parted by "·", no pills, then the ⓘ', async () => {
+    renderHeader(base)
+    await screen.findByRole('heading', { name: 'Plan the launch' })
+    const meta = document.querySelector('[data-component="session meta"]')!
+    expect(meta.textContent).toBe('worker·acme/shop·build-box')
+    expect(meta.querySelectorAll('[data-separator]')).toHaveLength(2)
+    for (const t of meta.querySelectorAll('[data-tag]')) {
+      expect(t.className).not.toMatch(/\b(rounded|bg-|px-)/) // text, not a pill
+      expect(t.matches('.truncate') || t.querySelector('.truncate')).toBeTruthy() // cut with an ellipsis
+    }
+    // The state, on a wide header, as a badge beside the name.
+    expect(screen.getByRole('heading', { name: 'Plan the launch' }).parentElement).toHaveTextContent('Plan the launchIdle')
+  })
+
+  it('on a phone, says the state first in the meta line, in words, and not beside the name', async () => {
+    phone()
+    renderHeader({ ...base, state: 'busy' } as Session)
+    await screen.findByRole('heading', { name: 'Plan the launch' })
+    const meta = document.querySelector('[data-component="session meta"]')!
+    expect(meta.textContent).toBe('Working·worker·acme/shop·build-box')
+    expect(screen.getByRole('heading', { name: 'Plan the launch' }).parentElement).not.toHaveTextContent('Working')
+  })
+
   it('leaves out a tag it has nothing for, with no placeholder', async () => {
     renderHeader({ ...base, team_role: null, project: null, machine: null, cwd: '' } as Session)
     await screen.findByRole('heading', { name: 'Plan the launch' })

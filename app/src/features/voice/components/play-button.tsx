@@ -1,5 +1,6 @@
 import { Square, Volume2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { playSession, stopPlaying } from '../live/play'
 import { useSpeech } from '../live/speech'
 import { ReadAloudCaption } from './read-aloud-caption'
@@ -36,6 +37,32 @@ export function PlayButton({
     >
       {reading ? <Square /> : <Volume2 />}
     </Button>
+  )
+}
+
+/** Play as an item of the session's menu (a phone's header, where the view switch and the menu have the
+ *  room): the same press, named the same way. */
+export function PlayMenuItem({
+  daemonId,
+  sessionId,
+  reply,
+  name,
+}: {
+  daemonId: string
+  sessionId: string
+  reply: string | null
+  name: string
+}) {
+  const key = `${daemonId}/${sessionId}`
+  const reading = useSpeech((s) => s.asking === key || (s.speaking && s.front?.key === key))
+  if (!reply) return null
+  return (
+    <DropdownMenuItem
+      icon={reading ? Square : Volume2}
+      onSelect={() => (reading ? stopPlaying() : void playSession({ daemonId, sessionId, name, reply }))}
+    >
+      {reading ? 'Stop reading' : 'Read the last reply aloud'}
+    </DropdownMenuItem>
   )
 }
 

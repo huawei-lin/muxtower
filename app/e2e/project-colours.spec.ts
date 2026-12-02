@@ -1,5 +1,5 @@
 // Each project's colour, on the demo's made-up hub (8 projects with stored hues): a dot on the list's project
-// group headers and the sidebar's Projects, a tinted tag in the session header and ⌘K; changed from a group
+// group headers and the sidebar's Projects, its dot and ink in the session header's meta line and ⌘K; changed from a group
 // header's ⋯ menu (Colour), and shown in all four places at once. On a phone the picker is in the menu's sheet.
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { DEMO } from './demo'

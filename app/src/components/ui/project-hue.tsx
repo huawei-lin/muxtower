@@ -58,6 +58,32 @@ export function ProjectTag({ hue, className, ...rest }: { hue: number | null } &
   )
 }
 
+const INK: Record<number, string> = {
+  1: 'text-project-1-ink',
+  2: 'text-project-2-ink',
+  3: 'text-project-3-ink',
+  4: 'text-project-4-ink',
+  5: 'text-project-5-ink',
+  6: 'text-project-6-ink',
+}
+
+/** A project's name in running text (a session header's meta line): its hue's dot before it and the name
+ *  in the hue's ink, no ground; neutral (the text around it) while it has none. The name truncates, the dot
+ *  never. */
+export function ProjectName({ hue, className, children, ...rest }: { hue: number | null } & HTMLAttributes<HTMLSpanElement>) {
+  const tinted = hue !== null && INK[hue] ? hue : null
+  return (
+    <span
+      data-hue={tinted ?? undefined}
+      className={cn('inline-flex min-w-0 items-center gap-1', tinted !== null && INK[tinted], className)}
+      {...rest}
+    >
+      {tinted !== null ? <Dot hue={tinted} className="size-1.5" /> : null}
+      <span className="min-w-0 truncate">{children}</span>
+    </span>
+  )
+}
+
 /** What stands before a project's name where an icon would (a sidebar item, a list's group header): its dot,
  *  centred in a box the icon's size; the project icon while it has no hue. Decorative: the name says it. */
 export function ProjectIcon({ hue, className }: { hue: number | null; className?: string }) {
