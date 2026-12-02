@@ -7,7 +7,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Protocol
 
 from muxtower.builders import local_cli_token
 from muxtower.config import Settings
@@ -19,6 +19,17 @@ class DaemonError(Exception):
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
         self.status = status
+
+
+class Daemon(Protocol):
+    """What the commands use of the daemon (`LocalDaemon`; a fake one in tests)."""
+
+    url: str
+    settings: Settings
+
+    def request(self, method: str, path: str, body: Any = None) -> Any: ...
+
+    def running(self) -> bool: ...
 
 
 class LocalDaemon:

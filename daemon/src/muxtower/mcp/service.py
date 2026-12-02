@@ -20,7 +20,7 @@ from muxtower.nodes.protocol import REACH_TOOLS
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.launcher import Launcher
-from muxtower.sessions.models import ConversationItemKind, ItemStatus, Session
+from muxtower.sessions.models import ConversationItemKind, ItemStatus, Listing, Session
 from muxtower.sessions.watches import SessionWatches
 from muxtower.shared.tool import ShareTool
 from muxtower.teams.service import TeamService
@@ -150,7 +150,7 @@ class McpTools:
     def list_sessions(self, args: ListArgs) -> str:
         concierge = self.concierge.session_id if self.concierge else None
         sessions = [
-            s for s in self.directory.list() if s.id != concierge and (args.all or not (s.archived_at or s.hidden))
+            s for s in self.directory.list() if s.id != concierge and (args.all or s.listing is Listing.LISTED)
         ]  # fmt: skip
         sessions.sort(key=lambda s: (not s.needs_attention, -s.updated_at.timestamp()))
         return "\n".join(line(s, self.hub) for s in sessions) or "No sessions."

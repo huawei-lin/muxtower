@@ -47,6 +47,14 @@ class PendingAction(BaseModel):
     sender: str | None = Field(default=None, description="peer_message: who sent it, as the dialog says")
 
 
+class Listing(StrEnum):
+    """How a session is listed (`Session.listing`): the one place this is decided."""
+
+    LISTED = "listed"  # in the lists: it runs, or waits to be started again
+    HIDDEN = "hidden"  # the owner hid it: out of the lists, still there
+    ARCHIVED = "archived"  # ended and kept: the app's Archived
+
+
 class Placement(BaseModel):
     """Where the owner says a session runs, over what its source reports; empty fields are not placed."""
 
@@ -267,6 +275,13 @@ class Session(BaseModel):
     can_auto_approve: bool
     created_at: datetime
     updated_at: datetime
+
+    @property
+    def listing(self) -> Listing:
+        """How it is listed: archived wins over hidden (an archived session is never hidden)."""
+        if self.archived_at:
+            return Listing.ARCHIVED
+        return Listing.HIDDEN if self.hidden else Listing.LISTED
 
 
 class CreateSession(BaseModel):

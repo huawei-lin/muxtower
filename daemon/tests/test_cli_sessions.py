@@ -1,61 +1,62 @@
-"""`muxtower` and `muxtower attach` show live sessions only: archived ones are history, hidden ones are out of
-the lists (a hidden one can still be attached by name)."""
+"""`muxtower` and `muxtower attach` show listed sessions only (`Session.listing`): archived ones are history,
+hidden ones are out of the lists (a hidden one can still be attached by name)."""
 
 import argparse
 import io
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from muxtower import __version__
 from muxtower.cli import main as cli_main
+from muxtower.config import load_settings
+from muxtower.runtimes.models import AgentState
+from muxtower.sessions.models import Capabilities, Listing, Session, StateSource
+from muxtower.sessions.ports import SessionSource
 
-LIVE = {
-    "id": "s1",
-    "name": "plan-the-launch",
-    "state": "idle",
-    "runtime": "claude",
-    "source": "tmux",
-    "needs_attention": False,
-    "tmux_socket": "default",
-    "tmux_pane": "%1",
-}
+AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+TMUX = Capabilities(screen=True, conversation=True, keys=[], resize=True, terminate=True, rename=True)
+
+
+def session(id: str, name: str, **marks: Any) -> Session:
+    return Session(
+        id=id, name=name, runtime="claude", cwd="/work/acme", source=SessionSource.LAUNCHED,
+        capabilities=TMUX, state=AgentState.IDLE, state_source=StateSource.DEFAULT, matched_rule=None,
+        needs_attention=False, pending=None, last_message=None, auto_approve=False, can_auto_approve=False,
+        created_at=AT, updated_at=AT, tmux_socket="default", tmux_pane="%1", **marks,
+    )  # fmt: skip
+
+
 SESSIONS = [
-    LIVE,
-    {**LIVE, "id": "s2", "name": "old-worker", "archived_at": "2026-01-02T03:04:05Z"},
-    {
-        **LIVE,
-        "id": "s3",
-        "name": "old-review",
-        "archived_at": "2026-01-02T03:04:05Z",
-        "interrupted_at": "2026-01-01T00:00:00Z",
-    },
-    {**LIVE, "id": "s4", "name": "side-pane", "hidden": True},
+    session("s1", "plan-the-launch"),
+    session("s2", "old-worker", archived_at=AT),
+    session("s3", "old-review", archived_at=AT, interrupted_at=AT),
+    session("s4", "side-pane", hidden=True),
 ]
 
 
 class Daemon:
     url = "http://127.0.0.1:1"
-    settings = argparse.Namespace(public_url=None)
+    settings = load_settings(config_file=Path("/nonexistent/muxtower.toml"), env={})
 
     def running(self) -> bool:
         return True
 
     def request(self, method: str, path: str, body: Any = None) -> Any:
         return {
-            "/v1/sessions": SESSIONS,
-            "/v1/health": {"version": __version__},
-            "/v1/hub": {},
-            "/v1/nodes": [],
-        }[path]
+            "/v1/sessions": [s.model_dump(mode="json") for s in SESSIONS],
+            "/v1/health": {"version": __version__}, "/v1/hub": {}, "/v1/nodes": [],
+        }[path]  # fmt: skip
 
 
 @pytest.fixture
 def attached(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     names: list[str] = []
 
-    def attach(session: dict[str, str]) -> int:
-        names.append(session["name"])
+    def attach(session: Session) -> int:
+        names.append(session.name)
         return 0
 
     monkeypatch.setattr(cli_main, "_attach", attach)
@@ -63,8 +64,13 @@ def attached(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return names
 
 
+def test_a_session_is_listed_hidden_or_archived() -> None:
+    assert [s.listing for s in SESSIONS] == [Listing.LISTED, Listing.ARCHIVED, Listing.ARCHIVED, Listing.HIDDEN]
+    assert session("s5", "both", archived_at=AT, hidden=True).listing is Listing.ARCHIVED
+
+
 def test_status_lists_live_sessions_and_one_line_for_the_rest(capsys: pytest.CaptureFixture[str]) -> None:
-    assert cli_main.cmd_status(argparse.Namespace(), Daemon()) == 0  # type: ignore[arg-type]
+    assert cli_main.cmd_status(argparse.Namespace(), Daemon()) == 0
     out = capsys.readouterr().out
     assert "plan-the-launch" in out
     assert "old-worker" not in out and "old-review" not in out and "side-pane" not in out
@@ -73,15 +79,15 @@ def test_status_lists_live_sessions_and_one_line_for_the_rest(capsys: pytest.Cap
 
 
 def test_attach_picks_from_live_sessions_only(attached: list[str]) -> None:
-    assert cli_main.cmd_attach(argparse.Namespace(name=None), Daemon()) == 0  # type: ignore[arg-type]
+    assert cli_main.cmd_attach(argparse.Namespace(name=None), Daemon()) == 0
     assert attached == ["plan-the-launch"]  # the one live session: no picker
 
 
 def test_attach_never_matches_an_archived_session(capsys: pytest.CaptureFixture[str], attached: list[str]) -> None:
-    assert cli_main.cmd_attach(argparse.Namespace(name="old-"), Daemon()) == 1  # type: ignore[arg-type]
+    assert cli_main.cmd_attach(argparse.Namespace(name="old-"), Daemon()) == 1
     assert attached == [] and "no matching session" in capsys.readouterr().err
 
 
 def test_attach_opens_a_hidden_session_by_name(attached: list[str]) -> None:
-    assert cli_main.cmd_attach(argparse.Namespace(name="side-pane"), Daemon()) == 0  # type: ignore[arg-type]
+    assert cli_main.cmd_attach(argparse.Namespace(name="side-pane"), Daemon()) == 0
     assert attached == ["side-pane"]

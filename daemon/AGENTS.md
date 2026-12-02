@@ -96,6 +96,8 @@ Each domain folder keeps four roles in separate files: `routes.py` (parse, call 
 
 Split a file past 250 lines or once it mixes two domains.
 
+How a session is listed (listed, hidden, archived) is decided once, on the model (`Session.listing`); the CLI, MCP and the rest read it, never `archived_at`/`hidden` directly. The CLI reads the API's responses into their models (`cli/recover.py` `sessions_of`), not raw dicts.
+
 ## FE/BE type contract
 
 - `/openapi.json` from FastAPI is the source of truth; `openapi.json` at the repo root is its committed export; the app generates types with `openapi-typescript` and calls through `openapi-fetch`.
