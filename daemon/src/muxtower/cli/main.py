@@ -1,8 +1,8 @@
 """`muxtower`: the one command.
 
-muxtower                 status: daemon, sessions (and those a restart interrupted, to start again)
+muxtower                 status: daemon, live sessions (and those a restart interrupted, to start again)
 muxtower run AGENT ...   start an agent in a managed tmux session (starts the daemon if needed)
-muxtower attach [NAME]   open a session in this terminal (one a restart interrupted is started again first)
+muxtower attach [NAME]   open a live session in this terminal (one a restart interrupted is started again first)
 muxtower pair            add a device with a one-time code (--join HUB: join a hub as a node)
 muxtower expose tailscale HTTPS on your tailnet (tailscale serve), set as public_url
 muxtower trigger NAME    fire one of your triggers from a script (--data FILE|-, --key KEY; --list)
@@ -15,6 +15,7 @@ import os
 import shutil
 import sqlite3
 import sys
+from typing import Any
 
 from muxtower import __version__
 from muxtower.cli.client import DaemonError, LocalDaemon
@@ -46,12 +47,27 @@ def _attach(session: dict[str, str]) -> int:
     os.execve(tmux, argv, env)  # noqa: S606 - replaces this process with tmux attach
 
 
+def _live(sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Those still going here: an archived one is history (the app's Archived), a hidden one is out of the lists."""
+    return [s for s in sessions if not s.get("archived_at") and not s.get("hidden")]
+
+
+def _left_out(sessions: list[dict[str, Any]]) -> str | None:
+    """One line for the archived and hidden ones `_live` leaves out, or None when there are none."""
+    archived = sum(1 for s in sessions if s.get("archived_at"))
+    hidden = sum(1 for s in sessions if not s.get("archived_at") and s.get("hidden"))
+    parts = [f"{archived} archived (in the app's Archived)"] if archived else []
+    parts += [f"{hidden} hidden"] if hidden else []
+    return ", ".join(parts) or None
+
+
 def cmd_status(_: argparse.Namespace, daemon: LocalDaemon) -> int:
     if not daemon.running():
         print(f"daemon: not running ({daemon.url}); `muxtower run <agent>` starts it\n")
         print(__doc__.split("\n", 2)[2] if __doc__ else "")
         return 0
-    sessions = daemon.request("GET", "/v1/sessions")
+    listed = daemon.request("GET", "/v1/sessions")
+    sessions = _live(listed)
     running = daemon.request("GET", "/v1/health").get("version")
     print(
         f"daemon: muxtower {running} running at {daemon.url}"
@@ -76,6 +92,8 @@ def cmd_status(_: argparse.Namespace, daemon: LocalDaemon) -> int:
             continue  # listed below, to start again
         flag = "!" if s["needs_attention"] else " "
         print(f" {flag} {s['name']:<24} {s['state']:<17} {s['runtime']:<12} {s['source']}")
+    if summary := _left_out(listed):
+        print(f"  {summary}")
     offer(daemon, sessions)
     return 0
 
@@ -92,9 +110,11 @@ def cmd_run(args: argparse.Namespace, daemon: LocalDaemon) -> int:
 
 
 def cmd_attach(args: argparse.Namespace, daemon: LocalDaemon) -> int:
-    sessions = daemon.request("GET", "/v1/sessions")
-    if args.name:
-        sessions = [s for s in sessions if args.name in (s["id"], s["name"]) or args.name in s["name"]]
+    listed = [s for s in daemon.request("GET", "/v1/sessions") if not s.get("archived_at")]
+    if args.name:  # a hidden one too, when named
+        sessions = [s for s in listed if args.name in (s["id"], s["name"]) or args.name in s["name"]]
+    else:
+        sessions = _live(listed)
     if not sessions:
         print("no matching session", file=sys.stderr)
         return 1

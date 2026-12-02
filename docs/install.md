@@ -21,9 +21,9 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 
 | | |
 |---|---|
-| `muxtower` | status: is the daemon running, which sessions need you; sessions a restart interrupted are listed below, to start again (all, some, or not now) |
+| `muxtower` | status: is the daemon running, its live sessions and which need you (archived and hidden ones are only counted, in one line); sessions a restart interrupted are listed below, to start again (all, some, or not now) |
 | `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it |
-| `muxtower attach [NAME]` | open a session in this terminal (one a restart interrupted is started again first) |
+| `muxtower attach [NAME]` | open a live session in this terminal, never an archived one (a hidden one only when named; one a restart interrupted is started again first) |
 | `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node; `--leave` stops |
 | `muxtower expose tailscale` | serve the daemon over HTTPS on your tailnet (`tailscale serve`) and set `public_url` to that address; `--off` undoes it |
 | `muxtower trigger NAME` | fire one of your triggers from your own script: `--data FILE` (or `-` for stdin) for the event, `--key KEY` for its dedupe key; `--list` lists them. See [Triggers](#triggers) |
