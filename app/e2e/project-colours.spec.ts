@@ -2,8 +2,7 @@
 // group headers and the sidebar's Projects, a tinted tag in the session header and ⌘K; changed from a group
 // header's ⋯ menu (Colour), and shown in all four places at once. On a phone the picker is in the menu's sheet.
 import { expect, test, type Browser, type Page } from '@playwright/test'
-
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+import { DEMO } from './demo'
 
 test.setTimeout(120_000) // a cold dev server
 
@@ -26,7 +25,11 @@ const headerTag = (page: Page) => page.locator('header [data-tag="project"]').fi
 async function shown(page: Page, project: string) {
   const dot = async (where: ReturnType<typeof groupHeader>) =>
     (await where.locator('[data-hue]').count()) ? await where.locator('[data-hue]').first().getAttribute('data-hue') : null
-  return { group: await dot(groupHeader(page, project)), sidebar: await dot(sidebarItem(page, project)), tag: await headerTag(page).getAttribute('data-hue') }
+  return {
+    group: await dot(groupHeader(page, project)),
+    sidebar: await dot(sidebarItem(page, project)),
+    tag: await headerTag(page).getAttribute('data-hue'),
+  }
 }
 
 async function paletteTag(page: Page, session: string) {

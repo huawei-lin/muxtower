@@ -1,8 +1,7 @@
 // Attaching a file to a message, on the demo (its made-up hub answers the upload as a daemon does, its bytes
 // sent at a made-up speed): the chip uploads, becomes ready, goes with the message, and the box clears.
 import { expect, test } from '@playwright/test'
-
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+import { DEMO } from './demo'
 
 test('a file added uploads at once, its chip becomes ready, and sending clears it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

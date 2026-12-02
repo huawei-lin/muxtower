@@ -1,8 +1,7 @@
 // What can be pressed shows the pointer (styles/tokens.css): every enabled button on the demo's session view and
 // its open menus, whichever component drew it. Menu items keep the arrow, as native menus do.
 import { expect, test } from '@playwright/test'
-
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+import { DEMO } from './demo'
 
 test('every enabled button shows the pointer; a menu item keeps the arrow', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })

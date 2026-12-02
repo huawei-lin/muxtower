@@ -2,8 +2,7 @@
 // its wheel, its fades and its ‹ ›. A real browser's wheel: dispatched through the compositor, so the scroll
 // chain (which a box that only clips, under the pointer, once ended) is the browser's own.
 import { expect, test, type Page } from '@playwright/test'
-
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+import { DEMO } from './demo'
 
 async function start(page: Page) {
   await page.setViewportSize({ width: 900, height: 800 })

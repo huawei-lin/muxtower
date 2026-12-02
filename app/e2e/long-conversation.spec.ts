@@ -2,8 +2,8 @@
 // only where it is seen (`VirtualRows`): what the reader does with it still works as with every row in the
 // page. On the demo's made-up hub.
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { DEMO } from './demo'
 
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
 const LAST = 400
 
 test.setTimeout(90_000) // a cold dev server

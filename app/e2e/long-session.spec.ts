@@ -8,8 +8,8 @@
 // test long-session. Its own default (a few rounds) keeps the suite quick. Under CPU throttling (a phone's
 // speed): MUXTOWER_LONG_CPU=4.
 import { expect, test, type Page } from '@playwright/test'
+import { DEMO } from './demo'
 
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
 // Another build of the demo to measure (a production one, served as files: `npm run build:demo`), else the
 // suite's dev server (React's development build: slower, and reloading on any edit while it runs).
 const TARGET = process.env.MUXTOWER_LONG_URL || DEMO

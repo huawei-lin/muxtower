@@ -1,8 +1,7 @@
 // The layout (sidebar, list and session · list and session · session only), its switch always at the top-left
 // of the leftmost pane showing (the sidebar's, the list's or the session's header), the panel-left that opens the one drawer, Alt+F, on the demo's made-up hub.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+import { DEMO } from './demo'
 
 async function start(browser: Browser, width: number, height: number, touch = false) {
   const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch })).newPage()

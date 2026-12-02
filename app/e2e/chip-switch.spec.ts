@@ -2,8 +2,8 @@
 // chip of the projects row, on the demo's made-up hub (chips Product, Ops, PMs). Real wheel events through
 // the browser: only their deltas are read, so a sideways one need not scroll anything.
 import { expect, test, type Page } from '@playwright/test'
+import { DEMO } from './demo'
 
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
 const IDLE = 400 // past the gesture's 300 ms rest
 
 const chips = (page: Page) => page.getByRole('navigation', { name: 'Projects' })

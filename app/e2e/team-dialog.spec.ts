@@ -1,8 +1,7 @@
 // The Team dialog on the demo's made-up hub (acme/billing: five sessions, six tasks today): opened from a
 // session's ⋯ menu, the role saved as it is left ("Saved"), another project picked from the floating list.
 import { expect, test } from '@playwright/test'
-
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+import { DEMO } from './demo'
 
 test.setTimeout(120_000) // a cold dev server
 

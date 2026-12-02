@@ -3,8 +3,8 @@
 // height, as Chrome on Android resizes the page for it (`interactive-widget=resizes-content`). On the demo's
 // made-up hub.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
+import { DEMO } from './demo'
 
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
 const WIDTH = 360
 const KEYBOARD_UP = 520
 const KEYBOARD_DOWN = 860

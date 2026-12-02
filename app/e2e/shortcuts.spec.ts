@@ -2,8 +2,8 @@
 // delete, so its own undo), ↑ recalling the message sent last, Alt+V switching the view, "?" opening the
 // cheat sheet. MUXTOWER_SHOTS=<dir> also saves the sheet (light and dark, 2x) and a shortcut tooltip.
 import { expect, test, type Browser } from '@playwright/test'
+import { DEMO } from './demo'
 
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
 const SHOTS = process.env.MUXTOWER_SHOTS
 
 async function start(browser: Browser, colorScheme: 'light' | 'dark' = 'light') {

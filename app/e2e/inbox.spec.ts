@@ -1,8 +1,7 @@
 // The Inbox on the demo's made-up hub: add with Alt+N, set a due date, hand an item to a role, and put items
 // in order (a mouse on the handle; a held finger on a phone).
 import { expect, test, type Browser, type Page } from '@playwright/test'
-
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+import { DEMO } from './demo'
 
 test.setTimeout(150_000) // a cold dev server
 

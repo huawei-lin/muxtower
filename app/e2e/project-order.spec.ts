@@ -3,8 +3,7 @@
 // of that gets in the way of scrolling: a wheel over a header, sideways deltas as a trackpad sends them, a
 // finger that scrolls from a header, a swipe on a row.
 import { expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
-
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+import { DEMO } from './demo'
 
 test.setTimeout(150_000) // several pages at once on a cold dev server
 
