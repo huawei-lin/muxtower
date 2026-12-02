@@ -11,7 +11,7 @@ import { daemonKey } from '@/lib/query'
 const CHECK_MS = 60_000
 
 /** The newest muxtower a paired daemon runs, when it is newer than this app (null: none is). */
-export function useNewerDaemon(): { name: string; version: string } | null {
+export function useNewerDaemon(): string | null {
   const daemons = usePairedDaemons()
   return useQueries({
     queries: daemons.map((d) => ({
@@ -20,11 +20,11 @@ export function useNewerDaemon(): { name: string; version: string } | null {
       refetchInterval: CHECK_MS,
     })),
     combine: (results) => {
-      let found: { name: string; version: string } | null = null
-      results.forEach((r, i) => {
+      let found: string | null = null
+      for (const r of results) {
         const version = r.data?.version
-        if (version && newer(version, found?.version ?? APP_VERSION)) found = { name: daemons[i].name, version }
-      })
+        if (version && newer(version, found ?? APP_VERSION)) found = version
+      }
       return found
     },
   })
@@ -46,11 +46,11 @@ export function AppUpdateBanner() {
     if (daemon) lookForUpdate() // a daemon served from the same place has the new app too: fetch it
   }, [daemon])
   if (!ready && !daemon) return null
-  if (text === null) setText(updateText(daemon?.version ?? null)) // kept from the first render on
+  if (text === null) setText(updateText(daemon)) // kept from the first render on
   return (
     <Banner className="m-2 mb-0 items-center" aria-live="polite">
       <RefreshCw aria-hidden />
-      <span className="min-w-0 flex-1">{text ?? updateText(daemon?.version ?? null)}</span>
+      <span className="min-w-0 flex-1">{text ?? updateText(daemon)}</span>
       <Button size="sm" variant="ghost" onClick={() => void reloadIntoNewest()}>
         Reload
       </Button>

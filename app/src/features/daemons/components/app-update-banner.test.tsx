@@ -1,10 +1,15 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, it } from 'vitest'
 import { APP_VERSION, useAppUpdate } from '@/lib/app-update'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { AppUpdateBanner } from './app-update-banner'
+import { AppUpdateBanner, useNewerDaemon } from './app-update-banner'
+
+/** What the banner's hook knows: the newer daemon's version, once its reply is in. */
+function Seen() {
+  return <output aria-label="newer daemon">{useNewerDaemon() ?? 'none'}</output>
+}
 
 afterEach(() => useAppUpdate.setState({ ready: false }))
 
@@ -19,6 +24,7 @@ function show(version: string | null) {
   render(
     <Wrapper>
       <AppUpdateBanner />
+      <Seen />
     </Wrapper>,
   )
 }
@@ -42,7 +48,7 @@ it('says a new version is available once one took over, and keeps saying so when
   useAppUpdate.setState({ ready: true })
   show('99.0.0')
   expect(screen.getByText('A new version is available.')).toBeInTheDocument()
-  await new Promise((r) => setTimeout(r, 50)) // the daemon's version arrives
+  await waitFor(() => expect(screen.getByRole('status', { name: 'newer daemon' })).toHaveTextContent('99.0.0')) // the daemon's version is in
   expect(screen.getByText('A new version is available.')).toBeInTheDocument()
-  expect(screen.queryByText(/99\.0\.0/)).toBeNull()
+  expect(screen.queryByText(/Version 99\.0\.0/)).toBeNull()
 })
