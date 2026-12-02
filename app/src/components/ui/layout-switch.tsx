@@ -1,6 +1,6 @@
 import { ChevronLeft, PanelLeft } from 'lucide-react'
 import { cn } from '@/lib/cn'
-import { Button } from './button'
+import { Button, ICON_BUTTON_SIZE, type ControlSize } from './button'
 import { focusRing } from './styles'
 
 /** A layout drawn as itself, in an icon's box: a window with `panes` columns, the first ones narrow (a
@@ -82,8 +82,6 @@ export function LayoutSwitch<T extends string>({
 /** How the panel-left is drawn: `panel`, the panel-left glyph; `back`, on a phone where the list is one
  *  level up, a back chevron ("back to the list, N waiting"), drawn a step larger. */
 const PANES_VARIANT = { panel: { Icon: PanelLeft, icon: '' }, back: { Icon: ChevronLeft, icon: '[&_svg]:size-5' } } as const
-/** Its target: `sm` 32 px (beside the switch), `md` 40 px, touch-sized (a header's lead zone). */
-const PANES_SIZE = { sm: 'icon-sm', md: 'icon' } as const
 
 /** Shows the panes the layout hides (the one drawer): a panel-left at the top-left of the leftmost pane
  *  showing. Carries how many need the owner (`count`) as a number on its top-right corner, or a dot there
@@ -103,14 +101,15 @@ export function ShowPanesButton({
   alert?: boolean
   expanded?: boolean
   variant?: keyof typeof PANES_VARIANT
-  size?: keyof typeof PANES_SIZE
+  /** `sm` beside the switch; `md`, touch-sized, in a header's lead zone. */
+  size?: ControlSize
   onClick: () => void
 }) {
   const { Icon, icon } = PANES_VARIANT[variant]
   return (
     <Button
       variant="ghost"
-      size={PANES_SIZE[size]}
+      size={ICON_BUTTON_SIZE[size]}
       aria-label={label}
       title={label}
       aria-expanded={expanded}

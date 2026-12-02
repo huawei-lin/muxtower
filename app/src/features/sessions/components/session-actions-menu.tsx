@@ -1,6 +1,6 @@
 import { MoreHorizontal } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Button } from '@/components/ui/button'
+import { Button, ICON_BUTTON_SIZE, type ControlSize } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -98,17 +98,17 @@ export function SessionEndItems({ session, actions }: { session: Session; action
 
 /** The session page's "⋯" menu: other features' entries first (`items`, e.g. terminal settings), then
  *  what can be done to the session, auto-approve where its runtime allows it, and its notifications. */
-/** `large`: its ⋯ a 40 px touch target (the session header on a phone); else 32 px. */
+/** `size`: its ⋯'s (`md`, a touch target, in the session header on a phone). */
 export function SessionActionsMenu({
   daemonId,
   session,
   items,
-  large = false,
+  size = 'sm',
 }: {
   daemonId: string
   session: Session
   items?: ReactNode
-  large?: boolean
+  size?: ControlSize
 }) {
   const update = useUpdateSession(daemonId, session.id)
   return (
@@ -118,7 +118,7 @@ export function SessionActionsMenu({
           <PageKeys actions={actions} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size={large ? 'icon' : 'icon-sm'} aria-label="More actions" title="More">
+              <Button variant="ghost" size={ICON_BUTTON_SIZE[size]} aria-label="More actions" title="More">
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>

@@ -49,6 +49,13 @@ const buttonVariants = cva(
   },
 )
 
+/** A control's size, the app's two (app/AGENTS.md › Spacing): `sm` 32 px, `md` 40 px (a touch target).
+ *  Components that come in both take `size: ControlSize`, never a boolean or a scale of their own. */
+export type ControlSize = 'sm' | 'md'
+
+/** An icon button's `size` for each control size. */
+export const ICON_BUTTON_SIZE = { sm: 'icon-sm', md: 'icon' } as const satisfies Record<ControlSize, ButtonProps['size']>
+
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, Omit<VariantProps<typeof buttonVariants>, 'variant'> {
   /** `plain`: no look of its own, for a button that wraps custom content whose look comes from other
    *  primitives (a row, a thumbnail, a chip): only focus and disabled. */

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import type { ControlSize } from './button'
 import { focusRing } from './styles'
 
 export interface SegmentedOption<T extends string> {
@@ -10,9 +11,9 @@ export interface SegmentedOption<T extends string> {
 }
 
 const ITEM = 'flex items-center justify-center gap-1 rounded-sm px-2 whitespace-nowrap'
-/** Its segments' size: `md` 32 px high; `lg` 40 px high and an icon's segment 40 wide (a touch target, where a
- *  header on a phone asks for one). */
-const SIZE = { md: 'h-8', lg: 'h-10 px-3' } as const
+/** Its segments by the control size: `sm` 32 px high; `md` 40 px high and an icon's segment 40 wide (a touch
+ *  target, where a header on a phone asks for one). */
+const SIZE: Record<ControlSize, string> = { sm: 'h-8', md: 'h-10 px-3' }
 
 /** A row of mutually exclusive choices (e.g. a list's view or a pane's mode). A label never leaves its
  *  segment: when the labels do not fit the row at the normal size (measured on an invisible copy, so it
@@ -22,14 +23,14 @@ export function Segmented<T extends string>({
   value,
   options,
   onChange,
-  size = 'md',
+  size = 'sm',
   className,
   ...aria
 }: {
   value: T
   options: SegmentedOption<T>[]
   onChange: (value: T) => void
-  size?: keyof typeof SIZE
+  size?: ControlSize
   className?: string
   'aria-label': string
 }) {

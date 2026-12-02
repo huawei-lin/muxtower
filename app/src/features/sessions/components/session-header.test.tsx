@@ -103,20 +103,14 @@ describe('the session header', () => {
     expect(machine?.nextElementSibling).toHaveTextContent('build-box')
   })
 
-  it('gives way in order: the project first (a far larger shrink factor), then the role; the state never', async () => {
+  it('on a phone with a long state, says the state whole, then the role and the project, in that order', async () => {
     phone()
     renderHeader({ ...base, state: 'needs_answer', needs_attention: true } as Session)
     await screen.findByRole('heading', { name: 'Plan the launch' })
     const meta = document.querySelector('[data-component="session meta"]')!
-    const shrink = (el: Element | null) =>
-      (el!.className.match(/\bshrink(?:-(\d+))?\b/) ?? [])[1] ?? (el!.className.match(/\bshrink\b/) ? '1' : '0')
-    const state = meta.querySelector('[data-tag]')!.parentElement!.firstElementChild
-    expect(state).toHaveTextContent('Has a question')
-    expect(shrink(state)).toBe('0')
-    expect(Number(shrink(tag('project')))).toBeGreaterThan(10 * Number(shrink(tag('role'))))
-    expect(Number(shrink(tag('role')))).toBeGreaterThan(0)
-    expect(tag('project')!.className).toMatch(/min-w-/) // down to a few letters, not to nothing
-    expect(tag('role')!.className).toMatch(/min-w-/)
+    // Which facts and in what order; how they give way at 390 px is e2e's (session-header.spec).
+    expect(meta.textContent).toBe('Has a question·worker·acme/shop')
+    expect([...meta.querySelectorAll('[data-tag]')].map((t) => t.getAttribute('data-tag'))).toEqual(['role', 'project'])
   })
 
   it('leaves out a tag it has nothing for, with no placeholder', async () => {

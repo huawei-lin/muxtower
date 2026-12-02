@@ -234,7 +234,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
             {screen && hasConversation ? (
               <Segmented
                 aria-label="Show"
-                size={phone ? 'lg' : 'md'}
+                size={phone ? 'md' : 'sm'}
                 value={view}
                 onChange={setView}
                 options={[
@@ -254,7 +254,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
             <SessionActionsMenu
               daemonId={daemonId}
               session={session}
-              large={phone}
+              size={phone ? 'md' : 'sm'}
               items={
                 termItems || fullScreen || playItem ? (
                   <>

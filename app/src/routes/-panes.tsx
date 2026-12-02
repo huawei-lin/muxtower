@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ComponentProps } from 'react'
+import type { ControlSize } from '@/components/ui/button'
 import { LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
 import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
@@ -20,7 +21,7 @@ export function ShowPanes({
 }: {
   list: boolean
   variant?: ComponentProps<typeof ShowPanesButton>['variant']
-  size?: ComponentProps<typeof ShowPanesButton>['size']
+  size?: ControlSize
 }) {
   const { entries } = useSessionEntries()
   const needs = facetsOf(entries).views.needs
