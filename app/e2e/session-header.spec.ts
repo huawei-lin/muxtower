@@ -3,8 +3,7 @@
 // shows; one left edge for the title's two lines; the attention badge on the button's corner; a phone's
 // header with a back chevron, the state first in the meta line and nothing wider than the screen.
 import { expect, test, type Browser, type Page } from '@playwright/test'
-
-const DEMO = process.env.MUXTOWER_E2E_DEMO ?? 'http://127.0.0.1:4418/'
+import { DEMO } from './demo'
 
 async function start(browser: Browser, width: number, height: number, touch = false) {
   const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch })).newPage()
