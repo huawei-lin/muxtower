@@ -199,6 +199,16 @@
   .line-clamp-3 {
     overscroll-behavior-x: auto;
   }
+
+  /* What can be pressed shows the pointer. Tailwind's preflight gives a button the arrow (`cursor: default`);
+     set here, on the element, it holds for every button (Button, its plain variant, a primitive's own
+     <button>, a trigger), so none can lose it. A disabled one keeps the arrow. Menu items are not buttons
+     (`role="menuitem"`, `option`): they keep the arrow on purpose, as native menus do. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary {
+    cursor: pointer;
+  }
 }
 
 /* A sideways scroller faded out at an edge where there is more to scroll (`ScrollRow` sets `data-more-start`

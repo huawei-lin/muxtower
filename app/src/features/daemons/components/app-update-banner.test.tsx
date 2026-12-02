@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, it } from 'vitest'
 import { APP_VERSION, useAppUpdate } from '@/lib/app-update'
@@ -23,10 +23,13 @@ function show(version: string | null) {
   )
 }
 
-it('says so when a daemon runs a newer muxtower than this page', async () => {
+it('names the version when a daemon runs a newer muxtower than this page, and keeps it once the new app takes over', async () => {
   show('99.0.0')
-  expect(await screen.findByText(/box runs muxtower 99\.0\.0/)).toBeInTheDocument()
+  expect(await screen.findByText('Version 99.0.0 is available.')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
+  expect(screen.queryByText(/box|this page/)).toBeNull() // no daemon name, no "this page is"
+  act(() => useAppUpdate.setState({ ready: true }))
+  expect(screen.getByText('Version 99.0.0 is available.')).toBeInTheDocument() // one event, one message
 })
 
 it('says nothing for a daemon on the same version, or one too old to say', async () => {
@@ -35,8 +38,11 @@ it('says nothing for a daemon on the same version, or one too old to say', async
   expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull()
 })
 
-it('says a new version is available once one took over', () => {
+it('says a new version is available once one took over, and keeps saying so when a daemon names it', async () => {
   useAppUpdate.setState({ ready: true })
-  show(null)
+  show('99.0.0')
   expect(screen.getByText('A new version is available.')).toBeInTheDocument()
+  await new Promise((r) => setTimeout(r, 50)) // the daemon's version arrives
+  expect(screen.getByText('A new version is available.')).toBeInTheDocument()
+  expect(screen.queryByText(/99\.0\.0/)).toBeNull()
 })

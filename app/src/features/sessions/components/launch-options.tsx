@@ -54,7 +54,7 @@ export function LaunchOptions({
         </Banner>
       ) : null}
       <details className={ink.body}>
-        <summary className={`${ink.quiet} cursor-pointer`}>Advanced</summary>
+        <summary className={ink.quiet}>Advanced</summary>
         <label className={`${ink.strong} mt-2 flex flex-col gap-1.5`}>
           Extra arguments <span className={ink.aside}>for {runtime?.binary ?? 'the agent'}, after the daemon's defaults</span>
           <Input
