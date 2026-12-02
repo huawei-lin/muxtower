@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { addDaemon, wrapper } from '@/test/render'
-import { firing, serveTriggers, TRIGGER } from '../test-daemon'
+import { firing, serveTriggers, TRIGGER } from '../test/daemon'
 import { http, HttpResponse } from 'msw'
 import { DAEMON_URL, server } from '@/test/server'
 import { BYPASS_WARNING } from './action-fields'

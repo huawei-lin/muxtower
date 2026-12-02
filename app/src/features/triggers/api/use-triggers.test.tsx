@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { addDaemon, wrapper } from '@/test/render'
 import { http, HttpResponse } from 'msw'
 import { DAEMON_URL, server } from '@/test/server'
-import { firing, serveTriggers, START_MODES, TRIGGER } from '../test-daemon'
+import { firing, serveTriggers, START_MODES, TRIGGER } from '../test/daemon'
 import { LOG_SIZE, useStartModes, useCreateTrigger, useDeleteTrigger, useFirings, useRotateSecret, useTestFire, useTriggers, useUpdateTrigger } from './use-triggers'
 
 function hooks() {

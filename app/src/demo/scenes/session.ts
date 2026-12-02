@@ -1,5 +1,5 @@
 import type { ConversationItem, Session } from '@/lib/api/types'
-import { wholeSession } from '@/test/session'
+import { wholeSession } from '@/fixtures/session'
 
 /** The simulated daemon: a hub ("build-box") with one more computer joined to it. */
 export const DEMO_DAEMON = { id: 'demo', name: 'build-box', url: 'https://daemon.demo.invalid', token: 'demo' }

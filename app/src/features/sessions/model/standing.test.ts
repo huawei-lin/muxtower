@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
-import { wholeSession } from '@/test/session'
+import { wholeSession } from '@/fixtures/session'
 import { STANDING_LABEL, standingOf } from './facets'
 
 /** A whole session, as a daemon lists it, with the fields under test changed. */

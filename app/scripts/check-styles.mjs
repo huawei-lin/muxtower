@@ -5,9 +5,10 @@
 // (`ink`, `look`, components/ui/intents) and components; (5) an element takes at most one `ink` and one
 // `look` (`ink.count` may join), whichever branch applies; (6) a components/ui component that has a look
 // of its own takes no intent (but `Button variant="plain"`, which exists to carry one); (7) nothing acts on
-// pointerdown or touchstart (app/AGENTS.md › Interaction).
+// pointerdown or touchstart (app/AGENTS.md › Interaction); (8) nothing but tests imports test-only code
+// (src/test, a feature's `test/` folder).
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 
 const ROOT = new URL('../src', import.meta.url).pathname
 const EXEMPT = new Set(['lib/ansi.ts', 'lib/api/schema.d.ts'])
@@ -46,7 +47,8 @@ for (const file of files) {
   for (const m of text.matchAll(/onPointerDown=\{(?!keepFocus\})|onTouchStart=/g))
     fail(rel, text, m.index, 'acts on pointerdown/touchstart: press through components/ui (ui/press.ts), see app/AGENTS.md › Interaction')
   for (const m of text.matchAll(/addEventListener\(\s*'(?:pointerdown|touchstart)'[^)]*\)/g))
-    if (!/passive:\s*true/.test(m[0])) fail(rel, text, m.index, `a ${m[0].includes('touch') ? 'touchstart' : 'pointerdown'} listener that is not passive`)
+    if (!/passive:\s*true/.test(m[0]))
+      fail(rel, text, m.index, `a ${m[0].includes('touch') ? 'touchstart' : 'pointerdown'} listener that is not passive`)
   for (const m of text.matchAll(LITERAL)) {
     const attr = m[1]
     if (attr && attr !== 'className=') continue // another attribute's value (variant="outline"), not classes
@@ -166,7 +168,29 @@ for (const file of files) {
   }
 }
 
+// --- test-only code ---------------------------------------------------------------------------------------
+// (8) What only tests use stays out of the app and the demo: src/test (the test server, render helpers) and a
+// feature's own test helpers (its `test/` folder) are imported only by tests (`*.test.ts(x)`) and by one
+// another. Made-up data the demo shares with tests lives in src/fixtures (app/AGENTS.md › Testing).
+const testOnly = (rel) => /\.test\.tsx?$/.test(rel) || /(^|\/)test\//.test(rel)
+let leaks = 0
+for (const file of files) {
+  const rel = relative(ROOT, file)
+  if (testOnly(rel)) continue
+  const text = readFileSync(file, 'utf8')
+  for (const m of text.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+    const spec = m[1]
+    const target = spec.startsWith('@/') ? spec.slice(2) : spec.startsWith('.') ? join(dirname(rel), spec) : null
+    if (target === null || !testOnly(`${target}.ts`)) continue
+    console.error(
+      `src/${rel}:${text.slice(0, m.index).split('\n').length}: imports test-only code ("${spec}"): only tests may; shared made-up data goes in src/fixtures`,
+    )
+    leaks++
+  }
+}
+
 if (failures) {
   console.error(`\n${failures} styling violation(s): features say what a thing is, never how it looks (app/AGENTS.md › Styling).`)
-  process.exit(1)
 }
+if (leaks) console.error(`\n${leaks} import(s) of test-only code outside tests (app/AGENTS.md › Testing).`)
+if (failures || leaks) process.exit(1)
