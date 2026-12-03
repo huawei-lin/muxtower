@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { ink, look } from '@/components/ui/intents'
 import { ProjectIcon } from '@/components/ui/project-hue'
+import { listingOf } from '@/lib/api/listing'
 import type { Session } from '@/lib/api/types'
 import { ProjectPlaybookLine } from '@/features/playbook/components/project-playbook-line'
 import { useProjectHue } from '../api/use-project-colours'
@@ -30,7 +31,7 @@ function useTeam(daemonId: string, project: string | null | undefined) {
     const here = entries.filter((e) => e.daemon.id === daemonId)
     const members = project
       ? here
-          .filter((e) => e.session.project === project && !e.session.archived_at)
+          .filter((e) => e.session.project === project && listingOf(e.session) !== 'archived')
           .sort(compareInProject)
           .map((e) => e.session)
       : []

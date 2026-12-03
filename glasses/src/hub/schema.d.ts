@@ -2743,6 +2743,12 @@ export interface components {
              */
             url: string;
         };
+        /**
+         * Listing
+         * @description How a session is listed (`Session.listing`): the one place this is decided.
+         * @enum {string}
+         */
+        Listing: "listed" | "hidden" | "archived";
         /** LoginStart */
         LoginStart: {
             session: components["schemas"]["Session"];
@@ -3646,6 +3652,8 @@ export interface components {
             interrupted_at?: string | null;
             /** Last Message */
             last_message: string | null;
+            /** @description How it is listed: archived wins over hidden (an archived session is never hidden). */
+            readonly listing: components["schemas"]["Listing"];
             /**
              * Machine
              * @description where it runs, as the owner named it

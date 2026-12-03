@@ -1,6 +1,7 @@
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { check, createDaemonClient } from '@/lib/api/client'
+import { listingFrom } from '@/lib/api/listing'
 import type { NotifyLevel, Session } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
@@ -16,9 +17,9 @@ function clientOf(daemonId: string) {
 
 function usePatch() {
   const queryClient = useQueryClient()
-  return (daemonId: string, sessionId: string, patch: Partial<Session>) =>
+  return (daemonId: string, sessionId: string, patch: Partial<Session> | ((session: Session) => Partial<Session>)) =>
     queryClient.setQueryData<Session[]>(daemonKey(daemonId, 'sessions'), (list) =>
-      list?.map((s) => (s.id === sessionId ? { ...s, ...patch } : s)),
+      list?.map((s) => (s.id === sessionId ? { ...s, ...(typeof patch === 'function' ? patch(s) : patch) } : s)),
     )
 }
 
@@ -83,7 +84,7 @@ export function useHideSession() {
       if (client)
         check(await client.POST('/v1/sessions/{session_id}/hide', { params: { path: { session_id: sessionId } }, body: { hidden } }))
     },
-    onMutate: ({ daemonId, sessionId, hidden }) => patch(daemonId, sessionId, { hidden }),
+    onMutate: ({ daemonId, sessionId, hidden }) => patch(daemonId, sessionId, (s) => ({ hidden, listing: listingFrom({ ...s, hidden }) })),
   })
 }
 

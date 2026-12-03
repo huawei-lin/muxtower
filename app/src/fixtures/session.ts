@@ -1,3 +1,4 @@
+import { listingFrom } from '@/lib/api/listing'
 import type { Session } from '@/lib/api/types'
 
 /** A whole session, every field as a daemon lists it (typed: a field the API adds must be given here): a Claude
@@ -57,6 +58,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
     auto_approve: false,
     can_auto_approve: true,
     queue: 'none',
+    listing: listingFrom(fields),
     created_at: '2026-01-01T08:00:00Z',
     updated_at: '2026-01-01T09:00:00Z',
     ...fields,

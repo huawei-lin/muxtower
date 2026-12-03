@@ -2010,6 +2010,16 @@
         "title": "JoinHub",
         "type": "object"
       },
+      "Listing": {
+        "description": "How a session is listed (`Session.listing`): the one place this is decided.",
+        "enum": [
+          "listed",
+          "hidden",
+          "archived"
+        ],
+        "title": "Listing",
+        "type": "string"
+      },
       "LoginStart": {
         "properties": {
           "session": {
@@ -3998,6 +4008,11 @@
             ],
             "title": "Last Message"
           },
+          "listing": {
+            "$ref": "#/components/schemas/Listing",
+            "description": "How it is listed: archived wins over hidden (an archived session is never hidden).",
+            "readOnly": true
+          },
           "machine": {
             "anyOf": [
               {
@@ -4366,7 +4381,8 @@
           "auto_approve",
           "can_auto_approve",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "listing"
         ],
         "title": "Session",
         "type": "object"

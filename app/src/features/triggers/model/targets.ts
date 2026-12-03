@@ -1,3 +1,4 @@
+import { listingOf } from '@/lib/api/listing'
 import type { RuntimeInfo, Session } from '@/lib/api/types'
 
 export interface Target {
@@ -18,7 +19,7 @@ const where = (s: Session) => s.node ?? s.machine
 /** What a trigger can deliver to: each role of a project (role@project), then every session by its id,
  *  found by its name too. Archived ones are left out. */
 export function targetsOf(sessions: Session[]): Target[] {
-  const live = sessions.filter((s) => !s.archived_at)
+  const live = sessions.filter((s) => listingOf(s) !== 'archived')
   const roles = new Map<string, Session[]>()
   for (const s of live) {
     const role = shortRole(s.team_role)
@@ -44,7 +45,7 @@ export function sessionsFor(to: string, sessions: Session[]): Session[] {
   const t = to.trim()
   if (!t) return []
   const at = t.lastIndexOf('@')
-  const live = sessions.filter((s) => !s.archived_at)
+  const live = sessions.filter((s) => listingOf(s) !== 'archived')
   if (at <= 0) return live.filter((s) => s.id === t)
   const role = t.slice(0, at)
   const project = t.slice(at + 1)

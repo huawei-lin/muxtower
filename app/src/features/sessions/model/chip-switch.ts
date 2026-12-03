@@ -3,6 +3,7 @@
  * where a switch lands beside the list: the session last opened under that chip, else its first.
  */
 import { belongingsOf } from './belongs'
+import { listingOf } from '@/lib/api/listing'
 import { isAssistant, type SessionEntry } from './facets'
 import { foldForks } from './forks'
 import { filterEntries, groupEntries, type SessionQuery } from './query'
@@ -52,7 +53,7 @@ export function chipLanding(
   const kept =
     remembered &&
     filterEntries(entries, query).find(
-      (e) => e.daemon.id === remembered.daemonId && e.session.id === remembered.sessionId && !e.session.archived_at,
+      (e) => e.daemon.id === remembered.daemonId && e.session.id === remembered.sessionId && listingOf(e.session) !== 'archived',
     )
   return kept || listOrder(entries, query, projectOrder)[0] || null
 }

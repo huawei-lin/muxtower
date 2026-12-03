@@ -1,3 +1,4 @@
+import { listingFrom } from '@/lib/api/listing'
 import type { ConversationItem, PendingAction, ServerFrame, Session, TeamTask } from '@/lib/api/types'
 import { type Line, WIDTH, render } from './scenes/terminal'
 
@@ -207,6 +208,7 @@ export class World {
     if (step.session) {
       const session = { ...scene.session, ...step.session }
       session.needs_attention = ATTENTION.has(session.state)
+      session.listing = listingFrom(session)
       if (touched) session.updated_at = new Date().toISOString()
       scene.session = session
       this.emit({ type: 'sessions', sessions: this.sessions() })
