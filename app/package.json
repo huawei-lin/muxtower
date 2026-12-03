@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "typecheck": "tsr generate && tsc -b --noEmit",
     "lint": "oxlint --react-plugin -D react/rules-of-hooks -D react/jsx-no-comment-textnodes src && npm run check:tokens && node scripts/check-session-folders.mjs",
-    "e2e:glyphs": "playwright test",
+    "e2e:glyphs": "playwright test --project=app && playwright test --project=speed",
     "check:tokens": "node scripts/check-tokens.mjs && node scripts/check-styles.mjs",
     "test": "vitest run",
     "gen:api": "openapi-typescript ../openapi.json -o src/lib/api/schema.d.ts",

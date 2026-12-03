@@ -19,6 +19,12 @@ export default defineConfig({
   fullyParallel: true,
   reporter: [['list']],
   use: { baseURL: `http://127.0.0.1:${base}` },
+  // `speed` measures CPU time, which other work on the machine's cores raises: one test at a time, and
+  // `npm run e2e:glyphs` runs it by itself, after the others.
+  projects: [
+    { name: 'app', testIgnore: /switch-speed/ },
+    { name: 'speed', testMatch: /switch-speed/, workers: 1 },
+  ],
   webServer: [
     {
       command: `npx vite --port ${base} --strictPort --host 127.0.0.1`,
