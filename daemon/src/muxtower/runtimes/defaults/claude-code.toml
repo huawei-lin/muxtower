@@ -191,7 +191,9 @@ style = '\x1b\[2m'
 # a narrow pane) until its next step; these keys send every waiting one in at once: a reply being written
 # stops there, a running command goes on in the background. The hint hangs under the last message (❯); below
 # it come only the spinner line, what hangs under that, and notices at the right edge. Its box then holds nothing, or a placeholder.
-shown = '(?m)^❯[^\n]*\n(?:[ \t]+[^\n]*\n)*?[ \t]+(?:⎿\s+Queued\s+·\s+)?ctrl\+x\s+ctrl\+s\s+to\s+send\s+now[ \t]*(?:\n[ \t·✢✳✶✻✽*][^\n]*)*\Z'
+# Each line in between matches one way only ([ \t] then the rest, never [ \t]+ then the rest): with two ways per
+# line a screen without the hint backtracks exponentially and stalls the daemon (0.1.246).
+shown = '(?m)^❯[^\n]*\n(?:[ \t][^\n]*\n)*?[ \t]+(?:⎿\s+Queued\s+·\s+)?ctrl\+x\s+ctrl\+s\s+to\s+send\s+now[ \t]*(?:\n[ \t·✢✳✶✻✽*][^\n]*)*\Z'
 box_empty = '─{8,}[^\n]*\n❯[\s\u00a0]*(?:Press\s+up\s+to\s+edit\s+queued\s+messages\s*)?\n─{8,}'
 keys = [{ key = "C-x" }, { key = "C-s" }]
 
