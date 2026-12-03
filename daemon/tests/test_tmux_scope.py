@@ -1,12 +1,13 @@
 """Under a systemd user service the tmux server starts in a scope of its own, so the sessions outlive the service."""
 
 import subprocess
+import traceback
 from pathlib import Path
 
 import pytest
 
 from muxtower.infra import tmux
-from muxtower.infra.tmux import TmuxCli, TmuxError, own_scope
+from muxtower.infra.tmux import TmuxCli, TmuxError, TmuxTimeout, own_scope
 
 USER = "/user.slice/user-1000.slice/user@1000.service/app.slice"
 
@@ -47,7 +48,7 @@ class Ran(TmuxCli):
         if args[0] == "new-session":
             self.how.append(bool(within))
             if within and self.refuse:
-                raise TmuxError(f"tmux: Command {args} timed out")
+                raise TmuxError("Failed to connect to bus")
         return subprocess.CompletedProcess([], 0, "%1\n", "")
 
 
@@ -63,6 +64,25 @@ def test_only_the_session_that_starts_the_server_is_scoped(
     cli: Ran, how: list[bool], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setattr(tmux, "own_scope", lambda: ["systemd-run"])
-    assert cli.new_session("s", "n", "/", ["true"], {"TOKEN": "hush"}, 80, 24).pane_id == "%1"
+    assert cli.new_session("s", "n", "/", ["true"], {}, 80, 24).pane_id == "%1"
     assert cli.how == how
-    assert "hush" not in caplog.text and ("no systemd scope" in caplog.text) is cli.refuse
+    assert ("Failed to connect to bus" in caplog.text) is cli.refuse
+
+
+def test_a_start_that_times_out_is_not_tried_again_and_says_nothing_of_the_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its error is answered to clients (503) and to agents, and logged."""
+    starts = tmp_path / "starts"
+    slow = tmp_path / "tmux"
+    slow.write_text(f'#!/bin/sh\ncase "$*" in *new-session*) echo x >> {starts}; exec sleep 5;; esac\nexit 1\n')
+    slow.chmod(0o755)
+    monkeypatch.setattr(tmux, "TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(tmux, "own_scope", lambda: ["env"])
+    token, prompt = "hush", "a private prompt"  # not on the line that calls: a traceback quotes it
+    with pytest.raises(TmuxTimeout) as failed:
+        TmuxCli(str(slow)).new_session("s", "n", "/", ["agent", prompt], {"TOKEN": token}, 80, 24)
+    said = "".join(traceback.format_exception(failed.value))
+    assert str(failed.value) == "tmux new-session: no answer in 0.3 s"
+    assert token not in said and prompt not in said
+    assert starts.read_text() == "x\n"

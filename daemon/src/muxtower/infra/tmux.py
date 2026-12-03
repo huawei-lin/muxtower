@@ -48,6 +48,10 @@ class TmuxError(Exception):
     pass
 
 
+class TmuxTimeout(TmuxError):
+    """No answer in time: what was asked may still happen."""
+
+
 def literal(arg: str) -> str:
     """An argument as tmux passes it on: tmux ends a command at any argument ending in ";" (dropping the ";"),
     and takes "\\;" there for a plain ";". So a prompt or typed text ending in ";" keeps it."""
@@ -87,7 +91,11 @@ class TmuxCli:
                 [*(within or []), *self._base(socket), *args], capture_output=True, text=True,
                 timeout=TIMEOUT_SECONDS, env=_ENV, input=stdin,
             )  # fmt: skip
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired:
+            # Never its own text, nor chained: it holds the whole command, a session's token and prompt in it, and
+            # this one is answered to clients and logged.
+            raise TmuxTimeout(f"tmux {args[0]}: no answer in {TIMEOUT_SECONDS:g} s") from None
+        except OSError as exc:
             raise TmuxError(f"tmux {args[0]}: {exc}") from exc
         if check and result.returncode != 0:
             raise TmuxError(result.stderr.strip() or f"tmux {args[0]} failed")
@@ -116,11 +124,12 @@ class TmuxCli:
         if scope := own_scope():
             try:
                 return self._run(socket, *new, within=scope)
-            except TmuxError:
+            except TmuxTimeout:
+                raise  # it may yet start: a second one would leave an agent running that no session knows
+            except TmuxError as exc:
                 if self.server_id(socket) is not None:
                     raise  # the server is up: tmux itself refused
-                # Not the error: it can hold the whole command, the session's token and prompt in it.
-                logger.warning("no systemd scope for the tmux server: it runs in this service, and may end with it")
+                logger.warning("no systemd scope for the tmux server, it may end with this service: %s", exc)
         return self._run(socket, *new)
 
     def started(self, pane: PaneRef, seconds: float = STARTUP_SECONDS) -> str | None:
