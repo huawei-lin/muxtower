@@ -159,5 +159,6 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - `except: pass` or a bare `except Exception` without logging.
 - Secrets or tokens in logs, error messages, or git history.
 - Hard-coded screen regexes in Python — screen rules live in the runtime TOMLs.
+- A runtime's pattern matched with `re` — it goes through `ScreenPattern` (`runtimes/patterns.py`): under `re` one that backtracks exponentially holds the interpreter and stops the daemon (`tests/test_runtime_patterns.py` checks).
 - `hasattr`/`getattr` dispatch on a source or port, or a `# type: ignore` to call one: what a source may do is a Protocol it implements, checked with isinstance.
 - Personal names, hosts or predecessor-project references anywhere (see root `AGENTS.md`).
