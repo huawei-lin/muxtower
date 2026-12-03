@@ -115,14 +115,10 @@ class ConversationBuilder(Finding):
     _next_steps: list[int] = field(default_factory=list)  # next_step items nobody has answered yet
     _taken_in: TakenIn = field(default_factory=TakenIn)  # which controllers' messages went in
 
-    def _settled(self, changed: list[Waiting]) -> list[ConversationItem]:
-        """These prompts went in (no longer pending), or were put back in the queue (pending again)."""
-        out = []
-        for w in changed:
-            item, status = self.items.get(w.item_seq), ItemStatus.PENDING if w in self._taken_in.waiting else None
-            if item is not None and item.status != status:
-                out.append(item.model_copy(update={"status": status}))
-        return out
+    def _went_in(self, taken: list[Waiting]) -> list[ConversationItem]:
+        """These prompts went in: no longer pending."""
+        items = [self.items.get(w.item_seq) for w in taken]
+        return [i.model_copy(update={"status": None}) for i in items if i is not None]
 
     @property
     def pending(self) -> PendingRequest | None:
@@ -172,7 +168,7 @@ class ConversationBuilder(Finding):
         at = _at(event.created_at)
         out: list[ConversationItem] = []
         if event.source != "client":
-            out += self._settled(self._taken_in.read(payload))
+            out += self._went_in(self._taken_in.read(payload))
 
         if kind == "user":
             texts = []
@@ -196,8 +192,7 @@ class ConversationBuilder(Finding):
             if texts and event.source == "worker":
                 copy = Repeated(str(payload.get("uuid")), text, at, by_words=bool(payload.get("origin")))
                 if (again := self._taken_in.repeated(copy)) is not None:  # that message: not a second one
-                    self._taken_in.prompted(text)
-                    return out + self._settled(again)
+                    return out + self._went_in(again)
             if texts:
                 uuid = payload.get("uuid")
                 held = event.source == "client" and bool(uuid)
@@ -206,8 +201,6 @@ class ConversationBuilder(Finding):
                 out.append(prompt)
                 if held:
                     self._taken_in.sent(str(uuid), base, text, at)
-                elif payload.get("origin"):
-                    self._taken_in.prompted(text)
                 out += [i for s in self._next_steps if (i := self._set_status(s, ItemStatus.ANSWERED))]
                 self._next_steps.clear()
 

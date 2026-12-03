@@ -84,18 +84,6 @@ def test_taken_in_mid_turn_only_the_result_names_it() -> None:
     assert log.prompts[-1] == ("third", None)
 
 
-def test_a_message_put_back_in_the_queue_waits_until_its_later_turn() -> None:
-    log = headless()
-    log.sent("second", "u2")
-    log.init(HEADLESS, ["u2"])
-    assert log.prompts[-1] == ("second", None)
-    log.result([], "error_during_execution")
-    log.reply("About something else.")
-    assert log.prompts[-1] == ("second", PENDING)
-    log.init(HEADLESS, ["u2"])
-    assert log.prompts[-1] == ("second", None)
-
-
 def test_claude_code_writing_it_again_under_its_uuid_is_not_a_second_message() -> None:
     log = headless()
     log.wrote("first", "u1", isReplay=True)
@@ -149,18 +137,6 @@ def test_the_session_goes_on_in_a_claude_code_that_names_none() -> None:
     assert older.prompts[-1] == ("second", None)
 
 
-def test_the_reply_being_written_is_not_the_answer_to_what_was_just_sent() -> None:
-    log = Log()
-    log.init(TERMINAL)
-    log.typed("Write a story", "t1")
-    log.sent("What is 4+4?", "u1")
-    log.reply("Once upon a time.")
-    assert log.prompts[-1] == ("What is 4+4?", PENDING)
-    log.result()
-    log.reply("8")
-    assert log.prompts[-1] == ("What is 4+4?", None)
-
-
 def test_sent_while_a_tool_runs_it_goes_in_with_the_next_step() -> None:
     log = Log()
     log.typed("Run the tests", "t1")
@@ -182,9 +158,10 @@ def test_after_an_interrupt_the_next_message_is_answered_at_once() -> None:
     assert [status for text, status in log.prompts if text != "[Request interrupted by user]"] == [None, None]
 
 
-def test_a_command_typed_there_leaves_no_turn_going() -> None:
+def test_a_terminal_turn_that_logs_no_end_leaves_no_answered_message_pending() -> None:
     log = Log()
-    log.typed("<command-name>/rename</command-name><command-args>docs</command-args>", "t1")
-    log.sent("What is 3+3?", "u1")
-    log.reply("6")
-    assert log.prompts[-1] == ("What is 3+3?", None)
+    log.typed("one", "t1")  # no `result` or `init` follows any of these
+    for text in ("two", "three"):
+        log.sent(text, text)
+        log.reply()
+    assert log.prompts == [("one", None), ("two", None), ("three", None)]
