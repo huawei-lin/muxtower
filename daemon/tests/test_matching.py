@@ -14,7 +14,7 @@ import pytest
 import muxtower
 from muxtower.agents.codex.rollout import tool_of
 from muxtower.claude_conversation import _typed
-from muxtower.runtimes.spec import ANSI
+from muxtower.runtimes.spec import ANSI, left_of_preview
 from muxtower.sessions.images import shown_media
 
 # `re` given a pattern that is not written out there, and why that is fine.
@@ -79,6 +79,10 @@ def plain(text: str) -> Any:
     return ANSI.sub("", text)
 
 
+def menu_lines(text: str) -> Any:
+    return left_of_preview([text])
+
+
 def timed(read: Callable[[str], Any], text: str) -> None:
     """Its own CPU time, so a busy machine or a slow start counts for nothing."""
     started = time.process_time()
@@ -92,6 +96,7 @@ def timed(read: Callable[[str], Any], text: str) -> None:
         (_typed, "<command-name>"), (_typed, "<command-name>x</command-name><command-args>"),
         (_typed, "<pasted_content "), (media, "!["), (media, "![a]("), (media, "![a](a.png \""),
         (codex_tool, "tools.a({"), (media, "a="), (media, "iVBORw0KGgo+AAAA/NSUhEUg"), (media, "=a/.png"),
+        (menu_lines, " "),  # one line: `capture-pane -J` joins wrapped rows
         (plain, "\x1b]8;;https://example.com/a"), (plain, "\x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\"),
     ],
 )  # fmt: skip

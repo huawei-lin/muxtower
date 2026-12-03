@@ -242,9 +242,9 @@ class Classification:
 
 
 _NUMBERED = re.compile(r"^(\d+)\.\s+(.*)$")
-_BOX_TOP = re.compile(r"(?:^|\s{2,})[┌╭]─")
-_BOX_BOTTOM = re.compile(r"(?:^|\s{2,})[└╰]─")
-_BOX_EDGE = re.compile(r"(?:^|\s{2,})[┌╭│└╰├]")
+_BOX_TOP = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭]─")
+_BOX_BOTTOM = re.compile(r"(?:^|(?<!\s)\s{2,})[└╰]─")
+_BOX_EDGE = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭│└╰├]")
 _NOTES = re.compile(r"^\s*Notes: press n to add notes\s*$")  # under a menu with previews: no choice
 
 
