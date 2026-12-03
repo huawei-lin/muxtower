@@ -22,6 +22,7 @@ from muxtower.runtimes.spec import ANSI
 from muxtower.sessions.anchors import ProjectAnchors
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.decorate import decorate
+from muxtower.sessions.folder_paths import FolderPaths
 from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.marks import SessionMarks
 from muxtower.sessions.media_reading import MediaReading
@@ -109,6 +110,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.archive_store = archive
         self._media_init()
         self.anchors = ProjectAnchors()
+        self.folder_paths = FolderPaths()
         self._bridges_noted: set[tuple[str, str]] = set()  # (session, bridge) already kept (`note_remote_ids`)
         self.name_store: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
         self.accounts = accounts  # the account a session here runs as (`agents/accounts.py`)
@@ -202,9 +204,23 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     self.name_store.note(v.id, v.name, SOURCE_NAMES[v.source])
         archived = self.archive_store.views() if self.archive_store else []
         listed_as = formers | {s.remote_id: s.id for s in locals_ if s.remote_id}
-        live = self.anchors.apply(self._decorate(_as_listed(s, listed_as)) for s in locals_ + kept)
+        decorated = [self._decorate(_as_listed(s, listed_as)) for s in locals_ + kept]
+        archived = [_as_listed(s, listed_as) for s in archived]
+        # Learn aliases before projecting the list, irrespective of the order sessions appear in.
+        for s in decorated + archived:
+            if self._owns_folder(s):
+                self.folder_paths.spell(s.cwd)
+        live = self.anchors.apply(self._folder_paths(s) for s in decorated)
         self._note_bridges(live)
-        return live + [_as_listed(s, listed_as) for s in archived]
+        return live + [self._folder_paths(s) for s in archived]
+
+    def _owns_folder(self, s: Session) -> bool:
+        if s.placement and s.placement.machine:
+            return s.placement.machine == self.hub_name
+        return s.node is None and s.on_host
+
+    def _folder_paths(self, s: Session) -> Session:
+        return self.folder_paths.session(s) if self._owns_folder(s) else s
 
     def _note_bridges(self, live: Iterable[Session]) -> None:
         """Every session's Remote Control session, kept as its for good (a node's too: the hub lists them),
@@ -216,6 +232,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def get(self, session_id: str) -> Session:
         found = self._get(session_id)
+        found = self._folder_paths(found)
         if found.fork_of:
             formers = self.local.repo.remote_ids()
             found = _as_listed(found, formers | {s.remote_id: s.id for s in self.local.list() if s.remote_id})

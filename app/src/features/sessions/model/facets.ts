@@ -76,11 +76,42 @@ export const deviceOf = (session: Session): string | null => session.machine || 
 
 export const UNKNOWN_FOLDER = 'Unknown folder'
 
-/** The working directory, with the home directory shown as ~. Null when the source does not say. */
+/** The folder spelling the owning daemon chose for display and grouping. */
+export const folderPath = (session: Session): string => session.folder_cwd ?? session.cwd
+
+/** The deeper working folder in the same spelling as the starting folder, when its source gave both. */
+export function workingFolderPath(session: Session): string | null | undefined {
+  const path = session.working_dir
+  const raw = session.cwd?.replace(/\/+$/, '')
+  const shown = folderPath(session)?.replace(/\/+$/, '')
+  if (path && raw && shown && shown !== raw && (path === raw || path.startsWith(raw + '/'))) {
+    return shown + path.slice(raw.length)
+  }
+  return path
+}
+
+export function shortenHome(path: string, home: string | null | undefined): string {
+  if (!path || !home) return path
+  const root = home.replace(/\/+$/, '')
+  if (path === home || path === root) return '~'
+  return path.startsWith(root + '/') ? '~' + path.slice(root.length) : path
+}
+
+export function expandHome(path: string, home: string | null | undefined): string {
+  if (!home) return path
+  if (path === '~') return home
+  return path.startsWith('~/') ? home.replace(/\/+$/, '') + path.slice(1) : path
+}
+
+/** Folder label, including the conventional home prefixes used when listing paths from older sources. */
+export function folderLabelForPath(path: string): string | null {
+  if (!path) return null
+  const cwd = path.replace(/\/+$/, '') || '/'
+  return shortenHome(cwd, cwd.match(/^\/(?:home|Users)\/[^/]+(?=\/|$)|^\/root(?=\/|$)/)?.[0])
+}
+
 export function folderOf(session: Session): string | null {
-  const cwd = session.cwd?.replace(/\/+$/, '')
-  if (!cwd) return null
-  return cwd.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)|^\/root(?=\/|$)/, '~') || '/'
+  return folderLabelForPath(folderPath(session))
 }
 
 /** The last part of the folder: what a row has room for. */

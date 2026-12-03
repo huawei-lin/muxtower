@@ -14,24 +14,36 @@ from pydantic import ValidationError
 
 from muxtower.nodes.hub import Nodes
 from muxtower.sessions.claude_processes import ClaudeProcess
+from muxtower.sessions.folder_paths import FolderPaths
 from muxtower.sessions.models import GitPlace
 from muxtower.teams.ports import Checkout
 
 
 def report(
-    running: dict[str, ClaudeProcess], checkout: Callable[[str], Checkout] | None = None
+    running: dict[str, ClaudeProcess],
+    checkout: Callable[[str], Checkout] | None = None,
+    paths: FolderPaths | None = None,
 ) -> list[dict[str, Any]]:
     """What a node says of the processes on its own machine (not those its own nodes report): with where each
     one's folder sits in git, read here (`checkout`, cached), since the hub cannot."""
+
+    local = {rid: p for rid, p in running.items() if not p.machine}
+    if paths:
+        for process in local.values():
+            paths.spell(process.cwd)
 
     def told(rid: str, p: ClaudeProcess) -> dict[str, Any]:
         found = checkout(p.cwd) if checkout and p.cwd else None
         git = None
         if found is not None and found.repo and found.root:
-            git = {"repo": found.repo, "worktree": found.root, "branch": found.branch, "remote": found.remote}
-        return {"remote_id": rid, "cwd": p.cwd, "entrypoint": p.entrypoint, "git": git}
+            place = GitPlace(repo=found.repo, worktree=found.root, branch=found.branch, remote=found.remote)
+            git = (paths.git(place) if paths else place).model_dump()
+        result = {"remote_id": rid, "cwd": p.cwd, "entrypoint": p.entrypoint, "git": git}
+        if paths and (folder := paths.spell(p.cwd)) != p.cwd:
+            result["folder_cwd"] = folder
+        return result
 
-    return sorted((told(rid, p) for rid, p in running.items() if not p.machine), key=lambda r: str(r["remote_id"]))
+    return [told(rid, local[rid]) for rid in sorted(local)]
 
 
 def _git(raw: Any) -> GitPlace | None:
@@ -78,6 +90,7 @@ class NodeProcesses:
                     found[raw["remote_id"]] = ClaudeProcess(
                         pid=0, cwd=str(raw.get("cwd") or ""), machine=name,
                         entrypoint=str(entrypoint) if entrypoint else None, git=_git(raw.get("git")),
+                        folder_cwd=raw.get("folder_cwd") if isinstance(raw.get("folder_cwd"), str) else None,
                     )  # fmt: skip
         return found
 

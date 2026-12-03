@@ -75,7 +75,7 @@ class NodeApi:
 
     def running(self) -> list[dict[str, Any]]:
         """Its Claude Code processes with Remote Control on, which the hub lists itself (`processes.py`)."""
-        return report(self.processes.running(), self.directory.checkout)
+        return report(self.processes.running(), self.directory.checkout, self.directory.folder_paths)
 
     def place(self, cwd: str) -> dict[str, str] | None:
         """The project a folder here belongs to, worked out as for this daemon's own sessions (git, cached):

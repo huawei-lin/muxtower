@@ -144,7 +144,10 @@ class Session(BaseModel):
     id: str
     name: str
     runtime: str
-    cwd: str
+    cwd: str = Field(description="the working directory as reported by the agent or its source, used for operations")
+    folder_cwd: str | None = Field(
+        default=None, description="the folder spelling for display and grouping, otherwise cwd"
+    )
     source: SessionSource
     machine: str | None = Field(default=None, description="where it runs, as the owner named it")
     origin: str | None = Field(default=None, description="where it was started: cli, desktop_app, android…")
@@ -281,6 +284,10 @@ class Session(BaseModel):
     can_auto_approve: bool
     created_at: datetime
     updated_at: datetime
+
+    @property
+    def folder(self) -> str:
+        return self.folder_cwd or self.cwd
 
     @computed_field  # type: ignore[prop-decorator]
     @property

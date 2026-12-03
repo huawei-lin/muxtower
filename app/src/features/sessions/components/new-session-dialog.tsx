@@ -7,19 +7,14 @@ import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { Input, Textarea } from '@/components/ui/input'
-import { SuggestInput } from '@/components/ui/suggest-input'
 import { Switch } from '@/components/ui/switch'
-
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { useNodes } from '@/lib/daemons/use-nodes'
 import { useCreateSession, useRuntimes } from '../api/use-session-mutations'
-import { useSessionEntries } from '../hooks/use-session-entries'
-import { folderSuggestions } from '../model/counts'
 import { agentName } from '../model/facets'
 import { useNewSessionPrefs } from '../store'
 import { AgentMark } from './agent-mark'
-import { NewSessionPlaces } from './new-session-places'
-
+import { NewSessionDirectory, useNewSessionDirectory } from './new-session-directory'
 import { splitArgs } from '../model/launch'
 import { LaunchOptions } from './launch-options'
 import { Label } from '@/components/ui/label'
@@ -28,11 +23,7 @@ import { ink } from '@/components/ui/intents'
 import type { NewSessionPreset } from '../model/new-here'
 export type { NewSessionPreset }
 
-/** Starts a session on a daemon's machine, or on one of its nodes (another computer joined to it).
- *  `trigger`: the element that opens it (a button), defaulting to a labelled one. `preset` ("New session
- *  here" on a session, a folder or device header, a team card): where, and the project it joins (with a
- *  role to give it) when there is one; opened by `open`. The folder field starts empty, the machine's
- *  default shown in its place, so its suggestions show; a preset's folder is a choice, and fills it. */
+/** Starts a session on a daemon or its node, optionally prefilled from a folder, session or project. */
 export function NewSessionDialog({
   trigger,
   preset,
@@ -64,7 +55,6 @@ export function NewSessionDialog({
   // the agent picked here, else the one started last, as long as this computer has it
   const available = (runtimes.data ?? []).filter((r) => r.available).map((r) => r.name)
   const runtime = picked ?? (available.includes(lastRuntime) || !available.length ? lastRuntime : available[0])
-  const [cwd, setCwd] = useState(preset?.cwd ?? '')
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
   const [headless, setHeadless] = useState(false)
@@ -74,11 +64,17 @@ export function NewSessionDialog({
   const asHeadless = headless && canRunHeadless
   const me = useDaemonMe(current?.id ?? '')
   // The machine's default folder: shown in the empty field, and where it starts if left empty.
-  const fallback = (node ? node.default_folder : me.data?.default_folder) ?? ''
-  const { entries } = useSessionEntries()
-  const folders = current ? folderSuggestions(entries, current.id, node?.name ?? null) : []
+  const home = (nodeName ? node?.home_folder : me.data?.home_folder) ?? null
+  const fallback = nodeName ? node?.default_folder : me.data?.default_folder
+  const directory = useNewSessionDirectory(preset?.cwd ?? '', home)
+  const places = current?.id === preset?.daemonId && nodeName === preset?.node ? preset?.places : undefined
+  const changeComputer = (name: string | null) => {
+    directory.preserve()
+    setNodeName(name)
+  }
 
-  if (!daemons.length) return null
+  if (!current) return null
+  const computer = nodeName ?? "the daemon's machine"
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -95,31 +91,32 @@ export function NewSessionDialog({
         title="New session"
         description={
           asHeadless
-            ? `Starts an agent without a terminal on ${node?.name ?? "the daemon's machine"}: talk to it here.`
-            : `Starts an agent in a tmux session on ${node?.name ?? "the daemon's machine"}.`
+            ? `Starts an agent without a terminal on ${computer}: talk to it here.`
+            : `Starts an agent in a tmux session on ${computer}.`
         }
       >
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
+            if (nodeName && !node) return
             create.mutate(
               {
-                runtime, cwd: cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
+                runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
                 permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
               }, // prettier-ignore
               {
                 onSuccess: async (session) => {
                   if (preset?.project) {
                     const body = { project: preset.project, rename_project: false, ...(role.trim() ? { role: role.trim() } : {}) }
-                    await createDaemonClient(current!).PUT('/v1/sessions/{session_id}/team', {
+                    await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
                       params: { path: { session_id: session.id } },
                       body,
                     })
                   }
                   rememberRuntime(runtime)
                   setOpen(false)
-                  void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current!.id, sessionId: session.id }, search: true })
+                  void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current.id, sessionId: session.id }, search: true })
                 },
               },
             )
@@ -137,7 +134,7 @@ export function NewSessionDialog({
                     className={chip({ kind: 'choice' })}
                     onClick={() => {
                       setDaemonId(d.id)
-                      setNodeName(null)
+                      changeComputer(null)
                     }}
                   >
                     {d.name}
@@ -146,11 +143,16 @@ export function NewSessionDialog({
               </div>
             </fieldset>
           ) : null}
-          {nodes.length ? (
+          {nodes.length || nodeName ? (
             <fieldset className="flex flex-col gap-1.5">
               <legend className={`${ink.label} mb-1.5`}>Computer</legend>
               <div className="flex flex-wrap gap-2">
-                <Button variant="plain" aria-pressed={node === null} className={chip({ kind: 'choice' })} onClick={() => setNodeName(null)}>
+                <Button
+                  variant="plain"
+                  aria-pressed={nodeName === null}
+                  className={chip({ kind: 'choice' })}
+                  onClick={() => changeComputer(null)}
+                >
                   {current?.name}
                 </Button>
                 {nodes.map((n) => (
@@ -159,7 +161,7 @@ export function NewSessionDialog({
                     variant="plain"
                     aria-pressed={n.name === node?.name}
                     className={chip({ kind: 'choice' })}
-                    onClick={() => setNodeName(n.name)}
+                    onClick={() => changeComputer(n.name)}
                   >
                     {n.name}
                   </Button>
@@ -195,18 +197,14 @@ export function NewSessionDialog({
               <Switch checked={headless} onCheckedChange={setHeadless} aria-label="Headless" />
             </label>
           ) : null}
-          {preset?.places && preset.places.length > 1 ? <NewSessionPlaces places={preset.places} cwd={cwd} onPick={setCwd} /> : null}
-          <Label>
-            Directory
-            <SuggestInput
-              required={!fallback}
-              placeholder={fallback ? `Default: ${fallback}` : '~/code/project'}
-              value={cwd}
-              onValueChange={setCwd}
-              suggestions={folders.map((f) => ({ value: f.label, hint: `${f.count} session${f.count === 1 ? '' : 's'}` }))}
-              className={ink.code}
-            />
-          </Label>
+          <NewSessionDirectory
+            directory={directory}
+            daemonId={current.id}
+            node={nodeName}
+            home={home}
+            fallback={fallback}
+            places={places}
+          />
           <Label>
             Name <span className={ink.aside}>optional, defaults to the directory name</span>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -244,7 +242,7 @@ export function NewSessionDialog({
             />
           </Label>
           {create.isError ? <Banner tone="error">{create.error.message}</Banner> : null}
-          <Button type="submit" disabled={create.isPending}>
+          <Button type="submit" disabled={create.isPending || (!!nodeName && !node)}>
             {create.isPending ? 'Starting…' : 'Start'}
           </Button>
         </form>

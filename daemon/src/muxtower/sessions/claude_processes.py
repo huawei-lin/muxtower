@@ -107,6 +107,8 @@ class ClaudeProcess:
     machine: str | None = None  # the node it runs on, as its hub knows it; None: this machine
     git: GitPlace | None = None  # its folder's repository, as that node read it (git runs only there)
 
+    folder_cwd: str | None = None
+
     @property
     def origin(self) -> str | None:
         """In the vocabulary of Remote Control's `origin` (claude_code_cli, claude_code_sdk_cli…)."""

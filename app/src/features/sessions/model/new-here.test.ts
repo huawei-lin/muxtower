@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
-import type { SessionEntry } from './facets'
-import { computerOf, presetForDevice, presetForFolder, presetForSession } from './new-here'
+import { shortenHome, type SessionEntry } from './facets'
+import { facetsOf, folderSuggestions } from './counts'
+import { computerOf, presetForDevice, presetForFolder, presetForProject, presetForSession } from './new-here'
 
 const daemon = { id: 'd1', name: 'nas' } as never
 const NODES = ['mac']
@@ -76,4 +77,23 @@ describe('presets for a new session', () => {
     expect(presetForSession('d1', same, NODES)).toEqual({ daemonId: 'd1', node: 'mac', cwd: '/Users/me/workspace' })
     expect(presetForSession('d1', nodeTmux({ working_dir: null }), NODES)).not.toHaveProperty('places')
   })
+})
+
+it('uses the logical project path and combines suggestions for both cwd spellings', () => {
+  const root = '/home/dev/projects/shop'
+  const git = { repo: root, worktree: root } as Session['git']
+  const logical = hub({ cwd: root, git })
+  const physical = hub({ id: 'physical', cwd: '/storage/shop', folder_cwd: root, git })
+  const entries = [entry(physical), entry(logical)]
+  const preset = presetForProject(entries, NODES, 'shop')
+  expect(preset?.cwd).toBe(root)
+  expect(shortenHome(preset!.cwd, '/home/dev')).toBe('~/projects/shop')
+  expect(shortenHome(preset!.cwd, '/home/de')).toBe(root)
+  expect(shortenHome(preset!.cwd, null)).toBe(root)
+  expect(folderSuggestions(entries, 'd1', null, '/home/dev')).toMatchObject([{ label: '~/projects/shop', count: 2 }])
+  expect(folderSuggestions(entries, 'd1', null, null)).toMatchObject([{ label: root, count: 2 }])
+  const withoutGit = entries.map((e) => ({ ...e, session: { ...e.session, git: null } }))
+  expect(facetsOf(withoutGit).devices[0]?.folders).toMatchObject([{ label: '~/projects/shop', count: 2 }])
+  const working = { ...physical, working_dir: '/storage/shop/docs' }
+  expect(presetForSession('d1', working, NODES)?.cwd).toBe(`${root}/docs`)
 })

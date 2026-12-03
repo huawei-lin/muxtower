@@ -4,6 +4,7 @@ import { useId, useState, type InputHTMLAttributes, type KeyboardEvent, type Rea
 import { cn } from '@/lib/cn'
 import { Input } from './input'
 import { keepFocus } from './gesture'
+import { text } from './styles'
 
 export interface Suggestion {
   value: string
@@ -34,6 +35,7 @@ export function SuggestInput({
   onPick,
   suggestions,
   className,
+  code = false,
   floating = false,
   fresh,
   onFocus,
@@ -45,6 +47,7 @@ export function SuggestInput({
   onValueChange: (value: string) => void
   onPick?: (value: string) => void
   suggestions: Suggestion[]
+  code?: boolean
   floating?: boolean
   fresh?: string
 }) {
@@ -99,7 +102,7 @@ export function SuggestInput({
         aria-describedby={isFresh ? freshId : props['aria-describedby']}
         autoComplete="off"
         value={value}
-        className={cn(isFresh && 'pr-28', className)}
+        className={cn(isFresh && 'pr-28', code && text({ mono: true }), className)}
         onChange={(e) => {
           onValueChange(e.target.value)
           setActive(-1)

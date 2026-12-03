@@ -36,6 +36,7 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
             update.update(machine=process.machine or d.hub_name or session.machine, on_host=here)
             # Listed where it started (its process's folder), however far its agent went in since.
             update["cwd"] = process.cwd or session.cwd
+            update["folder_cwd"] = process.folder_cwd
             update["working_dir"] = deeper(process.cwd, session.cwd) or session.working_dir
             update["origin"] = process.origin or session.origin  # what Claude Code says beats the tags
             if process.git and not here:  # read on its node, which runs git where the folder is
@@ -48,11 +49,17 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         update["placement"] = Placement(machine=marks.machine, folder=marks.folder)
         update["machine"] = marks.machine or update.get("machine", session.machine)
         update["cwd"] = marks.folder or update.get("cwd", session.cwd)
+        if marks.folder or (marks.machine and marks.machine != session.machine):
+            update["folder_cwd"] = None
     if d.team and (team := d.team(session.id)):  # kept on the hub; a node's own say is kept otherwise
         update.update(team_role=team.role, team_note=team.note, project=team.project, project_auto=team.project_auto)
         if team.project is not None:
             update["project_source"] = team.project_source if team.project_auto else "set"
-    here = bool(update.get("on_host", session.on_host))
+    here = (
+        session.node is None
+        and bool(update.get("on_host", session.on_host))
+        and not (marks and marks.machine and marks.machine != (d.hub_name or session.machine))
+    )
     cwd = update.get("cwd", session.cwd)
     if d.checkout and here and isinstance(cwd, str) and cwd and (found := d.checkout(cwd)).repo and found.root:
         update["git"] = GitPlace(repo=found.repo, worktree=found.root, branch=found.branch, remote=found.remote)

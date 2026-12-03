@@ -2,7 +2,7 @@
  *  on every device, not only the one whose row it is shown on. */
 import { belongingsOf } from './belongs'
 import { OTHER, chipProjectOf, type ChipGroup } from './chip-groups'
-import { placeOf, type SessionEntry } from './facets'
+import { folderPath, placeOf, type SessionEntry } from './facets'
 import { compareEntries } from './query'
 
 /** The team project of the sessions a row lists, when they all have the same one (not a workspace, whose
@@ -27,7 +27,7 @@ export function folderToStart(members: SessionEntry[], device?: string): { entry
   const entry = members.find((m) => !device || (m.session.machine ?? '') === device) ?? members[0]
   if (!entry) return null
   const s = entry.session
-  return { entry, cwd: s.git?.repo ?? s.project_anchor ?? s.cwd ?? '' }
+  return { entry, cwd: s.git?.repo ?? s.project_anchor ?? folderPath(s) }
 }
 
 /** The team project of the sessions a chip's project holds, when they share one. */

@@ -1,5 +1,5 @@
 import type { Session } from '@/lib/api/types'
-import { folderOf, projectOf } from './facets'
+import { folderLabelForPath, folderOf, projectOf } from './facets'
 
 /**
  * Where a session is listed under its device, one place each, in this order: its project as the daemon
@@ -18,7 +18,7 @@ export const homeKind = (session: Session): PlaceKind => (projectOf(session) ? '
 export function homeOf(session: Session): string | null {
   const project = projectOf(session)
   if (project) return project
-  if (session.git) return folderOf({ ...session, cwd: session.git.repo })
+  if (session.git) return folderLabelForPath(session.git.repo)
   return folderOf(session)
 }
 
@@ -38,8 +38,8 @@ export interface Worktree {
 export function worktreeOf(session: Session): Worktree | null {
   const git = session.git
   if (session.project_source === 'set' || !git || git.worktree === git.repo) return null
-  const label = folderOf({ ...session, cwd: git.worktree }) ?? git.worktree
-  const under = projectOf(session) ?? folderOf({ ...session, cwd: git.repo }) ?? git.repo
+  const label = folderLabelForPath(git.worktree) ?? git.worktree
+  const under = projectOf(session) ?? folderLabelForPath(git.repo) ?? git.repo
   return { label, under, name: git.branch ?? label.split('/').pop() ?? label, path: git.worktree }
 }
 
@@ -49,13 +49,9 @@ export const projectLabel = (session: Session): string | null =>
 
 /** Where its agent works now, when deeper than where it started (and is listed): said, never moving it. */
 export const workingIn = (session: Session): string | null =>
-  session.working_dir
-    ? `working in ${folderOf({ ...session, cwd: session.working_dir })
-        ?.split('/')
-        .pop()}`
-    : null
+  session.working_dir ? `working in ${folderLabelForPath(session.working_dir)?.split('/').pop()}` : null
 
 /** Where its project sits in the device's folder tree (`session.project_anchor`, as `folderOf` shows a
  *  folder), when it is listed by its project: the project is nested there like a repository. */
 export const anchorOf = (session: Session): string | undefined =>
-  projectOf(session) && session.project_anchor ? (folderOf({ ...session, cwd: session.project_anchor }) ?? undefined) : undefined
+  projectOf(session) && session.project_anchor ? (folderLabelForPath(session.project_anchor) ?? undefined) : undefined

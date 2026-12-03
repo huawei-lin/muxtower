@@ -7,7 +7,7 @@ import { SuggestInput } from '@/components/ui/suggest-input'
 import type { Session } from '@/lib/api/types'
 import { useDetectPlacement, usePlaceSession } from '../api/use-placement'
 import { useSessionEntries } from '../hooks/use-session-entries'
-import { NO_ENVIRONMENT, deviceOf, folderOf } from '../model/facets'
+import { NO_ENVIRONMENT, deviceOf, folderLabelForPath, folderOf } from '../model/facets'
 import { foldersAround } from '../model/folders'
 import { facetsOf } from '../model/counts'
 import { Label } from '@/components/ui/label'
@@ -29,7 +29,7 @@ export function PlaceDialog({ daemonId, session, onClose }: { daemonId: string; 
   const folders = devices.find((d) => d.label === device.trim())?.folders ?? []
   // Folders already listed on that device that this one lies in: one tap files it there, with the rest.
   const around = foldersAround(
-    folderOf({ ...session, cwd: folder.trim() }) ?? folder.trim(),
+    folderLabelForPath(folder.trim()) ?? folder.trim(),
     folders.map((f) => f.label),
   )
   const save = () => place.mutate({ machine: device.trim() || null, folder: folder.trim() || null }, { onSuccess: onClose })

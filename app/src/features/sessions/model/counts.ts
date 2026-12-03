@@ -7,7 +7,8 @@ import {
   accountsDiffer,
   agentsDiffer,
   compareAgents,
-  folderOf,
+  folderPath,
+  shortenHome,
   isAssistant,
   placeOf,
   statusOf,
@@ -143,9 +144,21 @@ function countFacets(entries: SessionEntry[]): Facets {
 
 /** Folders where sessions of one daemon run on its own machine, or on one of its nodes (where a new
  *  session would start), the most used first: what the New session dialog suggests. */
-export function folderSuggestions(entries: SessionEntry[], daemonId: string, node: string | null = null): Facet[] {
+export function folderSuggestions(
+  entries: SessionEntry[],
+  daemonId: string,
+  node: string | null = null,
+  home: string | null = null,
+): Facet[] {
   const local = entries.filter(
-    (e) => e.daemon.id === daemonId && (e.session.node ?? null) === node && e.session.on_host && folderOf(e.session),
+    (e) => e.daemon.id === daemonId && (e.session.node ?? null) === node && e.session.on_host && folderPath(e.session),
   )
-  return facet(local, (e) => folderOf(e.session) ?? '', '') // where to start one: real folders
+  return facet(
+    local,
+    (e) => {
+      const path = folderPath(e.session).replace(/\/+$/, '') || '/'
+      return shortenHome(path, home)
+    },
+    '',
+  )
 }

@@ -94,6 +94,7 @@ class Hello(BaseModel):
     oldest: int | None = Field(default=None, description="the oldest protocol it still speaks (else just `protocol`)")
     url: str | None = Field(default=None, description="where the app can reach it itself (https), if anywhere")
     default_folder: str | None = Field(default=None, description="where a new session starts there when given none")
+    home_folder: str | None = Field(default=None, description="the home directory on this machine")
 
 
 def agree(protocol: int, oldest: int | None) -> int | None:

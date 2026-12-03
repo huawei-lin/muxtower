@@ -217,7 +217,7 @@ def create_app(
         lambda: node_protocol.Hello(
             protocol=node_protocol.PROTOCOL, oldest=node_protocol.OLDEST, name=daemon_name, version=__version__,
             runtimes=launcher.runtimes(), platform=sys.platform, url=direct_url,
-            default_folder=settings.sessions.folder(),
+            default_folder=settings.sessions.folder(), home_folder=directory.folder_paths.home,
         ),
         Updater(settings.hub.update),
     )  # fmt: skip

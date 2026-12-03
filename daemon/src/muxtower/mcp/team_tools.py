@@ -87,8 +87,10 @@ class ProjectArgs(BaseModel):
 def _who(m: Member) -> str:
     s = m.session
     role = f"role: {m.role}" + (f" — {m.note}" if m.note else "") if m.role else "no role yet"
-    where = f"in {s.cwd}" if s.cwd else "folder unknown"
-    if m.checkout and m.checkout.root:
+    where = f"in {s.folder}" if s.folder else "folder unknown"
+    if s.git:
+        where += f" · worktree {s.git.worktree}" + (f" on {s.git.branch}" if s.git.branch else "")
+    elif m.checkout and m.checkout.root:
         where += f" · worktree {m.checkout.root}" + (f" on {m.checkout.branch}" if m.checkout.branch else "")
     state = s.state.value + (" · NEEDS THE OWNER" if s.needs_attention else "")
     return f"{s.id} · {s.name} · {role} · @{device(s)} · {state} · {where}"

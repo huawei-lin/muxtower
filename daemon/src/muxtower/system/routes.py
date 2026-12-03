@@ -31,6 +31,8 @@ class Me(BaseModel):
         default=None, description="where a new session starts when given no folder ([sessions] default_cwd, else home)"
     )
 
+    home_folder: str | None = Field(default=None, description="the home directory on this machine")
+
 
 @router.get("/health")
 def health() -> Health:
@@ -50,4 +52,5 @@ def me(request: Request, device: CurrentDevice) -> Me:
         claude_login_expired=expired,
         version=__version__,
         default_folder=state.settings.sessions.folder(),
+        home_folder=state.directory.folder_paths.home,
     )

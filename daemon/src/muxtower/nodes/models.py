@@ -23,6 +23,7 @@ class NodeInfo(BaseModel):
     reported_url: str | None = Field(default=None, description="where it says the app can reach it itself")
     direct_url: str | None = Field(default=None, description="the owner's address for it, used over the reported one")
     default_folder: str | None = Field(default=None, description="where a new session starts there when given none")
+    home_folder: str | None = Field(default=None, description="the home directory on this machine")
 
 
 class NodeClaim(BaseModel):

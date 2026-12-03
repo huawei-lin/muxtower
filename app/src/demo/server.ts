@@ -30,6 +30,7 @@ const ME: Me = {
   daemon_name: DEMO_DAEMON.name,
   version: APP_VERSION || null,
   default_folder: `${HOME}/code`,
+  home_folder: HOME,
   // Voice (Live) shows only for the site's clip recorder, which drives it without a microphone (install.ts).
   features: { summaries: false, asr: typeof location !== 'undefined' && new URLSearchParams(location.search).has('clip') },
   claude_login_expired: false,
@@ -64,6 +65,7 @@ const NODES: NodeInfo[] = [
     sessions: 1,
     version: APP_VERSION || null,
     default_folder: '/Users/dev/code',
+    home_folder: '/Users/dev',
     update: null,
     runtimes: RUNTIMES,
     reported_url: 'https://laptop.demo.invalid',

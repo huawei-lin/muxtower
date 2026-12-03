@@ -58,6 +58,7 @@ class Node:
     screens: dict[str, list[int]] = field(default_factory=dict)  # watched here: local id -> histories
     usage: MachineUsage | None = None  # what its daemon uses, as it last said (`usage/`)
     usage_at: float = 0.0  # monotonic
+    home_folder: str | None = None
     default_folder: str | None = None  # where a session given no folder starts there, as it last said
 
     @property
@@ -174,6 +175,7 @@ class Nodes:
                     reported_url=node.record.reported_url,
                     direct_url=node.record.direct_url,
                     default_folder=node.default_folder,
+                    home_folder=node.home_folder,
                 )  # fmt: skip
                 for name, node in sorted(self.nodes.items())
             ]
@@ -238,6 +240,7 @@ class Nodes:
             node.record.platform = hello.platform or node.record.platform
             node.record.reported_url = hello.url
             node.default_folder = hello.default_folder
+            node.home_folder = hello.home_folder
             node.record.last_seen = datetime.now(UTC)
             watched = {sid: list(h) for sid, h in node.screens.items()}
         if old is not None:

@@ -7,7 +7,7 @@
  * project's. A folder holding no project (~/notes) stays a place of its own.
  */
 import type { Session } from '@/lib/api/types'
-import { NO_ENVIRONMENT, deviceOf, folderOf, projectGroupOf, projectOf, type SessionEntry } from './facets'
+import { NO_ENVIRONMENT, deviceOf, folderLabelForPath, folderOf, projectGroupOf, projectOf, type SessionEntry } from './facets'
 
 const deviceLabel = (session: Session) => deviceOf(session) ?? NO_ENVIRONMENT
 
@@ -20,7 +20,7 @@ const key = (device: string, folder: string) => `${device}\u0000${folder}`
 /** Where a session's project sits: its repository's main folder, else its project's folder (`project_anchor`). */
 function homeOf(session: Session): string | null {
   const home = session.git?.repo ?? (projectOf(session) ? session.project_anchor : null)
-  return home ? folderOf({ ...session, cwd: home }) : null
+  return home ? folderLabelForPath(home) : null
 }
 
 /** Whether a session sits right in its folder with nothing else to place it: no project from the hub (one

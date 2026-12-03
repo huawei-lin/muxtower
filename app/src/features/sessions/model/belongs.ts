@@ -15,7 +15,7 @@
  * (`belongingsOf` the whole list), never over a filtered part of it.
  */
 import type { Session } from '@/lib/api/types'
-import { folderName, folderOf, projectGroupOf, type SessionEntry } from './facets'
+import { folderPath, folderName, folderOf, projectGroupOf, type SessionEntry } from './facets'
 import { inWorkspace, workspacesOf } from './workspaces'
 
 /** The last group of the list by project, and the chips' pseudo project (as the hub keeps it in a group). */
@@ -34,7 +34,7 @@ const OTHER_ONE: Belonging = { kind: 'other', name: OTHER_PLACE }
 /** Whether a folder can hold no project of its own: home, `/`, a temp folder, or none. */
 function noPlace(session: Session): boolean {
   const folder = folderOf(session)
-  return !folder || folder === '~' || folder === '/' || TEMP.test(session.cwd ?? '')
+  return !folder || folder === '~' || folder === '/' || TEMP.test(folderPath(session))
 }
 
 /** The rule, for a session among sessions whose workspaces are `workspaces` (`workspacesOf` all of them). */

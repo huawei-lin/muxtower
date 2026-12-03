@@ -64,7 +64,7 @@ def line(s: Session, hub: str) -> str:
     )
     flags = [f for f, on in marks if on]
     state = " ".join([s.state.value, *flags]) + (" · NEEDS THE OWNER" if s.needs_attention else "")
-    where = f"in {s.cwd}" if s.cwd else "folder unknown"
+    where = f"in {s.folder}" if s.folder else "folder unknown"
     if s.fork_of:
         where += f" · {'side chat' if s.side_chat else 'fork'} of {s.fork_of}"
     role = f"role: {s.team_role}" + (f" — {_short(s.team_note)}" if s.team_note else "") if s.team_role else "no role"

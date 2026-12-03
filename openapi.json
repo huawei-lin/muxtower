@@ -2223,6 +2223,18 @@
           "features": {
             "$ref": "#/components/schemas/Features"
           },
+          "home_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the home directory on this machine",
+            "title": "Home Folder"
+          },
           "token_name": {
             "title": "Token Name",
             "type": "string"
@@ -2533,6 +2545,18 @@
             ],
             "description": "the owner's address for it, used over the reported one",
             "title": "Direct Url"
+          },
+          "home_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the home directory on this machine",
+            "title": "Home Folder"
           },
           "joined_at": {
             "format": "date-time",
@@ -3929,6 +3953,7 @@
             "type": "string"
           },
           "cwd": {
+            "description": "the working directory as reported by the agent or its source, used for operations",
             "title": "Cwd",
             "type": "string"
           },
@@ -3944,6 +3969,18 @@
             ],
             "description": "when it last finished a turn",
             "title": "Finished At"
+          },
+          "folder_cwd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the folder spelling for display and grouping, otherwise cwd",
+            "title": "Folder Cwd"
           },
           "fork_of": {
             "anyOf": [

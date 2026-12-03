@@ -45,12 +45,14 @@ def test_its_sessions_are_listed_under_hub_ids_and_offline_from_its_last_report(
     hub, source, _ = nodes(tmp_path)
     name, _ = hub.claim("mac")
     hub.on_event(name, "sessions", [
-        report(id="a1", machine="mac", on_host=True),
+        report(id="a1", machine="mac", on_host=True, cwd="/disk/shop", folder_cwd="/Users/dev/projects/shop"),
         report(id="cse_1", source=SessionSource.REMOTE_CONTROL, on_host=True),
     ])  # fmt: skip
     views = {v.id: v for v in source.views()}
     assert set(views) == {"mac~a1", "cse_1"}
     assert views["mac~a1"].node == "mac" and views["mac~a1"].machine == "mac"
+    assert views["mac~a1"].cwd == "/disk/shop" and views["mac~a1"].folder == "/Users/dev/projects/shop"
+    assert views["cse_1"].folder == views["cse_1"].cwd
     assert views["mac~a1"].offline and not views["mac~a1"].capabilities.screen  # never linked yet
 
     hub.flush()  # kept from a thread of its own, off the event loop
@@ -94,8 +96,9 @@ def test_a_link_answers_requests_and_fails_them_when_it_drops(tmp_path: Path) ->
             pass
 
         link = NodeLink(name, send, hangup)
-        await hub.attach(name, link, Hello(protocol=PROTOCOL, name="mac", version="1"))
-        assert hub.infos()[0].online
+        await hub.attach(name, link, Hello(protocol=PROTOCOL, name="mac", version="1", home_folder="/Users/dev"))
+        info = hub.infos()[0]
+        assert info.online and info.home_folder == "/Users/dev"
         call = asyncio.create_task(link.call("deny", {"session_id": "a1"}, timeout=5))
         await asyncio.sleep(0)
         link.answered({"id": 1, "error": {"status": 409, "message": "nothing is waiting"}})

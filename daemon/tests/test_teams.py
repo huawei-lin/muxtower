@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.sessions.folder_paths import FolderPaths
 from muxtower.sessions.models import CreateSession
 from muxtower.teams.checkout import checkout, remote_name
 from tests.fakes import FakeTmux
@@ -76,6 +77,52 @@ def test_a_folder_is_named_after_its_remote_else_its_repository_else_itself(tmp_
     plain = tmp_path / "notes"
     plain.mkdir()
     assert (checkout(str(plain)).project, checkout(str(plain)).source) == ("notes", "folder")
+
+
+def test_list_uses_logical_folders_for_git_and_anchors(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    storage = tmp_path / "storage"
+    repo = storage / "shop"
+    subdir = repo / "src"
+    subdir.mkdir(parents=True)
+    home.mkdir()
+    projects = home / "projects"
+    projects.symlink_to(storage, target_is_directory=True)
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x")
+    worktree = tmp_path / "feature"
+    _git(repo, "worktree", "add", "-q", "-b", "feature", str(worktree))
+
+    app = make_app()
+    app.state.directory.folder_paths = FolderPaths(str(home))
+    token = app.state.tokens.create("phone")[1]
+    cwds = [str(subdir), str(projects / "shop" / "src"), str(worktree)]
+    for name, cwd in zip(("physical", "logical", "linked"), cwds, strict=True):
+        started = app.state.sessions.create(CreateSession(runtime="claude", cwd=cwd, name=name))
+        app.state.writes.record(started.id, "Edit", {"file_path": "shared.txt"}, cwd)
+
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {token}"}
+    # Project placement is asynchronous in production.
+    from muxtower.teams.placing import place_new
+
+    place_new(app.state.teams)
+    response = client.get("/v1/sessions", headers=headers)
+    assert response.status_code == 200
+    listed = {s["name"]: s for s in response.json()}
+    logical = str(projects / "shop")
+    assert [listed[name]["cwd"] for name in ("physical", "logical", "linked")] == cwds
+    assert listed["physical"]["folder_cwd"] == str(projects / "shop" / "src")
+    assert listed["logical"]["folder_cwd"] is None
+    assert listed["linked"]["git"]["worktree"] == str(worktree)
+    assert listed["linked"]["also_writing"] == []
+    for name in ("physical", "logical"):
+        (conflict,) = listed[name]["also_writing"]
+        assert conflict["worktree"] == logical
+        assert conflict["files"] == ["src/shared.txt"]
+    assert {s["git"]["repo"] for s in listed.values()} == {logical}
+    assert {s["project_anchor"] for s in listed.values()} == {logical}
+    assert client.get("/v1/me", headers=headers).json()["home_folder"] == str(home)
 
 
 def _rpc(client: TestClient, token: str, method: str, params: dict[str, Any] | None = None) -> Any:

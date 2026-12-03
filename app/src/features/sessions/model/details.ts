@@ -1,6 +1,6 @@
 import type { Session } from '@/lib/api/types'
 import { ago } from '@/lib/time'
-import { NO_ENVIRONMENT, agentOf, deviceOf, folderOf, roleNameOf, sourceOf } from './facets'
+import { folderPath, NO_ENVIRONMENT, agentOf, deviceOf, folderLabelForPath, folderOf, roleNameOf, sourceOf } from './facets'
 
 /** One line of a session's details: what it is, its value as said ("—" when it has none), and, for a
  *  path or an id, the text a copy button puts on the clipboard. */
@@ -54,11 +54,11 @@ export function sessionDetails(session: Session, now = Date.now()): Detail[] {
     session.node ? { label: 'Reached through', value: session.node } : null,
     session.account ? { label: 'Account', value: session.account } : null,
     { label: 'Agent', value: agentOf(session) },
-    { label: 'Folder', value: folderOf(session) ?? NONE, code: true, copy: session.cwd || undefined },
+    { label: 'Folder', value: folderOf(session) ?? NONE, code: true, copy: folderPath(session) || undefined },
     session.working_dir
       ? {
           label: 'Working in',
-          value: folderOf({ ...session, cwd: session.working_dir }) ?? session.working_dir,
+          value: folderLabelForPath(session.working_dir) ?? session.working_dir,
           code: true,
           copy: session.working_dir,
         }
@@ -67,10 +67,10 @@ export function sessionDetails(session: Session, now = Date.now()): Detail[] {
     { label: 'Started by', value: sourceOf(session) },
     session.origin ? { label: 'Origin', value: session.origin } : null,
     tmux ? { label: 'tmux', value: tmux, code: true } : null,
-    git ? { label: 'Repository', value: git.remote || (folderOf({ ...session, cwd: git.repo }) ?? git.repo), code: true } : null,
+    git ? { label: 'Repository', value: git.remote || (folderLabelForPath(git.repo) ?? git.repo), code: true } : null,
     git ? { label: 'Branch', value: git.branch ?? 'detached', code: true } : null,
     git && git.worktree !== git.repo
-      ? { label: 'Worktree', value: folderOf({ ...session, cwd: git.worktree }) ?? git.worktree, code: true, copy: git.worktree }
+      ? { label: 'Worktree', value: folderLabelForPath(git.worktree) ?? git.worktree, code: true, copy: git.worktree }
       : null,
     { label: 'Created', value: when(session.created_at, now) },
     { label: 'Last activity', value: when(session.output_at ?? session.updated_at, now) },

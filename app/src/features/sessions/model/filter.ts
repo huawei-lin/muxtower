@@ -1,7 +1,7 @@
 /** Which sessions the list shows for a query: its view, scope, chip and search text. */
 import { belongingsOf } from './belongs'
 import { inChip } from './chip-groups'
-import { folderOf, isAssistant, placeOf, statusOf, type SessionEntry } from './facets'
+import { folderPath, folderLabelForPath, isAssistant, placeOf, statusOf, type SessionEntry } from './facets'
 import { inTerms, searchTerms, textScore } from './match'
 import { worktreeOf } from './places'
 import { accountLabel, agentLabel, deviceLabel, folderLabel, placeIn, projectLabel, sourceLabel, type SessionQuery } from './query'
@@ -39,6 +39,6 @@ function inFolder(entry: SessionEntry, folder: string, workspaces: ReadonlySet<s
   if (loose) return folderLabel(entry) === loose && inWorkspace(entry.session, workspaces)
   if (folderLabel(entry) === folder || worktreeOf(entry.session)?.label === folder) return true
   if (!isWorkspace(workspaces, deviceLabel(entry), folder)) return false
-  const at = folderOf({ ...entry.session, cwd: entry.session.git?.repo ?? entry.session.project_anchor ?? entry.session.cwd })
+  const at = folderLabelForPath(entry.session.git?.repo ?? entry.session.project_anchor ?? folderPath(entry.session))
   return Boolean(at?.startsWith(`${folder}/`))
 }

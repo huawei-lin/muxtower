@@ -44,7 +44,7 @@ class ProjectAnchors:
             for key, members in groups.items():
                 before = self._anchors.get(key)
                 repos = [(s.git.repo, s) for s in members if s.git and s.git.repo]
-                folders = [(s.cwd, s) for s in members if s.cwd]
+                folders = [(s.folder, s) for s in members if s.folder]
                 anchor = _majority(repos, before) if repos else _majority(folders, before)
                 if anchor:
                     found[key] = self._anchors[key] = anchor

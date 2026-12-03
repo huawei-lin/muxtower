@@ -2833,6 +2833,11 @@ export interface components {
              */
             default_folder?: string | null;
             features: components["schemas"]["Features"];
+            /**
+             * Home Folder
+             * @description the home directory on this machine
+             */
+            home_folder?: string | null;
             /** Token Name */
             token_name: string;
             /**
@@ -2968,6 +2973,11 @@ export interface components {
              * @description the owner's address for it, used over the reported one
              */
             direct_url?: string | null;
+            /**
+             * Home Folder
+             * @description the home directory on this machine
+             */
+            home_folder?: string | null;
             /**
              * Joined At
              * Format: date-time
@@ -3617,13 +3627,21 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** Cwd */
+            /**
+             * Cwd
+             * @description the working directory as reported by the agent or its source, used for operations
+             */
             cwd: string;
             /**
              * Finished At
              * @description when it last finished a turn
              */
             finished_at?: string | null;
+            /**
+             * Folder Cwd
+             * @description the folder spelling for display and grouping, otherwise cwd
+             */
+            folder_cwd?: string | null;
             /**
              * Fork Of
              * @description the session it was forked from, as listed here (a side chat's too)

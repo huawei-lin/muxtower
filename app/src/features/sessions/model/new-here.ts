@@ -1,5 +1,5 @@
 import type { Session } from '@/lib/api/types'
-import { projectOf, type SessionEntry } from './facets'
+import { folderPath, projectOf, workingFolderPath, type SessionEntry } from './facets'
 
 /** Where a new session starts, given in advance: the daemon, the computer joined to it (null: the
  *  daemon's own), the folder (empty: the machine's default) and, when it joins one, the team project. */
@@ -30,7 +30,7 @@ export function computerOf(session: Session, nodes: readonly string[]): string |
 }
 
 /** The folder a session runs in, as a place to start another: its worktree or folder as it is. */
-const folderOfSession = (s: Session) => s.git?.worktree ?? s.cwd ?? ''
+const folderOfSession = (s: Session) => s.git?.worktree ?? folderPath(s)
 
 /** "New session here", on a session: its machine, its folder, and its project (set, or from git), which the
  *  new one is set to; none for one whose project is only its folder's name (no project). Null where its
@@ -41,7 +41,7 @@ export function presetForSession(daemonId: string, session: Session, nodes: read
   if (node === undefined) return null
   const project = projectOf(session)
   const started = folderOfSession(session)
-  const now = session.working_dir?.replace(/\/+$/, '')
+  const now = workingFolderPath(session)?.replace(/\/+$/, '')
   const places: NewSessionPlace[] | null =
     now && now !== started.replace(/\/+$/, '')
       ? [
@@ -67,7 +67,7 @@ export function presetForFolder(entries: SessionEntry[], nodes: readonly string[
   const found = startable(entries, nodes)
   if (!found) return null
   const s = found.entry.session
-  return { daemonId: found.entry.daemon.id, node: found.node, cwd: path ?? s.git?.repo ?? s.project_anchor ?? s.cwd ?? '' }
+  return { daemonId: found.entry.daemon.id, node: found.node, cwd: path ?? s.git?.repo ?? s.project_anchor ?? folderPath(s) }
 }
 
 /** A new session on a listed device: its machine, in the machine's default folder. */
@@ -92,7 +92,7 @@ export function presetForProject(entries: SessionEntry[], nodes: readonly string
   const folders = new Map<string, number>()
   for (const { entry } of there) {
     const s = entry.session
-    const folder = s.git?.repo ?? s.project_anchor ?? s.cwd ?? ''
+    const folder = s.git?.repo ?? s.project_anchor ?? folderPath(s)
     folders.set(folder, (folders.get(folder) ?? 0) + 1)
   }
   const cwd = [...folders].sort((x, y) => y[1] - x[1])[0]?.[0] ?? ''
