@@ -18,7 +18,6 @@ import { VirtualRows, type VirtualRowsHandle } from '@/components/ui/virtual-row
 import { fullTime, timeMarks } from '../model/times'
 import { useToday } from '../hooks/use-today'
 
-const BOTTOM_SLACK = 24
 const FOUND_MS = 2500 // how long the item a search led to stays outlined
 
 export { SEND_AGAIN_MS, type ConversationSource } from './conversation-items'
@@ -76,7 +75,6 @@ export function ConversationView({
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
   const [focused, setFocused] = useState<number | undefined>(undefined)
-  const atBottom = useRef(true)
   const [behind, setBehind] = useState(false)
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
   // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
@@ -96,13 +94,8 @@ export function ConversationView({
   const toggle = useCallback((key: string, open: boolean) => void (open ? opened.current.add(key) : opened.current.delete(key)), [])
 
   useLayoutEffect(() => {
-    const el = scroller.current
-    if (!el || focus !== undefined) return
-    if (atBottom.current && !holding()) {
-      release() // following the end: to the last item, not past any slack the hold left
-      el.scrollTop = el.scrollHeight
-    } else setBehind(true) // not while text is being selected either: it would move under the finger
-  }, [items, pending.length, focus, release, holding])
+    if (focus === undefined && list.current && !list.current.followEnd(release)) setBehind(true)
+  }, [items, pending.length, focus, release])
 
   // Led here by a search: to its item (drawn first, if it was not), outlined for a moment.
   const focusAt = focus === undefined ? -1 : entries.findIndex((e) => e.kind === 'row' && rowHas(e.row, focus))
@@ -110,7 +103,6 @@ export function ConversationView({
   useEffect(() => {
     if (!hasFocus) return
     setFocused(focus)
-    atBottom.current = false
     const done = setTimeout(() => setFocused(undefined), FOUND_MS)
     return () => clearTimeout(done)
   }, [focus, hasFocus])
@@ -120,7 +112,8 @@ export function ConversationView({
   const keep = useMemo(() => (focusAt >= 0 && focused !== undefined ? [focusAt] : undefined), [focusAt, focused])
 
   // The view follows the end while the reader is there, not led here by a search, nor selecting.
-  const following = useCallback(() => atBottom.current && focus === undefined && !holding(), [focus, holding])
+  const following = useCallback(() => focus === undefined && !holding(), [focus, holding])
+  const reachedEnd = useCallback(() => setBehind(false), [])
   const keyOf = useCallback((i: number) => entryKey(entries[i]!), [entries])
   const estimate = useCallback((i: number) => estimateEntry(entries[i]!), [entries])
   const lastQueued = pending.findLast((m) => m.state === 'queued')?.id
@@ -194,11 +187,6 @@ export function ConversationView({
         data-bounded // its items are kept to a bound (diagnostics measure growth without them)
         tabIndex={0}
         className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3`}
-        onScroll={() => {
-          const el = scroller.current!
-          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK
-          if (atBottom.current) setBehind(false)
-        }}
       >
         {entries.length === 0 ? <p className={`${ink.quiet} py-3`}>No messages yet.</p> : null}
         <VirtualRows
@@ -211,6 +199,7 @@ export function ConversationView({
           keep={keep}
           atEnd={focus === undefined}
           follow={following}
+          onReachEnd={reachedEnd}
         />
         <TimeCard scroller={scroller} describe={fullTime} />
       </div>
@@ -221,10 +210,8 @@ export function ConversationView({
           floating
           className="absolute right-3 bottom-3"
           onClick={() => {
-            const el = scroller.current!
             release()
-            el.scrollTop = el.scrollHeight
-            atBottom.current = true
+            list.current?.scrollToEnd()
             setBehind(false)
           }}
         >

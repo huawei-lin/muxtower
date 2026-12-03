@@ -40,6 +40,7 @@ const ITEMS = [
 
 /** Planning a launch with Claude over several days. */
 export function launch(long = 0): Scene {
+  const items = long > ITEMS.length ? longLaunch(long, ITEMS) : ITEMS
   return {
     session: demoSession({
       id: 'plan-launch',
@@ -77,7 +78,7 @@ export function launch(long = 0): Scene {
     }),
     history: [],
     footer: [],
-    items: long > ITEMS.length ? longLaunch(long, ITEMS) : ITEMS,
-    reply: talk(null, 30),
+    items,
+    reply: talk(null, Math.max(30, items.at(-1)!.seq + 1)),
   }
 }

@@ -48,24 +48,32 @@ test('follows new messages at its end; scrolled up, says so, and New messages ta
   const box = page.getByPlaceholder('Message the agent')
   await box.fill('One more thing: the FAQ link.')
   await box.press('Enter')
-  await expect(log.getByText('One more thing: the FAQ link.')).toBeInViewport()
+  await expect(log.locator(`[data-seq="${LAST + 1}"]`)).toHaveText(/One more thing: the FAQ link\./)
+  await expect(log.locator(`[data-seq="${LAST + 2}"]`)).toBeInViewport()
   await expect.poll(() => fromEnd(log)).toBeLessThanOrEqual(1)
   await expect(newMessages(page)).toHaveCount(0)
 
   await log.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
-  await expect(newMessages(page)).toBeVisible()
-  // Read halfway up: the first message wholly in view, where it is on screen once its rows have settled.
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  // Wait for the virtualiser to draw the middle before recording the reader's place.
+  await expect
+    .poll(() =>
+      log.evaluate((el) => {
+        const { top, bottom } = el.getBoundingClientRect()
+        return [...el.querySelectorAll('[data-seq]')].some((row) => {
+          const y = row.getBoundingClientRect().top
+          return y >= top && y < bottom
+        })
+      }),
+    )
+    .toBe(true)
   const read = await firstInView(log)
-  const height = await log.evaluate((el) => el.scrollHeight)
   await box.fill('And the footer.')
   await box.press('Enter')
-  // In the list, at its end (not drawn while it is not in view): the list is taller.
-  await expect.poll(() => log.evaluate((el) => el.scrollHeight)).toBeGreaterThan(height)
+  await expect(newMessages(page)).toBeVisible()
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   expect(await topOf(log, read.seq)).toBe(read.top) // left where it was read
   await newMessages(page).click()
-  await expect(log.getByText('And the footer.')).toBeInViewport()
+  await expect(log.locator(`[data-seq="${LAST + 3}"]`).filter({ hasText: 'And the footer.' })).toBeInViewport()
   await expect.poll(() => fromEnd(log)).toBeLessThanOrEqual(1)
 })
 

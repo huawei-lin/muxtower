@@ -1,5 +1,6 @@
 import {
   defaultRangeExtractor,
+  elementScroll,
   measureElement,
   observeElementRect,
   useVirtualizer,
@@ -17,6 +18,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react'
+import { useScrollFollow } from './use-scroll-follow'
 
 /** The space between rows (and above the first, below the last): 12 px, as `gap-3`/`p-3`. */
 const GAP = 12
@@ -31,6 +33,10 @@ export const WHOLE_UNDER = 40
 export interface VirtualRowsHandle {
   /** Brings a row into view (drawn first if it was not). */
   scrollToIndex: (index: number, align?: 'start' | 'center' | 'end') => void
+  /** Advances the view after a content change if it is following. */
+  followEnd: (beforeScroll?: () => void) => boolean
+  /** Goes to the end and resumes following. */
+  scrollToEnd: () => void
 }
 
 /**
@@ -52,6 +58,7 @@ export function VirtualRows({
   keep,
   atEnd = false,
   follow,
+  onReachEnd,
   handle,
 }: {
   scroller: RefObject<HTMLElement | null>
@@ -64,11 +71,11 @@ export function VirtualRows({
   /** Whether the view follows the list's end now: rows measured (taller or shorter than guessed, pictures
    *  loading) keep it at the end. */
   follow?: () => boolean
+  onReachEnd?: () => void
   handle?: Ref<VirtualRowsHandle>
 }) {
   const selected = useSelectedRows(scroller)
-  /** Whether the view was at the list's end when last scrolled (or shown from there). */
-  const atEndNow = useRef(atEnd)
+  const { atEndNow, followEnd, scrollToEnd, readerMoved, recordPosition } = useScrollFollow(scroller, atEnd, follow, onReachEnd)
   const rangeExtractor = useCallback(
     (range: Range) => {
       if (range.count < WHOLE_UNDER) return Array.from({ length: range.count }, (_, i) => i)
@@ -78,7 +85,7 @@ export function VirtualRows({
       if (range.count && atEndNow.current && follow?.()) shown.add(range.count - 1) // followed: never dropped as rows measure
       return [...shown].sort((a, b) => a - b)
     },
-    [selected, keep, follow],
+    [selected, keep, follow, atEndNow],
   )
 
   // Shown from the end: scrolled there before the virtualiser first reads the scroller (this effect is
@@ -87,14 +94,21 @@ export function VirtualRows({
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    if (first.current) el.scrollTop = el.scrollHeight
+    if (first.current) scrollToEnd(el)
     first.current = false
     // The virtualiser keeps what is read in place as rows change height; the browser's own scroll anchoring
     // would move it a second time.
     const was = el.style.overflowAnchor
     el.style.overflowAnchor = 'none'
     return () => void (el.style.overflowAnchor = was)
-  }, [scroller])
+  }, [scroller, scrollToEnd])
+
+  // The virtualiser subscribes to size changes once per scroller. Use the current follow policy in
+  // that subscription (for example, a search can take over after the list mounted).
+  const followOnResize = useRef(followEnd)
+  useLayoutEffect(() => {
+    followOnResize.current = followEnd
+  }, [followEnd])
 
   const settled = useIdle()
   const virtualizer = useVirtualizer({
@@ -108,32 +122,42 @@ export function VirtualRows({
     paddingStart: GAP,
     paddingEnd: GAP,
     anchorTo: 'end',
-    observeElementRect: sizedRect,
+    observeElementRect: (instance, cb) =>
+      sizedRect(instance, (rect) => {
+        if (instance.scrollElement) followOnResize.current(instance.scrollElement)
+        cb(rect)
+      }),
+    scrollToFn: (offset, options, instance) => {
+      const el = instance.scrollElement
+      if (!el || readerMoved(el)) return
+      elementScroll(offset, options, instance)
+      recordPosition(el)
+    },
     measureElement: sizedRow,
     initialRect: { width: 0, height: screenHeight() },
     initialOffset: (v) => (atEnd ? Math.max(0, v.getTotalSize() - screenHeight()) : 0),
   })
 
-  // Following the end: whatever the rows measured, and the virtualiser moved for it, the view ends at the
-  // list's end. After every render (the list's height changes only in one), before it is painted. Only
-  // while the view was at the end when last scrolled: read in the capture phase, before the virtualiser's
-  // own listener draws again, so a reader scrolling away is never pulled back by a render of that scroll.
-  useEffect(() => {
-    const el = scroller.current
-    if (!el) return
-    const scrolled = () => void (atEndNow.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 1)
-    el.addEventListener('scroll', scrolled, { capture: true, passive: true })
-    return () => el.removeEventListener('scroll', scrolled, { capture: true })
-  }, [scroller])
   useLayoutEffect(() => {
-    const el = scroller.current
-    if (!el || !atEndNow.current || !follow?.()) return
-    if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) el.scrollTop = el.scrollHeight
+    if (scroller.current) followEnd(scroller.current)
   })
 
-  useImperativeHandle(handle, () => ({ scrollToIndex: (index, align = 'center') => virtualizer.scrollToIndex(index, { align }) }), [
-    virtualizer,
-  ])
+  useImperativeHandle(
+    handle,
+    () => ({
+      scrollToIndex: (index, align = 'center') => {
+        const el = scroller.current
+        if (el) recordPosition(el)
+        atEndNow.current = false
+        virtualizer.scrollToIndex(index, { align })
+      },
+      followEnd: (beforeScroll) => scroller.current !== null && followEnd(scroller.current, beforeScroll),
+      scrollToEnd: () => {
+        if (scroller.current) scrollToEnd(scroller.current)
+      },
+    }),
+    [virtualizer, scroller, atEndNow, recordPosition, followEnd, scrollToEnd],
+  )
 
   return (
     <div className="relative w-full shrink-0" style={{ height: virtualizer.getTotalSize() }}>

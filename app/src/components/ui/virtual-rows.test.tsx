@@ -1,5 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import { expect, it } from 'vitest'
 import { VirtualRows, WHOLE_UNDER } from './virtual-rows'
 
@@ -18,6 +18,63 @@ function List({ count, keep }: { count: number; keep?: number[] }) {
     </div>
   )
 }
+
+function FollowingList({ count }: { count: number }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const attach = useCallback((el: HTMLDivElement | null) => {
+    scroller.current = el
+    if (!el) return
+    // jsdom does not lay out the list or clamp scroll writes.
+    const height = () => parseFloat((el.firstElementChild as HTMLElement).style.height)
+    let top = 0
+    Object.defineProperties(el, {
+      clientHeight: { value: 600 },
+      scrollHeight: { get: height },
+      scrollTop: {
+        get: () => Math.min(top, height() - 600),
+        set: (value: number) => (top = Math.min(value, height() - 600)),
+      },
+      scrollTo: { value: ({ top }: ScrollToOptions) => (el.scrollTop = top ?? 0) },
+    })
+  }, [])
+  return (
+    <div ref={attach} data-testid="scroller">
+      <VirtualRows
+        scroller={scroller}
+        count={count}
+        keyOf={(i) => `r${i}`}
+        estimate={() => 50}
+        atEnd
+        follow={() => true}
+        render={(i) => <p>Row {i}</p>}
+      />
+    </div>
+  )
+}
+
+it('preserves a scroll away from the end when a render beats its scroll event', () => {
+  const { rerender } = render(<FollowingList count={500} />)
+  const el = screen.getByTestId('scroller')
+  el.scrollTop = el.scrollHeight
+  act(() => el.dispatchEvent(new Event('scroll')))
+
+  rerender(<FollowingList count={501} />)
+  expect(el.scrollTop).toBe(el.scrollHeight - el.clientHeight)
+
+  el.scrollTop = 0
+  rerender(<FollowingList count={502} />)
+  expect(el.scrollTop).toBe(0)
+
+  act(() => el.dispatchEvent(new Event('scroll')))
+  expect(screen.getByText('Row 0')).toBeInTheDocument()
+
+  el.scrollTop = el.scrollHeight
+  rerender(<FollowingList count={503} />)
+  expect(el.scrollTop).toBe(el.scrollHeight - el.clientHeight)
+
+  rerender(<FollowingList count={500} />)
+  expect(el.scrollTop).toBe(el.scrollHeight - el.clientHeight)
+})
 
 const drawn = () => [...document.querySelectorAll<HTMLElement>('[data-row]')].map((el) => Number(el.dataset.row))
 
