@@ -200,6 +200,12 @@
     overscroll-behavior-x: auto;
   }
 
+  /* Let the column scroll while its rows keep their height. Nested scrollers and textareas can
+     still yield space to controls around them. Flex utilities can override this default. */
+  .flex-col:is(.overflow-y-auto, .overflow-auto) > :not(.overflow-y-auto, .overflow-auto, textarea) {
+    flex-shrink: 0;
+  }
+
   /* What can be pressed shows the pointer. Tailwind's preflight gives a button the arrow (`cursor: default`);
      set here, on the element, it holds for every button (Button, its plain variant, a primitive's own
      <button>, a trigger), so none can lose it. A disabled one keeps the arrow. Menu items are not buttons
