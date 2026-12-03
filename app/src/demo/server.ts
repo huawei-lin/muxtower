@@ -192,8 +192,8 @@ const SESSION_ROUTES: Record<string, Handler> = {
   },
   // What waited in the agent's queue sent in now: the queue is empty.
   'POST send-now': (world, id) => {
-    if (!world.session(id)?.can_send_now) return refuse(409, 'no message is queued any more')
-    world.mark(id, { can_send_now: false })
+    if (world.session(id)?.queue !== 'ready') return refuse(409, 'no message is queued any more')
+    world.mark(id, { queue: 'none' })
     return empty()
   },
   'POST read': marked((body) => ({ unread: body.read === false })),

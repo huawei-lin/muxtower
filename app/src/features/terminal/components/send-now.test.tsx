@@ -1,20 +1,22 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Session } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { TAKE_MS, useSendNow } from '../hooks/use-send-now'
-import { SendNowButton } from './send-now'
+import { SendNowButton, SendNowLine } from './send-now'
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
 afterEach(() => vi.useRealTimers())
 
-function Queue({ daemonId, offered }: { daemonId: string; offered: boolean }) {
-  const now = useSendNow(daemonId, 's1', offered)
+function Queue({ daemonId, queue }: { daemonId: string; queue: Session['queue'] }) {
+  const now = useSendNow(daemonId, 's1', queue)
   return (
     <>
       <p role="status">{now.note}</p>
       <SendNowButton now={now} />
+      <SendNowLine now={now} />
     </>
   )
 }
@@ -30,8 +32,8 @@ function show(status = 204) {
     }),
   )
   const { id } = addDaemon()
-  const view = render(<Queue daemonId={id} offered />, { wrapper: wrapper() })
-  return { asked, offer: (offered: boolean) => view.rerender(<Queue daemonId={id} offered={offered} />) }
+  const view = render(<Queue daemonId={id} queue="ready" />, { wrapper: wrapper() })
+  return { asked, offer: (queue: Session['queue']) => view.rerender(<Queue daemonId={id} queue={queue} />) }
 }
 
 const button = () => screen.queryByRole('button', { name: 'Send now' })
@@ -40,8 +42,35 @@ const note = () => screen.getByRole('status').textContent
 it('is there only while the session says a queued message can be sent now', () => {
   const { offer } = show()
   expect(button()).not.toBeNull()
-  offer(false) // nothing queued, or an agent that has no such keys
+  offer('none') // nothing queued, or an agent that has no such keys
   expect(screen.queryByRole('button')).toBeNull()
+})
+
+it('says what sending now does, in words on the page, wherever the button shows', () => {
+  const { offer } = show()
+  expect(screen.getByText(/a reply being written stops; a running command moves to the background/)).toBeTruthy()
+  offer('none')
+  expect(screen.queryByText(/Cuts in now/)).toBeNull()
+})
+
+it('says to clear the terminal’s input box, in the button’s place, while text is typed there', () => {
+  const { offer } = show()
+  offer('draft')
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(screen.getByText('Clear the terminal’s input box to send now.')).toBeTruthy()
+  expect(screen.queryByText(/Cuts in now/)).toBeNull()
+})
+
+it('never says a message queued after one that went in is still queued', async () => {
+  const { asked, offer } = show()
+  fireEvent.click(button()!)
+  await waitFor(() => expect(asked).toHaveBeenCalledTimes(1))
+  await screen.findByRole('button', { name: 'Sending…' })
+  offer('none')
+  offer('ready') // another message, within the few seconds
+  expect(button()).not.toBeNull()
+  await act(() => vi.advanceTimersByTimeAsync(TAKE_MS * 2))
+  expect(note()).toBe('')
 })
 
 it('sends once, and says nothing more once the queue is empty', async () => {
@@ -49,10 +78,10 @@ it('sends once, and says nothing more once the queue is empty', async () => {
   fireEvent.click(button()!)
   await waitFor(() => expect(asked).toHaveBeenCalledTimes(1))
   expect(screen.getByRole('button', { name: 'Sending…' })).toHaveProperty('disabled', true)
-  offer(false)
+  offer('none')
   await act(() => vi.advanceTimersByTimeAsync(TAKE_MS * 2))
   expect(note()).toBe('')
-  offer(true) // another message, queued later
+  offer('ready') // another message, queued later
   expect(button()).not.toBeNull()
   expect(asked).toHaveBeenCalledTimes(1)
 })

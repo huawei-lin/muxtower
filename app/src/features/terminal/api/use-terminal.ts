@@ -70,7 +70,7 @@ export function useAcceptSuggestion(daemonId: string, sessionId: string) {
   })
 }
 
-/** Send in at once what waits in the agent's queue (`Session.can_send_now`): the hub reads its screen again
+/** Send in at once what waits in the agent's queue (`Session.queue`): the hub reads its screen again
  *  first and sends nothing if nothing waits any more (409). */
 export function useSendQueued(daemonId: string, sessionId: string) {
   const client = useDaemonClient(daemonId)

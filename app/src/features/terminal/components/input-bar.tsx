@@ -80,6 +80,7 @@ export function InputBar({
   keySends = true,
   note,
   noteAction,
+  noteDetail,
 }: {
   daemonId: string
   sessionId: string
@@ -99,6 +100,8 @@ export function InputBar({
   note?: string | null
   /** What can be done about the note: a link after it (e.g. Continue in terminal). */
   noteAction?: ReactNode
+  /** More about the note's action, under it, never cut short (what Send now does besides). */
+  noteDetail?: ReactNode
 }) {
   const send = useSendInput(daemonId, sessionId)
   // A message the conversation shows on its way (`track`): its failure is said there, not in a banner.
@@ -365,11 +368,19 @@ export function InputBar({
       ) : null}
       {note ? (
         // Quiet, lined up with what is typed: the lead column of the + left empty.
-        <p data-component="composer note" className={cn('flex', composerColumns.gap, ink.meta)} title={note}>
-          <span aria-hidden className={composerColumns.lead} />
-          <span className={cn('min-w-0 flex-1 truncate', composerColumns.inset)}>{note}</span>
-          {noteAction ? <span className="shrink-0">{noteAction}</span> : null}
-        </p>
+        <div className="flex flex-col gap-0.5">
+          <p data-component="composer note" className={cn('flex items-center', composerColumns.gap, ink.meta)} title={note}>
+            <span aria-hidden className={composerColumns.lead} />
+            <span className={cn('min-w-0 flex-1 truncate', composerColumns.inset)}>{note}</span>
+            {noteAction ? <span className="shrink-0">{noteAction}</span> : null}
+          </p>
+          {noteDetail ? (
+            <div className={cn('flex', composerColumns.gap)}>
+              <span aria-hidden className={composerColumns.lead} />
+              <div className={cn('min-w-0 flex-1', composerColumns.inset)}>{noteDetail}</div>
+            </div>
+          ) : null}
+        </div>
       ) : null}
       {/* The + panel, the swap for the row while speaking, and the row: no gap of their own, so the panel's
           fold (its own padding below) is all that moves; the row never jumps. */}

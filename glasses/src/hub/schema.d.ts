@@ -3325,6 +3325,12 @@ export interface components {
              */
             preview?: string | null;
         };
+        /**
+         * Queue
+         * @description The agent's queue of messages typed while it works, where it has keys to send them in at once.
+         * @enum {string}
+         */
+        Queue: "none" | "draft" | "ready";
         /** Recover */
         Recover: {
             /** Session Ids */
@@ -3594,12 +3600,6 @@ export interface components {
             auto_read: boolean;
             /** Can Auto Approve */
             can_auto_approve: boolean;
-            /**
-             * Can Send Now
-             * @description a message waits in its agent's queue while it works, and POST …/send-now sends it in at once; false for an agent that has no such keys
-             * @default false
-             */
-            can_send_now: boolean;
             capabilities: components["schemas"]["Capabilities"];
             /**
              * Continue Blocked
@@ -3724,6 +3724,11 @@ export interface components {
              * @description where `project` came from: set by an agent or the owner, or worked out from its git remote, its repository's folder, or (outside git) its folder; the lists place it by its folder in that last case
              */
             project_source?: ("set" | "git remote" | "git root" | "folder") | null;
+            /**
+             * @description whether a message waits in its agent's queue while it works: `ready` goes in at once with POST …/send-now; `draft` first needs the terminal's input box cleared (it would be sent too); always `none` for an agent without such keys
+             * @default none
+             */
+            queue: components["schemas"]["Queue"];
             /**
              * Remote Id
              * @description the controller session of this agent (Claude Code's Remote Control session, a Codex thread of the shared app-server), when it has one; listed once, under this id

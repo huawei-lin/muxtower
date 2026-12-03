@@ -3314,6 +3314,16 @@
         "title": "QuestionOption",
         "type": "object"
       },
+      "Queue": {
+        "description": "The agent's queue of messages typed while it works, where it has keys to send them in at once.",
+        "enum": [
+          "none",
+          "draft",
+          "ready"
+        ],
+        "title": "Queue",
+        "type": "string"
+      },
       "Recover": {
         "properties": {
           "session_ids": {
@@ -3888,12 +3898,6 @@
             "title": "Can Auto Approve",
             "type": "boolean"
           },
-          "can_send_now": {
-            "default": false,
-            "description": "a message waits in its agent's queue while it works, and POST \u2026/send-now sends it in at once; false for an agent that has no such keys",
-            "title": "Can Send Now",
-            "type": "boolean"
-          },
           "capabilities": {
             "$ref": "#/components/schemas/Capabilities"
           },
@@ -4165,6 +4169,11 @@
             ],
             "description": "where `project` came from: set by an agent or the owner, or worked out from its git remote, its repository's folder, or (outside git) its folder; the lists place it by its folder in that last case",
             "title": "Project Source"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/Queue",
+            "default": "none",
+            "description": "whether a message waits in its agent's queue while it works: `ready` goes in at once with POST \u2026/send-now; `draft` first needs the terminal's input box cleared (it would be sent too); always `none` for an agent without such keys"
           },
           "remote_id": {
             "anyOf": [

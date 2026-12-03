@@ -213,6 +213,17 @@ describe('InputBar', () => {
     expect(screen.queryByRole('status')).toBeNull() // a hint, not a banner
   })
 
+  it('shows what the note’s action does besides under it, in full', () => {
+    device(false)
+    const { rerender } = render(
+      <InputBar daemonId="nas" sessionId="s1" note="A message is queued" noteAction={<button>Send now</button>} noteDetail="Cuts in now" />,
+    )
+    expect(screen.getByRole('button', { name: 'Send now' })).toBeInTheDocument()
+    expect(screen.getByText('Cuts in now').closest('.truncate')).toBeNull()
+    rerender(<InputBar daemonId="nas" sessionId="s1" noteDetail="Cuts in now" />)
+    expect(screen.queryByText('Cuts in now')).toBeNull()
+  })
+
   it('takes pasted pictures where the session does, shows them over the words and sends them along', async () => {
     device(false)
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))

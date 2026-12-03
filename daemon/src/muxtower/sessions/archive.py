@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from muxtower.errors import Conflict
-from muxtower.runtimes.models import AgentState
+from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.models import Capabilities, Conversation, ConversationItem, ResumeBlock, Session, StateSource
 from muxtower.sessions.ports import ArchiveRecord, ArchiveRepository
 from muxtower.sessions.transcripts import Transcripts
@@ -57,7 +57,7 @@ def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None) -> 
             "state_source": StateSource.DEFAULT,
             "matched_rule": None,
             "needs_attention": False,
-            "can_send_now": False,
+            "queue": Queue.NONE,
             "pending": None,
             "auto_approve": False,
             "can_auto_approve": False,

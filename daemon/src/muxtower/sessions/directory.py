@@ -30,7 +30,7 @@ from muxtower.sessions.models import AlsoWriting, Conversation, Session, UpdateS
 from muxtower.sessions.names import CODEX, REMOTE_CONTROL, NameSeen, SessionNames
 from muxtower.sessions.naming import AgentName, as_seen, chosen
 from muxtower.sessions.owner_marks import OwnerMarks
-from muxtower.sessions.ports import ClaudeProcessPort, SessionSource, SessionSourcePort
+from muxtower.sessions.ports import ClaudeProcessPort, PaneInputSource, SessionSource, SessionSourcePort
 from muxtower.sessions.queued import NO_QUEUE, send_queued
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcripts import Transcripts
@@ -418,9 +418,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         """Send the prompt its agent suggests (`Session.suggestion`), as it is: read again from its screen
         first, still that one, its input line still empty and no dialog up; else nothing is sent."""
         if (source := self.source_of(session_id)) is not None:
-            if not hasattr(source, "accept_suggestion"):
+            if not isinstance(source, PaneInputSource):
                 raise Conflict("this session has no suggested prompt to send")
-            return source.accept_suggestion(session_id, text)  # type: ignore[no-any-return]
+            source.accept_suggestion(session_id, text)
+            return
         record = self.local.record(session_id)
         runtime = self.local.runtime_of(record)
         said = runtime.config.suggestion if runtime else None
@@ -441,11 +442,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.terminal.monitor.wake()
 
     def send_now(self, session_id: str) -> None:
-        """Send in at once what waits in its agent's queue (`Session.can_send_now`): see `queued.py`."""
+        """Send in at once what waits in its agent's queue (`Session.queue`): see `queued.py`."""
         if (source := self.source_of(session_id)) is not None:
-            if not hasattr(source, "send_now"):
+            if not isinstance(source, PaneInputSource):
                 raise Conflict(NO_QUEUE)
-            return source.send_now(session_id)  # type: ignore[no-any-return]
+            source.send_now(session_id)
+            return
         send_queued(self.local, self.local.record(session_id), self.get(session_id).state)
         self.terminal.monitor.wake()
 

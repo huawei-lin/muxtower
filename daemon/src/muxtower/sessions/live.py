@@ -10,7 +10,15 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from muxtower.runtimes.models import APPROVABLE_STATES, ATTENTION_STATES, DIALOG, AgentState, Option, PendingQuestion
+from muxtower.runtimes.models import (
+    APPROVABLE_STATES,
+    ATTENTION_STATES,
+    DIALOG,
+    AgentState,
+    Option,
+    PendingQuestion,
+    Queue,
+)
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.models import PendingAction, StateSource
 from muxtower.sessions.naming import AgentName
@@ -81,7 +89,7 @@ class LiveSession:
     in_background: bool = False  # its agent moved the conversation to a background process (Claude Code)
     suggestion: str | None = None  # the prompt its agent suggests in its empty input line (Claude Code)
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)
-    queue_ready: bool = False  # a message waits in its queue, and can be sent in now (`queued.py`)
+    queue: Queue = Queue.NONE  # whether a message waits in its queue, as its screen shows it (`queued.py`)
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 

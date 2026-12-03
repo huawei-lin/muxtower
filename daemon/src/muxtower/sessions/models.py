@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from muxtower.runtimes.models import AgentState, Option, PendingQuestion
+from muxtower.runtimes.models import AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
 from muxtower.sessions.ports import SessionSource
 from muxtower.shared.models import SharedFile
@@ -171,10 +171,11 @@ class Session(BaseModel):
         description="the prompt its agent suggests in its empty input line after a turn (Claude Code's faint "
         "one): sent as it is with POST …/suggestion; only while it waits at its prompt",
     )
-    can_send_now: bool = Field(
-        default=False,
-        description="a message waits in its agent's queue while it works, and POST …/send-now sends it in at "
-        "once; false for an agent that has no such keys",
+    queue: Queue = Field(
+        default=Queue.NONE,
+        description="whether a message waits in its agent's queue while it works: `ready` goes in at once with "
+        "POST …/send-now; `draft` first needs the terminal's input box cleared (it would be sent too); always "
+        "`none` for an agent without such keys",
     )
     role: SessionRole | None = None
     remote_id: str | None = Field(

@@ -7,13 +7,12 @@ import re
 import time
 import tomllib
 from dataclasses import dataclass, field
-from enum import Enum
 from importlib import resources
 from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
 
-from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option
+from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option, Queue
 
 logger = logging.getLogger("muxtower.runtimes")
 
@@ -213,14 +212,6 @@ class RuntimeConfig(BaseModel):
     deny: DenyConfig = Field(default_factory=DenyConfig)
     # The permission modes it can be started in, least to most permissive (`sessions/launch.py`).
     permission_modes: list[PermissionMode] = Field(default_factory=list)
-
-
-class Queue(Enum):
-    """The agent's queue of messages typed while it works, as its screen shows it."""
-
-    NONE = "none"  # nothing waits, or the agent has no keys to send it in
-    DRAFT = "draft"  # a message waits, and something is typed in the input box, which the keys would send too
-    READY = "ready"  # a message waits, and the keys send it in
 
 
 @dataclass

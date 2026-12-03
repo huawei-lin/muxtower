@@ -1,8 +1,7 @@
 """Messages waiting in an agent's queue, sent in at once by the agent's own keys (`SendQueuedConfig`)."""
 
 from muxtower.errors import Conflict
-from muxtower.runtimes.models import AgentState
-from muxtower.runtimes.spec import Queue
+from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
 

@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from muxtower.terminal.models import ImageInput
 from muxtower.terminal.ports import PaneRef
@@ -125,3 +125,12 @@ class SessionSourcePort(Protocol):
     def detect_folder(self, session_id: str) -> str | None:
         """The folder the session's whole history names, if any (slow: reads all of it)."""
         ...
+
+
+@runtime_checkable
+class PaneInputSource(Protocol):
+    """A source whose sessions run in a terminal pane elsewhere (a node's), and that acts on the agent's input
+    there, after reading its screen again."""
+
+    def accept_suggestion(self, session_id: str, text: str) -> None: ...
+    def send_now(self, session_id: str) -> None: ...

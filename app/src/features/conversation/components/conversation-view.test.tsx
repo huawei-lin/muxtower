@@ -46,12 +46,12 @@ it('says a message is queued while the agent works, and offers to send again one
 
 it('offers to send queued messages now under the last of them, and nowhere when none is queued', () => {
   const items = [{ seq: 1, kind: 'reply' as const, text: 'Running the tests.' }]
-  const queued = { note: null, action: <button type="button">Send now</button> }
+  const queued = { note: null, action: <button type="button">Send now</button>, detail: <p>Cuts in now</p> }
   const two = [outgoing('a', 'then deploy', 'queued'), outgoing('b', 'and tag it', 'queued')]
   const { rerender } = render(<ConversationView items={items} pending={two} queued={queued} />)
   const sent = document.querySelectorAll('[data-outgoing]')
   expect(sent[0]!.textContent).not.toContain('Send now')
-  expect(sent[1]!.textContent).toMatch(/and tag it.*Queued.*Send now/)
+  expect(sent[1]!.textContent).toMatch(/and tag it.*Queued.*Send now.*Cuts in now/)
   rerender(<ConversationView items={items} pending={two} queued={{ ...queued, note: 'Still queued: the agent did not take it' }} />)
   expect(screen.getByRole('status').textContent).toContain('Still queued: the agent did not take it')
   rerender(<ConversationView items={items} pending={[outgoing('a', 'then deploy', 'waiting')]} queued={queued} />)

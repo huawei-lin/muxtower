@@ -14,6 +14,14 @@ class AgentState(StrEnum):
     UNKNOWN = "unknown"
 
 
+class Queue(StrEnum):
+    """The agent's queue of messages typed while it works, where it has keys to send them in at once."""
+
+    NONE = "none"  # nothing waits, or the agent has no such keys
+    DRAFT = "draft"  # a message waits, and text is typed in the terminal's input box, which the keys would send too
+    READY = "ready"  # a message waits, and can be sent in now
+
+
 ATTENTION_STATES = frozenset(
     {
         AgentState.NEEDS_PERMISSION,

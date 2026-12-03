@@ -191,10 +191,12 @@ const OUTGOING_LABEL: Record<ShownOutgoing['state'], string> = {
   failed: 'Not sent',
 }
 
-/** What a queued message offers: sending it in now (`action`), and what came of that (`note`, in its label's place). */
+/** What a queued message offers: sending it in now (`action`), more about that (`detail`, a line under
+ *  it), and what came of it (`note`, in its label's place). */
 export interface QueuedOffer {
   note: string | null
   action: ReactNode
+  detail?: ReactNode
 }
 
 /** A message sent that the conversation does not have yet: a prompt, faded until it does. Queued while the
@@ -246,6 +248,7 @@ export function OutgoingView({
           </Button>
         ) : null}
       </p>
+      {offer?.detail ? <div className="text-right">{offer.detail}</div> : null}
     </div>
   )
 }

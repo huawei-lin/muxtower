@@ -6,7 +6,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.runtimes.spec import Queue, load_runtimes
+from muxtower.runtimes.models import Queue
+from muxtower.runtimes.spec import load_runtimes
 from tests import screens
 from tests.fakes import FakePane, FakeTmux
 
@@ -64,7 +65,7 @@ def test_it_is_offered_and_sends_the_keys_only_while_a_message_waits(
 ) -> None:
     pane = _pane(app, tmux, "claude", screens.QUEUED_TOOL)
     session = _listed(client, auth)
-    assert session["can_send_now"] is True
+    assert session["queue"] == "ready"
     url = f"/v1/sessions/{session['id']}/send-now"
     assert client.post(url, headers=auth).status_code == 204
     assert pane.sent == CHORD
@@ -78,7 +79,7 @@ def test_it_is_offered_and_sends_the_keys_only_while_a_message_waits(
         assert why in refused.text
     assert pane.sent == []
     app.state.monitor.tick()
-    assert _listed(client, auth)["can_send_now"] is False
+    assert _listed(client, auth)["queue"] == "draft"  # waiting still, its input box not empty
 
 
 def test_nothing_is_sent_to_one_that_is_not_working(
@@ -86,7 +87,7 @@ def test_nothing_is_sent_to_one_that_is_not_working(
 ) -> None:
     pane = _pane(app, tmux, "claude", screens.IDLE_BOX)
     session = _listed(client, auth)
-    assert session["can_send_now"] is False
+    assert session["queue"] == "none"
     pane.screen = screens.QUEUED_TOOL  # even were its screen to show the hint since
     refused = client.post(f"/v1/sessions/{session['id']}/send-now", headers=auth)
     assert refused.status_code == 409
@@ -97,6 +98,6 @@ def test_nothing_is_sent_to_one_that_is_not_working(
 def test_another_agent_is_refused(app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux) -> None:
     pane = _pane(app, tmux, "codex", screens.CODEX_WORKING)
     session = _listed(client, auth)
-    assert session["can_send_now"] is False
+    assert session["queue"] == "none"
     assert client.post(f"/v1/sessions/{session['id']}/send-now", headers=auth).status_code == 409
     assert pane.sent == []
