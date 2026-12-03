@@ -56,11 +56,12 @@ def test_a_node_project_comes_from_its_report_even_when_the_hub_has_the_same_pat
     assert "Project acme/node-shop:" in team
     assert "acme/hub-shop" not in team
     stored = teams.repo.load()[session_id]
-    assert (stored.project, stored.project_source, stored.role) == ("acme/node-shop", "git remote", "worker")
+    assert (stored.project, stored.role) == (None, "worker")
+    assert teams.find(session_id).project_source == "git remote"
     assert not transcript_reads
 
     # Old automatic names, including ones this bug could have produced, stay as stored.
-    teams.repo.save(replace(stored, project="acme/hub-shop"))
+    teams.repo.save(replace(stored, project="acme/hub-shop", project_auto=True, project_source="git remote"))
     restarted = make_app()
     restarted.state.nodes.on_event(node, "sessions", [node_view.model_dump(mode="json")])
     assert "Project acme/hub-shop:" in _tool(TestClient(restarted), token, "my_team")
@@ -80,3 +81,48 @@ def test_a_locally_running_session_placed_on_a_node_asks_that_node_for_its_proje
     member = app.state.teams.find(local.id)
     assert member.checkout is None
     assert app.state.teams.kept(local.id) is None
+
+
+@pytest.mark.parametrize(
+    ("first", "first_source", "later", "later_source"),
+    [
+        ("Old assignment", "set", "New assignment", "set"),
+        ("shop", "folder", "acme/shop", "git remote"),
+    ],
+)
+def test_my_team_follows_later_node_project_reports(
+    app: FastAPI, first: str, first_source: str, later: str, later_source: str
+) -> None:
+    node, _ = app.state.nodes.claim("build-box")
+    teams = app.state.teams
+    session_id = f"{node}~worker"
+    for project, source in ((first, first_source), (later, later_source)):
+        view = session(
+            id="worker", name="worker", machine=node, on_host=True, project=project,
+            project_auto=source != "set", project_source=source,
+        )  # fmt: skip
+        app.state.nodes.on_event(node, "sessions", [view.model_dump(mode="json")])
+        place_new(teams)
+        member = teams.find(session_id)
+        assert (member.project, member.project_source, member.checkout) == (project, source, None)
+        assert session_id not in teams.repo.load()
+
+
+def test_renaming_a_hub_project_also_moves_a_node_session_that_reports_it(app: FastAPI, tmp_path: Path) -> None:
+    node, _ = app.state.nodes.claim("build-box")
+    local = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path)))
+    teams = app.state.teams
+    teams.set_project(local.id, "acme/shop")
+    view = session(
+        id="worker", name="worker", machine=node, on_host=True, project="acme/shop",
+        project_auto=True, project_source="git remote",
+    )  # fmt: skip
+    app.state.nodes.on_event(node, "sessions", [view.model_dump(mode="json")])
+    session_id = f"{node}~worker"
+    assert session_id not in teams.repo.load()
+
+    renamed, count = teams.set_project(local.id, "Storefront", rename=True)
+
+    assert (renamed.project, count) == ("Storefront", 2)
+    assert teams.repo.load()[session_id].project == "Storefront"
+    assert teams.find(session_id).project == "Storefront"
