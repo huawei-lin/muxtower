@@ -17,6 +17,15 @@ async function start(browser: Browser, width: number, touch: boolean, query = ''
 /** A message sent from the conversation view. */
 async function sendInConversation(page: Page, text: string) {
   await page.getByRole('radio', { name: /^Conversation/ }).click()
+  const log = page.getByRole('log', { name: 'Conversation' })
+  const views = page.getByRole('region', { name: 'Session views' })
+  // The composer can send while the conversation is still sliding into the clipped pager.
+  await expect
+    .poll(async () => {
+      const [conversation, pager] = await Promise.all([log.boundingBox(), views.boundingBox()])
+      return conversation && pager ? Math.abs(conversation.x - pager.x) : Infinity
+    })
+    .toBeLessThan(0.5)
   await page.getByPlaceholder('Message the agent').fill(text)
   await page.getByRole('button', { name: 'Send', exact: true }).click()
 }
