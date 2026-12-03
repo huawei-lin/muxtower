@@ -67,8 +67,13 @@ class RemotePlaces:
             del self._missed[key]
 
     def _where(self, session: Session) -> Key | None:
-        """Pure. Where a session's project would be read, when it needs one read off this machine."""
-        if session.node is not None or session.on_host or session.archived_at or session.interrupted_at:
+        """Pure. Node-reported sessions already get their project from the node's session report."""
+        if (
+            session.node is not None
+            or session.archived_at
+            or session.interrupted_at
+            or self.teams.directory.owns_folder(session)
+        ):
             return None
         if not session.cwd or not session.machine:
             return None

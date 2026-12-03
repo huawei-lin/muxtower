@@ -52,8 +52,9 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         if marks.folder or (marks.machine and marks.machine != session.machine):
             update["folder_cwd"] = None
     if d.team and (team := d.team(session.id)):  # kept on the hub; a node's own say is kept otherwise
-        update.update(team_role=team.role, team_note=team.note, project=team.project, project_auto=team.project_auto)
+        update.update(team_role=team.role, team_note=team.note)
         if team.project is not None:
+            update.update(project=team.project, project_auto=team.project_auto)
             update["project_source"] = team.project_source if team.project_auto else "set"
     placed = session.model_copy(update=update)
     if d.checkout and d.owns_folder(placed) and placed.cwd and (found := d.checkout(placed.cwd)).repo and found.root:

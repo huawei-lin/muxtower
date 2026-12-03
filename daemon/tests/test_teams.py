@@ -227,7 +227,7 @@ def test_a_session_on_another_machine_goes_by_its_folder_until_set() -> None:
     repo = SimpleNamespace(load=dict, save=saved.append, rename_project=lambda old, new: 0)
     reads: list[str] = []
     teams = TeamService(
-        SimpleNamespace(list=lambda: [away], get=lambda _id: away),  # type: ignore[arg-type]
+        SimpleNamespace(list=lambda: [away], get=lambda _id: away, owns_folder=lambda _s: False),  # type: ignore[arg-type]
         repo,  # type: ignore[arg-type]
         lambda cwd: reads.append(cwd) or Checkout("x", "git root"),
     )
@@ -269,7 +269,11 @@ def test_a_folder_named_like_a_team_is_not_in_it() -> None:
     repo = SimpleNamespace(load=lambda: records, save=lambda r: None, rename_project=lambda old, new: 0)
     sessions = [lead, worker, other]
     teams = TeamService(
-        SimpleNamespace(list=lambda: sessions, get=lambda sid: next(s for s in sessions if s.id == sid)),  # type: ignore[arg-type]
+        SimpleNamespace(  # type: ignore[arg-type]
+            list=lambda: sessions,
+            get=lambda sid: next(s for s in sessions if s.id == sid),
+            owns_folder=lambda _s: False,
+        ),
         repo,  # type: ignore[arg-type]
         lambda cwd: Checkout("x", "git root"),
     )

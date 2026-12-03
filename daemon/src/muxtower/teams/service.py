@@ -88,14 +88,14 @@ class TeamService:
 
     def _checkout(self, session: Session) -> Checkout | None:
         """Blocking (git, cached). Only a session whose folder is on this machine has one."""
-        if not session.on_host or not session.cwd:
+        if not self.directory.owns_folder(session) or not session.cwd:
             return None
         return self.checkouts.get(session.cwd)
 
     def _known_as(self, session: Session, record: TeamRecord | None) -> TeamRecord | None:
         """Its record with the agent's own id, once that is known: a session nobody gave a role or a project
         yet that resumes one muxtower knew (by that id) takes over that one's role and project."""
-        agent = agent_id_of(self.transcript_of(session.id)) if session.on_host else None
+        agent = agent_id_of(self.transcript_of(session.id)) if self.directory.owns_folder(session) else None
         if agent is None or (record is not None and record.agent_id == agent):
             return record
         untouched = record is None or (record.role is None and (record.project is None or record.project_auto))
@@ -131,36 +131,32 @@ class TeamService:
         record = self._known_as(session, record)
         found = self._checkout(session)
         if record is None or record.project is None:
-            if found is not None:  # worked out once from git here, then kept as it is
-                record = replace(
-                    record or TeamRecord(session.id), project=found.project, project_auto=True,
-                    project_source=found.source,
-                )  # fmt: skip
-                self._save(record)
-                source = found.source
-            else:  # elsewhere: its folder, until something better says otherwise
-                source, project = "folder", (session.cwd.rstrip("/").rsplit("/", 1)[-1] or session.cwd or "?")
-                return Member(
-                    session, record.role if record else None, record.note if record else None, project, source, None
-                )
-        elif record.project_auto and found is None:  # worked out where its folder is (`remote_places.py`)
+            if found is not None:
+                self.place(session.id, found.project, found.source)
+            elif session.node is not None and session.project:
+                self.place(session.id, session.project, session.project_source, automatic=session.project_auto)
+            record = self.kept(session.id)
+        if record is None or record.project is None:
+            project = session.folder.rstrip("/").rsplit("/", 1)[-1] or session.folder or "?"
+            return Member(
+                session, record.role if record else None, record.note if record else None, project, "folder", None
+            )
+        if record.project_auto and found is None:  # the kept source describes a checkout we cannot read here
             source = record.project_source or "git"
         else:
             same = found is not None and found.project == record.project
             source = ("git" if not same else found.source) if record.project_auto and found else "set"
-        assert record.project is not None
         return Member(session, record.role, record.note, record.project, source, found)
 
-    def place(self, session_id: str, project: str, source: str) -> bool:
-        """Keeps `project`, worked out from git where the session's folder is, for a session that has none
-        kept yet; a project set or already worked out is never replaced. Whether it was kept."""
+    def place(self, session_id: str, project: str, source: str | None, *, automatic: bool = True) -> bool:
+        """Keeps a project reported by the owning machine for a session with none kept yet."""
         with self._writing:
             with self._lock:
                 record = self._records.get(session_id)
             if record is not None and record.project is not None:
                 return False
-            self._write(replace(record or TeamRecord(session_id), project=project, project_auto=True,
-                                project_source=source))  # fmt: skip
+            self._write(replace(record or TeamRecord(session_id), project=project, project_auto=automatic,
+                                project_source=source if automatic else None))  # fmt: skip
         self.changed()
         return True
 
