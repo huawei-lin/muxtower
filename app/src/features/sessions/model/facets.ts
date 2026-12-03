@@ -3,7 +3,8 @@
  * (folder), which agent it is, how it was started (source) and which account it runs as. Pure functions over the API's Session, so every list,
  * filter and count agrees.
  */
-import type { Session } from '@/lib/api/types'
+import { listingOf } from '@/lib/api/listing'
+import type { Listing, Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 
 /** A session together with the daemon that reported it (ids are unique per daemon only). */
@@ -37,10 +38,9 @@ export function statusOf(session: Session): Status {
 }
 
 /** Where a session is listed: with the others, or set aside under Hidden or Archived (each only there). */
-export type Place = 'listed' | 'hidden' | 'archived' | 'interrupted'
+export type Place = Listing | 'interrupted'
 
-export const placeOf = (session: Session): Place =>
-  session.interrupted_at ? 'interrupted' : session.archived_at ? 'archived' : session.hidden ? 'hidden' : 'listed'
+export const placeOf = (session: Session): Place => (session.interrupted_at ? 'interrupted' : listingOf(session))
 
 /** What a session is when its agent's state does not say it (its header shows this in place of the state):
  *  interrupted or archived (its place, `placeOf`), else offline (its node is); null otherwise. */

@@ -22,6 +22,11 @@ it('archived and hidden sessions are in no list and no count', () => {
   expect(homeView(state, NOW).screen.header).toContain('all quiet')
 })
 
+it("what the hub says of a session's listing wins over its marks", () => {
+  const state = appState([session('live', { ...archived, listing: 'listed' }), session('gone', { listing: 'archived' })])
+  expect(groupRows(state, 'box', NOW).map((r) => r.id)).toEqual(['live'])
+})
+
 it('interrupted sessions are set apart after the machines, and wait on nobody', () => {
   const state = appState([session('live'), session('cut', { ...interrupted, needs_attention: true })])
   const rows = homeRows(state, NOW)

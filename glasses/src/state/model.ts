@@ -115,10 +115,13 @@ export const findSession = (state: AppState, id: string) => state.sessions.find(
 
 /** Where a session is listed, as the web app sorts them: with the others, set aside as interrupted (its
  *  machine restarted under it), or not at all (archived or hidden by the owner). */
-export type Listing = 'listed' | 'interrupted' | 'archived' | 'hidden'
+export type Listing = Session['listing'] | 'interrupted'
 
 export const listingOf = (session: Session): Listing =>
-  session.interrupted_at ? 'interrupted' : session.archived_at ? 'archived' : session.hidden ? 'hidden' : 'listed'
+  session.interrupted_at ? 'interrupted' : (session.listing ?? unsaid(session))
+
+/** For an older hub, which does not say `listing`. */
+const unsaid = (session: Session) => (session.archived_at ? 'archived' : session.hidden ? 'hidden' : 'listed')
 
 /** Shown on the glasses at all: archived and hidden sessions are left out of every list, count and launch. */
 export const isShown = (session: Session) => {

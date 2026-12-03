@@ -66,12 +66,12 @@ it('hides a session on its daemon and in the list at once', async () => {
     }),
   )
   const queryClient = new QueryClient()
-  queryClient.setQueryData(daemonKey(daemon.id, 'sessions'), [{ id: 's1', hidden: false } as Session])
+  queryClient.setQueryData(daemonKey(daemon.id, 'sessions'), [{ id: 's1', hidden: false, listing: 'listed' } as Session])
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   const { result } = renderHook(() => useHideSession(), { wrapper })
 
   result.current.mutate({ daemonId: daemon.id, sessionId: 's1', hidden: true })
-  expect(queryClient.getQueryData<Session[]>(daemonKey(daemon.id, 'sessions'))?.[0].hidden).toBe(true)
+  expect(queryClient.getQueryData<Session[]>(daemonKey(daemon.id, 'sessions'))?.[0]).toMatchObject({ hidden: true, listing: 'hidden' })
   await waitFor(() => expect(result.current.isSuccess).toBe(true))
   expect(bodies).toEqual([{ hidden: true }])
 })

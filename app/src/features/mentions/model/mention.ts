@@ -1,3 +1,4 @@
+import { listingOf } from '@/lib/api/listing'
 import type { Session } from '@/lib/api/types'
 
 /**
@@ -48,7 +49,7 @@ export type Row = { kind: 'session'; session: Session } | { kind: 'project'; pro
 
 const NO_PROJECT = 'no project'
 const projectOf = (s: Session) => s.project ?? NO_PROJECT
-const mentionable = (s: Session, current: Session) => s.id !== current.id && !s.archived_at && !s.hidden
+const mentionable = (s: Session, current: Session) => s.id !== current.id && listingOf(s) === 'listed'
 
 /** Order within a group: those that need the owner, then the most recently active. */
 const byActivity = (a: Session, b: Session) =>
