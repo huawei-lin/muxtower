@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import time
+from pathlib import Path
 
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
 
@@ -47,10 +48,29 @@ class TmuxError(Exception):
     pass
 
 
+class TmuxTimeout(TmuxError):
+    """No answer in time: what was asked may still happen."""
+
+
 def literal(arg: str) -> str:
     """An argument as tmux passes it on: tmux ends a command at any argument ending in ";" (dropping the ";"),
     and takes "\\;" there for a plain ";". So a prompt or typed text ending in ";" keeps it."""
     return arg[:-1] + "\\;" if arg.endswith(";") else arg
+
+
+def own_scope(cgroup: Path = Path("/proc/self/cgroup")) -> list[str]:
+    """What starts a command in a systemd scope of its own, when this daemon runs as a user service; else nothing.
+    A tmux server it starts would live in the service's cgroup, and end with every session in it when the service
+    stops or restarts."""
+    try:
+        groups = [line.split(":", 2)[-1] for line in cgroup.read_text().splitlines()]
+    except OSError:  # no /proc: macOS
+        return []
+    if not any("/user@" in group and group.endswith(".service") for group in groups):
+        return []
+    found = shutil.which("systemd-run", path=_ENV.get("PATH"))
+    said = "--description=tmux server of muxtower's sessions"  # else the whole command, its token too
+    return [found, "--user", "--scope", "--quiet", "--collect", said, "--"] if found else []
 
 
 STARTUP_SECONDS = 1.5  # an agent that exits within this of starting failed to start (`started`)
@@ -64,14 +84,18 @@ class TmuxCli:
         return [self.binary] if socket == DEFAULT_SOCKET else [self.binary, "-L", socket]
 
     def _run(
-        self, socket: str, *args: str, check: bool = True, stdin: str | None = None
+        self, socket: str, *args: str, check: bool = True, stdin: str | None = None, within: list[str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         try:
             result = subprocess.run(  # noqa: S603 - argv list, no shell
-                [*self._base(socket), *args], capture_output=True, text=True, timeout=TIMEOUT_SECONDS, env=_ENV,
-                input=stdin,
+                [*(within or []), *self._base(socket), *args], capture_output=True, text=True,
+                timeout=TIMEOUT_SECONDS, env=_ENV, input=stdin,
             )  # fmt: skip
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired:
+            # Never its own text, nor chained: it holds the whole command, a session's token and prompt in it, and
+            # this one is answered to clients and logged.
+            raise TmuxTimeout(f"tmux {args[0]}: no answer in {TIMEOUT_SECONDS:g} s") from None
+        except OSError as exc:
             raise TmuxError(f"tmux {args[0]}: {exc}") from exc
         if check and result.returncode != 0:
             raise TmuxError(result.stderr.strip() or f"tmux {args[0]} failed")
@@ -87,13 +111,26 @@ class TmuxCli:
         # Several command arguments make tmux exec them directly, without a shell. Its pane stays when what
         # runs in it ends, till `started` has seen it start (or read why not).
         command = [literal(arg) for arg in without_inside_claude(argv, names)]
-        result = self._run(
-            socket,
+        new = [
             "new-session", "-d", "-s", name, "-c", cwd, "-x", str(cols), "-y", str(rows),
             *[literal(arg) for arg in env_args], "-P", "-F", "#{pane_id}", "--", *command,
             ";", "set-option", "-w", "-t", f"={name}:", "remain-on-exit", "on",
-        )  # fmt: skip
+        ]  # fmt: skip
+        result = self._start_server(socket, new) if self.server_id(socket) is None else self._run(socket, *new)
         return PaneRef(socket=socket, pane_id=result.stdout.strip().splitlines()[0])
+
+    def _start_server(self, socket: str, new: list[str]) -> subprocess.CompletedProcess[str]:
+        """A new session that starts its tmux server too: outside this daemon's service where systemd can."""
+        if scope := own_scope():
+            try:
+                return self._run(socket, *new, within=scope)
+            except TmuxTimeout:
+                raise  # it may yet start: a second one would leave an agent running that no session knows
+            except TmuxError as exc:
+                if self.server_id(socket) is not None:
+                    raise  # the server is up: tmux itself refused
+                logger.warning("no systemd scope for the tmux server, it may end with this service: %s", exc)
+        return self._run(socket, *new)
 
     def started(self, pane: PaneRef, seconds: float = STARTUP_SECONDS) -> str | None:
         """None once what runs in a new pane has run for `seconds`; else its last lines (what it said as it
