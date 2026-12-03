@@ -6,7 +6,7 @@ input is not among them (a shell command's paths, a file written): it names file
 look at."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -22,14 +22,31 @@ IMAGE_TOOLS = frozenset({"Read", "SendUserFile", "view_image"})
 _EXT = r"(?:png|jpe?g|gif|webp|avif|mp4|webm)"
 # A path ending in an image or video extension: absolute, from the home folder (~/), or relative with a folder in
 # it (./a.png, out/a.png), set off from a name around it (Chinese text right before or after it, or punctuation,
-# does). No spaces, quotes, brackets or colons inside, so a URL is never one.
-_PATH = re.compile(
-    rf"(?<![A-Za-z0-9_/.~:@%-])((?:~/|\.{{1,2}}/|/)?[A-Za-z0-9_.~/][^\s\"'`()<>\[\]{{}}|,;*?:]*?\.{_EXT})"
-    r"(?![A-Za-z0-9_.-])",
-    re.IGNORECASE,
-)
+# does). No spaces, quotes, brackets or colons inside, so a URL is never one. Found in steps (`_paths`), each linear:
+# as one pattern it read on to the end of a long word (base64) from every place in it a path could start.
+_RUN = re.compile(r"[^\s\"'`()<>\[\]{}|,;*?:]+")
+_START = re.compile(r"(?<![A-Za-z0-9_/.~:@%-])(?:(~/|\.{1,2}/|/)|[A-Za-z0-9_.~/])", re.IGNORECASE)
+_ENDING = re.compile(rf"\.{_EXT}(?![A-Za-z0-9_.-])", re.IGNORECASE)
 # Markdown's image: ![alt](path) or ![alt](<path>), where a bare name is a path too.
 _MARKDOWN = re.compile(rf"!\[[^\[\]\n]*\]\(\s*<?([^()\s<>]+\.{_EXT})>?(?:\s+\"[^\"]*\")?\s*\)", re.IGNORECASE)
+
+
+def _paths(text: str) -> Iterator[tuple[int, str]]:
+    """Each path in the text and where it starts."""
+    for run in _RUN.finditer(text):
+        endings = [(m.start(), m.end()) for m in _ENDING.finditer(text, run.start(), run.end())]
+        at, i = run.start(), 0  # only ever forward, in the text and in its endings
+        while i < len(endings) and (start := _START.search(text, at, endings[-1][0])):
+            while endings[i][0] <= start.start():
+                i += 1
+            # A name of at least one character before the ending, after "/", "./", "../" or "~/" when it can be.
+            named = i
+            while start[1] and named < len(endings) and endings[named][0] <= start.end(1):
+                named += 1
+            i = named if named < len(endings) else i
+            at = endings[i][1]
+            i += 1
+            yield start.start(), text[start.start() : at]
 
 
 def shown_media(kind: str, tool_name: str | None, text: str | None) -> list[str]:
@@ -38,11 +55,7 @@ def shown_media(kind: str, tool_name: str | None, text: str | None) -> list[str]
     if not text or (kind == "tool" and tool_name not in IMAGE_TOOLS) or kind not in ("tool", "prompt", "reply"):
         return []
     found = [(m.start(1), m.group(1)) for m in _MARKDOWN.finditer(text) if ":" not in m.group(1)]
-    found += [
-        (m.start(1), m.group(1))
-        for m in _PATH.finditer(text)
-        if m.group(1).startswith(("/", "~/")) or "/" in m.group(1)
-    ]
+    found += [(start, path) for start, path in _paths(text) if "/" in path]
     return list(dict.fromkeys(path for _, path in sorted(found)))
 
 

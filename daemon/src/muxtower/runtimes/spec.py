@@ -26,7 +26,8 @@ class Step(BaseModel):
     key: str | None = None
 
 
-ANSI = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]|\x1b\][^\x07]*\x07")
+# Colours, and links (`capture-pane -e` writes each one's address), which tmux ends with ESC \\ and others with BEL.
+ANSI = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _FRAME = "╌─━│┃╎┆┊"
 
 

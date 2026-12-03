@@ -160,6 +160,6 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - `except: pass` or a bare `except Exception` without logging.
 - Secrets or tokens in logs, error messages, or git history.
 - Hard-coded screen regexes in Python — screen rules live in the runtime TOMLs.
-- A pattern someone wrote (a runtime's, a trigger condition's) matched with `re` — it goes through `matching.py` (`BoundedPattern`; for screens `ScreenPattern`, `runtimes/patterns.py`): under `re` one that backtracks exponentially holds the interpreter and stops the daemon. A pattern written here that reads outside text (a transcript, a payload) must be linear on it (`tests/test_matching.py` checks both).
+- A pattern someone wrote (a runtime's, a trigger condition's) matched with `re` — it goes through `matching.py` (`BoundedPattern`; for screens `ScreenPattern`, `runtimes/patterns.py`): under `re` one that backtracks exponentially holds the interpreter and stops the daemon. A pattern written here that reads outside text (a transcript, a payload) must be linear on it, or a `BoundedPattern` (`tests/test_matching.py` checks both).
 - `hasattr`/`getattr` dispatch on a source or port, or a `# type: ignore` to call one: what a source may do is a Protocol it implements, checked with isinstance.
 - Personal names, hosts or predecessor-project references anywhere (see root `AGENTS.md`).

@@ -14,6 +14,7 @@ import pytest
 import muxtower
 from muxtower.agents.codex.rollout import tool_of
 from muxtower.claude_conversation import _typed
+from muxtower.runtimes.spec import ANSI
 from muxtower.sessions.images import shown_media
 
 # `re` given a pattern that is not written out there, and why that is fine.
@@ -23,22 +24,43 @@ ALLOWED = {
 }
 
 
+def constants(tree: ast.Module) -> set[str]:
+    """Names a module gives a value at its top level, in capitals."""
+    given = [t for node in tree.body if isinstance(node, ast.Assign) for t in node.targets]
+    names = [n for t in given for n in (t.elts if isinstance(t, ast.Tuple) else [t])]
+    return {n.id for n in names if isinstance(n, ast.Name) and n.id.isupper()}
+
+
+SIZE = 128_000  # characters: a pasted file, a pane full of links
+
+
 def bare_matches(source: str) -> list[int]:
-    """Lines that hand `re` (or `regex`) a pattern that is not written out there: one from a file or a request."""
+    """Lines that hand `re` (or `regex`) a pattern that is not written out there (in full, or with the module's own
+    constants in it): one from a file or a request."""
+    tree = ast.parse(source)
+    known = constants(tree)
+
+    def written_out(pattern: ast.expr) -> bool:
+        if isinstance(pattern, ast.JoinedStr):
+            parts = [p.value for p in pattern.values if isinstance(p, ast.FormattedValue)]
+            return all(isinstance(p, ast.Name) and p.id in known for p in parts)
+        return isinstance(pattern, ast.Constant)
+
     return [
         node.lineno
-        for node in ast.walk(ast.parse(source))
+        for node in ast.walk(tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and isinstance(node.func.value, ast.Name)
         and node.func.value.id in ("re", "regex")
         and node.func.attr != "escape"
-        and not (node.args and isinstance(node.args[0], ast.Constant | ast.JoinedStr))
+        and not (node.args and written_out(node.args[0]))
     ]
 
 
 def test_a_pattern_someone_wrote_is_matched_by_the_bounded_matcher_only() -> None:
-    assert bare_matches("import re\nre.compile(config.prompt)\nre.search(p, text)\nre.compile('^x')") == [2, 3]
+    planted = "EXT = 'png'\nre.compile(config.prompt)\nre.search(p, text)\nre.compile(f'{config.prompt}')\n"
+    assert bare_matches(planted + "re.compile('^x')\nre.compile(f'[.]{EXT}')") == [2, 3, 4]
     package = Path(muxtower.__file__).parent
     files = {str(p.relative_to(package)): p for p in package.rglob("*.py") if "vendor" not in p.parts}
     found = {name: bare_matches(p.read_text()) for name, p in files.items() if name not in ALLOWED}
@@ -53,6 +75,10 @@ def media(text: str) -> Any:
     return shown_media("prompt", None, text)
 
 
+def plain(text: str) -> Any:
+    return ANSI.sub("", text)
+
+
 def timed(read: Callable[[str], Any], text: str) -> None:
     """Its own CPU time, so a busy machine or a slow start counts for nothing."""
     started = time.process_time()
@@ -65,12 +91,13 @@ def timed(read: Callable[[str], Any], text: str) -> None:
     [
         (_typed, "<command-name>"), (_typed, "<command-name>x</command-name><command-args>"),
         (_typed, "<pasted_content "), (media, "!["), (media, "![a]("), (media, "![a](a.png \""),
-        (codex_tool, "tools.a({"),
+        (codex_tool, "tools.a({"), (media, "a="), (media, "iVBORw0KGgo+AAAA/NSUhEUg"), (media, "=a/.png"),
+        (plain, "\x1b]8;;https://example.com/a"), (plain, "\x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\"),
     ],
 )  # fmt: skip
 def test_reading_a_message_made_to_be_slow_is_quick(read: Callable[[str], Any], seed: str) -> None:
-    """64 KB of it took up to 8 s and more, the interpreter held throughout. In a process of its own, to be ended."""
-    text = (seed * (64_000 // len(seed) + 1))[:64_000]
+    """Half of it took up to 8 s and more, the interpreter held throughout. In a process of its own, to be ended."""
+    text = (seed * (SIZE // len(seed) + 1))[:SIZE]
     run = multiprocessing.get_context("spawn").Process(target=timed, args=(read, text), daemon=True)
     run.start()
     run.join(30)
@@ -86,3 +113,8 @@ def test_what_they_read_is_as_before() -> None:
     assert _typed('<pasted_content id="1">\nhello\n</pasted_content id="1">') == "hello"
     assert media("see ![a chart](out/a.png) and ![](<b.png>)") == ["out/a.png", "b.png"]
     assert codex_tool('tools.exec_command({"cmd": "ls"})')[0] == "exec_command"
+    assert media("图/srv/a.png，then ~/b/c.JPG and ../d.mp4, not https://example.com/e.png") == [
+        "/srv/a.png", "~/b/c.JPG", "../d.mp4",
+    ]  # fmt: skip
+    linked = "\x1b[1msee \x1b]8;;https://example.com/a\x1b\\this\x1b]8;;\x1b\\\x1b[0m and \x1b]0;title\x07that"
+    assert plain(linked) == "see this and that"
