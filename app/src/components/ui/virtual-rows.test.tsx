@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react'
 import { useCallback, useRef } from 'react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { VirtualRows, WHOLE_UNDER } from './virtual-rows'
 
 function List({ count, keep }: { count: number; keep?: number[] }) {
@@ -19,7 +19,7 @@ function List({ count, keep }: { count: number; keep?: number[] }) {
   )
 }
 
-function FollowingList({ count }: { count: number }) {
+function FollowingList({ count, keep, onReachEnd }: { count: number; keep?: number[]; onReachEnd?: () => void }) {
   const scroller = useRef<HTMLDivElement>(null)
   const attach = useCallback((el: HTMLDivElement | null) => {
     scroller.current = el
@@ -45,6 +45,9 @@ function FollowingList({ count }: { count: number }) {
         keyOf={(i) => `r${i}`}
         estimate={() => 50}
         atEnd
+        endSlack={24}
+        keep={keep}
+        onReachEnd={onReachEnd}
         follow={() => true}
         render={(i) => <p>Row {i}</p>}
       />
@@ -74,6 +77,71 @@ it('preserves a scroll away from the end when a render beats its scroll event', 
 
   rerender(<FollowingList count={500} />)
   expect(el.scrollTop).toBe(el.scrollHeight - el.clientHeight)
+})
+
+it('reports a return to within ten pixels of the end without closing the gap on layout', () => {
+  const reached = vi.fn()
+  const { rerender } = render(<FollowingList count={500} onReachEnd={reached} />)
+  const el = screen.getByTestId('scroller')
+  rerender(<FollowingList count={500} onReachEnd={reached} />)
+  el.scrollTop -= 100
+  act(() => el.dispatchEvent(new Event('scroll')))
+  expect(reached).not.toHaveBeenCalled()
+
+  el.scrollTop = el.scrollHeight - el.clientHeight - 10
+  act(() => el.dispatchEvent(new Event('scroll')))
+  expect(reached).toHaveBeenCalledOnce()
+  rerender(<FollowingList count={500} onReachEnd={reached} />)
+  expect(el.scrollHeight - el.clientHeight - el.scrollTop).toBe(10)
+})
+
+it('keeps the visible row in place when two estimated rows above it measure before a scroll event', () => {
+  const observed = new Map<Element, (entries: ResizeObserverEntry[]) => void>()
+  class TestResizeObserver {
+    private readonly callback: ResizeObserverCallback
+
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback
+    }
+
+    observe(el: Element) {
+      observed.set(el, (entries) => this.callback(entries, this))
+    }
+    unobserve(el: Element) {
+      observed.delete(el)
+    }
+    disconnect() {}
+  }
+  vi.stubGlobal('ResizeObserver', TestResizeObserver)
+  try {
+    const keep = [10, 11]
+    const { rerender } = render(<FollowingList count={500} keep={keep} />)
+    rerender(<FollowingList count={500} keep={keep} />)
+    const el = screen.getByTestId('scroller')
+    el.scrollTop = 10_000
+    act(() => el.dispatchEvent(new Event('scroll')))
+
+    const row = (i: number) => el.querySelector<HTMLElement>(`[data-index="${i}"]`)!
+    const screenTop = () => parseFloat(row(162).style.transform.slice('translateY('.length)) - el.scrollTop
+    // Scroll up, then deliver the first real measurements before the browser reports the new position.
+    el.scrollTop -= 30
+    const top = screenTop()
+    const size = [{ blockSize: 90, inlineSize: 400 }]
+    const entries: ResizeObserverEntry[] = [row(10), row(11)].map((target) => ({
+      target,
+      borderBoxSize: size,
+      contentBoxSize: size,
+      devicePixelContentBoxSize: size,
+      contentRect: new DOMRect(0, 0, 400, 90),
+    }))
+    act(() => observed.get(row(10))!(entries))
+    expect(screenTop()).toBe(top)
+
+    act(() => el.dispatchEvent(new Event('scroll')))
+    expect(screenTop()).toBe(top)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 const drawn = () => [...document.querySelectorAll<HTMLElement>('[data-row]')].map((el) => Number(el.dataset.row))

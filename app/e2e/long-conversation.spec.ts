@@ -46,6 +46,9 @@ test('opens at its end, with only the rows around it drawn', async ({ page }) =>
 test('follows new messages at its end; scrolled up, says so, and New messages takes it back', async ({ page }) => {
   const log = await open(page)
   const box = page.getByPlaceholder('Message the agent')
+  await expect.poll(() => fromEnd(log)).toBeLessThanOrEqual(1)
+  await log.evaluate((el) => (el.scrollTop = el.scrollHeight - el.clientHeight - 10))
+  await expect.poll(() => fromEnd(log)).toBe(10)
   await box.fill('One more thing: the FAQ link.')
   await box.press('Enter')
   await expect(log.locator(`[data-seq="${LAST + 1}"]`)).toHaveText(/One more thing: the FAQ link\./)

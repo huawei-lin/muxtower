@@ -198,6 +198,7 @@ export function ConversationView({
           render={render}
           keep={keep}
           atEnd={focus === undefined}
+          endSlack={24}
           follow={following}
           onReachEnd={reachedEnd}
         />

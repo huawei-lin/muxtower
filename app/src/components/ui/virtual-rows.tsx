@@ -2,6 +2,7 @@ import {
   defaultRangeExtractor,
   elementScroll,
   measureElement,
+  observeElementOffset,
   observeElementRect,
   useVirtualizer,
   type Range,
@@ -33,9 +34,7 @@ export const WHOLE_UNDER = 40
 export interface VirtualRowsHandle {
   /** Brings a row into view (drawn first if it was not). */
   scrollToIndex: (index: number, align?: 'start' | 'center' | 'end') => void
-  /** Advances the view after a content change if it is following. */
   followEnd: (beforeScroll?: () => void) => boolean
-  /** Goes to the end and resumes following. */
   scrollToEnd: () => void
 }
 
@@ -57,6 +56,7 @@ export function VirtualRows({
   render,
   keep,
   atEnd = false,
+  endSlack = 1,
   follow,
   onReachEnd,
   handle,
@@ -68,6 +68,8 @@ export function VirtualRows({
   render: (index: number) => ReactNode
   keep?: number[]
   atEnd?: boolean
+  /** Distance from the end that still follows new content and counts as a return to the end. */
+  endSlack?: number
   /** Whether the view follows the list's end now: rows measured (taller or shorter than guessed, pictures
    *  loading) keep it at the end. */
   follow?: () => boolean
@@ -75,42 +77,45 @@ export function VirtualRows({
   handle?: Ref<VirtualRowsHandle>
 }) {
   const selected = useSelectedRows(scroller)
-  const { atEndNow, followEnd, scrollToEnd, readerMoved, recordPosition } = useScrollFollow(scroller, atEnd, follow, onReachEnd)
+  const { pinned, stopFollowing, followEnd, scrollToEnd, readerMoved, recordPosition } = useScrollFollow(scroller, {
+    atEnd,
+    endSlack,
+    follow,
+    onReachEnd,
+  })
   const rangeExtractor = useCallback(
     (range: Range) => {
       if (range.count < WHOLE_UNDER) return Array.from({ length: range.count }, (_, i) => i)
       const shown = new Set(defaultRangeExtractor(range))
       if (selected) for (let i = selected[0]; i <= Math.min(selected[1], range.count - 1); i++) shown.add(i)
       for (const i of keep ?? []) if (i >= 0 && i < range.count) shown.add(i)
-      if (range.count && atEndNow.current && follow?.()) shown.add(range.count - 1) // followed: never dropped as rows measure
+      if (range.count && pinned() && follow?.()) shown.add(range.count - 1) // followed: never dropped as rows measure
       return [...shown].sort((a, b) => a - b)
     },
-    [selected, keep, follow, atEndNow],
+    [selected, keep, follow, pinned],
   )
 
-  // Shown from the end: scrolled there before the virtualiser first reads the scroller (this effect is
-  // declared before it), so its first rows are the last ones, not the first and then the last.
+  // Start at the end before the virtualiser reads the scroller and chooses its first rows.
   const first = useRef(atEnd)
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
     if (first.current) scrollToEnd(el)
     first.current = false
-    // The virtualiser keeps what is read in place as rows change height; the browser's own scroll anchoring
-    // would move it a second time.
+    // The virtualiser anchors rows as they change height.
     const was = el.style.overflowAnchor
     el.style.overflowAnchor = 'none'
     return () => void (el.style.overflowAnchor = was)
   }, [scroller, scrollToEnd])
 
-  // The virtualiser subscribes to size changes once per scroller. Use the current follow policy in
-  // that subscription (for example, a search can take over after the list mounted).
+  // The virtualiser subscribes once per scroller, while the follow policy can change.
   const followOnResize = useRef(followEnd)
   useLayoutEffect(() => {
     followOnResize.current = followEnd
   }, [followEnd])
 
   const settled = useIdle()
+  const rebasingCorrection = useRef(false)
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
@@ -124,12 +129,24 @@ export function VirtualRows({
     anchorTo: 'end',
     observeElementRect: (instance, cb) =>
       sizedRect(instance, (rect) => {
-        if (instance.scrollElement) followOnResize.current(instance.scrollElement)
+        if (instance.scrollElement) followOnResize.current(instance.scrollElement, 'layout')
         cb(rect)
+      }),
+    observeElementOffset: (instance, cb) =>
+      observeElementOffset(instance, (offset, scrolling) => {
+        rebasingCorrection.current = false
+        cb(offset, scrolling)
       }),
     scrollToFn: (offset, options, instance) => {
       const el = instance.scrollElement
-      if (!el || readerMoved(el)) return
+      if (!el) return
+      if (readerMoved(el)) rebasingCorrection.current = true
+      if (rebasingCorrection.current) {
+        // Each adjustment is a delta. The virtualiser has already folded earlier deltas into
+        // its cached offset, but that offset does not include the reader's unreported scroll.
+        if (options.adjustments === undefined) return
+        offset = el.scrollTop
+      }
       elementScroll(offset, options, instance)
       recordPosition(el)
     },
@@ -139,7 +156,7 @@ export function VirtualRows({
   })
 
   useLayoutEffect(() => {
-    if (scroller.current) followEnd(scroller.current)
+    if (scroller.current) followEnd(scroller.current, 'layout')
   })
 
   useImperativeHandle(
@@ -148,15 +165,16 @@ export function VirtualRows({
       scrollToIndex: (index, align = 'center') => {
         const el = scroller.current
         if (el) recordPosition(el)
-        atEndNow.current = false
+        rebasingCorrection.current = false
+        stopFollowing()
         virtualizer.scrollToIndex(index, { align })
       },
-      followEnd: (beforeScroll) => scroller.current !== null && followEnd(scroller.current, beforeScroll),
+      followEnd: (beforeScroll) => scroller.current !== null && followEnd(scroller.current, 'content', beforeScroll),
       scrollToEnd: () => {
         if (scroller.current) scrollToEnd(scroller.current)
       },
     }),
-    [virtualizer, scroller, atEndNow, recordPosition, followEnd, scrollToEnd],
+    [virtualizer, scroller, stopFollowing, recordPosition, followEnd, scrollToEnd],
   )
 
   return (
