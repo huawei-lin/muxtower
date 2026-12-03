@@ -8,9 +8,9 @@ const LAST = 400
 
 test.setTimeout(90_000) // a cold dev server
 
-async function open(page: Page, query = '') {
+async function open(page: Page) {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`${DEMO}?long=${LAST}${query}#/d/demo/s/plan-launch`)
+  await page.goto(`${DEMO}?long=${LAST}#/d/demo/s/plan-launch`)
   const log = page.getByRole('log', { name: 'Conversation' })
   await expect(log.locator(`[data-seq="${LAST}"]`)).toBeVisible({ timeout: 30_000 })
   return log
@@ -102,34 +102,58 @@ test('a selected row stays drawn when scrolled far away, and Reply quotes it', a
 })
 
 test('a picture that loads above the view moves nothing on screen', async ({ page }) => {
-  // Every answer slow to come, the pictures too: each loads well after its row is drawn.
-  const log = await open(page, '&latency=600')
-  // Halfway up, then to the first row with a picture still loading: put just above the view.
-  await log.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
-  // Looked for in the page, a frame at a time: the pictures come 600 ms after their rows are drawn, sooner than
-  // a poll from here comes round again on a loaded machine.
-  const found = await log.evaluate(async (el) => {
-    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-    for (let i = 0; i < 200; i++) {
-      const loading = [...el.querySelectorAll<HTMLElement>('[data-index]')].find((r) => r.textContent?.includes('billing-vat.png'))
-      if (loading && !loading.querySelector('img')) {
-        el.scrollTop += loading.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 8
-        loading.dataset.loading = ''
-        return true
-      }
-      el.scrollTop -= 300
-      await frame()
-    }
-    return false
+  // The demo shares the same asset across these rows. Hold its response until the reader's place is
+  // recorded, so even an earlier row asking for it cannot fill the image cache before the test is ready.
+  let releasePicture!: () => void
+  const ready = new Promise<void>((resolve) => {
+    releasePicture = resolve
   })
-  expect(found).toBe(true)
-  // The first message wholly in view, where it is now.
-  const first = await firstInView(log)
-  const grew = log.locator('[data-loading] img')
-  await expect(grew).toBeAttached({ timeout: 20_000 })
-  await expect.poll(() => grew.evaluate((img) => (img as HTMLImageElement).complete)).toBe(true)
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-  expect(Math.abs((await topOf(log, first.seq)) - first.top)).toBeLessThanOrEqual(1)
+  await page.route(
+    (url) => url.pathname.endsWith('/billing-vat.png'),
+    async (route) => {
+      if (route.request().resourceType() === 'fetch') await ready
+      await route.continue()
+    },
+  )
+
+  try {
+    const log = await open(page)
+    await log.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
+    const found = await log.evaluate(async (el) => {
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      for (let i = 0; i < 200; i++) {
+        const loading = [...el.querySelectorAll<HTMLElement>('[data-index]')].find((r) => r.textContent?.includes('billing-vat.png'))
+        if (loading && !loading.querySelector('img')) {
+          el.scrollTop += loading.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 8
+          loading.dataset.loading = ''
+          return true
+        }
+        el.scrollTop -= 300
+        await frame()
+      }
+      return false
+    })
+    expect(found).toBe(true)
+    const pictureRow = log.locator('[data-loading]')
+    await expect
+      .poll(() =>
+        pictureRow.evaluate((row) => {
+          const view = row.closest('[role="log"]')!
+          return view.getBoundingClientRect().top - row.getBoundingClientRect().bottom
+        }),
+      )
+      .toBeGreaterThanOrEqual(0)
+
+    const first = await firstInView(log)
+    releasePicture()
+    const grew = pictureRow.locator('img')
+    await expect(grew).toBeAttached({ timeout: 20_000 })
+    await expect.poll(() => grew.evaluate((img) => (img as HTMLImageElement).complete)).toBe(true)
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    expect(Math.abs((await topOf(log, first.seq)) - first.top)).toBeLessThanOrEqual(1)
+  } finally {
+    releasePicture()
+  }
 })
 
 test("a message's time shows on a click, in the gap above it, on none of its text", async ({ page }) => {
