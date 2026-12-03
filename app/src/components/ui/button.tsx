@@ -8,15 +8,15 @@ import { focusRing } from './styles'
 const base = `select-none transition-colors ${focusRing} focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50`
 
 /**
- * A small button's hit box on a phone (below `sm`, the phone breakpoint): an invisible box centred on it, 40 px
+ * A small button's hit box on a touch screen (`TOUCH_QUERY`, whatever its width): an invisible box centred on it, 40 px
  * high and at least 40 px wide (its own width when wider), so a finger finds it while it keeps its small look
  * and its place (a pseudo-element: nothing around it moves). A tap there is the button's (a pseudo-element
- * hits as its element). So the button is `relative` on a phone: place one in a wrapper, not by `absolute`.
+ * hits as its element). So the button is `relative` there: place one in a wrapper, not by `absolute`.
  * Its neighbours keep their distance: a control within 8 px above or below it (12 px for a `link`, only its
- * text high), or 8 px beside a narrow one, would be under its box (app/AGENTS.md › Spacing). Desktop is unchanged.
+ * text high), or 8 px beside a narrow one, would be under its box (app/AGENTS.md › Spacing). With a mouse nothing changes.
  */
 export const SMALL_HIT =
-  'max-sm:relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-10 max-sm:after:w-full max-sm:after:min-w-10 max-sm:after:-translate-1/2'
+  'pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:h-10 pointer-coarse:after:w-full pointer-coarse:after:min-w-10 pointer-coarse:after:-translate-1/2'
 
 const buttonVariants = cva(
   `inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap ${base} [&_svg]:size-4 [&_svg]:shrink-0`,
@@ -36,7 +36,7 @@ const buttonVariants = cva(
         link: `h-auto px-0 underline hover:text-accent ${SMALL_HIT}`,
       },
       size: {
-        /** Small text (Send now, Resend, Retry): drawn 24 px high, but on a phone it is a 40 px target all the
+        /** Small text (Send now, Resend, Retry): drawn 24 px high, but on a touch screen it is a 40 px target all the
          *  same (`SMALL_HIT`). */
         xs: `h-6 px-1.5 text-xs [&_svg]:size-3 ${SMALL_HIT}`,
         sm: 'h-8 px-3 text-sm',

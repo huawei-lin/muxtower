@@ -4,7 +4,7 @@ import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
 import { cn } from '@/lib/cn'
-import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import type { Track } from '@/lib/use-outbox'
 import { MAC, SEND_KEYS } from '@/lib/send-keys'
 import { setSuggestionTaker } from '@/lib/suggestion-key'
@@ -32,7 +32,6 @@ import { composerColumns } from '@/components/ui/bar'
 import { useAttachPickers } from '@/lib/attach-picker'
 
 const NO_QUOTES: Quote[] = []
-const TOUCH = '(pointer: coarse)' // a phone: its keyboard covers half the screen, its return key is a new line
 /** While the key pad shows and the box is empty, a computer's keys that drive its keys (`padKeyOf`). Not
  *  ^C and ^U: a browser's and a Mac's copy and editing keys. */
 const PAD_OF: Record<string, string> = {
@@ -114,7 +113,7 @@ export function InputBar({
   const quotes = useDrafts((s) => s.quotes[draftKey]) ?? NO_QUOTES
   const setQuotes = useDrafts((s) => s.setQuotes)
   const message = withQuotes(quotes, draft)
-  const touch = useMediaQuery(TOUCH)
+  const touch = useMediaQuery(TOUCH_QUERY) // a phone: its keyboard covers half the screen, its return key is a new line
   const pictures = useAttachments()
   const files = useFiles(daemonId, sessionId)
   /** Files added (picked, pasted, dropped): pictures as pictures where the session takes them, the rest
@@ -368,9 +367,13 @@ export function InputBar({
       ) : null}
       {note ? (
         // Quiet, lined up with what is typed: the lead column of the + left empty.
-        // On a phone at least 24 px high, so its small button's hit box (`SMALL_HIT`) ends where Send begins.
+        // On a touch screen at least 24 px high, so its small button's hit box (`SMALL_HIT`) ends where Send begins.
         <div className="flex flex-col gap-0.5">
-          <p data-component="composer note" className={cn('flex items-center max-sm:min-h-6', composerColumns.gap, ink.meta)} title={note}>
+          <p
+            data-component="composer note"
+            className={cn('flex items-center pointer-coarse:min-h-6', composerColumns.gap, ink.meta)}
+            title={note}
+          >
             <span aria-hidden className={composerColumns.lead} />
             <span className={cn('min-w-0 flex-1 truncate', composerColumns.inset)}>{note}</span>
             {noteAction ? <span className="shrink-0">{noteAction}</span> : null}

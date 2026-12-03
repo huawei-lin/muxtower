@@ -3,6 +3,7 @@ import { BookPlus, History, Info, MessagesSquare, Reply, SquareTerminal, Unplug 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { QueryState } from '@/components/query-state'
 import { Banner } from '@/components/ui/banner'
+import type { ControlSize } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { HeaderStrip, headerGridScope } from '@/components/ui/header-grid'
 import { Pane } from '@/components/ui/pane'
@@ -38,7 +39,7 @@ import { draftKey, useDrafts, useTerminalPrefs } from '@/features/terminal/store
 import { MicButton } from '@/features/voice/components/mic-button'
 import { LiveBar, LiveButton } from '@/features/voice/components/live'
 import { PlayButton, PlayMenuItem, ReadAloudDock } from '@/features/voice/components/play-button'
-import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { DictionaryQuickAdd } from '@/features/voice/components/dictionary'
 import { useLive } from '@/features/voice/live/engine'
 import { setLiveOps, setLiveTarget } from '@/features/voice/live/engine'
@@ -226,8 +227,10 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // is not held up by this one's views. Their room is kept meanwhile, so nothing moves.
   const viewsReady = useDeferredValue(true, false)
   const fullScreen = canFullScreen()
-  // A phone's header keeps the view switch and the menu, both 40 px touch targets; read aloud goes into the menu.
+  // What the header shows follows the width (a phone's keeps the view switch and the menu; read aloud goes into
+  // the menu); how large its controls are follows the pointer (40 px for a finger).
   const phone = useMediaQuery(PHONE_QUERY)
+  const controlSize: ControlSize = useMediaQuery(TOUCH_QUERY) ? 'md' : 'sm'
   const play = { daemonId, sessionId: session.id, reply: session.last_message, name: session.name }
   const playItem = phone && !!session.last_message
   // The header grid: with the list in the drawer, the header's lead zone holds what shows it (a back
@@ -241,11 +244,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         zone={listInDrawer ? <ShowPanes list variant={phone ? 'back' : 'panel'} size="md" /> : null}
         actions={
           <>
-            {phone ? null : <PlayButton {...play} />}
+            {phone ? null : <PlayButton {...play} size={controlSize} />}
             {screen && hasConversation ? (
               <Segmented
                 aria-label="Show"
-                size={phone ? 'md' : 'sm'}
+                size={controlSize}
                 value={view}
                 onChange={setView}
                 options={[
@@ -265,7 +268,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
             <SessionActionsMenu
               daemonId={daemonId}
               session={session}
-              size={phone ? 'md' : 'sm'}
+              size={controlSize}
               items={
                 termItems || fullScreen || playItem ? (
                   <>

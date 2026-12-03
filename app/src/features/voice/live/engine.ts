@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { createDaemonClient, unwrap } from '@/lib/api/client'
 import { useDaemonsStore } from '@/lib/daemons/store'
+import { TOUCH_QUERY } from '@/lib/use-media-query'
 import type { Command } from './commands'
 import { chosenLanguages, startSpotter, type Spotter } from './kws'
 import { enabledPacks } from './packs'
@@ -293,7 +294,8 @@ setCallPlayer(callAudio)
 async function logDevices(ev: string) {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices()
-    const bluetooth = (kind: MediaDeviceKind) => devices.some((d) => d.kind === kind && /bluetooth|hands-?free|\bsco\b|\bhfp\b/i.test(d.label))
+    const bluetooth = (kind: MediaDeviceKind) =>
+      devices.some((d) => d.kind === kind && /bluetooth|hands-?free|\bsco\b|\bhfp\b/i.test(d.label))
     logMedia('devices', {
       ev,
       inputs: devices.filter((d) => d.kind === 'audioinput').length,
@@ -481,7 +483,7 @@ function micError(error: unknown): string {
 
 async function holdScreen() {
   const nav = navigator as Navigator & { wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> } }
-  if (!nav.wakeLock || !matchMedia('(pointer: coarse)').matches) return
+  if (!nav.wakeLock || !matchMedia(TOUCH_QUERY).matches) return
   try {
     wakeLock = await nav.wakeLock.request('screen')
   } catch {

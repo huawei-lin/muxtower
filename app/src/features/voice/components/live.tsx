@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
-import { useMediaQuery } from '@/lib/use-media-query'
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { SEND_KEYS, isSendShortcut } from '@/lib/send-keys'
 import { takeSuggestion } from '@/lib/suggestion-key'
 import { cancelArmedSend, liveBusy, pauseLive, resumeLive, sendFromKey, stopLive, toggleLive, useLive } from '../live/engine'
@@ -151,7 +151,7 @@ export function LiveBar({
       .map((p) => p.say[command])
       .join(' / ')
   const mb = (bytes = 0) => (bytes / 1e6).toFixed(1)
-  const phone = useMediaQuery('(pointer: coarse)')
+  const phone = useMediaQuery(TOUCH_QUERY)
   const [note, setNote] = useState(() => {
     try {
       return !localStorage.getItem(NOTE_KEY)

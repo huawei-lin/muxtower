@@ -9,7 +9,7 @@ it('renders an accessible button with variant classes', () => {
   expect(button.className).toContain('bg-success')
 })
 
-it('a small text button carries its 40 px hit box on a phone (below sm), and keeps it with a className', () => {
+it('a small text button carries its 40 px hit box on a touch screen, and keeps it with a className', () => {
   render(
     <>
       <Button size="xs" variant="ghost">
@@ -27,9 +27,9 @@ it('a small text button carries its 40 px hit box on a phone (below sm), and kee
   for (const name of ['Send now', 'Retry', 'Start again']) {
     const classes = screen.getByRole('button', { name }).className.split(/\s+/)
     for (const c of SMALL_HIT.split(' ')) expect(classes).toContain(c)
-    expect(classes).toContain('max-sm:after:h-10') // 40 px high
-    expect(classes).toContain('max-sm:after:min-w-10') // at least 40 px wide
-    expect(classes.every((c) => !c.startsWith('after:'))).toBe(true) // only below sm: desktop unchanged
+    expect(classes).toContain('pointer-coarse:after:h-10') // 40 px high
+    expect(classes).toContain('pointer-coarse:after:min-w-10') // at least 40 px wide
+    expect(classes.every((c) => !c.startsWith('after:'))).toBe(true) // only with a coarse pointer: a mouse's is unchanged
   }
-  expect(screen.getByRole('button', { name: 'Cancel' }).className).not.toContain('max-sm:after:')
+  expect(screen.getByRole('button', { name: 'Cancel' }).className).not.toContain('pointer-coarse:after:')
 })

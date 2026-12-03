@@ -48,3 +48,8 @@ export const SIDEBAR_QUERY = '(min-width: 64rem)'
 
 /** Below Tailwind `sm`: a phone held upright. */
 export const PHONE_QUERY = '(max-width: 39.99rem)'
+
+/** A finger is the main pointer: a phone, a tablet, an unfolded foldable, not a laptop that also has a touch
+ *  screen. Touch target sizes follow it, never the width (app/AGENTS.md › Spacing). In classes it is Tailwind's
+ *  `pointer-coarse:`, the same query. */
+export const TOUCH_QUERY = '(pointer: coarse)'

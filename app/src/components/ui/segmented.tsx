@@ -12,7 +12,7 @@ export interface SegmentedOption<T extends string> {
 
 const ITEM = 'flex items-center justify-center gap-1 rounded-sm px-2 whitespace-nowrap'
 /** Its segments by the control size: `sm` 32 px high; `md` 40 px high and an icon's segment 40 wide (a touch
- *  target, where a header on a phone asks for one). */
+ *  target, where a header on a touch screen asks for one). */
 const SIZE: Record<ControlSize, string> = { sm: 'h-8', md: 'h-10 px-3' }
 
 /** A row of mutually exclusive choices (e.g. a list's view or a pane's mode). A label never leaves its

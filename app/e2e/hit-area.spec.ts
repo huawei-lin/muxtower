@@ -1,14 +1,16 @@
 // Small text buttons (Send now, Resend, Retry: Button size="xs") keep their small look but are 40 px targets
-// on a phone (`SMALL_HIT` in components/ui/button.tsx), and their hit boxes reach no other control. On the
+// for a finger, whatever the width (`SMALL_HIT` in components/ui/button.tsx), and their hit boxes reach no other control. On the
 // demo's made-up hub: `?queued=<id>` (a working session with its queue in use: Send now over the message box,
 // and under a message sent meanwhile), `?fail=input` (a message that fails on its way: Retry).
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 
-async function start(browser: Browser, width: number, height: number, query: string) {
-  const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: width < 640 })).newPage()
-  await page.goto(`${DEMO}${query}#/d/demo/s/web-app`)
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
+/** A context whose main pointer is a finger (`isMobile` with `hasTouch`: `pointer: coarse`) or a mouse. */
+async function start(browser: Browser, width: number, touch: boolean, query = '', path = '/d/demo/s/web-app') {
+  const page = await (await browser.newContext({ viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch })).newPage()
+  await page.goto(`${DEMO}${query}#${path}`)
+  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(touch)
+  if (path.startsWith('/d/')) await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
   return page
 }
 
@@ -48,38 +50,71 @@ async function under(button: Locator) {
 
 const all = { up: true, down: true, left: true, right: true }
 
-test('phone 390: Send now over the message box is a 40 px target, over nothing else', async ({ browser }) => {
-  const page = await start(browser, 390, 844, '?queued=web-app')
-  const now = page.locator('[data-component="composer note"]').getByRole('button', { name: 'Send now' })
-  await expect(now).toBeVisible()
-  expect((await now.boundingBox())!.height).toBeLessThan(30) // still drawn small
-  expect(await tapsAround(now)).toEqual(all)
-  expect(await under(now)).toEqual([])
-})
+/** Drawn small, yet a 40 px target over nothing else. */
+async function expectTarget(button: Locator) {
+  await expect(button).toBeVisible({ timeout: 15_000 })
+  expect((await button.boundingBox())!.height).toBeLessThan(30)
+  expect(await tapsAround(button)).toEqual(all)
+  expect(await under(button)).toEqual([])
+}
 
-test('phone 390: Send now under a queued message is a 40 px target that does not reach the message', async ({ browser }) => {
-  const page = await start(browser, 390, 844, '?queued=web-app')
-  await sendInConversation(page, 'Also add a legend to the chart')
-  const queued = page.locator('[data-outgoing="queued"]')
-  const now = queued.getByRole('button', { name: 'Send now' })
-  await expect(now).toBeVisible()
-  expect(await tapsAround(now)).toEqual(all)
-  expect(await under(now)).toEqual([])
-})
+const overNote = (page: Page) => page.locator('[data-component="composer note"]').getByRole('button', { name: 'Send now' })
 
-test('phone 390: Retry on a message that failed is a 40 px target, clear of its Dismiss', async ({ browser }) => {
-  const page = await start(browser, 390, 844, '?fail=input')
-  await sendInConversation(page, 'Also add a legend to the chart')
-  const retry = page.locator('[data-outgoing="failed"]').getByRole('button', { name: 'Retry' })
-  await expect(retry).toBeVisible({ timeout: 15_000 })
-  expect(await tapsAround(retry)).toEqual(all)
-  expect(await under(retry)).toEqual([])
-})
+// A phone, and an unfolded foldable (the list and the session side by side): the pointer decides, not the width.
+for (const width of [390, 880]) {
+  test(`touch ${width}: Send now over the message box is a 40 px target, over nothing else`, async ({ browser }) => {
+    await expectTarget(overNote(await start(browser, width, true, '?queued=web-app')))
+  })
 
-test('desktop 1280: Send now keeps its own size as its target', async ({ browser }) => {
-  const page = await start(browser, 1280, 800, '?queued=web-app')
-  const now = page.locator('[data-component="composer note"]').getByRole('button', { name: 'Send now' })
-  await expect(now).toBeVisible()
-  const around = await tapsAround(now)
-  expect(around.up || around.down).toBe(false) // 19 px above or below a 24 px button: not it
-})
+  test(`touch ${width}: Send now under a queued message does not reach the message`, async ({ browser }) => {
+    const page = await start(browser, width, true, '?queued=web-app')
+    await sendInConversation(page, 'Also add a legend to the chart')
+    await expectTarget(page.locator('[data-outgoing="queued"]').getByRole('button', { name: 'Send now' }))
+  })
+
+  test(`touch ${width}: Retry on a message that failed is clear of its Dismiss`, async ({ browser }) => {
+    const page = await start(browser, width, true, '?fail=input')
+    await sendInConversation(page, 'Also add a legend to the chart')
+    await expectTarget(page.locator('[data-outgoing="failed"]').getByRole('button', { name: 'Retry' }))
+  })
+
+  test(`touch ${width}: "how to update" is clear of what it opens`, async ({ browser }) => {
+    const page = await start(browser, width, true, '', '/')
+    // The demo's daemon is always current: here it has a newer release to mention.
+    await page.evaluate(() => {
+      const notice = {
+        latest: '9.9.9',
+        installed: '0.1.0',
+        install: 'pip',
+        commands: ['pip install -U muxtower'],
+        important: { version: '0.2.0', reason: 'security' }, // the longest: it wraps on a phone, the link on its last line
+        changes_url: 'https://example.com',
+        installed_released_at: null,
+        latest_released_at: null,
+      }
+      const real = window.fetch
+      window.fetch = async (input, init) => {
+        const request = new Request(input, init)
+        const asked = request.method === 'GET' && new URL(request.url).pathname === '/v1/update'
+        return asked ? Response.json({ enabled: true, notice }) : real(request)
+      }
+      location.hash = '#/daemons'
+    })
+    const how = page.getByRole('button', { name: 'how to update' })
+    await how.click({ timeout: 15_000 })
+    await expectTarget(how)
+    // Nor the panel it opens (12 px under a link).
+    const [link, panel] = [(await how.boundingBox())!, (await page.getByText("On the daemon's machine:").locator('..').boundingBox())!]
+    expect(panel.y).toBeGreaterThanOrEqual(link.y + link.height / 2 + 20 - 0.5)
+  })
+}
+
+// With a mouse a small button's target is its own size, on a narrow window too.
+for (const width of [1280, 390]) {
+  test(`mouse ${width}: Send now keeps its own size as its target`, async ({ browser }) => {
+    const now = overNote(await start(browser, width, false, '?queued=web-app'))
+    await expect(now).toBeVisible()
+    const around = await tapsAround(now)
+    expect(around.up || around.down).toBe(false) // 19 px above or below a 24 px button: not it
+  })
+}
