@@ -102,6 +102,8 @@ Description=muxtower
 [Service]
 ExecStart=%h/.local/bin/muxtower serve
 Restart=on-failure
+# Stopping or restarting muxtower ends muxtower only, not the tmux server your agents run in.
+KillMode=process
 
 [Install]
 WantedBy=default.target
