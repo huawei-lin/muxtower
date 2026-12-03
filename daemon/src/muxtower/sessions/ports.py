@@ -1,3 +1,7 @@
+"""What sessions need from outside: their stores, agent plugins and sources. What only some of them do is a
+Protocol of its own, checked with isinstance: a plugin implements a Protocol whole; one it can do only part of
+is two Protocols. Who implements which is listed in `conformance.py`."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable

@@ -1,0 +1,14 @@
+"""Which class implements which optional Protocol of `ports.py`, for mypy alone (nothing imports this): isinstance
+compares method names only, mypy their signatures too. A class that implements one is added here."""
+
+from muxtower.agents.processes import AgentProcesses
+from muxtower.nodes.source import NodeSource
+from muxtower.sessions import ports
+from muxtower.sessions.claude_processes import ClaudeProcesses
+from muxtower.sources.remote_control.service import RemoteControlSource
+
+PANE_AGENTS: tuple[type[ports.PaneAgentLookup], ...] = (ClaudeProcesses, AgentProcesses)
+CONVERSATIONS: tuple[type[ports.ConversationLookup], ...] = (ClaudeProcesses, AgentProcesses)
+PANE_INPUT: tuple[type[ports.PaneInputSource], ...] = (NodeSource,)
+INLINE_MEDIA: tuple[type[ports.InlineMediaSource], ...] = (RemoteControlSource,)
+RETITLING: tuple[type[ports.RetitlingSource], ...] = (RemoteControlSource,)
