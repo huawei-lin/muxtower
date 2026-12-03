@@ -55,11 +55,11 @@ def test_held_then_delivered_is_one_message_not_two() -> None:
     assert [i.seq for i in changed if i.kind == K.PROMPT] == [1 * 16]
 
 
-def test_only_the_first_copy_soon_after_is_folded() -> None:
+def test_only_the_first_copy_within_a_day_is_folded() -> None:
     b = ConversationBuilder()
     b.feed([sent(1, "ok", "2026-01-05T10:00:00Z", "u1")])
     # Claude Code's own "ok" long after: a message of its own, and the held one still waits.
-    b.feed([again(2, "ok", "2026-01-05T11:30:00Z", "u2")])
+    b.feed([again(2, "ok", "2026-01-07T10:00:00Z", "u2")])
     assert prompts(b) == [("ok", ItemStatus.PENDING), ("ok", None)]
     b2 = ConversationBuilder()
     b2.feed([sent(1, "ok", "2026-01-05T10:00:00Z", "u1"), again(2, "ok", "2026-01-05T10:01:00Z", "u2")])

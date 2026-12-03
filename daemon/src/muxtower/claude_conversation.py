@@ -9,11 +9,12 @@ end). Everything else (system, progress, rate limits) is not conversation.
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from muxtower.agent_text import describe_tool_input, tool_description
 from muxtower.claude_next_step import WRAP_UP_TOOLS, next_step
+from muxtower.claude_taken_in import Repeated, TakenIn, Waiting
 from muxtower.sessions.inline import Finding, inline_images
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 from muxtower.shared.items import as_shared, output_text
@@ -40,11 +41,6 @@ COMMAND = re.compile(r"<command-name>\s*([^\s<]+)\s*</command-name>")
 # Claude Code records pasted text wrapped as `<pasted_content id="…">…</pasted_content id="…">`: shown as typed.
 PASTED = re.compile(r"\n?</?pasted_content\b[^<>]*>\n?")
 QUESTION_TOOLS = {"AskUserQuestion"}
-# A controller's message (claude.ai, the apps, muxtower) is in the log once sent; Claude Code may still hold it
-# (the desktop app asks Deny or Deliver for one from muxtower). Taken in once a reply names it
-# (`user_message_uuids`) or once Claude Code writes it again as its own (`origin`: delivered): that copy, the
-# first one after it with the same words and this soon, is the same message, not a second one.
-REEMIT_WINDOW = timedelta(minutes=30)
 UNLISTED_TOOLS = {"AskUserQuestion", "ExitPlanMode", *WRAP_UP_TOOLS}  # shown as their prompt, not as a tool call
 
 
@@ -111,45 +107,21 @@ AGENT_KINDS = frozenset(
 
 
 @dataclass
-class Unanswered:
-    """A controller's prompt Claude Code has not taken in yet (its item is `pending`)."""
-
-    uuid: str
-    item_seq: int
-    text: str
-    at: datetime | None
-
-
-def _close(sent: datetime | None, again: datetime | None) -> bool:
-    return sent is not None and again is not None and timedelta(0) <= again - sent <= REEMIT_WINDOW
-
-
-def _answers(payload: dict[str, Any]) -> list[str] | None:
-    """The prompts an assistant event answers, by uuid; None when Claude Code does not say (older versions)."""
-    many, one = payload.get("user_message_uuids"), payload.get("user_message_uuid")
-    if many is None and one is None:
-        return None
-    return [str(u) for u in [*(many or []), one] if u]
-
-
-@dataclass
 class ConversationBuilder(Finding):
     items: dict[int, ConversationItem] = field(default_factory=dict)
     latest_event_seq: int = 0
     _tools: dict[str, int] = field(default_factory=dict)  # tool_use_id -> item seq
     _requests: dict[str, PendingRequest] = field(default_factory=dict)  # unresolved prompts
     _next_steps: list[int] = field(default_factory=list)  # next_step items nobody has answered yet
-    _unanswered: list[Unanswered] = field(default_factory=list)  # oldest first
-    _names_answers: bool = False  # this Claude Code says which prompts a reply answers
+    _taken_in: TakenIn = field(default_factory=TakenIn)  # which controllers' messages went in
 
-    def _take_in(self, taken: list[Unanswered]) -> list[ConversationItem]:
-        """These prompts went in: no longer pending."""
-        self._unanswered = [u for u in self._unanswered if u not in taken]
+    def _settled(self, changed: list[Waiting]) -> list[ConversationItem]:
+        """These prompts went in (no longer pending), or were put back in the queue (pending again)."""
         out = []
-        for u in taken:
-            item = self.items.get(u.item_seq)
-            if item is not None and item.status == ItemStatus.PENDING:
-                out.append(item.model_copy(update={"status": None}))
+        for w in changed:
+            item, status = self.items.get(w.item_seq), ItemStatus.PENDING if w in self._taken_in.waiting else None
+            if item is not None and item.status != status:
+                out.append(item.model_copy(update={"status": status}))
         return out
 
     @property
@@ -199,6 +171,8 @@ class ConversationBuilder(Finding):
         base = event.seq * SLOTS
         at = _at(event.created_at)
         out: list[ConversationItem] = []
+        if event.source != "client":
+            out += self._settled(self._taken_in.read(payload))
 
         if kind == "user":
             texts = []
@@ -219,14 +193,11 @@ class ConversationBuilder(Finding):
                     if text := _typed(str(block.get("text") or "").strip()):
                         texts.append(text)
             text = "\n".join(texts)
-            again = (
-                next((u for u in self._unanswered if u.text == text and _close(u.at, at)), None)
-                if texts and event.source == "worker" and payload.get("origin")
-                else None
-            )
-            if again is not None:
-                # Delivered: Claude Code wrote the held message again as its own; it is that one, taken in.
-                return out + self._take_in([again])
+            if texts and event.source == "worker":
+                copy = Repeated(str(payload.get("uuid")), text, at, by_words=bool(payload.get("origin")))
+                if (again := self._taken_in.repeated(copy)) is not None:  # that message: not a second one
+                    self._taken_in.prompted(text)
+                    return out + self._settled(again)
             if texts:
                 uuid = payload.get("uuid")
                 held = event.source == "client" and bool(uuid)
@@ -234,17 +205,13 @@ class ConversationBuilder(Finding):
                 prompt = ConversationItem(seq=base, at=at, kind=ConversationItemKind.PROMPT, text=text, status=status)
                 out.append(prompt)
                 if held:
-                    self._unanswered.append(Unanswered(str(uuid), base, text, at))
+                    self._taken_in.sent(str(uuid), base, text, at)
+                elif payload.get("origin"):
+                    self._taken_in.prompted(text)
                 out += [i for s in self._next_steps if (i := self._set_status(s, ItemStatus.ANSWERED))]
                 self._next_steps.clear()
 
         elif kind == "assistant":
-            named = _answers(payload)
-            self._names_answers = self._names_answers or named is not None
-            if named is not None:
-                out += self._take_in([u for u in self._unanswered if u.uuid in named])
-            elif not self._names_answers:
-                out += self._take_in(list(self._unanswered))  # it cannot say which: all of them went in
             prose = [str(b.get("text") or "") for b in _blocks(payload) if b.get("type") == "text"]
             prose_text = "\n".join(p for p in prose if p.strip()).strip()
             index = 0
