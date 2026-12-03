@@ -6,9 +6,9 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 
-async function start(browser: Browser, width: number, height: number, touch = false, query = '') {
-  const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch })).newPage()
-  await page.goto(`${DEMO}${query}#/d/demo/s/web-app`)
+async function start(browser: Browser, width: number, height: number, touch = false, query = '', id = 'web-app') {
+  const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })).newPage()
+  await page.goto(`${DEMO}${query}#/d/demo/s/${id}`)
   await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
   return page
 }
@@ -129,4 +129,43 @@ test('1280, the panes shown: no zone, a strip’s icon at the header’s padding
   const strip = page.getByRole('button', { name: /^Full-screen app: earlier output/ })
   const [icon, title] = [await box(strip.locator('svg')), await box(header(page).getByRole('heading', { level: 1 }))]
   expect(Math.abs(icon.x - title.x)).toBeLessThanOrEqual(1)
+})
+
+/** The header's controls (its title's ⓘ aside: 24 px), by name. */
+async function controls(page: Page) {
+  const found = [
+    ...(await header(page).getByRole('radio').all()),
+    ...(await header(page)
+      .getByRole('button', { name: /^(Show sessions|Read the last reply aloud|More actions)/ })
+      .all()),
+  ]
+  return Promise.all(
+    found.map(async (l) => ({ name: (await l.getAttribute('aria-label')) ?? (await l.getAttribute('title')), ...(await box(l)) })),
+  )
+}
+
+// Their size follows the pointer, not the width: an unfolded foldable (the list beside the session, or not).
+for (const only of [false, true]) {
+  test(`touch 880${only ? ', session only' : ''}: the header's controls are 40 px, apart, nothing overflows`, async ({ browser }) => {
+    const page = await start(browser, 880, 844, true, '', 'bill-lead') // it has a reply to read aloud
+    if (only) await page.getByRole('radio', { name: 'Session only', exact: true }).click()
+    await expect(zone(page)).toHaveCount(only ? 1 : 0)
+    const all = await controls(page)
+    expect(all.length).toBeGreaterThanOrEqual(only ? 5 : 4) // the switch's two, read aloud, ⋯ (and the toggle)
+    for (const c of all) expect(Math.min(c.width, c.height), `${c.name}`).toBeGreaterThanOrEqual(40)
+    for (const [i, a] of all.entries())
+      for (const b of all.slice(i + 1))
+        expect(a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5, `${a.name} and ${b.name} apart`).toBe(true)
+    expect(await header(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(880)
+  })
+}
+
+test('mouse: the view switch and ⋯ are 32 px high at 390 as at 1280', async ({ browser }) => {
+  for (const width of [1280, 390]) {
+    const page = await start(browser, width, 844)
+    const sized = (await controls(page)).filter((c) => !c.name?.startsWith('Show sessions')) // 40 px everywhere
+    expect(sized.length).toBeGreaterThanOrEqual(3)
+    for (const c of sized) expect(Math.round(c.height), `${width}: ${c.name}`).toBe(32)
+  }
 })

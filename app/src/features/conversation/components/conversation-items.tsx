@@ -2,7 +2,7 @@
 // calls, and the messages on their way (waiting to be taken in, or sent and not in it yet).
 import { Clamp } from '@/components/ui/clamp'
 import { CircleX, RotateCw, X } from 'lucide-react'
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/ui/markdown'
 import type { ConversationItem } from '@/lib/api/types'
@@ -144,6 +144,13 @@ export const ItemView = memo(function ItemView({
   )
 }, sameItem)
 
+/** A message the conversation does not have yet: its bubble, and under it the line about it. On a touch screen
+ *  8 px apart: the line's small buttons (Send now, Resend) reach 8 px past their edges there (`SMALL_HIT`), and
+ *  must not reach the bubble (its Show more). */
+function SentColumn(props: ComponentProps<'div'>) {
+  return <div className="flex flex-col items-end gap-1 pointer-coarse:gap-2" {...props} />
+}
+
 /** A message the conversation has that the agent has not taken in yet (a `pending` prompt): faded, with
  *  where it waits (`waiting`: the Claude app's Deliver, for a session open there); a while on, still not
  *  taken in (denied there, or the dialog put away), it offers to be sent again. */
@@ -165,7 +172,7 @@ export function WaitingPrompt({
     return () => clearTimeout(timer)
   }, [late, since])
   return (
-    <div className="flex flex-col items-end gap-1 max-sm:gap-2" data-waiting>
+    <SentColumn data-waiting>
       <div className={bubble({ state: 'pending' })}>
         <Clamp>{item.text}</Clamp>
       </div>
@@ -177,7 +184,7 @@ export function WaitingPrompt({
           </Button>
         ) : null}
       </p>
-    </div>
+    </SentColumn>
   )
 }
 
@@ -219,9 +226,7 @@ export function OutgoingView({
   const failed = message.state === 'failed'
   const offer = message.state === 'queued' ? queued : undefined
   return (
-    // On a phone, 8 px between the bubble, its line and the line under it: the line's small buttons (Send now,
-    // Resend) reach 8 px past their edges there (`SMALL_HIT`), and must not reach the bubble (its Show more).
-    <div className="flex flex-col items-end gap-1 max-sm:gap-2" data-outgoing={message.state}>
+    <SentColumn data-outgoing={message.state}>
       <div className={bubble({ state: message.state === 'undelivered' || failed ? 'undelivered' : 'pending' })}>
         <Clamp>{message.text}</Clamp>
       </div>
@@ -251,6 +256,6 @@ export function OutgoingView({
         ) : null}
       </p>
       {offer?.detail ? <div className="text-right">{offer.detail}</div> : null}
-    </div>
+    </SentColumn>
   )
 }

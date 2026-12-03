@@ -1,6 +1,7 @@
 import { ArrowDown, MoveHorizontal } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { countRender } from '@/lib/diagnostics'
+import { TOUCH_QUERY } from '@/lib/use-media-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ansiToLines } from '@/lib/ansi'
@@ -137,7 +138,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     let timer: ReturnType<typeof setTimeout> | undefined
     const guard = new FitGuard() // never the same size twice, never bouncing between two
     const stable = new StableHeight() // what comes and goes around the view never resizes the pane
-    const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false
+    const touch = window.matchMedia?.(TOUCH_QUERY).matches ?? false
     let change: FrameChange | undefined // a deliberate frame change since the last fit (`watchFrame`)
     let epoch = 0 // full screens entered and left: a new frame for StableHeight
     const measure = () => {

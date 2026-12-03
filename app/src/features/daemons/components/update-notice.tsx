@@ -58,7 +58,7 @@ export function UpdateNoticeLine({ daemonId }: { daemonId: string }) {
   if (!notice) return null
   const important = notice.important
   return (
-    <div className="flex flex-col gap-2" role="status" aria-label="muxtower update">
+    <div className="flex flex-col gap-2 pointer-coarse:gap-3" role="status" aria-label="muxtower update">
       <div className="flex items-center gap-1">
         <p className={`${important ? ink.noteWarning : ink.meta} min-w-0 flex-1`}>
           {important ? `Important (${important.reason}): ` : null}

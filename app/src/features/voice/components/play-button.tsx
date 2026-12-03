@@ -1,5 +1,5 @@
 import { Square, Volume2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button, ICON_BUTTON_SIZE, type ControlSize } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { playSession, stopPlaying } from '../live/play'
 import { useSpeech } from '../live/speech'
@@ -31,13 +31,13 @@ export function useReadAloud({ daemonId, sessionId, reply, name }: ReadAloudOf) 
  * press (the hub keeps it per reply: a second press costs nothing). While it is asked for or said, the same
  * button stops it. Shown only once the session has a reply.
  */
-export function PlayButton(props: ReadAloudOf) {
+export function PlayButton({ size = 'sm', ...props }: ReadAloudOf & { size?: ControlSize }) {
   const { reading, label, toggle } = useReadAloud(props)
   if (!props.reply) return null
   return (
     <Button
       variant="ghost"
-      size="icon-sm"
+      size={ICON_BUTTON_SIZE[size]}
       tone={reading ? 'accent' : undefined}
       aria-label={label}
       title={reading ? label : `${label}: a short spoken summary`}

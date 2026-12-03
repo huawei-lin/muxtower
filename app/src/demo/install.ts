@@ -14,6 +14,19 @@ import { type Step, World } from './world'
 /** Where the demo's second computer answers itself (direct fallback, `?hub=down`). */
 export const DIRECT_URL = 'https://laptop.demo.invalid'
 
+/** `?<knob>=<session id>`: that session has these fields (a state the demo's story does not reach, e2e). */
+const SESSION_KNOBS: Record<string, Partial<Session>> = {
+  // Runs a full-screen app (Claude Code's fullscreen TUI), so its terminal shows the strip that says where
+  // earlier output is (the header grid's strips).
+  fullscreen: { alt_screen: true },
+  // Working, with a message waiting in its queue, ready to be sent in now (Send now over its message box, and
+  // under a message sent to it meanwhile: small buttons' hit boxes).
+  queued: { state: 'busy', needs_attention: false, pending: null, queue: 'ready' },
+}
+
+const knobFields = (query: URLSearchParams, id: string): Partial<Session> =>
+  Object.assign({}, ...Object.entries(SESSION_KNOBS).map(([knob, fields]) => (query.get(knob) === id ? fields : {})))
+
 /**
  * Points the app at the simulated daemon: requests and the stream socket for its address are answered
  * in this page (everything else goes out as usual), and it is the one paired daemon. The app itself is
@@ -25,19 +38,8 @@ export function installDemo() {
   let held = false
   // `?sessions=<n>`: made-up sessions added until the hub lists n (measuring the list at size, e2e).
   // `?long=<n>`: the launch conversation grown to n items over 20 days (how a long one opens, e2e).
-  // `?fullscreen=<id>`: that session runs a full-screen app (Claude Code's fullscreen TUI), so its terminal
-  // shows the strip that says where earlier output is (the header grid's strips, e2e).
-  const fullScreen = new URLSearchParams(location.search).get('fullscreen')
-  // `?queued=<id>`: that session is working with a message waiting in its queue, ready to be sent in now
-  // (Send now over its message box, and under a message sent to it meanwhile: small buttons' hit boxes, e2e).
-  const queued = new URLSearchParams(location.search).get('queued')
-  const cast = scenes(Number(new URLSearchParams(location.search).get('long') ?? 0)).map((s) =>
-    s.session.id === fullScreen
-      ? { ...s, session: { ...s.session, alt_screen: true } }
-      : s.session.id === queued
-        ? { ...s, session: { ...s.session, state: 'busy' as const, needs_attention: false, pending: null, queue: 'ready' as const } }
-        : s,
-  )
+  const query = new URLSearchParams(location.search)
+  const cast = scenes(Number(query.get('long') ?? 0)).map((s) => ({ ...s, session: { ...s.session, ...knobFields(query, s.session.id) } }))
   const listed = cast.filter((s) => !s.session.archived_at).length
   const total = Number(new URLSearchParams(location.search).get('sessions') ?? 0)
   const world = new World([...cast, ...crowd(listed, total)], (run, ms) => void setTimeout(() => held || run(), ms))

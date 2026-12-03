@@ -2,12 +2,12 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import { Check, type LucideIcon } from 'lucide-react'
 import { createContext, useContext, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { look } from './intents'
 import { Truncated } from './truncated'
 
 /** Where a menu opens as a sheet from the bottom, full width: a phone, or a narrow touch screen. */
-export const SHEET_QUERY = `${PHONE_QUERY}, (pointer: coarse) and (max-width: 47.99rem)`
+export const SHEET_QUERY = `${PHONE_QUERY}, ${TOUCH_QUERY} and (max-width: 47.99rem)`
 const SWIPE_CLOSES_PX = 80
 
 /** Not modal: a modal menu locks the page while open, and a dialog opened from one of its items takes
