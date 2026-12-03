@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from muxtower import matching
+from muxtower.matching import TIMED_OUT
 from muxtower.runtimes import patterns
 from muxtower.runtimes.patterns import ScreenPattern
 from muxtower.runtimes.spec import load_runtimes
@@ -51,13 +53,15 @@ def search_all() -> None:
     screens = list(adversarial_screens())
     for runtime_name, runtime in load_runtimes(None).items():
         for name, pattern in patterns_in(vars(runtime), runtime_name):
-            print(f"{name}: {pattern.compiled.pattern}", flush=True)  # the last one printed is the one that never ended
+            print(
+                f"{name}: {pattern.bounded.compiled.pattern}", flush=True
+            )  # the last one printed is the one that never ended
             for screen in screens:
                 started = time.perf_counter()
-                pattern.compiled.search(screen)  # the engine itself, without the time limit
+                pattern.bounded.compiled.search(screen)  # the engine itself, without the time limit
                 took = time.perf_counter() - started
                 if took > LIMIT_S:
-                    sys.exit(f"SLOW {took:.2f} s: {name}: {pattern.compiled.pattern}")
+                    sys.exit(f"SLOW {took:.2f} s: {name}: {pattern.bounded.compiled.pattern}")
 
 
 def test_no_runtime_pattern_runs_away_on_any_screen() -> None:
@@ -121,33 +125,51 @@ def test_an_owners_runaway_pattern_is_no_match_and_the_daemon_goes_on(
     started = time.perf_counter()
     for _ in range(100):  # the ticks after it do not pay again
         runtime.classify(f"{STUCK}\nAllow this?")
-    assert time.perf_counter() - started < patterns.LIMIT_S * 10
+    assert time.perf_counter() - started < matching.LIMIT_S * 10
     said = [r.getMessage() for r in caplog.records if "too long" in r.getMessage()]
     assert len(said) == 1 and "mine: rule runaway" in said[0]
     assert "Allow" not in caplog.text and "aaa" not in caplog.text  # its name, never the screen
 
 
-def test_a_pattern_is_tried_again_after_its_rest_and_logged_once(
+def test_a_patterns_rest_grows_while_it_times_out_and_ends_with_a_search_that_finishes(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(patterns, "LIMIT_S", 0.02)
-    pattern = ScreenPattern("x: rule y", "^(a|a)*$")
-    assert pattern.search(STUCK) is None and pattern.resting
-    assert pattern.search("aa") is None  # it rests: not tried
-    monkeypatch.setattr(patterns, "REST_S", 0.0)
-    pattern._rests_until = 0.0
-    assert pattern.search("aa") is not None
-    assert pattern.search(STUCK) is None
+    now = 1000.0
+    monkeypatch.setattr(patterns.time, "monotonic", lambda: now)
+    pattern = ScreenPattern("x: rule y", "a")
+    answers: list[Any] = []
+    monkeypatch.setattr(pattern.bounded, "search", lambda text: answers.append(text) or TIMED_OUT)
+    for rest in (1, 2, 4, 8, 16, 32, 60, 60):
+        assert pattern.search("a") is TIMED_OUT
+        tried = len(answers)
+        now += rest - 0.5
+        assert pattern.search("a") is TIMED_OUT and len(answers) == tried  # it rests: not tried
+        now += 0.5
     assert caplog.text.count("too long") == 1
+    with monkeypatch.context() as finishes:
+        finishes.setattr(pattern.bounded, "search", lambda _: None)
+        assert pattern.search("b") is None
+    assert pattern.search("a") is TIMED_OUT
+    now += 1
+    tried = len(answers)
+    assert pattern.search("a") is TIMED_OUT and len(answers) == tried + 1  # a second's rest again
 
 
-def test_no_dialog_is_seen_while_the_input_boxs_pattern_rests() -> None:
-    """Without the box a whole screen can be a dialog: one quoted in a reply would be, and be approved."""
+def test_no_dialog_is_seen_while_it_is_not_known_whether_the_input_box_shows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the box a whole screen can be a dialog: one quoted in a reply would be, and be approved. Decided on one
+    answer: the rest that ends right after the box was asked for changes nothing."""
     runtime = load_runtimes(None)["claude-code"]
     assert runtime.prompt is not None
-    runtime.prompt._rests_until = time.monotonic() + 60
+    real, asked = runtime.prompt.search, []
+
+    def times_out_once(text: str) -> Any:
+        asked.append(text)
+        return TIMED_OUT if len(asked) == 1 else real(text)
+
+    monkeypatch.setattr(runtime.prompt, "search", times_out_once)
     assert runtime.classify(screens.IDLE_QUOTING_DIALOG).rule is None
-    assert runtime.classify(screens.PERMISSION).state != "needs_permission"
+    assert len(asked) == 1
+    assert runtime.classify(screens.PERMISSION).state == "needs_permission"  # known again: seen again
 
 
 def test_a_broken_pattern_leaves_out_its_file_only(tmp_path: Path) -> None:

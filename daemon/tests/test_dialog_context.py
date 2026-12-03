@@ -61,7 +61,7 @@ def test_context_patterns_read_a_big_screen_in_linear_time() -> None:
                 took = []
                 for _ in range(3):
                     started = time.perf_counter()
-                    list(pattern.compiled.finditer(screen))
+                    list(pattern.bounded.compiled.finditer(screen))
                     took.append(time.perf_counter() - started)
                 assert min(took) < 0.005, f"{rt.name}:{pattern.pattern} took {min(took) * 1000:.1f} ms"
 

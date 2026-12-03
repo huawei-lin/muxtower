@@ -12,6 +12,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
 
+from muxtower.matching import TIMED_OUT, Unfinished
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 
@@ -315,24 +316,26 @@ class Runtime:
     def name(self) -> str:
         return self.config.name
 
-    def box_at(self, lines: list[str]) -> int | None:
-        """The line the input box starts on, while it shows at the bottom."""
+    def box_at(self, lines: list[str]) -> int | None | Unfinished:
+        """The line the input box starts on, while it shows at the bottom; TIMED_OUT when that is not known."""
         shown = max(len(lines) - self.config.prompt_last_lines, 0)
         found = self.prompt.search("\n".join(lines[shown:])) if self.prompt else None
-        return shown + found.string.count("\n", 0, found.start()) if found else None
+        if found is None or found is TIMED_OUT:
+            return found
+        return shown + found.string.count("\n", 0, found.start())
 
-    def dialog_lines(self, lines: list[str], box: int | None) -> list[str] | None:
+    def dialog_lines(self, lines: list[str], box: int | None | Unfinished) -> list[str] | None:
         """Where a dialog can be: the whole screen while no input box shows at the bottom; else only the panel
-        framed right above the box (`panel_rule`), or nowhere (None). Nowhere too while the box's own pattern
-        rests: the box may well show, and the words of a dialog quoted above it would be taken for one."""
-        if self.prompt is not None and self.prompt.resting:
+        framed right above the box (`panel_rule`), or nowhere (None). Nowhere too while it is not known
+        whether the box shows: the words of a dialog quoted above it would be taken for one."""
+        if box is TIMED_OUT:
             return None
         top = self._panel_top(lines, box)
         return lines if box is None else lines[top + 1 : box] if top is not None else None
 
-    def _panel_top(self, lines: list[str], box: int | None) -> int | None:
+    def _panel_top(self, lines: list[str], box: int | None | Unfinished) -> int | None:
         """The rule line that frames the panel right above the input box, while the box shows."""
-        if box is None or self.panel_rule is None:
+        if not isinstance(box, int) or self.panel_rule is None:
             return None
         rule = self.panel_rule
         return next(
@@ -343,7 +346,7 @@ class Runtime:
         lines = screen.rstrip().splitlines()
         box = self.box_at(lines)
         dialog = self.dialog_lines(lines, box)
-        above = lines[:box] if box is not None else lines
+        above = lines[:box] if isinstance(box, int) else lines
         slowest: tuple[str, float] | None = None
         for rule, pattern in self.rules:
             seen = dialog if rule.state in APPROVABLE_STATES else above if rule.above_prompt else lines
@@ -359,7 +362,7 @@ class Runtime:
                 if rule.state in APPROVABLE_STATES and dialog is not None:
                     # A panel is read with the rule that frames it, as a dialog that took the whole screen is.
                     top = self._panel_top(lines, box)
-                    framed = lines[top:box] if top is not None else dialog
+                    framed = lines[top:box] if top is not None and isinstance(box, int) else dialog
                     tool, detail = self.context_of(framed, self.details.get(rule.name))
                     sender = None
                     if (said := self.senders.get(rule.name)) and (who := said.search("\n".join(dialog))):
@@ -375,7 +378,7 @@ class Runtime:
             return None
         lines = screen.rstrip().splitlines()
         box = self.box_at(lines)
-        if box is None:
+        if not isinstance(box, int):
             return None
         for line in lines[box : box + self.config.prompt_last_lines]:
             if found := self.suggestion_line.match(line):
@@ -388,7 +391,7 @@ class Runtime:
             return None
         plain_lines = [ANSI.sub("", line) for line in ansi.rstrip().splitlines()]
         box = self.box_at(plain_lines)
-        if box is None:
+        if not isinstance(box, int):
             return None
         raw = ansi.rstrip().splitlines()
         for i in range(box, min(len(raw), box + self.config.prompt_last_lines)):
@@ -403,7 +406,7 @@ class Runtime:
             return Queue.NONE
         lines = screen.rstrip().splitlines()
         box = self.box_at(lines)
-        if box is None:
+        if not isinstance(box, int):
             return Queue.NONE
         above = [line for line in lines[:box] if line.strip()][-said.last_lines :]
         if not self.queued_shown.search("\n".join(above)):
