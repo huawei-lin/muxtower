@@ -18,6 +18,7 @@ import { VirtualRows, type VirtualRowsHandle } from '@/components/ui/virtual-row
 import { fullTime, timeMarks } from '../model/times'
 import { useToday } from '../hooks/use-today'
 
+const BOTTOM_SLACK = 24
 const FOUND_MS = 2500 // how long the item a search led to stays outlined
 
 export { SEND_AGAIN_MS, type ConversationSource } from './conversation-items'
@@ -198,7 +199,7 @@ export function ConversationView({
           render={render}
           keep={keep}
           atEnd={focus === undefined}
-          endSlack={24}
+          endSlack={BOTTOM_SLACK}
           follow={following}
           onReachEnd={reachedEnd}
         />

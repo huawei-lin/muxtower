@@ -4,6 +4,8 @@ const PINNED_SLACK = 1
 
 const endOffset = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight)
 
+/** Owns end-following and tracks the reader's position between scroll events. The scroller's scrollTop
+ *  is written here, by the virtualiser through scrollToFn, or by useHoldSelection while text is selected. */
 export function useScrollFollow(
   scroller: RefObject<HTMLElement | null>,
   {
@@ -27,7 +29,7 @@ export function useScrollFollow(
   const readerMoved = useCallback((el: HTMLElement) => {
     const top = el.scrollTop
     const previous = position.current
-    if (!previous || top === previous.top) return false
+    if (!previous || top === previous.top) return 0
     const end = endOffset(el)
     // Content can grow in the commit that first samples the scroll. The reader could only
     // scroll against the previous end until then.
@@ -35,9 +37,9 @@ export function useScrollFollow(
     distanceFromEnd.current = Math.min(gap, Math.abs(previous.end - top))
     if (gap <= PINNED_SLACK && top < previous.top) {
       position.current = { top, end }
-      return false
+      return 0
     }
-    return true
+    return top - previous.top
   }, [])
 
   const recordPosition = useCallback((el: HTMLElement) => {
@@ -78,7 +80,9 @@ export function useScrollFollow(
     const scrolled = () => {
       readerMoved(el)
       recordPosition(el)
-      if (nearEnd(endOffset(el) - el.scrollTop)) onReachEnd?.()
+      const gap = endOffset(el) - el.scrollTop
+      if (distanceFromEnd.current === Infinity) distanceFromEnd.current = gap
+      if (nearEnd(gap)) onReachEnd?.()
     }
     el.addEventListener('scroll', scrolled, { capture: true, passive: true })
     return () => el.removeEventListener('scroll', scrolled, { capture: true })

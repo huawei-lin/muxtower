@@ -115,7 +115,7 @@ export function VirtualRows({
   }, [followEnd])
 
   const settled = useIdle()
-  const rebasingCorrection = useRef(false)
+  const unreported = useRef(0)
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
@@ -134,20 +134,16 @@ export function VirtualRows({
       }),
     observeElementOffset: (instance, cb) =>
       observeElementOffset(instance, (offset, scrolling) => {
-        rebasingCorrection.current = false
+        unreported.current = 0
         cb(offset, scrolling)
       }),
     scrollToFn: (offset, options, instance) => {
       const el = instance.scrollElement
       if (!el) return
-      if (readerMoved(el)) rebasingCorrection.current = true
-      if (rebasingCorrection.current) {
-        // Each adjustment is a delta. The virtualiser has already folded earlier deltas into
-        // its cached offset, but that offset does not include the reader's unreported scroll.
-        if (options.adjustments === undefined) return
-        offset = el.scrollTop
-      }
-      elementScroll(offset, options, instance)
+      // The virtualiser's target includes its corrections since the last reported offset, but
+      // it cannot include any intervening reader scroll the browser has yet to report.
+      unreported.current += readerMoved(el)
+      elementScroll(offset + unreported.current, options, instance)
       recordPosition(el)
     },
     measureElement: sizedRow,
@@ -165,7 +161,7 @@ export function VirtualRows({
       scrollToIndex: (index, align = 'center') => {
         const el = scroller.current
         if (el) recordPosition(el)
-        rebasingCorrection.current = false
+        unreported.current = 0
         stopFollowing()
         virtualizer.scrollToIndex(index, { align })
       },

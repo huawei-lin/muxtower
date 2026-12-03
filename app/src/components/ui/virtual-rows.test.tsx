@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
-import { useCallback, useRef } from 'react'
+import { createRef, useCallback, useRef, type Ref } from 'react'
 import { expect, it, vi } from 'vitest'
-import { VirtualRows, WHOLE_UNDER } from './virtual-rows'
+import { VirtualRows, WHOLE_UNDER, type VirtualRowsHandle } from './virtual-rows'
 
 function List({ count, keep }: { count: number; keep?: number[] }) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -19,7 +19,23 @@ function List({ count, keep }: { count: number; keep?: number[] }) {
   )
 }
 
-function FollowingList({ count, keep, onReachEnd }: { count: number; keep?: number[]; onReachEnd?: () => void }) {
+function FollowingList({
+  count,
+  keep,
+  onReachEnd,
+  first = 0,
+  rowHeight = 50,
+  following = true,
+  handle,
+}: {
+  count: number
+  keep?: number[]
+  onReachEnd?: () => void
+  first?: number
+  rowHeight?: number
+  following?: boolean
+  handle?: Ref<VirtualRowsHandle>
+}) {
   const scroller = useRef<HTMLDivElement>(null)
   const attach = useCallback((el: HTMLDivElement | null) => {
     scroller.current = el
@@ -29,6 +45,7 @@ function FollowingList({ count, keep, onReachEnd }: { count: number; keep?: numb
     let top = 0
     Object.defineProperties(el, {
       clientHeight: { value: 600 },
+      offsetHeight: { value: 600 },
       scrollHeight: { get: height },
       scrollTop: {
         get: () => Math.min(top, height() - 600),
@@ -42,14 +59,15 @@ function FollowingList({ count, keep, onReachEnd }: { count: number; keep?: numb
       <VirtualRows
         scroller={scroller}
         count={count}
-        keyOf={(i) => `r${i}`}
-        estimate={() => 50}
+        keyOf={(i) => `r${first + i}`}
+        estimate={() => rowHeight}
         atEnd
         endSlack={24}
         keep={keep}
         onReachEnd={onReachEnd}
-        follow={() => true}
-        render={(i) => <p>Row {i}</p>}
+        follow={() => following}
+        handle={handle}
+        render={(i) => <p>Row {first + i}</p>}
       />
     </div>
   )
@@ -142,6 +160,38 @@ it('keeps the visible row in place when two estimated rows above it measure befo
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('keeps the visible row in place when an append drops the first row before the scroll event', () => {
+  const { rerender } = render(<FollowingList count={400} rowHeight={300} />)
+  rerender(<FollowingList count={400} rowHeight={300} />)
+  const el = screen.getByTestId('scroller')
+  el.scrollTop = 62_350
+  act(() => el.dispatchEvent(new Event('scroll')))
+
+  const screenTop = () => parseFloat(screen.getByText('Row 200').parentElement!.style.transform.slice('translateY('.length)) - el.scrollTop
+  el.scrollTop += 30
+  const top = screenTop()
+  rerender(<FollowingList count={400} rowHeight={300} first={1} />)
+  expect(screenTop()).toBe(top)
+})
+
+it('follows new content after a search scrolls to the end', () => {
+  const handle = createRef<VirtualRowsHandle>()
+  const { rerender } = render(<FollowingList count={400} handle={handle} />)
+  rerender(<FollowingList count={400} handle={handle} />)
+  const el = screen.getByTestId('scroller')
+  const top = el.scrollHeight - el.clientHeight
+  el.scrollTop = top - 100
+  act(() => el.dispatchEvent(new Event('scroll')))
+  rerender(<FollowingList count={400} handle={handle} following={false} />)
+  act(() => handle.current!.scrollToIndex(399, 'center'))
+  expect(el.scrollTop).toBe(top)
+  act(() => el.dispatchEvent(new Event('scroll')))
+
+  rerender(<FollowingList count={401} handle={handle} />)
+  expect(handle.current!.followEnd()).toBe(true)
+  expect(el.scrollTop).toBe(el.scrollHeight - el.clientHeight)
 })
 
 const drawn = () => [...document.querySelectorAll<HTMLElement>('[data-row]')].map((el) => Number(el.dataset.row))
