@@ -96,8 +96,9 @@ def _event(line: bytes, seq: int) -> RawEvent | None:
         return None
     if payload.get("isSidechain") or payload.get("isMeta") or payload.get("isCompactSummary"):
         return None
-    worker = "worker" if payload.get("type") == "assistant" else "client"
-    return RawEvent(seq=seq, created_at=payload.get("timestamp"), source=worker, payload=payload)
+    # Claude Code writes every line itself, a message only once it takes it in (one still queued is a
+    # `queue-operation`): never a controller's message it may not have taken in yet.
+    return RawEvent(seq=seq, created_at=payload.get("timestamp"), source="worker", payload=payload)
 
 
 class ClaudeTranscript(ConversationBuilder):

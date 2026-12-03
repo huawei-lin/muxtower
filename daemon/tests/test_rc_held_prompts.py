@@ -67,6 +67,13 @@ def test_only_the_first_copy_soon_after_is_folded() -> None:
     assert prompts(b2) == [("ok", None), ("ok", None)]
 
 
+def test_one_delivered_copy_takes_in_one_message_the_oldest() -> None:
+    b = ConversationBuilder()
+    b.feed([sent(1, "ok", "2026-01-05T10:00:00Z", "u1"), sent(2, "ok", "2026-01-05T10:00:05Z", "u2")])
+    b.feed([again(3, "ok", "2026-01-05T10:01:00Z", "u3")])
+    assert prompts(b) == [("ok", None), ("ok", ItemStatus.PENDING)]
+
+
 def test_different_words_are_never_folded() -> None:
     b = ConversationBuilder()
     b.feed([sent(1, "ship it", "2026-01-05T10:00:00Z", "u1"), again(2, "wait", "2026-01-05T10:00:05Z", "u2")])
