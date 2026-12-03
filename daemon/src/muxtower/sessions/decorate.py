@@ -55,6 +55,7 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         update.update(team_role=team.role, team_note=team.note, project=team.project, project_auto=team.project_auto)
         if team.project is not None:
             update["project_source"] = team.project_source if team.project_auto else "set"
+    # on_host in a node report means the node hosts it. A manual placement can also name another filesystem.
     here = (
         session.node is None
         and bool(update.get("on_host", session.on_host))

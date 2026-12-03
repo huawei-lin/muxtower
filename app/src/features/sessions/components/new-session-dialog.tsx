@@ -69,7 +69,7 @@ export function NewSessionDialog({
   const directory = useNewSessionDirectory(preset?.cwd ?? '', home)
   const places = current?.id === preset?.daemonId && nodeName === preset?.node ? preset?.places : undefined
   const changeComputer = (name: string | null) => {
-    directory.preserve()
+    directory.setCwd(directory.cwd)
     setNodeName(name)
   }
 

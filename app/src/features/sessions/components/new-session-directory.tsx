@@ -8,26 +8,9 @@ import type { NewSessionPlace } from '../model/new-here'
 import { NewSessionPlaces } from './new-session-places'
 
 export function useNewSessionDirectory(initial: string, home: string | null) {
-  const [cwd, setCwd] = useState(initial)
-  const [edited, setEdited] = useState(false)
-  const absolute = expandHome(cwd.trim(), home)
-  const pick = (path: string) => {
-    setCwd(path)
-    setEdited(false)
-  }
-  return {
-    cwd,
-    absolute,
-    display: edited ? cwd : shortenHome(cwd, home),
-    pick,
-    edit(path: string) {
-      setCwd(path)
-      setEdited(true)
-    },
-    preserve() {
-      if (absolute !== cwd.trim()) pick(absolute)
-    },
-  }
+  const [value, setValue] = useState<string | null>(null)
+  const cwd = value ?? shortenHome(initial, home)
+  return { cwd, setCwd: setValue }
 }
 
 export function NewSessionDirectory({
@@ -47,20 +30,23 @@ export function NewSessionDirectory({
 }) {
   const { entries } = useSessionEntries()
   const shownFallback = shortenHome(fallback ?? '', home)
+  const absoluteCwd = expandHome(directory.cwd.trim(), home)
   const suggestions = folderSuggestions(entries, daemonId, node, home).flatMap(({ label, count }) => {
     const absolute = expandHome(label, home)
-    return absolute === directory.absolute ? [] : [{ value: label, keywords: absolute, hint: `${count} session${count === 1 ? '' : 's'}` }]
+    return absolute === absoluteCwd ? [] : [{ value: label, keywords: absolute, hint: `${count} session${count === 1 ? '' : 's'}` }]
   })
   return (
     <>
-      {places && places.length > 1 ? <NewSessionPlaces places={places} cwd={directory.absolute} onPick={directory.pick} /> : null}
+      {places && places.length > 1 ? (
+        <NewSessionPlaces places={places} cwd={absoluteCwd} onPick={(path) => directory.setCwd(shortenHome(path, home))} />
+      ) : null}
       <Label>
         Directory
         <SuggestInput
           required={!shownFallback}
           placeholder={shownFallback ? `Default: ${shownFallback}` : '~/code/project'}
-          value={directory.display}
-          onValueChange={directory.edit}
+          value={directory.cwd}
+          onValueChange={directory.setCwd}
           suggestions={suggestions}
           code
         />

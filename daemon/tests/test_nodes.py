@@ -1,10 +1,12 @@
 """The hub's view of its nodes, without a network: joining, what they report, ids, offline."""
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 
 from muxtower.infra.bus import EventBus
 from muxtower.infra.db import Database
@@ -14,7 +16,9 @@ from muxtower.nodes.protocol import METHODS, PROTOCOL, Hello
 from muxtower.nodes.repository import SqliteNodeRepository
 from muxtower.nodes.source import NodeSource
 from muxtower.runtimes.models import AgentState, Queue
+from muxtower.sessions.models import CreateSession, GitPlace
 from muxtower.sessions.ports import PaneInputSource, SessionSource
+from muxtower.teams.ports import Checkout
 from tests.test_notify_text import session
 
 
@@ -59,6 +63,31 @@ def test_its_sessions_are_listed_under_hub_ids_and_offline_from_its_last_report(
     _, restarted = nodes(tmp_path)[:2]  # the hub restarts: still listed, offline
     assert {v.id for v in restarted.views()} == {"mac~a1", "cse_1"}
     assert restarted.owns("mac~a1") and not restarted.owns("a1")  # a plain id is this daemon's own
+
+
+def test_the_hub_only_reads_git_for_its_own_folders(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:
+    app = make_app()
+    cwd = str(tmp_path)
+    local = app.state.sessions.create(CreateSession(runtime="claude", cwd=cwd))
+    directory = app.state.directory
+    asked: list[str] = []
+
+    def checkout(path: str) -> Checkout:
+        asked.append(path)
+        return Checkout("shop", "git root", cwd, "hub-branch", cwd)
+
+    directory.checkout = checkout
+    node, _ = app.state.nodes.claim("build-box")
+    reported = GitPlace(repo=cwd, worktree=cwd, branch="node-branch")
+    app.state.nodes.on_event(node, "sessions", [report(id="worker", on_host=True, cwd=cwd, git=reported)])
+    assert directory.get(f"{node}~worker").git == reported
+    assert asked == []
+
+    assert directory.get(local.id).git.branch == "hub-branch"
+    assert asked == [cwd]
+    directory.marks.place(local.id, node, cwd)
+    assert directory.get(local.id).git is None
+    assert asked == [cwd]
 
 
 def test_a_remote_control_session_is_listed_from_where_its_agent_runs(tmp_path: Path) -> None:

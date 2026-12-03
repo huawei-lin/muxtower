@@ -28,18 +28,16 @@ def report(
     one's folder sits in git, read here (`checkout`, cached), since the hub cannot."""
 
     local = {rid: p for rid, p in running.items() if not p.machine}
-    if paths:
-        for process in local.values():
-            paths.spell(process.cwd)
+    spelling = paths.choose(process.cwd for process in local.values()) if paths else None
 
     def told(rid: str, p: ClaudeProcess) -> dict[str, Any]:
         found = checkout(p.cwd) if checkout and p.cwd else None
         git = None
         if found is not None and found.repo and found.root:
             place = GitPlace(repo=found.repo, worktree=found.root, branch=found.branch, remote=found.remote)
-            git = (paths.git(place) if paths else place).model_dump()
+            git = (spelling.git(place) if spelling else place).model_dump()
         result = {"remote_id": rid, "cwd": p.cwd, "entrypoint": p.entrypoint, "git": git}
-        if paths and (folder := paths.spell(p.cwd)) != p.cwd:
+        if spelling and (folder := spelling.spell(p.cwd)) != p.cwd:
             result["folder_cwd"] = folder
         return result
 
