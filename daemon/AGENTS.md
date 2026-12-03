@@ -103,6 +103,8 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 
 ## FE/BE type contract
 
+- Use `Session.cwd` for operations and `Session.folder` to show or group a session by folder.
+
 - `/openapi.json` from FastAPI is the source of truth; `openapi.json` at the repo root is its committed export; the app generates types with `openapi-typescript` and calls through `openapi-fetch`.
 - CI regenerates and fails on diff (`make contract-check`).
 - Request/response bodies are Pydantic models, never raw dicts. No `dict[str, Any]` fields (they collapse to `Record<string, never>`); give them a model. Enums are `StrEnum` and must show up as string unions in the generated types — check the output when adding one.

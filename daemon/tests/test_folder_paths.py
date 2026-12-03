@@ -4,6 +4,7 @@ from threading import Event
 
 import pytest
 
+from muxtower.sessions import folder_paths
 from muxtower.sessions.folder_paths import FolderPaths
 
 
@@ -85,3 +86,83 @@ def test_an_off_disk_cwd_uses_the_home_link_a_session_used(tmp_path: Path) -> No
     for cwds in ([str(repo), str(logical)], [str(logical), str(repo)]):
         spelling = paths.choose(cwds)
         assert spelling.spell(str(repo)) == str(logical)
+
+
+def test_expired_paths_return_stale_while_one_worker_refreshes_them_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = FolderPaths(str(tmp_path))
+    first, second = (tmp_path / name for name in ("first", "second"))
+    targets = [tmp_path / name for name in ("before", "after")]
+    for target in targets:
+        target.mkdir()
+    for path in (first, second):
+        path.symlink_to(targets[0], target_is_directory=True)
+        assert paths.resolve(str(path)) == str(targets[0])
+        path.unlink()
+        path.symlink_to(targets[1], target_is_directory=True)
+
+    entered, release = Event(), Event()
+    read = paths._read_path
+
+    def delayed(path: str) -> None:
+        if path == str(first):
+            entered.set()
+            release.wait(5)
+        read(path)
+
+    monkeypatch.setattr(paths, "_read_path", delayed)
+    monkeypatch.setattr(folder_paths, "CACHE_SECONDS", -1)
+    try:
+        assert paths.resolve(str(first)) == str(targets[0])
+        assert entered.wait(2)
+        assert paths.resolve(str(second)) == str(targets[0])
+        with paths._lock:
+            first_ready = paths._pending[str(first)]
+            second_ready = paths._pending[str(second)]
+        assert not first_ready.is_set() and not second_ready.is_set()
+    finally:
+        release.set()
+    assert first_ready.wait(2) and second_ready.wait(2)
+    monkeypatch.undo()
+    assert paths.resolve(str(first)) == str(targets[1])
+    assert paths.resolve(str(second)) == str(targets[1])
+
+
+def test_startup_warms_home_before_a_slow_first_folder_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    (home / "projects").symlink_to(disk, target_is_directory=True)
+    paths = FolderPaths(str(home))
+    scan_entered, scan_release, path_entered, path_release = Event(), Event(), Event(), Event()
+    scan, read = paths._read_home, paths._read_path
+
+    def scan_home() -> None:
+        scan_entered.set()
+        scan_release.wait(5)
+        scan()
+
+    def read_path(path: str) -> None:
+        if path == str(disk):
+            path_entered.set()
+            path_release.wait(5)
+        read(path)
+
+    monkeypatch.setattr(paths, "_read_home", scan_home)
+    monkeypatch.setattr(paths, "_read_path", read_path)
+    paths.warm_home()
+    try:
+        assert scan_entered.wait(2)
+        with paths._lock:
+            home_ready = paths._pending[None]
+        assert not home_ready.is_set()
+        scan_release.set()
+        assert home_ready.wait(2)
+        spelling = paths.choose([str(disk)])
+        assert path_entered.wait(2)
+        assert spelling.spell(str(disk)) == str(home / "projects")
+    finally:
+        scan_release.set()
+        path_release.set()

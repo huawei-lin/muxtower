@@ -174,7 +174,7 @@ def test_a_session_started_on_a_node_gets_its_marks_on_the_hub(tmp_path: Path) -
 
     def create(request: CreateSession) -> SimpleNamespace:
         made.append(request)
-        return SimpleNamespace(id=f"{request.node}~a1", name="web", cwd=request.cwd, node=request.node)
+        return SimpleNamespace(id=f"{request.node}~a1", name="web", folder=request.cwd, node=request.node)
 
     directory = SimpleNamespace(marks=_marks(tmp_path))
     tools = SessionTools(directory, SimpleNamespace(create=create), "hub", lambda: ["build-box"])  # type: ignore[arg-type]

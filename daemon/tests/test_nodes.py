@@ -16,6 +16,7 @@ from muxtower.nodes.protocol import METHODS, PROTOCOL, Hello
 from muxtower.nodes.repository import SqliteNodeRepository
 from muxtower.nodes.source import NodeSource
 from muxtower.runtimes.models import AgentState, Queue
+from muxtower.sessions.folder_paths import FolderPaths
 from muxtower.sessions.models import CreateSession, GitPlace
 from muxtower.sessions.ports import PaneInputSource, SessionSource
 from muxtower.teams.ports import Checkout
@@ -87,6 +88,20 @@ def test_the_hub_only_reads_git_for_its_own_folders(make_app: Callable[..., Fast
     assert asked == [cwd]
     directory.marks.place(local.id, node, cwd)
     assert directory.get(local.id).git is None
+    assert asked == [cwd]
+
+    home = tmp_path / "home"
+    disk = tmp_path / "disk"
+    home.mkdir()
+    disk.mkdir()
+    (home / "projects").symlink_to(disk, target_is_directory=True)
+    directory.folder_paths = FolderPaths(str(home))
+    reported = GitPlace(repo=str(disk), worktree=str(disk), branch="node-branch")
+    app.state.nodes.on_event(node, "sessions", [report(id="worker", on_host=True, cwd=str(disk), git=reported)])
+    directory.marks.place(f"{node}~worker", directory.hub_name, str(disk))
+    assert directory.get(f"{node}~worker").git == reported
+    listed = next(s for s in directory.list() if s.id == f"{node}~worker")
+    assert listed.git == reported and listed.folder_cwd is None
     assert asked == [cwd]
 
 

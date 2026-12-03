@@ -197,7 +197,7 @@ class SessionTools:
             return None  # gone since: a start asked again is a new one
         where = s.node or self.hub
         return (
-            f"Already started {s.name} ({s.id}) on {where} in {s.cwd}: the same start was asked within the last "
+            f"Already started {s.name} ({s.id}) on {where} in {s.folder}: the same start was asked within the last "
             "2 minutes, so no second session was started."
         )
 
@@ -206,7 +206,8 @@ class SessionTools:
         if args.resume and self.resume_archived and self._archived(args.resume):
             started = self.resume_archived(args.resume)  # its own machine, folder and options
             where = started.node or self.hub
-            return f"Started {started.name} ({started.id}) again on {where} in {started.cwd}, as it was.", started.id
+            folder = self._started_folder(started)
+            return f"Started {started.name} ({started.id}) again on {where} in {folder}, as it was.", started.id
         node = self._node(args.machine)
         agent_args: list[str] = []
         if args.resume:
@@ -247,8 +248,16 @@ class SessionTools:
             notes += team_notes
         default = "" if args.cwd else " (the machine's default folder)"
         note = "".join(f" NOTE: {n}." for n in notes)
-        text = f"Started {created.name} ({created.id}) on {node or self.hub} in {created.cwd}{default}.{team}{note}"
+        folder = self._started_folder(created)
+        text = f"Started {created.name} ({created.id}) on {node or self.hub} in {folder}{default}.{team}{note}"
         return text, created.id
+
+    def _started_folder(self, session: Session) -> str:
+        # A fresh launch can return the local service's raw view. A failed read must not fail the start.
+        try:
+            return self.directory.get(session.id).folder
+        except Exception:  # noqa: BLE001 - the session is already running
+            return session.folder
 
     def _quiet(self, session_id: str, starter: str | None, asked: str | None) -> None:
         """Started by another session: kept as its starter, with the pushes the owner gives such sessions

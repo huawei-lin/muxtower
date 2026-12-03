@@ -1,3 +1,4 @@
+import { shortenHome } from '@/lib/folder-paths'
 /** Counts for the navigation (per view, device and folder, agent, source, account) and the folders a new
  *  session is offered, over the same labels as the list's query. */
 import {
@@ -8,7 +9,6 @@ import {
   agentsDiffer,
   compareAgents,
   folderPath,
-  shortenHome,
   isAssistant,
   placeOf,
   statusOf,

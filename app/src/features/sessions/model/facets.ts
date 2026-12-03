@@ -1,3 +1,4 @@
+import { folderLabelForPath } from '@/lib/folder-paths'
 /**
  * The ways a session is classified: what it needs (status), where it runs (device), what it works on
  * (folder), which agent it is, how it was started (source) and which account it runs as. Pure functions over the API's Session, so every list,
@@ -88,26 +89,6 @@ export function workingFolderPath(session: Session): string | null | undefined {
     return shown + path.slice(raw.length)
   }
   return path
-}
-
-export function shortenHome(path: string, home: string | null | undefined): string {
-  if (!path || !home) return path
-  const root = home.replace(/\/+$/, '')
-  if (path === home || path === root) return '~'
-  return path.startsWith(root + '/') ? '~' + path.slice(root.length) : path
-}
-
-export function expandHome(path: string, home: string | null | undefined): string {
-  if (!home) return path
-  if (path === '~') return home
-  return path.startsWith('~/') ? home.replace(/\/+$/, '') + path.slice(1) : path
-}
-
-/** Folder label, including the conventional home prefixes used when listing paths from older sources. */
-export function folderLabelForPath(path: string): string | null {
-  if (!path) return null
-  const cwd = path.replace(/\/+$/, '') || '/'
-  return shortenHome(cwd, cwd.match(/^\/(?:home|Users)\/[^/]+(?=\/|$)|^\/root(?=\/|$)/)?.[0])
 }
 
 export function folderOf(session: Session): string | null {

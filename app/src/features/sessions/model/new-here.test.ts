@@ -1,6 +1,7 @@
+import { shortenHome } from '@/lib/folder-paths'
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
-import { shortenHome, type SessionEntry } from './facets'
+import { type SessionEntry } from './facets'
 import { facetsOf, folderSuggestions } from './counts'
 import { computerOf, presetForDevice, presetForFolder, presetForProject, presetForSession } from './new-here'
 

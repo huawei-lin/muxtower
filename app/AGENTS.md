@@ -68,6 +68,8 @@ painted background; copying gives the real characters). A fixture that cannot pa
 
 ## Architecture (layered — do not collapse)
 
+- Use `session.cwd` for operations and the folder helpers in `features/sessions/model/facets.ts` to show or group a session by folder.
+
 1. `src/components/ui/` — primitives only. The only place a new visual style is defined.
 2. `src/features/<name>/` — `daemons`, `sessions`, `terminal`, `conversation`, `approval`, `push`, `pairing`, `install`, `voice`, `mentions`, `inbox`. Each owns `api/`, `hooks/`, `components/`, and pure logic in `model/` (e.g. `sessions/model/`: how sessions are classified, filtered, grouped, counted, and the list's URL params). No imports into another feature's internals; share through `src/lib/`.
 3. `src/routes/` — compose features into pages. Layout and wiring only:

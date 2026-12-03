@@ -21,7 +21,7 @@ def one_line(text: str, limit: int = BODY_CHARS) -> str:
 
 def place(session: Session) -> str:
     """Where it runs, as far as known: "nas · ~/projects/web"."""
-    folder = _HOME.sub("~", session.cwd.rstrip("/")) if session.cwd else ""
+    folder = _HOME.sub("~", session.folder.rstrip("/")) if session.folder else ""
     if len(folder) > FOLDER_CHARS:
         folder = "…/" + "/".join(folder.split("/")[-2:])
     return " · ".join(part for part in (session.machine, folder) if part)

@@ -1,3 +1,4 @@
+import { folderPath } from '@/features/sessions/model/facets'
 import type { Session } from '@/lib/api/types'
 import type { Scene } from '../world'
 import { DEMO_DAEMON, HOME, NODE, demoSession } from './session'
@@ -27,7 +28,7 @@ export function startedScene(start: Start, others: Session[], n: number): Scene 
   const cwd = asked === '~' ? home : asked.replace(/^~\//, `${home}/`)
   const codex = start.runtime === 'codex'
   const shown = cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd
-  const near = others.find((s) => s.cwd === cwd && (s.node ?? DEMO_DAEMON.name) === machine && s.project)
+  const near = others.find((s) => folderPath(s) === cwd && (s.node ?? DEMO_DAEMON.name) === machine && s.project)
   const id = start.node ? `${start.node}~new-${n}` : `new-${n}`
   const now = new Date().toISOString()
   return {

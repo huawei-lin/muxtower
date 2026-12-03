@@ -12,7 +12,8 @@ from muxtower.errors import Unavailable
 from muxtower.mcp import reach
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.session_tools import SessionTools, StartArgs
-from muxtower.sessions.models import CreateSession
+from muxtower.sessions.models import CreateSession, Session
+from tests.test_notify_text import session as session_view
 
 
 class Hub:
@@ -20,19 +21,19 @@ class Hub:
 
     def __init__(self, slow: float = 0.0) -> None:
         self.slow = slow
-        self.made: dict[str, SimpleNamespace] = {}
+        self.made: dict[str, Session] = {}
         self.audit: list[tuple[str, str, str | None, str | None]] = []
 
-    def create(self, request: CreateSession) -> SimpleNamespace:
+    def create(self, request: CreateSession) -> Session:
         time.sleep(self.slow)
-        session = SimpleNamespace(id=f"s{len(self.made) + 1}", name=request.name or "web", cwd=request.cwd, node=None)
+        session = session_view(id=f"s{len(self.made) + 1}", name=request.name or "web", cwd=request.cwd or "")
         self.made[session.id] = session
         return session
 
-    def get(self, session_id: str) -> SimpleNamespace:
+    def get(self, session_id: str) -> Session:
         return self.made[session_id]
 
-    def update(self, session_id: str, patch: Any) -> SimpleNamespace:
+    def update(self, session_id: str, patch: Any) -> Session:
         self.made[session_id].name = patch.name
         return self.made[session_id]
 
@@ -57,6 +58,17 @@ def test_the_same_start_asked_again_returns_the_session_it_made() -> None:
     assert "machine=nas cwd=/srv/crawler" in (hub.audit[0][3] or "")
     other = tools.start_session(ASKED.model_copy(update={"prompt": "something else"}))
     assert other.startswith("Started") and len(hub.made) == 2  # other arguments: another start
+
+
+def test_started_and_already_started_report_the_display_folder() -> None:
+    class SpelledHub(Hub):
+        def get(self, session_id: str) -> Session:
+            return super().get(session_id).model_copy(update={"folder_cwd": "/home/dev/projects/web"})
+
+    tools = SpelledHub().tools()
+    args = StartArgs(cwd="/disk/web")
+    assert tools.start_session(args).startswith("Started web (s1) on nas in /home/dev/projects/web.")
+    assert tools.start_session(args).startswith("Already started web (s1) on nas in /home/dev/projects/web:")
 
 
 def test_a_key_given_makes_the_start_the_same_and_it_lapses() -> None:

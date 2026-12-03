@@ -126,7 +126,7 @@ def test_start_session_starts_on_the_device_it_names() -> None:
 
     def create(request: CreateSession) -> SimpleNamespace:
         started.append(request)
-        return SimpleNamespace(name="web", id="s9", cwd=request.cwd)
+        return SimpleNamespace(name="web", id="s9", folder=request.cwd)
 
     launcher = SimpleNamespace(create=create)
     tools = SessionTools(SimpleNamespace(), launcher, "hub", lambda: ["laptop"])  # type: ignore[arg-type]

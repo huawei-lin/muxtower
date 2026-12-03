@@ -22,50 +22,82 @@ class FolderPaths:
 
     def __init__(self, home: str | None = None) -> None:
         self.home = home or os.path.expanduser("~")
-        self._worker = threading.Lock()
+        self._lock = threading.Lock()
+        self._pending: dict[str | None, threading.Event] = {}
         self._known: dict[str, tuple[float, str]] = {}
         self._aliases: dict[str, str] = {}  # logical link → resolved target
         self._home_checked = float("-inf")
 
-    def _read(self, path: str, ready: threading.Event) -> None:
-        try:
-            now = time.monotonic()
-            if now - self._home_checked > CACHE_SECONDS:
-                self._home_checked = now
-                self._read_home()
-                for alias in tuple(self._aliases):
-                    target = os.path.realpath(alias)
-                    if target != alias and os.path.isdir(target):
-                        self._aliases[alias] = target
-                    else:
-                        self._aliases.pop(alias, None)
-            real_parent = "/"
-            for part in reversed((Path(path), *Path(path).parents)):
-                logical = str(part)
-                real = os.path.realpath(part)
-                if logical != real and os.path.join(real_parent, part.name) != real and part.is_symlink():
-                    self._aliases[logical] = real
-                elif logical in self._aliases:
-                    self._aliases.pop(logical)
-                real_parent = real
+    def _enqueue(self, path: str | None) -> threading.Event:
+        """Called under the lock. None queues a home scan ahead of paths that need it."""
+        if (ready := self._pending.get(path)) is None:
+            start = not self._pending
+            ready = self._pending[path] = threading.Event()
+            if start:
+                threading.Thread(target=self._drain, daemon=True).start()
+        return ready
+
+    def warm_home(self) -> None:
+        with self._lock:
+            self._queue_home()
+
+    def _queue_home(self) -> None:
+        if time.monotonic() - self._home_checked > CACHE_SECONDS:
+            self._enqueue(None)
+
+    def _drain(self) -> None:
+        while True:
+            with self._lock:
+                if not self._pending:
+                    return
+                path = next(iter(self._pending))
+            try:
+                if path is None:
+                    self._read_home()
+                else:
+                    self._read_path(path)
+            except (OSError, ValueError):
+                pass
+            finally:
+                with self._lock:
+                    if path is None:
+                        self._home_checked = time.monotonic()
+                    self._pending.pop(path).set()
+
+    def _read_path(self, path: str) -> None:
+        real_parent = "/"
+        resolved = {}
+        links = {}
+        for part in reversed((Path(path), *Path(path).parents)):
+            logical = str(part)
+            real = os.path.realpath(part)
+            links[logical] = (
+                real if logical != real and os.path.join(real_parent, part.name) != real and part.is_symlink() else None
+            )
+            resolved[logical] = real
+            real_parent = real
+        now = time.monotonic()
+        with self._lock:
+            for logical, real in resolved.items():
                 self._known[logical] = (now, real)
-        except OSError:
-            pass
-        finally:
-            self._worker.release()
-            ready.set()
+                if target := links[logical]:
+                    self._aliases[logical] = target
+                else:
+                    self._aliases.pop(logical, None)
 
     def _read_home(self) -> None:
-        home = Path(self.home)
-        try:
-            links = [home, *sorted(home.iterdir())]
-        except OSError:
-            return
-        for link in links:
-            if link == home or link.is_symlink():
+        self._read_path(self.home)
+        links = {}
+        for link in Path(self.home).iterdir():
+            if link.is_symlink():
                 target = os.path.realpath(link)
                 if target != str(link) and os.path.isdir(target):
-                    self._aliases.setdefault(str(link), target)
+                    links[str(link)] = target
+        with self._lock:
+            self._aliases = {
+                link: target for link, target in self._aliases.items() if os.path.dirname(link) != self.home
+            }
+            self._aliases.update(links)
 
     def absolute(self, path: str) -> str:
         if path == "~" or path.startswith("~/"):
@@ -77,13 +109,20 @@ class FolderPaths:
     def resolve(self, path: str) -> str:
         if not os.path.isabs(path):
             return path
-        known = self._known.get(path)
-        if (known is None or time.monotonic() - known[0] > CACHE_SECONDS) and self._worker.acquire(blocking=False):
-            ready = threading.Event()
-            threading.Thread(target=self._read, args=(path, ready), daemon=True).start()
-            ready.wait(0.05)
+        with self._lock:
             known = self._known.get(path)
-        return known[1] if known else path
+            self._queue_home()
+            if known and time.monotonic() - known[0] <= CACHE_SECONDS:
+                return known[1]
+            wait = not known and all(queued is None for queued in self._pending)
+            ready = self._enqueue(path)
+        if known:
+            return known[1]
+        if wait:
+            ready.wait(0.05)
+        with self._lock:
+            fresh = self._known.get(path)
+        return fresh[1] if fresh else path
 
     def choose(self, cwds: Iterable[str]) -> "FolderSpelling":
         """Choose aliases for a whole listing from its own cwd spellings."""
@@ -91,7 +130,9 @@ class FolderPaths:
         physical = {cwd for cwd in sorted(working) if self.resolve(cwd) == cwd}
         real_home = self.resolve(self.home)
         aliases = []
-        for link, target in self._aliases.copy().items():
+        with self._lock:
+            known_aliases = self._aliases.copy()
+        for link, target in known_aliases.items():
             if link == self.home:
                 continue
             in_home = _below(link, self.home) is not None

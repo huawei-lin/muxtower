@@ -214,9 +214,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return live + [self._folder_paths(s, spelling) for s in archived]
 
     def _owns_folder(self, s: Session) -> bool:
-        if s.placement and s.placement.machine:
-            return s.placement.machine == self.hub_name
-        return s.node is None and s.on_host
+        # A node's on_host refers to its own machine. Placement can name another filesystem.
+        placed = s.placement.machine if s.placement else None
+        return s.node is None and s.on_host and (not placed or placed == self.hub_name)
 
     def _folder_paths(self, s: Session, spelling: FolderSpelling | None = None) -> Session:
         if not self._owns_folder(s):

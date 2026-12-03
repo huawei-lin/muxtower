@@ -1,9 +1,9 @@
+import { shortenHome, expandHome } from '@/lib/folder-paths'
 import { useState } from 'react'
 import { Label } from '@/components/ui/label'
 import { SuggestInput } from '@/components/ui/suggest-input'
 import { useSessionEntries } from '../hooks/use-session-entries'
 import { folderSuggestions } from '../model/counts'
-import { expandHome, shortenHome } from '../model/facets'
 import type { NewSessionPlace } from '../model/new-here'
 import { NewSessionPlaces } from './new-session-places'
 

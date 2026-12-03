@@ -1,12 +1,6 @@
+import { folderLabelForPath } from '@/lib/folder-paths'
 import type { FiringOutcome, Trigger, TriggerAction } from '@/lib/api/types'
 import { ago } from '@/lib/time'
-
-/** A folder as a person writes it: the home folder as `~`. */
-export function shortFolder(cwd: string | null | undefined, home?: string | null): string {
-  if (!cwd) return '~'
-  if (home && (cwd === home || cwd.startsWith(`${home}/`))) return `~${cwd.slice(home.length)}`
-  return cwd.replace(/^\/(home|Users)\/[^/]+(?=\/|$)/, '~')
-}
 
 /** What a trigger does, in a few words: "→ buyer@deals", "start in ~/code", "notify". */
 export function actionSummary(action: TriggerAction, home?: string | null): string {
@@ -14,7 +8,7 @@ export function actionSummary(action: TriggerAction, home?: string | null): stri
     case 'deliver':
       return `→ ${action.to}`
     case 'start':
-      return `start in ${shortFolder(action.cwd, home)}${action.machine ? ` on ${action.machine}` : ''}`
+      return `start in ${folderLabelForPath(action.cwd, home) ?? '~'}${action.machine ? ` on ${action.machine}` : ''}`
     case 'notify':
       return 'notify'
   }

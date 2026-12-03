@@ -1,6 +1,7 @@
+import { folderLabelForPath } from '@/lib/folder-paths'
 import type { Session } from '@/lib/api/types'
 import { ago } from '@/lib/time'
-import { folderPath, NO_ENVIRONMENT, agentOf, deviceOf, folderLabelForPath, folderOf, roleNameOf, sourceOf } from './facets'
+import { folderPath, NO_ENVIRONMENT, agentOf, deviceOf, folderOf, roleNameOf, sourceOf, workingFolderPath } from './facets'
 
 /** One line of a session's details: what it is, its value as said ("—" when it has none), and, for a
  *  path or an id, the text a copy button puts on the clipboard. */
@@ -44,6 +45,7 @@ function projectFrom(session: Session): string {
  *  known; the rest are always there, "—" when not known. */
 export function sessionDetails(session: Session, now = Date.now()): Detail[] {
   const git = session.git
+  const working = workingFolderPath(session)
   const tmux = session.tmux_session ? [session.tmux_session, session.tmux_pane].filter(Boolean).join(' ') : null
   const rows: (Detail | null)[] = [
     { label: 'Role', value: session.team_role?.trim() || NONE },
@@ -55,12 +57,12 @@ export function sessionDetails(session: Session, now = Date.now()): Detail[] {
     session.account ? { label: 'Account', value: session.account } : null,
     { label: 'Agent', value: agentOf(session) },
     { label: 'Folder', value: folderOf(session) ?? NONE, code: true, copy: folderPath(session) || undefined },
-    session.working_dir
+    working
       ? {
           label: 'Working in',
-          value: folderLabelForPath(session.working_dir) ?? session.working_dir,
+          value: folderLabelForPath(working) ?? working,
           code: true,
-          copy: session.working_dir,
+          copy: working,
         }
       : null,
     { label: 'Permission mode', value: session.permission_mode || NONE },

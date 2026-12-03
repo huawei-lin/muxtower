@@ -39,6 +39,11 @@ def test_done_prefers_what_it_left_for_you_then_what_it_did() -> None:
     assert done_text(session())[1].startswith("Finished its turn")
 
 
+def test_notification_uses_the_display_folder() -> None:
+    logical = session(cwd="/disk/web", folder_cwd="/home/dev/projects/web")
+    assert attention_text(logical)[1] == "Needs you\nhub · ~/projects/web"
+
+
 def test_long_folders_keep_their_last_parts() -> None:
     deep = session(cwd="/home/me/work/clients/acme/services/billing-api")
     assert attention_text(deep)[1] == "Needs you\nhub · …/services/billing-api"

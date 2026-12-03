@@ -1,3 +1,4 @@
+import { folderLabelForPath } from '@/lib/folder-paths'
 /**
  * Workspaces: a folder outside git that holds other sessions' projects (~/projects, holding
  * ~/projects/muxtower and ~/projects/ha) is no project, only where projects sit. A session right in it with
@@ -7,7 +8,7 @@
  * project's. A folder holding no project (~/notes) stays a place of its own.
  */
 import type { Session } from '@/lib/api/types'
-import { NO_ENVIRONMENT, deviceOf, folderLabelForPath, folderOf, projectGroupOf, projectOf, type SessionEntry } from './facets'
+import { NO_ENVIRONMENT, deviceOf, folderOf, projectGroupOf, projectOf, type SessionEntry } from './facets'
 
 const deviceLabel = (session: Session) => deviceOf(session) ?? NO_ENVIRONMENT
 

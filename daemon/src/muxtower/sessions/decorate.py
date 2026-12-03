@@ -55,14 +55,8 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         update.update(team_role=team.role, team_note=team.note, project=team.project, project_auto=team.project_auto)
         if team.project is not None:
             update["project_source"] = team.project_source if team.project_auto else "set"
-    # on_host in a node report means the node hosts it. A manual placement can also name another filesystem.
-    here = (
-        session.node is None
-        and bool(update.get("on_host", session.on_host))
-        and not (marks and marks.machine and marks.machine != (d.hub_name or session.machine))
-    )
-    cwd = update.get("cwd", session.cwd)
-    if d.checkout and here and isinstance(cwd, str) and cwd and (found := d.checkout(cwd)).repo and found.root:
+    placed = session.model_copy(update=update)
+    if d.checkout and d._owns_folder(placed) and placed.cwd and (found := d.checkout(placed.cwd)).repo and found.root:
         update["git"] = GitPlace(repo=found.repo, worktree=found.root, branch=found.branch, remote=found.remote)
     if update.get("project_auto") and update.get("project_source") is None:  # worked out before it was kept
         update["project_source"] = _guessed_source(str(update.get("project")), session.cwd)

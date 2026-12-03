@@ -191,6 +191,8 @@ def create_app(
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions
     launcher = Launcher(directory, [codex] if codex else [], node_sessions)
+    if run_loops:
+        directory.folder_paths.warm_home()
     archiver = Archiver(directory, archive)
     placements = Placements(directory, marks)
     # This daemon as a node of a hub, once it joined one (`muxtower pair --join`).

@@ -1,5 +1,6 @@
+import { folderLabelForPath } from '@/lib/folder-paths'
 import type { Session } from '@/lib/api/types'
-import { folderLabelForPath, folderOf, projectOf } from './facets'
+import { folderOf, projectOf, workingFolderPath } from './facets'
 
 /**
  * Where a session is listed under its device, one place each, in this order: its project as the daemon
@@ -48,8 +49,10 @@ export const projectLabel = (session: Session): string | null =>
   session.project ? `${session.project}${session.project_auto ? ' (auto)' : ''}` : null
 
 /** Where its agent works now, when deeper than where it started (and is listed): said, never moving it. */
-export const workingIn = (session: Session): string | null =>
-  session.working_dir ? `working in ${folderLabelForPath(session.working_dir)?.split('/').pop()}` : null
+export function workingIn(session: Session): string | null {
+  const working = workingFolderPath(session)
+  return working ? `working in ${folderLabelForPath(working)?.split('/').pop()}` : null
+}
 
 /** Where its project sits in the device's folder tree (`session.project_anchor`, as `folderOf` shows a
  *  folder), when it is listed by its project: the project is nested there like a repository. */
