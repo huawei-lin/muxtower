@@ -13,6 +13,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, field_validator
 
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option, Queue
+from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 
 logger = logging.getLogger("muxtower.runtimes")
 
@@ -281,24 +282,34 @@ class Runtime:
     def __init__(self, config: RuntimeConfig, source: str) -> None:
         self.config = config
         self.source = source
-        self.rules = [(r, re.compile(r.pattern, re.DOTALL)) for r in config.rules]
-        self.senders = {r.name: re.compile(r.sender, re.MULTILINE) for r in config.rules if r.sender}
-        self.details = {r.name: [re.compile(p) for p in r.detail] for r in config.rules if r.detail is not None}
-        self.prompt = re.compile(config.prompt, re.MULTILINE) if config.prompt else None
-        self.panel_rule = re.compile(config.panel_rule) if config.panel_rule else None
-        self.prefer = {state: [re.compile(p) for p in ps] for state, ps in config.approve.prefer.items()}
-        self.default = [re.compile(p) for p in config.approve.default]
+
+        def one(field: str, pattern: str, flags: int = 0) -> ScreenPattern:
+            return ScreenPattern(f"{config.name}: {field}", pattern, flags)
+
+        def maybe(field: str, pattern: str | None, flags: int = 0) -> ScreenPattern | None:
+            return one(field, pattern, flags) if pattern else None
+
+        def each(field: str, patterns: list[str]) -> list[ScreenPattern]:
+            return [one(f"{field}[{i}]", p) for i, p in enumerate(patterns)]
+
+        self.rules = [(r, one(f"rule {r.name}", r.pattern, DOTALL)) for r in config.rules]
+        self.senders = {r.name: one(f"rule {r.name} sender", r.sender, MULTILINE) for r in config.rules if r.sender}
+        self.details = {r.name: each(f"rule {r.name} detail", r.detail) for r in config.rules if r.detail is not None}
+        self.prompt = maybe("prompt", config.prompt, MULTILINE)
+        self.panel_rule = maybe("panel_rule", config.panel_rule)
+        self.prefer = {state: each(f"approve.prefer.{state}", ps) for state, ps in config.approve.prefer.items()}
+        self.default = each("approve.default", config.approve.default)
         said = config.suggestion
-        self.suggestion_line = re.compile(said.prompt_line) if said else None
-        self.suggestion_style = re.compile(said.style) if said else None
+        self.suggestion_line = one("suggestion.prompt_line", said.prompt_line) if said else None
+        self.suggestion_style = one("suggestion.style", said.style) if said else None
         queued = config.send_queued
-        self.queued_shown = re.compile(queued.shown) if queued else None
-        self.queued_box_empty = re.compile(queued.box_empty) if queued else None
+        self.queued_shown = one("send_queued.shown", queued.shown) if queued else None
+        self.queued_box_empty = one("send_queued.box_empty", queued.box_empty) if queued else None
         context = config.context
-        self.context_top = re.compile(context.top) if context.top else None
-        self.context_tool = re.compile(context.tool) if context.tool else None
-        self.context_stop = re.compile(context.tool_stop) if context.tool_stop else None
-        self.context_detail = [re.compile(p) for p in context.detail]
+        self.context_top = maybe("context.top", context.top)
+        self.context_tool = maybe("context.tool", context.tool)
+        self.context_stop = maybe("context.tool_stop", context.tool_stop)
+        self.context_detail = each("context.detail", context.detail)
 
     @property
     def name(self) -> str:
@@ -312,7 +323,10 @@ class Runtime:
 
     def dialog_lines(self, lines: list[str], box: int | None) -> list[str] | None:
         """Where a dialog can be: the whole screen while no input box shows at the bottom; else only the panel
-        framed right above the box (`panel_rule`), or nowhere (None)."""
+        framed right above the box (`panel_rule`), or nowhere (None). Nowhere too while the box's own pattern
+        rests: the box may well show, and the words of a dialog quoted above it would be taken for one."""
+        if self.prompt is not None and self.prompt.resting:
+            return None
         top = self._panel_top(lines, box)
         return lines if box is None else lines[top + 1 : box] if top is not None else None
 
@@ -397,7 +411,7 @@ class Runtime:
         return Queue.READY if self.queued_box_empty.match("\n".join(lines[box:])) else Queue.DRAFT
 
     def context_of(
-        self, dialog: list[str], details: list[re.Pattern[str]] | None = None
+        self, dialog: list[str], details: list[ScreenPattern] | None = None
     ) -> tuple[str | None, str | None]:
         """The tool a dialog is about and what it would do, from the dialog's own lines (`ContextConfig`), its
         detail by `details` when its rule has its own."""
@@ -532,7 +546,7 @@ def _load_dir(directory: Path | resources.abc.Traversable, source: str) -> dict[
         try:
             config = RuntimeConfig.model_validate(tomllib.loads(entry.read_text()))
             found[config.name] = Runtime(config, f"{source}:{entry.name}")
-        except (ValueError, re.error) as exc:
+        except ValueError as exc:
             # A broken user file must not take the daemon down; log and keep the shipped default.
             logger.error("ignoring runtime file %s: %s", entry.name, exc)
     return found
