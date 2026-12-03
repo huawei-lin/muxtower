@@ -1277,6 +1277,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/send-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Now
+         * @description Send every message waiting in the agent's queue in at once (Claude Code: ctrl+x ctrl+s), after reading its
+         *     screen again. A reply being written stops there; a running command goes on in the background.
+         */
+        post: operations["send_now_v1_sessions__session_id__send_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/shared/{file_id}": {
         parameters: {
             query?: never;
@@ -3573,6 +3594,12 @@ export interface components {
             auto_read: boolean;
             /** Can Auto Approve */
             can_auto_approve: boolean;
+            /**
+             * Can Send Now
+             * @description a message waits in its agent's queue while it works, and POST …/send-now sends it in at once; false for an agent that has no such keys
+             * @default false
+             */
+            can_send_now: boolean;
             capabilities: components["schemas"]["Capabilities"];
             /**
              * Continue Blocked
@@ -7001,6 +7028,42 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Screen"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_now_v1_sessions__session_id__send_now_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not working, nothing queued, text typed in its input box, or no such keys */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

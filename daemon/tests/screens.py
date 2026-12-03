@@ -693,3 +693,42 @@ STATUS_BAR_ONLY = """\
 ● Reading the upload handler.
   ⏵⏵ auto mode on · 1 shell · ↓ to manage · esc to interrupt
 """
+
+# Claude Code 2.1.335 at work with a message queued (layout as captured live, text made up): a tool running, its
+# spinner line under the hint; or writing a reply, the hint right above the box.
+_BOX = "Press up to edit queued messages"
+QUEUED_TOOL = f"""\
+● Running the test suite · 9s
+  ⎿  $ make test
+     (ctrl+b to run in background)
+
+❯ Then open the pull request
+  ⎿  Queued · ctrl+x ctrl+s to send now
+
+
+
+
+✢ Misting… (11s · ↓ 164 tokens)
+
+{RULE}
+❯ {_BOX}
+{RULE}
+  ⏸ manual mode on · esc to interrupt
+"""
+QUEUED_REPLY = f"""\
+● The upload handler reads the file in pieces, and each
+
+❯ Then open the pull request
+❯ And tag it
+  ⎿  Queued · ctrl+x ctrl+s to send now
+{RULE}
+❯ {_BOX}
+{RULE}
+  ⏸ manual mode on · esc to interrupt
+"""
+QUEUED_NARROW = QUEUED_REPLY.replace("⎿  Queued · ", "").replace(RULE, "─" * 34).replace("interrupt", "int…")
+# A notice at the right edge, right above the box.
+QUEUED_NOTICE = QUEUED_REPLY.replace(f"send now\n{RULE}", f"send now\n{' ' * 30}You've used 80% of a limit\n{RULE}")
+QUEUED_DRAFT = QUEUED_TOOL.replace(_BOX, "wait, not th")  # half a message typed in the terminal
+QUEUE_TAKEN = QUEUED_TOOL.replace("  ⎿  Queued · ctrl+x ctrl+s to send now\n", "").replace(_BOX, "")
+QUEUE_QUOTED = QUEUE_TAKEN.replace("● Running", "  ⎿  Queued · ctrl+x ctrl+s to send now\n● Running")

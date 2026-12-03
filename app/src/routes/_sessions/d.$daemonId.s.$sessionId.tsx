@@ -29,8 +29,10 @@ import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
 import { useSessionViews, type SessionView as View } from '@/features/sessions/store'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
 import { InputBar } from '@/features/terminal/components/input-bar'
+import { SendNowButton } from '@/features/terminal/components/send-now'
 import { TerminalMenuItems } from '@/features/terminal/components/terminal-menu-items'
 import { TerminalView } from '@/features/terminal/components/terminal-view'
+import { useSendNow } from '@/features/terminal/hooks/use-send-now'
 import { useSessionTerminal } from '@/features/terminal/hooks/use-session-terminal'
 import { draftKey, useDrafts, useTerminalPrefs } from '@/features/terminal/store'
 import { MicButton } from '@/features/voice/components/mic-button'
@@ -149,6 +151,12 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const active = session.state !== 'idle' && session.state !== 'error' && session.state !== 'unknown'
   const atPrompt = session.runtime === 'claude-code' && DIALOG_STATES.has(session.state)
   const outgoing = useOutgoing(daemonId, session.id, hasConversation ? conversation.data : undefined, active, atPrompt)
+  // What waits in the agent's queue can be sent in now: under its message in the conversation, else (the
+  // terminal, or a message not sent from this page) over the message box.
+  const now = useSendNow(daemonId, session.id, session.can_send_now)
+  const nowAction = <SendNowButton now={now} />
+  const queuedShown = view === 'conversation' && outgoing.pending.some((m) => m.state === 'queued')
+  const queuedNote = queuedShown ? null : (now.note ?? (now.offered ? 'A message is queued' : null))
   const setFit = useTerminalPrefs((s) => s.setFit)
   const pullDrawer = useLayoutDrawer((s) => s.pull) // a swipe right on the first page: the panes the layout hides
   const { listInDrawer } = usePanes(true)
@@ -336,6 +344,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     onReply={writable ? reply : undefined}
                     waiting={waitingNote(session)}
                     onSendAgain={writable ? reply : undefined}
+                    queued={{ note: now.note, action: nowAction }}
                     source={{ daemonId, sessionId: session.id }}
                   />
                 </>
@@ -391,8 +400,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               cover={dictation.active ? <VoiceBar dictation={dictation} /> : null}
               mention={mention}
               guard={guardKey}
-              note={composerNote(session)}
-              noteAction={<ContinueLink daemonId={daemonId} session={session} />}
+              note={queuedNote ?? composerNote(session)}
+              noteAction={queuedNote ? nowAction : <ContinueLink daemonId={daemonId} session={session} />}
             />
           </FooterBar>
         </>

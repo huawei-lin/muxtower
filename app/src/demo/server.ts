@@ -190,6 +190,12 @@ const SESSION_ROUTES: Record<string, Handler> = {
     world.input(id, typeof body.text === 'string' ? body.text : null, true)
     return empty()
   },
+  // What waited in the agent's queue sent in now: the queue is empty.
+  'POST send-now': (world, id) => {
+    if (!world.session(id)?.can_send_now) return refuse(409, 'no message is queued any more')
+    world.mark(id, { can_send_now: false })
+    return empty()
+  },
   'POST read': marked((body) => ({ unread: body.read === false })),
   'POST hide': marked((body) => ({ hidden: body.hidden !== false })),
   'POST pin': marked((body) => ({ pinned: body.pinned !== false })),

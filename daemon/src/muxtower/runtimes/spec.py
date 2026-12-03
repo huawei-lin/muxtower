@@ -7,6 +7,7 @@ import re
 import time
 import tomllib
 from dataclasses import dataclass, field
+from enum import Enum
 from importlib import resources
 from pathlib import Path
 
@@ -115,6 +116,23 @@ class SuggestionConfig(BaseModel):
     accept: list[Step] = Field(default_factory=lambda: [Step(key="Right"), Step(key="Enter")])
 
 
+class SendQueuedConfig(BaseModel):
+    """Messages typed while the agent works wait in its queue; the keys that make it take them in at once, for
+    an agent that has such keys. `shown` says a message waits: searched in what is above the input box, its
+    last `last_lines` (blank lines dropped). `box_empty` matches the input box only while nothing is typed
+    in it: the keys send a half-written draft too."""
+
+    shown: str
+    box_empty: str
+    keys: list[Step]
+    last_lines: int = Field(default=30, ge=1)
+
+    @field_validator("shown", "box_empty")
+    @classmethod
+    def anchored_patterns(cls, pattern: str) -> str:
+        return _anchored(pattern)
+
+
 class ContextConfig(BaseModel):
     """What a dialog asks about, read off the screen for whoever approves it elsewhere (`pending.tool_name`
     and `pending.detail`, when no hook said). Searched only where the dialog is (`Runtime.dialog_lines`),
@@ -190,10 +208,19 @@ class RuntimeConfig(BaseModel):
     menu: MenuConfig = Field(default_factory=MenuConfig)
     context: ContextConfig = Field(default_factory=ContextConfig)
     suggestion: SuggestionConfig | None = None
+    send_queued: SendQueuedConfig | None = None
     approve: ApproveConfig = Field(default_factory=ApproveConfig)
     deny: DenyConfig = Field(default_factory=DenyConfig)
     # The permission modes it can be started in, least to most permissive (`sessions/launch.py`).
     permission_modes: list[PermissionMode] = Field(default_factory=list)
+
+
+class Queue(Enum):
+    """The agent's queue of messages typed while it works, as its screen shows it."""
+
+    NONE = "none"  # nothing waits, or the agent has no keys to send it in
+    DRAFT = "draft"  # a message waits, and something is typed in the input box, which the keys would send too
+    READY = "ready"  # a message waits, and the keys send it in
 
 
 @dataclass
@@ -273,6 +300,9 @@ class Runtime:
         said = config.suggestion
         self.suggestion_line = re.compile(said.prompt_line) if said else None
         self.suggestion_style = re.compile(said.style) if said else None
+        queued = config.send_queued
+        self.queued_shown = re.compile(queued.shown) if queued else None
+        self.queued_box_empty = re.compile(queued.box_empty) if queued else None
         context = config.context
         self.context_top = re.compile(context.top) if context.top else None
         self.context_tool = re.compile(context.tool) if context.tool else None
@@ -360,6 +390,20 @@ class Runtime:
             if (found := self.suggestion_line.match(plain_lines[i])) and self.suggestion_style.search(raw[i]):
                 return found.group(1).strip() or None
         return None
+
+    def queue_of(self, screen: str) -> Queue:
+        """Whether a message waits in the agent's queue, and whether it can be sent in now (`SendQueuedConfig`)."""
+        said = self.config.send_queued
+        if said is None or self.queued_shown is None or self.queued_box_empty is None:
+            return Queue.NONE
+        lines = screen.rstrip().splitlines()
+        box = self.box_at(lines)
+        if box is None:
+            return Queue.NONE
+        above = [line for line in lines[:box] if line.strip()][-said.last_lines :]
+        if not self.queued_shown.search("\n".join(above)):
+            return Queue.NONE
+        return Queue.READY if self.queued_box_empty.match("\n".join(lines[box:])) else Queue.DRAFT
 
     def context_of(
         self, dialog: list[str], details: list[re.Pattern[str]] | None = None

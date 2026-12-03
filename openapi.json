@@ -3888,6 +3888,12 @@
             "title": "Can Auto Approve",
             "type": "boolean"
           },
+          "can_send_now": {
+            "default": false,
+            "description": "a message waits in its agent's queue while it works, and POST \u2026/send-now sends it in at once; false for an agent that has no such keys",
+            "title": "Can Send Now",
+            "type": "boolean"
+          },
           "capabilities": {
             "$ref": "#/components/schemas/Capabilities"
           },
@@ -9523,6 +9529,45 @@
           }
         },
         "summary": "Get Screen",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/send-now": {
+      "post": {
+        "description": "Send every message waiting in the agent's queue in at once (Claude Code: ctrl+x ctrl+s), after reading its\nscreen again. A reply being written stops there; a running command goes on in the background.",
+        "operationId": "send_now_v1_sessions__session_id__send_now_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "not working, nothing queued, text typed in its input box, or no such keys"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Now",
         "tags": [
           "sessions"
         ]

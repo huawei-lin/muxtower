@@ -57,6 +57,7 @@ def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None) -> 
             "state_source": StateSource.DEFAULT,
             "matched_rule": None,
             "needs_attention": False,
+            "can_send_now": False,
             "pending": None,
             "auto_approve": False,
             "can_auto_approve": False,

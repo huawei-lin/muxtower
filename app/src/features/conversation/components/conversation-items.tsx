@@ -2,7 +2,7 @@
 // calls, and the messages on their way (waiting to be taken in, or sent and not in it yet).
 import { Clamp } from '@/components/ui/clamp'
 import { CircleX, RotateCw, X } from 'lucide-react'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/ui/markdown'
 import type { ConversationItem } from '@/lib/api/types'
@@ -184,44 +184,57 @@ export function WaitingPrompt({
 const OUTGOING_LABEL: Record<ShownOutgoing['state'], string> = {
   sending: 'Sending',
   held: 'Waiting · goes in when the session is back at its prompt',
-  queued: 'Queued · goes in at the agent’s next step',
+  queued: 'Queued · goes in after the agent’s current step',
   waiting: 'Sent',
   unconfirmed: 'Sent, not in the conversation yet',
   undelivered: 'Not delivered',
   failed: 'Not sent',
 }
 
+/** What a queued message offers: sending it in now (`action`), and what came of that (`note`, in its label's place). */
+export interface QueuedOffer {
+  note: string | null
+  action: ReactNode
+}
+
 /** A message sent that the conversation does not have yet: a prompt, faded until it does. Queued while the
- *  agent works; one it did not take in (it stopped working without it) can be sent again; one either way
+ *  agent works (`queued`: what can be done about it); one it did not take in (it stopped working without it) can be sent again; one either way
  *  not in the conversation can be put away (its text stays readable until then). */
 export function OutgoingView({
   message,
   onDismiss,
   onResend,
   sessionName,
+  queued,
 }: {
   message: ShownOutgoing
   sessionName?: string
+  queued?: QueuedOffer
   onDismiss?: (id: string) => void
   onResend?: (message: ShownOutgoing) => void
 }) {
   const stuck = message.state === 'unconfirmed' || message.state === 'undelivered' || message.state === 'failed'
   const failed = message.state === 'failed'
+  const offer = message.state === 'queued' ? queued : undefined
   return (
     <div className="flex flex-col items-end gap-1" data-outgoing={message.state}>
       <div className={bubble({ state: message.state === 'undelivered' || failed ? 'undelivered' : 'pending' })}>
         <Clamp>{message.text}</Clamp>
       </div>
       <p
-        role={failed ? 'alert' : undefined}
-        className={cn('flex items-center gap-1', failed ? ink.noteDanger : message.state === 'undelivered' ? ink.noteWarning : ink.meta)}
+        role={failed ? 'alert' : offer?.note ? 'status' : undefined}
+        className={cn(
+          'flex flex-wrap items-center justify-end gap-1',
+          failed ? ink.noteDanger : message.state === 'undelivered' || offer?.note ? ink.noteWarning : ink.meta,
+        )}
       >
         {message.state === 'sending' ? <Spinner className="size-3" /> : null}
         {failed && message.failed
           ? `Not sent: ${message.failed}`
           : message.state === 'held' && sessionName
             ? `Waiting · goes in when ${sessionName} is back at its prompt`
-            : OUTGOING_LABEL[message.state]}
+            : (offer?.note ?? OUTGOING_LABEL[message.state])}
+        {offer?.action}
         {(message.state === 'undelivered' || failed) && onResend ? (
           <Button size="xs" variant="ghost" onClick={() => onResend(message)}>
             <RotateCw aria-hidden /> {failed ? 'Retry' : 'Resend'}

@@ -70,6 +70,16 @@ export function useAcceptSuggestion(daemonId: string, sessionId: string) {
   })
 }
 
+/** Send in at once what waits in the agent's queue (`Session.can_send_now`): the hub reads its screen again
+ *  first and sends nothing if nothing waits any more (409). */
+export function useSendQueued(daemonId: string, sessionId: string) {
+  const client = useDaemonClient(daemonId)
+  return useMutation({
+    mutationFn: async () =>
+      check(await client!.POST('/v1/sessions/{session_id}/send-now', { params: { path: { session_id: sessionId } } })),
+  })
+}
+
 /** Fit the pane to this screen (`size`), or hand the size back to attached terminals (`null`). */
 export function usePaneSize(daemonId: string, sessionId: string) {
   const client = useDaemonClient(daemonId)

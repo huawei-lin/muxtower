@@ -82,7 +82,8 @@ class NodeSource:
     def view(self, node: Node, session: Session) -> Session:
         update: dict[str, object] = {"id": hub_id(node.record.name, session), "node": node.record.name}
         if not node.online:
-            update.update(offline=True, capabilities=OFFLINE, needs_attention=False, can_auto_approve=False)
+            update.update(offline=True, capabilities=OFFLINE, needs_attention=False)
+            update.update(can_auto_approve=False, can_send_now=False)
         return session.model_copy(update=update)
 
     def listed_as(self, name: str, session: Session) -> str | None:
@@ -218,6 +219,9 @@ class NodeSource:
 
     def accept_suggestion(self, session_id: str, text: str) -> None:
         self._call(session_id, "accept_suggestion", {"text": text})
+
+    def send_now(self, session_id: str) -> None:
+        self._call(session_id, "send_now")
 
     def send_text(self, session_id: str, text: str, images: list[ImageInput] | None = None) -> None:
         self.send_input(session_id, SendInput(text=text, enter=True, images=images or []))

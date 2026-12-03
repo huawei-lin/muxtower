@@ -38,7 +38,7 @@ def _json(value: Any) -> Any:
 # What changes something here: audited as done by the hub, like a device's actions.
 MUTATING = frozenset({
     "input", "approve", "deny", "update", "terminate", "archive", "create", "recover", "resume_archived",
-    "accept_suggestion",
+    "accept_suggestion", "send_now",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
 CHANGES_LIST = MUTATING | {"mark_read"}
@@ -118,6 +118,8 @@ class NodeApi:
                 return media_step(d, sid, params)
             case "accept_suggestion":
                 d.accept_suggestion(sid, str(params.get("text", "")))
+            case "send_now":
+                d.send_now(sid)
             case "resize":
                 d.resize(sid, Resize.model_validate(params.get("body")))
             case "release_size":

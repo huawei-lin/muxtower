@@ -4,11 +4,13 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from muxtower.infra.bus import EventBus
 from muxtower.infra.db import Database
 from muxtower.nodes.hub import Nodes
 from muxtower.nodes.link import NodeLink
-from muxtower.nodes.protocol import PROTOCOL, Hello
+from muxtower.nodes.protocol import METHODS, PROTOCOL, Hello
 from muxtower.nodes.repository import SqliteNodeRepository
 from muxtower.nodes.source import NodeSource
 from muxtower.runtimes.models import AgentState
@@ -114,3 +116,14 @@ def test_a_link_answers_requests_and_fails_them_when_it_drops(tmp_path: Path) ->
 
     asyncio.run(run())
     assert '"method": "deny"' in sent[0]
+
+
+def test_a_queued_message_is_sent_now_where_its_session_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    hub, source, _ = nodes(tmp_path)
+    name, _ = hub.claim("mac")
+    hub.on_event(name, "sessions", [report(id="a1", can_send_now=True)])
+    assert not source.get("mac~a1").can_send_now  # its machine is away
+    asked: list[tuple[str, str]] = []
+    monkeypatch.setattr(source, "_call", lambda sid, method, *_: asked.append((sid, method)))
+    source.send_now("mac~a1")
+    assert asked == [("mac~a1", "send_now")] and "send_now" in METHODS

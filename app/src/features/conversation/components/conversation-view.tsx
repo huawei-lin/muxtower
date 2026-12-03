@@ -7,7 +7,7 @@ import { conversationMedia } from '../model/gallery'
 import { conversationEntries, entryKey, estimateEntry } from '../model/entries'
 import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
-import { type ConversationSource, ItemView, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
+import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
 import { NextStepCard } from './next-step-card'
 import { ink, look } from '@/components/ui/intents'
 import { Banner } from '@/components/ui/banner'
@@ -52,6 +52,7 @@ export function ConversationView({
   sessionName,
   waiting = 'Not taken in yet',
   onSendAgain,
+  queued,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -69,6 +70,8 @@ export function ConversationView({
   waiting?: string
   /** Sends a message that was not taken in again. */
   onSendAgain?: (text: string) => void
+  /** What the queued messages offer, under the last of them: they go in together. */
+  queued?: QueuedOffer
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -120,6 +123,7 @@ export function ConversationView({
   const following = useCallback(() => atBottom.current && focus === undefined && !holding(), [focus, holding])
   const keyOf = useCallback((i: number) => entryKey(entries[i]!), [entries])
   const estimate = useCallback((i: number) => estimateEntry(entries[i]!), [entries])
+  const lastQueued = pending.findLast((m) => m.state === 'queued')?.id
   const render = (i: number) => {
     const entry = entries[i]!
     if (entry.kind === 'earlier')
@@ -136,7 +140,15 @@ export function ConversationView({
         </Banner>
       )
     if (entry.kind === 'outgoing')
-      return <OutgoingView message={entry.message} onDismiss={onDismiss} onResend={onResend} sessionName={sessionName} />
+      return (
+        <OutgoingView
+          message={entry.message}
+          onDismiss={onDismiss}
+          onResend={onResend}
+          sessionName={sessionName}
+          queued={entry.message.id === lastQueued ? queued : undefined}
+        />
+      )
     const { row, mark } = entry
     const key = entryKey(entry)
     return (

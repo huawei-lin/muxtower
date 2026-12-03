@@ -31,6 +31,7 @@ from muxtower.sessions.names import CODEX, REMOTE_CONTROL, NameSeen, SessionName
 from muxtower.sessions.naming import AgentName, as_seen, chosen
 from muxtower.sessions.owner_marks import OwnerMarks
 from muxtower.sessions.ports import ClaudeProcessPort, SessionSource, SessionSourcePort
+from muxtower.sessions.queued import NO_QUEUE, send_queued
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.shared.directory import Sharing
@@ -437,6 +438,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 self.local.tmux.send_key(record.pane, step.key)
             elif step.text:
                 self.local.tmux.send_text(record.pane, step.text)
+        self.terminal.monitor.wake()
+
+    def send_now(self, session_id: str) -> None:
+        """Send in at once what waits in its agent's queue (`Session.can_send_now`): see `queued.py`."""
+        if (source := self.source_of(session_id)) is not None:
+            if not hasattr(source, "send_now"):
+                raise Conflict(NO_QUEUE)
+            return source.send_now(session_id)  # type: ignore[no-any-return]
+        send_queued(self.local, self.local.record(session_id), self.get(session_id).state)
         self.terminal.monitor.wake()
 
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:

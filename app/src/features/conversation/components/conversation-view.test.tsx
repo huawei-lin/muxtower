@@ -38,10 +38,24 @@ it('says a message is queued while the agent works, and offers to send again one
     />,
   )
   const log = screen.getByRole('log', { name: 'Conversation' })
-  expect(log.textContent).toMatch(/then deploy.*Queued · goes in at the agent’s next step.*and tag it.*Not delivered/)
+  expect(log.textContent).toMatch(/then deploy.*Queued · goes in after the agent’s current step.*and tag it.*Not delivered/)
   expect(screen.getAllByRole('button', { name: 'Dismiss' })).toHaveLength(1) // not the queued one
   fireEvent.click(screen.getByRole('button', { name: 'Resend' }))
   expect(resend).toHaveBeenCalledWith(expect.objectContaining({ id: 'b', text: 'and tag it' }))
+})
+
+it('offers to send queued messages now under the last of them, and nowhere when none is queued', () => {
+  const items = [{ seq: 1, kind: 'reply' as const, text: 'Running the tests.' }]
+  const queued = { note: null, action: <button type="button">Send now</button> }
+  const two = [outgoing('a', 'then deploy', 'queued'), outgoing('b', 'and tag it', 'queued')]
+  const { rerender } = render(<ConversationView items={items} pending={two} queued={queued} />)
+  const sent = document.querySelectorAll('[data-outgoing]')
+  expect(sent[0]!.textContent).not.toContain('Send now')
+  expect(sent[1]!.textContent).toMatch(/and tag it.*Queued.*Send now/)
+  rerender(<ConversationView items={items} pending={two} queued={{ ...queued, note: 'Still queued: the agent did not take it' }} />)
+  expect(screen.getByRole('status').textContent).toContain('Still queued: the agent did not take it')
+  rerender(<ConversationView items={items} pending={[outgoing('a', 'then deploy', 'waiting')]} queued={queued} />)
+  expect(screen.queryByRole('button', { name: 'Send now' })).toBeNull()
 })
 
 it("offers the agent's next step as buttons that send its replies, until something is on its way", () => {

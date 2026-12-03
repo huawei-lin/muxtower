@@ -13,7 +13,7 @@ export const whyNotSent = (error: Error) => (error instanceof TypeError ? 'No an
 
 /** The messages sent to a session that its conversation does not have yet, to show at its end, and
  *  `track` for its message box. A message the conversation has is dropped. One sent while the agent works
- *  (`working`) is queued: the agent takes it in at its next step. One the conversation still lacks a
+ *  (`working`) is queued: the agent takes it in after its current step. One the conversation still lacks a
  *  moment after the session stopped working did not go in (kept, with its text, to send again or put
  *  away); one it lacks after `CONFIRM_MS` while the agent works is shown as unconfirmed. */
 export function useOutgoing(daemonId: string, sessionId: string, items: ConversationItem[] | undefined, working = false, atPrompt = false) {

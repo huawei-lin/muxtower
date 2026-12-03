@@ -44,6 +44,8 @@ Sources, in priority order:
 
 Approval is always explicit. Approve re-reads the live screen, parses the menu, picks the requested option (or the runtime's `[approve.prefer]` choice, exposed as `pending.recommended`), and moves there with arrow keys before Enter. It never types digits, so a stray key cannot land in the next dialog. It refuses (409) when no dialog is on screen; a hook-only dialog is acted on only after it has had a second to render and its menu is readable. Auto-approve is a per-session switch, limited to the runtime's `auto_approve_states`, and acts only on dialogs the screen rules recognise.
 
+**Queued messages.** A message typed while an agent works waits in the agent's own queue and goes in after its current step (a tool call, or the reply it is writing). A runtime may say how to send it in at once (`[send_queued]`: the keys, the sign that a message waits, and what its empty input box looks like); without that section, nothing is offered. Claude Code (2.1.335) has ctrl+x ctrl+s: every queued message goes in together, a reply being written stops there, a running command goes on in the background, and text typed in its input box goes too. So `Session.can_send_now` is true only while the session works, the sign shows and the box is empty, and `POST /v1/sessions/{id}/send-now` reads the screen again before it presses the keys, refusing (409) otherwise. The daemon presses them, not the client over `/input`: the check and the keys stay together on the session's machine, and no client knows an agent's keys.
+
 ## API
 
 - Versioned under `/v1`. FastAPI's OpenAPI schema is exported to `openapi.json` at the repo root and is the contract for the app (`openapi-typescript` + `openapi-fetch`); CI fails if it is stale.

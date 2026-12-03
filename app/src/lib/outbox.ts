@@ -19,7 +19,8 @@ export interface Outgoing {
   sending: boolean
   /** The prompt that confirmed it: it is the conversation's now, and that prompt confirms no other. */
   seq?: number
-  /** Sent while the agent was working: it waits in the agent's queue, taken in at its next step. */
+  /** Sent while the agent was working: it waits in the agent's queue, taken in after its current step (a tool
+   *  call, or the reply it is writing), or at once with Send now. */
   queued?: boolean
   /** Held by the hub while the session showed a dialog: typed in once it has gone. */
   held?: boolean

@@ -56,6 +56,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
     last_message: null,
     auto_approve: false,
     can_auto_approve: true,
+    can_send_now: false,
     created_at: '2026-01-01T08:00:00Z',
     updated_at: '2026-01-01T09:00:00Z',
     ...fields,

@@ -186,6 +186,15 @@ detail_chars = 500
 prompt_line = '^❯[ \t\u00a0]+(\S.*?)[ \t\u00a0]*$'
 style = '\x1b\[2m'
 
+[send_queued]
+# A message typed while it works waits under "Queued · ctrl+x ctrl+s to send now" (2.1.335; "Queued ·" goes in
+# a narrow pane) until its next step; these keys send every waiting one in at once: a reply being written
+# stops there, a running command goes on in the background. The hint hangs under the last message (❯); below
+# it come only the spinner line, what hangs under that, and notices at the right edge. Its box then holds nothing, or a placeholder.
+shown = '(?m)^❯[^\n]*\n(?:[ \t]+[^\n]*\n)*?[ \t]+(?:⎿\s+Queued\s+·\s+)?ctrl\+x\s+ctrl\+s\s+to\s+send\s+now[ \t]*(?:\n[ \t·✢✳✶✻✽*][^\n]*)*\Z'
+box_empty = '─{8,}[^\n]*\n❯[\s\u00a0]*(?:Press\s+up\s+to\s+edit\s+queued\s+messages\s*)?\n─{8,}'
+keys = [{ key = "C-x" }, { key = "C-s" }]
+
 [menu]
 # The glyph that marks the highlighted choice. Change it if your theme draws something else.
 cursor = "❯"

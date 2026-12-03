@@ -171,6 +171,11 @@ class Session(BaseModel):
         description="the prompt its agent suggests in its empty input line after a turn (Claude Code's faint "
         "one): sent as it is with POST …/suggestion; only while it waits at its prompt",
     )
+    can_send_now: bool = Field(
+        default=False,
+        description="a message waits in its agent's queue while it works, and POST …/send-now sends it in at "
+        "once; false for an agent that has no such keys",
+    )
     role: SessionRole | None = None
     remote_id: str | None = Field(
         default=None,

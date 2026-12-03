@@ -14,7 +14,7 @@ from typing import Any
 
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
-from muxtower.runtimes.spec import Classification
+from muxtower.runtimes.spec import Classification, Queue
 from muxtower.sessions.live import ScreenState
 from muxtower.sessions.names import CLAUDE, SET_IN_CLAUDE
 from muxtower.sessions.naming import seen as seen_name
@@ -147,6 +147,9 @@ class Monitor(Reconciler):
             live.screen = ScreenState(classification, text, since, ansi)
             if runtime is not None and self._suggest(record, live, runtime, classification, text, ansi):
                 result.sessions_changed = True
+            queue_ready = runtime is not None and runtime.queue_of(text) is Queue.READY
+            if queue_ready != live.queue_ready:
+                live.queue_ready, result.sessions_changed = queue_ready, True
             pid = pane.pid if pane else 0
             remote_id = self.processes.remote_id(pid, text) if self.processes and pid else None
             named = self.processes.transcript(pid, text) if self.processes and pid else None

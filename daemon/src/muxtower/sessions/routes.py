@@ -275,6 +275,18 @@ def accept_suggestion(
     audit.record(device.name, "input", session_id, f"suggestion chars={len(body.text)}")
 
 
+@router.post(
+    "/sessions/{session_id}/send-now",
+    status_code=204,
+    responses={409: {"description": "not working, nothing queued, text typed in its input box, or no such keys"}},
+)
+def send_now(session_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> None:
+    """Send every message waiting in the agent's queue in at once (Claude Code: ctrl+x ctrl+s), after reading its
+    screen again. A reply being written stops there; a running command goes on in the background."""
+    directory.send_now(session_id)
+    audit.record(device.name, "input", session_id, "send queued now")
+
+
 @router.post("/sessions/{session_id}/resize", status_code=204)
 def resize(session_id: str, body: Resize, _: CurrentDevice, directory: Directory) -> None:
     directory.resize(session_id, body)
