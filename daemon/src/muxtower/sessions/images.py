@@ -29,7 +29,7 @@ _PATH = re.compile(
     re.IGNORECASE,
 )
 # Markdown's image: ![alt](path) or ![alt](<path>), where a bare name is a path too.
-_MARKDOWN = re.compile(rf"!\[[^\]\n]*\]\(\s*<?([^)\s<>]+\.{_EXT})>?(?:\s+\"[^\"]*\")?\s*\)", re.IGNORECASE)
+_MARKDOWN = re.compile(rf"!\[[^\[\]\n]*\]\(\s*<?([^()\s<>]+\.{_EXT})>?(?:\s+\"[^\"]*\")?\s*\)", re.IGNORECASE)
 
 
 def shown_media(kind: str, tool_name: str | None, text: str | None) -> list[str]:

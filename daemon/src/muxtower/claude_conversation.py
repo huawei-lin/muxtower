@@ -36,9 +36,9 @@ MAX_ITEMS = 400
 SYNTHETIC_PREFIXES = ("<command-", "<local-command", "<system-reminder", "<task-notification", "Caveat:")
 # A slash command as typed (`/loop 5m check the build`). What it expands to (a skill's prompt) comes in
 # the next event, marked `isSynthetic` (`isMeta` in a transcript), and is not shown.
-COMMAND = re.compile(r"<command-name>\s*(\S+?)\s*</command-name>(?:.*?<command-args>(.*?)</command-args>)?", re.S)
+COMMAND = re.compile(r"<command-name>\s*([^\s<]+)\s*</command-name>")
 # Claude Code records pasted text wrapped as `<pasted_content id="…">…</pasted_content id="…">`: shown as typed.
-PASTED = re.compile(r"\n?</?pasted_content\b[^>]*>\n?")
+PASTED = re.compile(r"\n?</?pasted_content\b[^<>]*>\n?")
 QUESTION_TOOLS = {"AskUserQuestion"}
 # A controller's message (claude.ai, the apps, muxtower) is in the log once sent; Claude Code may still hold it
 # (the desktop app asks Deny or Deliver for one from muxtower). Taken in once a reply names it
@@ -81,7 +81,9 @@ def _typed(text: str) -> str | None:
     """A prompt as the person typed it: its text, a slash command as `/name args`, nothing if injected."""
     if command := COMMAND.search(text):
         name = command[1] if command[1].startswith("/") else f"/{command[1]}"
-        return f"{name} {(command[2] or '').strip()}".strip()
+        _, _, after = text[command.end() :].partition("<command-args>")
+        args, closed, _ = after.partition("</command-args>")
+        return f"{name} {args.strip() if closed else ''}".strip()
     if text.startswith(SYNTHETIC_PREFIXES):
         return None
     return PASTED.sub("\n", text).strip() if "<pasted_content" in text else text

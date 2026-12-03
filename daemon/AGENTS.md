@@ -86,6 +86,7 @@ src/muxtower/
   claude_conversation.py  Claude Code's event log → conversation items, shared by Remote Control and transcripts
   claude_next_step.py     Claude desktop's next-step box (its `wrap_up` tool call) → a `next_step` item with replies to pick
   errors.py   domain errors (NotFound/Invalid/Conflict/Forbidden) mapped to HTTP in app.py
+  matching.py matching a pattern someone wrote, within a time limit and without holding the interpreter
   origins.py  CORS + WebSocket Origin policy
   config.py   settings (TOML + MUXTOWER_* env)
   app.py      FastAPI factory: routers, CORS, lifespan, static UI
@@ -159,6 +160,6 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - `except: pass` or a bare `except Exception` without logging.
 - Secrets or tokens in logs, error messages, or git history.
 - Hard-coded screen regexes in Python — screen rules live in the runtime TOMLs.
-- A runtime's pattern matched with `re` — it goes through `ScreenPattern` (`runtimes/patterns.py`): under `re` one that backtracks exponentially holds the interpreter and stops the daemon (`tests/test_runtime_patterns.py` checks).
+- A pattern someone wrote (a runtime's, a trigger condition's) matched with `re` — it goes through `matching.py` (`BoundedPattern`; for screens `ScreenPattern`, `runtimes/patterns.py`): under `re` one that backtracks exponentially holds the interpreter and stops the daemon. A pattern written here that reads outside text (a transcript, a payload) must be linear on it (`tests/test_matching.py` checks both).
 - `hasattr`/`getattr` dispatch on a source or port, or a `# type: ignore` to call one: what a source may do is a Protocol it implements, checked with isinstance.
 - Personal names, hosts or predecessor-project references anywhere (see root `AGENTS.md`).

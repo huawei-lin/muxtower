@@ -1,8 +1,6 @@
 """No runtime pattern may stall the daemon: each reads whatever an agent's screen shows, and a match that backtracks
 exponentially holds the interpreter (no thread runs, no timeout fires). So they run in a process of their own."""
 
-import ast
-import re
 import subprocess
 import sys
 import threading
@@ -176,30 +174,3 @@ def test_a_broken_pattern_leaves_out_its_file_only(tmp_path: Path) -> None:
     (tmp_path / "bad.toml").write_text('name = "bad"\nbinary = "bad"\nprompt = "(("\n')
     runtimes = load_runtimes(tmp_path)
     assert "bad" not in runtimes and "claude-code" in runtimes
-
-
-def bare_matches(source: str) -> list[int]:
-    """Lines that hand `re` (or `regex`) a pattern that is not written out there: a runtime's, from its file."""
-    return [
-        node.lineno
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id in ("re", "regex")
-        and node.func.attr != "escape"
-        and not (node.args and isinstance(node.args[0], ast.Constant))
-    ]
-
-
-def test_runtime_patterns_go_through_screen_pattern_only() -> None:
-    assert bare_matches("import re\nre.compile(config.prompt)\nre.search(p, screen)\nre.compile('^x')") == [2, 3]
-    package = Path(patterns.__file__).parent
-    found = {p.name: bare_matches(p.read_text()) for p in package.rglob("*.py") if p.name != "patterns.py"}
-    assert not {name: lines for name, lines in found.items() if lines}, "use ScreenPattern (runtimes/patterns.py)"
-
-    def compiled(value: Any) -> bool:
-        items = value.values() if isinstance(value, dict) else value if isinstance(value, list | tuple) else ()
-        return isinstance(value, re.Pattern) or any(compiled(v) for v in items)
-
-    assert not [n for r in load_runtimes(None).values() for n, v in vars(r).items() if compiled(v)]

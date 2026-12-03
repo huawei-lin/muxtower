@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from muxtower.agent_text import describe_tool_input, truncate
+from muxtower.matching import DOTALL, BoundedPattern
 from muxtower.sessions.inline import Finding, inline_images
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 from muxtower.shared.items import as_shared
@@ -27,7 +28,7 @@ TOOL_CALLS = {"function_call", "custom_tool_call", "local_shell_call", "web_sear
 TOOL_OUTPUTS = {"function_call_output", "custom_tool_call_output", "local_shell_call_output"}
 TURN_ENDS = {"task_complete", "turn_complete"}
 ABORTED = {"turn_aborted", "task_aborted"}
-SCRIPT_CALL = re.compile(r'tools\.(\w+)\(\s*(\{.*?\}|"(?:[^"\\]|\\.)*")\s*\)', re.S)
+SCRIPT_CALL = BoundedPattern(r'tools\.(\w+)\(\s*(\{.*?\}|"(?:[^"\\]|\\.)*")\s*\)', DOTALL)
 PATCHED_FILE = re.compile(r"\*\*\* (?:Add|Update|Delete) File: (\S+)")
 FAILED = re.compile(r'^(Script failed|Process exited with code [1-9])|Exit code: [1-9]|"exit_code":\s*[1-9]', re.M)
 BARE_KEY = re.compile(r"[A-Za-z_$][\w$]*")
