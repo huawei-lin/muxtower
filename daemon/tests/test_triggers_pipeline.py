@@ -2,6 +2,7 @@
 Every payload here is made up."""
 
 import json
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -101,6 +102,29 @@ def test_regex_dotted_and_list_paths(rig: Rig) -> None:
     # A text (non-JSON) body has no fields: a field condition fails.
     fired = rig.client.post(f"/v1/triggers/{tid}/fire/{secret}", content=b"build tests nightly")
     assert fired.json()["outcome"] == "filtered"
+
+
+def test_a_payload_made_to_run_a_condition_away_is_filtered_and_the_daemon_answers_meanwhile(rig: Rig) -> None:
+    tid, _ = rig.make(
+        name="deal-watch", action=NOTIFY, filter=[{"field": "title", "op": "regex", "value": "^(a|a)*$"}]
+    )  # fmt: skip
+    fired: list[dict[str, Any]] = []
+    hostile = threading.Thread(target=lambda: fired.append(rig.fire(tid, {"title": "a" * 60 + "!"})))
+    started = time.perf_counter()
+    hostile.start()
+    answered = 0
+    while hostile.is_alive():
+        assert TestClient(rig.app).get("/v1/triggers", headers=rig.auth).status_code == 200
+        answered += 1
+    assert time.perf_counter() - started < 5 and answered > 2  # under `re` it never ends, and nothing answers
+    assert fired[0]["outcome"] == "filtered" and "took too long on this event" in fired[0]["detail"]
+    assert rig.outcomes(tid, {"title": "aaa"}) == ["notified"]  # the next event is tried as ever
+
+
+def test_an_event_tried_by_the_owner_is_no_larger_than_one_from_outside(rig: Rig) -> None:
+    tid, _ = rig.make(name="deal-watch", action=NOTIFY)
+    body = {"payload": "a" * (64 * 1024)}
+    assert rig.client.post(f"/v1/triggers/{tid}/test", headers=rig.auth, json=body).status_code in (400, 422)
 
 
 def test_a_regex_matches_a_numbers_string_form(rig: Rig) -> None:

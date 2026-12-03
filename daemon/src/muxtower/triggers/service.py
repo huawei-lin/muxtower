@@ -17,8 +17,7 @@ from muxtower.teams.tasks import TaskService
 from muxtower.triggers import framing
 from muxtower.triggers.models import DeliverAction, Firing, NotifyAction, Outcome, StartAction, Trigger, Via
 from muxtower.triggers.modes import StartModes
-from muxtower.triggers.rules import MISSING, field, text_of
-from muxtower.triggers.rules import failing as failing_condition
+from muxtower.triggers.rules import MISSING, field, text_of, why_filtered
 from muxtower.triggers.store import TriggerStore
 
 logger = logging.getLogger("muxtower.triggers")
@@ -57,8 +56,8 @@ class TriggerService:
     def _decide(self, trigger: Trigger, payload: Any, key: str | None) -> tuple[Outcome, str | None, str]:
         if not trigger.enabled:
             return "paused", None, "paused"
-        if (failed := failing_condition(trigger.filter, payload)) is not None:
-            return "filtered", None, f"filtered: {failed.field} {failed.op} {failed.value}"
+        if (why := why_filtered(trigger.filter, payload)) is not None:
+            return "filtered", None, why
         dedupe_key: str | None = None
         if trigger.dedupe is not None:
             dedupe_key = key

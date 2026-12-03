@@ -50,11 +50,17 @@ def _hubs(request: Request, params: dict[str, Any]) -> Any:
     return request.app.state.hub.ask("triggers", params, HUB_ASK_SECONDS)
 
 
-def _fire_by_name(store: TriggerStore, service: TriggerService, body: FireByName) -> tuple[Trigger, Firing]:
-    trigger = store.by_name(body.name)
-    size = len(json.dumps(body.payload).encode())
+def _size(payload: Any) -> int:
+    """Its size in bytes, at most what an event may carry."""
+    size = len(json.dumps(payload).encode())
     if size > MAX_BODY:
         raise Invalid(f"an event carries at most {MAX_BODY // 1024} KB")
+    return size
+
+
+def _fire_by_name(store: TriggerStore, service: TriggerService, body: FireByName) -> tuple[Trigger, Firing]:
+    trigger = store.by_name(body.name)
+    size = _size(body.payload)
     return trigger, service.fire(trigger, body.payload, body.key, "cli", size)
 
 
@@ -141,7 +147,7 @@ def trigger_firings(trigger_id: str, request: Request, _: CurrentDevice) -> list
 def test_trigger(trigger_id: str, body: TestFire, request: Request, device: CurrentDevice, audit: Audit) -> Firing:
     """Fires it with a sample payload, through all its rules and its action (logged as a test)."""
     trigger = _store(request).get(trigger_id)
-    size = len(json.dumps(body.payload).encode())
+    size = _size(body.payload)
     firing = _service(request).fire(trigger, body.payload, body.key, "test", size)
     audit.record(device.name, "trigger_fire", trigger_id, f"test {firing.outcome}")
     return firing
