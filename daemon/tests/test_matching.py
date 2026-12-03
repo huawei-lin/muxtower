@@ -80,7 +80,8 @@ def plain(text: str) -> Any:
 
 
 def menu_lines(text: str) -> Any:
-    return left_of_preview([text])
+    """In a preview's frame (where it ends, its edge) and after it (where another starts)."""
+    return left_of_preview(["some text  ╭──", text, "some text  ╰──", text])
 
 
 def timed(read: Callable[[str], Any], text: str) -> None:
