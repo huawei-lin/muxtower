@@ -9,6 +9,7 @@ from muxtower.app import create_app
 from muxtower.config import load_settings
 from muxtower.sessions.claude_processes import ClaudeProcess, ClaudeProcesses
 from muxtower.sessions.monitor import Monitor
+from muxtower.sessions.naming import AgentName
 from muxtower.sources.remote_control.ports import RawEvent
 from muxtower.sources.remote_control.service import RemoteControlSource
 from tests.fakes import FakeTmux
@@ -60,6 +61,15 @@ class FakeProcesses:
 
     def running(self) -> dict[str, ClaudeProcess]:
         return {}
+
+    def name_origin(self, pane_pid: int, screen: str = "") -> AgentName | None:
+        return None
+
+    def moved(self, pane_pid: int, screen: str = "") -> bool:
+        return False
+
+    def former_remote_ids(self, pane_pid: int) -> list[str]:
+        return []
 
 
 def test_a_tmux_agent_with_remote_control_is_listed_once(tmp_path: Path) -> None:

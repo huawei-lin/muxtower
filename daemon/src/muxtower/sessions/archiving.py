@@ -7,7 +7,7 @@ from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import ends_when_archived
 from muxtower.sessions.interrupted import agent_id_of
-from muxtower.sessions.ports import SessionRecord
+from muxtower.sessions.ports import ConversationLookup, SessionRecord
 
 ARCHIVED_ITEMS = 400  # of a conversation that has no transcript, kept when it is archived
 
@@ -47,8 +47,8 @@ class Archiver:
         if transcript is None and own is None and session.interrupted_at:
             # Its agent is not running: its transcript found by the conversation's own id, if it is here.
             record = directory.local.repo.get(session.id)
-            ask = getattr(directory.processes, "transcript_for", None)
-            transcript = ask(record.agent_id) if ask and record and record.agent_id else None
+            if isinstance(directory.processes, ConversationLookup) and record and record.agent_id:
+                transcript = directory.processes.transcript_for(record.agent_id)
         items = None
         if transcript is None and session.capabilities.conversation:
             items = directory.conversation(session.id, 0, ARCHIVED_ITEMS).items

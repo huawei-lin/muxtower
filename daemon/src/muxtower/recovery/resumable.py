@@ -13,7 +13,7 @@ from typing import Any
 from muxtower.errors import Invalid
 from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.models import ResumeBlock, Session
-from muxtower.sessions.ports import ArchiveRecord, SessionSource
+from muxtower.sessions.ports import ArchiveRecord, ConversationLookup, SessionSource
 from muxtower.sessions.service import SessionService
 
 # How long whether an archived session's conversation is found holds while nothing says it changed: a
@@ -33,7 +33,9 @@ def relaunch_of(record: ArchiveRecord) -> dict[str, Any]:
 
 
 class Resumability:
-    def __init__(self, sessions: SessionService, processes: Any, node_online: Callable[[str], bool]) -> None:
+    def __init__(
+        self, sessions: SessionService, processes: ConversationLookup | None, node_online: Callable[[str], bool]
+    ) -> None:
         self.sessions = sessions
         self.processes = processes  # finds a conversation's transcript, and where it went on
         self.node_online = node_online
@@ -77,8 +79,7 @@ class Resumability:
         def current() -> object:
             if not stamp:
                 formers.update(self.sessions.repo.remote_ids())
-                ask = getattr(self.processes, "stamp", None)
-                files = ask() if ask else None
+                files = self.processes.stamp() if self.processes is not None else None
                 stamp.append((files, frozenset(formers.items())))
             return stamp[0]
 

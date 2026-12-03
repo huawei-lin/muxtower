@@ -13,6 +13,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
+from muxtower.sessions.ports import RetitlingSource
 from muxtower.terminal.models import SendInput
 
 logger = logging.getLogger("muxtower.titles")
@@ -35,10 +36,11 @@ class ClaudeTitles:
         """Blocking. Its new name, on Claude's side too."""
         if session.runtime != RUNTIME or not name.strip():
             return
-        remote = self.directory.source_of(session.remote_id) if session.remote_id else None
-        if remote is not None and hasattr(remote, "rename"):
+        remote_id = session.remote_id
+        remote = self.directory.source_of(remote_id) if remote_id else None
+        if remote_id and isinstance(remote, RetitlingSource):
             try:
-                remote.rename(session.remote_id, _line(name))
+                remote.rename(remote_id, _line(name))
                 return
             except Exception as exc:  # noqa: BLE001 - then the way a pane takes it
                 logger.warning("could not retitle %s on Remote Control: %s", session.id, exc)

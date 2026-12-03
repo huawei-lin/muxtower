@@ -26,7 +26,7 @@ from muxtower.recovery.resumable import Resumability, relaunch_of
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.interrupted import resume_args
 from muxtower.sessions.models import ResumeBlock, Session
-from muxtower.sessions.ports import ArchiveRecord, SessionRecord, SessionSource
+from muxtower.sessions.ports import ArchiveRecord, ConversationLookup, SessionRecord, SessionSource
 from muxtower.sessions.service import SessionService
 from muxtower.terminal.ports import PaneRef
 
@@ -43,7 +43,7 @@ class RecoveryService:
     def __init__(
         self, sessions: SessionService, settings: RecoverySettings,
         on_node: Callable[[str], bool] = lambda _: False, ask_node: Callable[[str], Session] | None = None,
-        archive: SessionArchive | None = None, processes: Any = None,
+        archive: SessionArchive | None = None, processes: ConversationLookup | None = None,
     ) -> None:  # fmt: skip
         self.sessions = sessions
         self.settings = settings

@@ -18,7 +18,7 @@ from muxtower.runtimes.spec import Classification
 from muxtower.sessions.live import ScreenState
 from muxtower.sessions.names import CLAUDE, SET_IN_CLAUDE
 from muxtower.sessions.naming import seen as seen_name
-from muxtower.sessions.ports import ClaudeProcessPort
+from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup
 from muxtower.sessions.reconcile import Reconciler
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_cwd import TranscriptCwds
@@ -118,6 +118,7 @@ class Monitor(Reconciler):
         result = TickResult(sessions_changed=self.reconcile())
         now = time.monotonic()
         wall = time.time()
+        lookup = self.processes if isinstance(self.processes, PaneAgentLookup) else None
         for record in svc.repo.list():
             if record.interrupted_at:
                 continue
@@ -157,8 +158,7 @@ class Monitor(Reconciler):
             if transcript != live.transcript and named and transcript != named:
                 logger.info("session %s: following %s, written to since %s", record.id, transcript, named)
             title = self.processes.name(pid, text) if self.processes and pid else None
-            ask = getattr(self.processes, "name_origin", None)  # Claude Code's says where its name came from
-            origin = ask(pid, text) if ask and pid and title else None
+            origin = lookup.name_origin(pid, text) if lookup and pid and title else None
             if origin != live.title_origin:
                 live.title_origin = origin
                 result.sessions_changed = True
@@ -168,15 +168,13 @@ class Monitor(Reconciler):
                 svc.repo.upsert(record)
                 result.sessions_changed = True
             alt_screen, attached = bool(pane and pane.alternate), bool(pane and pane.attached)
-            moved = getattr(self.processes, "moved", None)  # Claude Code's background: see claude_processes.py
-            in_background = bool(moved and pid and moved(pid, text))
+            in_background = bool(lookup and pid and lookup.moved(pid, text))
             if transcript:
                 svc.know_agent(record, transcript)
             if (works_in := self.cwds.latest(transcript) if transcript else None) != live.works_in:
                 live.works_in, result.sessions_changed = works_in, True
             if remote_id and remote_id != live.remote_id:  # a new bridge (a restart, a resume): the old ones stay its
-                formers = getattr(self.processes, "former_remote_ids", None)
-                svc.repo.note_remote_ids(record.id, [remote_id, *(formers(pid) if formers else [])])
+                svc.repo.note_remote_ids(record.id, [remote_id, *(lookup.former_remote_ids(pid) if lookup else ())])
             seen = (remote_id, transcript, title, alt_screen, attached, in_background)
             if seen != (
                 live.remote_id,

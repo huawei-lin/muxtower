@@ -23,7 +23,7 @@ from muxtower.sessions.former_bridges import carrying
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.placement import Placements
-from muxtower.sessions.ports import ClaudeProcessPort
+from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
 from muxtower.settings.service import SettingsService
 from muxtower.subscriptions.reader import PlanReader
 from muxtower.teams.checkout import checkout
@@ -183,14 +183,13 @@ class NodeApi:
             case "detect_folder":
                 return self.placements.detect(sid)
             case "ended_bridges":  # the hub archives them (`sessions/ended_bridges.py`)
-                ask = getattr(self.processes, "ended_bridges", None)
-                return ask() if ask else {}
+                return self.processes.ended_bridges() if isinstance(self.processes, ConversationLookup) else {}
             case "carries":  # the hub folds a bridge on its own into the one session carrying it (`former_bridges.py`)
                 firsts = params.get("firsts")
-                carries = getattr(self.processes, "carries", None)
-                if not isinstance(firsts, list) or len(firsts) > MAX_FIRSTS or carries is None:
+                lookup = self.processes if isinstance(self.processes, ConversationLookup) else None
+                if not isinstance(firsts, list) or len(firsts) > MAX_FIRSTS or lookup is None:
                     raise Invalid("firsts: a list of first message ids")
-                return carrying(d, [str(f) for f in firsts], carries)
+                return carrying(d, [str(f) for f in firsts], lookup.carries)
             case "create":
                 return _json(self.launcher.create(CreateSession.model_validate(params.get("request"))))
             case _:

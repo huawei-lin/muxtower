@@ -30,7 +30,13 @@ from muxtower.sessions.models import AlsoWriting, Conversation, Session, UpdateS
 from muxtower.sessions.names import CODEX, REMOTE_CONTROL, NameSeen, SessionNames
 from muxtower.sessions.naming import AgentName, as_seen, chosen
 from muxtower.sessions.owner_marks import OwnerMarks
-from muxtower.sessions.ports import ClaudeProcessPort, PaneInputSource, SessionSource, SessionSourcePort
+from muxtower.sessions.ports import (
+    ClaudeProcessPort,
+    InlineMediaSource,
+    PaneInputSource,
+    SessionSource,
+    SessionSourcePort,
+)
 from muxtower.sessions.queued import NO_QUEUE, send_queued
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcripts import Transcripts
@@ -307,8 +313,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return self.transcripts.inline(path, seq, index)
         remote_id = session.remote_id or session_id
         source = self.source_of(remote_id)
-        if source is not None and callable(inline := getattr(source, "inline", None)):
-            return str(inline(remote_id, seq, index))
+        if isinstance(source, InlineMediaSource):
+            return source.inline(remote_id, seq, index)
         raise NotFound("the conversation shows no such image")
 
     def transcript_paths(self) -> dict[str, str]:
