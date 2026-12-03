@@ -56,7 +56,7 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         if team.project is not None:
             update["project_source"] = team.project_source if team.project_auto else "set"
     placed = session.model_copy(update=update)
-    if d.checkout and d._owns_folder(placed) and placed.cwd and (found := d.checkout(placed.cwd)).repo and found.root:
+    if d.checkout and d.owns_folder(placed) and placed.cwd and (found := d.checkout(placed.cwd)).repo and found.root:
         update["git"] = GitPlace(repo=found.repo, worktree=found.root, branch=found.branch, remote=found.remote)
     if update.get("project_auto") and update.get("project_source") is None:  # worked out before it was kept
         update["project_source"] = _guessed_source(str(update.get("project")), session.cwd)

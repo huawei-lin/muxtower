@@ -1,5 +1,6 @@
 """Choose folder spellings on the machine that owns the filesystem."""
 
+import logging
 import os
 import threading
 import time
@@ -8,6 +9,8 @@ from pathlib import Path
 
 from muxtower.sessions.models import GitPlace, Session
 from muxtower.teams.checkout import CACHE_SECONDS
+
+logger = logging.getLogger(__name__)
 
 
 def _below(path: str, parent: str) -> str | None:
@@ -28,22 +31,29 @@ class FolderPaths:
         self._aliases: dict[str, str] = {}  # logical link → resolved target
         self._home_checked = float("-inf")
 
-    def _enqueue(self, path: str | None) -> threading.Event:
+    def _enqueue(self, path: str | None) -> threading.Event | None:
         """Called under the lock. None queues a home scan ahead of paths that need it."""
         if (ready := self._pending.get(path)) is None:
-            start = not self._pending
-            ready = self._pending[path] = threading.Event()
-            if start:
-                threading.Thread(target=self._drain, daemon=True).start()
+            ready = threading.Event()
+            if not self._pending:
+                try:
+                    # The worker waits for this lock, so it cannot see the queue before we add the entry.
+                    threading.Thread(target=self._drain, daemon=True).start()
+                except RuntimeError:
+                    logger.warning("Could not start the folder lookup worker")
+                    logger.debug("Folder lookup worker startup failed", exc_info=True)
+                    return None
+            self._pending[path] = ready
         return ready
 
     def warm_home(self) -> None:
         with self._lock:
             self._queue_home()
 
-    def _queue_home(self) -> None:
-        if time.monotonic() - self._home_checked > CACHE_SECONDS:
-            self._enqueue(None)
+    def _queue_home(self) -> bool:
+        if time.monotonic() - self._home_checked <= CACHE_SECONDS:
+            return True
+        return self._enqueue(None) is not None
 
     def _drain(self) -> None:
         while True:
@@ -56,8 +66,9 @@ class FolderPaths:
                     self._read_home()
                 else:
                     self._read_path(path)
-            except (OSError, ValueError):
-                pass
+            except Exception:  # noqa: BLE001 - a failed lookup must leave the worker draining the queue
+                logger.warning("Folder lookup failed")
+                logger.debug("Folder lookup failure details", exc_info=True)
             finally:
                 with self._lock:
                     if path is None:
@@ -111,13 +122,17 @@ class FolderPaths:
             return path
         with self._lock:
             known = self._known.get(path)
-            self._queue_home()
+            home_queued = self._queue_home()
             if known and time.monotonic() - known[0] <= CACHE_SECONDS:
                 return known[1]
+            if not home_queued:
+                return known[1] if known else path
             wait = not known and all(queued is None for queued in self._pending)
             ready = self._enqueue(path)
         if known:
             return known[1]
+        if ready is None:
+            return path
         if wait:
             ready.wait(0.05)
         with self._lock:

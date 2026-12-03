@@ -1,5 +1,5 @@
-import { folderLabelForPath } from '@/lib/folder-paths'
 /** Which sessions the list shows for a query: its view, scope, chip and search text. */
+import { folderLabelForPath } from '@/lib/folder-paths'
 import { belongingsOf } from './belongs'
 import { inChip } from './chip-groups'
 import { folderPath, isAssistant, placeOf, statusOf, type SessionEntry } from './facets'

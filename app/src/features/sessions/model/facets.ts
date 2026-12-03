@@ -1,9 +1,9 @@
-import { folderLabelForPath } from '@/lib/folder-paths'
 /**
  * The ways a session is classified: what it needs (status), where it runs (device), what it works on
  * (folder), which agent it is, how it was started (source) and which account it runs as. Pure functions over the API's Session, so every list,
  * filter and count agrees.
  */
+import { folderLabelForPath } from '@/lib/folder-paths'
 import { listingOf } from '@/lib/api/listing'
 import type { Listing, Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'

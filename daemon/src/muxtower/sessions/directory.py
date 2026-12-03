@@ -207,19 +207,19 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         listed_as = formers | {s.remote_id: s.id for s in locals_ if s.remote_id}
         decorated = [self._decorate(_as_listed(s, listed_as)) for s in locals_ + kept]
         archived = [_as_listed(s, listed_as) for s in archived]
-        spelling = self.folder_paths.choose(s.cwd for s in decorated + archived if self._owns_folder(s))
+        spelling = self.folder_paths.choose(s.cwd for s in decorated + archived if self.owns_folder(s))
         self._folder_spelling = spelling
         live = self.anchors.apply(self._folder_paths(s, spelling) for s in decorated)
         self._note_bridges(live)
         return live + [self._folder_paths(s, spelling) for s in archived]
 
-    def _owns_folder(self, s: Session) -> bool:
+    def owns_folder(self, s: Session) -> bool:
         # A node's on_host refers to its own machine. Placement can name another filesystem.
         placed = s.placement.machine if s.placement else None
         return s.node is None and s.on_host and (not placed or placed == self.hub_name)
 
     def _folder_paths(self, s: Session, spelling: FolderSpelling | None = None) -> Session:
-        if not self._owns_folder(s):
+        if not self.owns_folder(s):
             return s
         return (spelling or self.folder_paths.choose([s.cwd])).session(s)
 

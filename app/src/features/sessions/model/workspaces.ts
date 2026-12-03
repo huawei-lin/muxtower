@@ -1,4 +1,3 @@
-import { folderLabelForPath } from '@/lib/folder-paths'
 /**
  * Workspaces: a folder outside git that holds other sessions' projects (~/projects, holding
  * ~/projects/muxtower and ~/projects/ha) is no project, only where projects sit. A session right in it with
@@ -7,6 +6,7 @@ import { folderLabelForPath } from '@/lib/folder-paths'
  * only holds (and counts) what lies under it. A session started there that the hub gives a project is that
  * project's. A folder holding no project (~/notes) stays a place of its own.
  */
+import { folderLabelForPath } from '@/lib/folder-paths'
 import type { Session } from '@/lib/api/types'
 import { NO_ENVIRONMENT, deviceOf, folderOf, projectGroupOf, projectOf, type SessionEntry } from './facets'
 

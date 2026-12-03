@@ -166,3 +166,62 @@ def test_startup_warms_home_before_a_slow_first_folder_read(tmp_path: Path, monk
     finally:
         scan_release.set()
         path_release.set()
+
+
+def test_a_worker_that_cannot_start_leaves_the_queue_retryable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    link = home / "projects"
+    link.symlink_to(disk, target_is_directory=True)
+    paths = FolderPaths(str(home))
+
+    def refuse(_thread: folder_paths.threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(folder_paths.threading.Thread, "start", refuse)
+        assert paths.resolve(str(link)) == str(link)
+        assert not paths._pending
+    assert "Could not start the folder lookup worker" in caplog.text
+    assert str(link) not in caplog.text
+    assert paths.resolve(str(link)) == str(disk)
+
+
+def test_the_worker_continues_after_an_unexpected_read_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    link = home / "projects"
+    link.symlink_to(disk, target_is_directory=True)
+    broken = str(tmp_path / "broken")
+    paths = FolderPaths(str(home))
+    entered, release = Event(), Event()
+    read = paths._read_path
+
+    def faulty(path: str) -> None:
+        if path == broken:
+            entered.set()
+            release.wait(5)
+            raise RuntimeError(path)
+        read(path)
+
+    monkeypatch.setattr(paths, "_read_path", faulty)
+    try:
+        assert paths.resolve(broken) == broken
+        assert entered.wait(2)
+        assert paths.resolve(str(link)) == str(link)
+        with paths._lock:
+            ready = paths._pending[str(link)]
+    finally:
+        release.set()
+    assert ready.wait(2)
+    assert paths.resolve(str(link)) == str(disk)
+    assert "Folder lookup failed" in caplog.text
+    assert broken not in caplog.text
