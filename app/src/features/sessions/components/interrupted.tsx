@@ -32,7 +32,7 @@ export function InterruptedBanner({ entries }: { entries: SessionEntry[] }) {
   if (!interrupted.length) return null
   const n = interrupted.length
   return (
-    <div className="p-3 pb-0">
+    <div className="p-3 pb-0 max-sm:pb-1">
       <Banner tone="warning">
         <RotateCcw />
         <span className="min-w-0 flex-1">

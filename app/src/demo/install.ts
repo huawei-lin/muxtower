@@ -28,8 +28,15 @@ export function installDemo() {
   // `?fullscreen=<id>`: that session runs a full-screen app (Claude Code's fullscreen TUI), so its terminal
   // shows the strip that says where earlier output is (the header grid's strips, e2e).
   const fullScreen = new URLSearchParams(location.search).get('fullscreen')
+  // `?queued=<id>`: that session is working with a message waiting in its queue, ready to be sent in now
+  // (Send now over its message box, and under a message sent to it meanwhile: small buttons' hit boxes, e2e).
+  const queued = new URLSearchParams(location.search).get('queued')
   const cast = scenes(Number(new URLSearchParams(location.search).get('long') ?? 0)).map((s) =>
-    s.session.id === fullScreen ? { ...s, session: { ...s.session, alt_screen: true } } : s,
+    s.session.id === fullScreen
+      ? { ...s, session: { ...s.session, alt_screen: true } }
+      : s.session.id === queued
+        ? { ...s, session: { ...s.session, state: 'busy' as const, needs_attention: false, pending: null, queue: 'ready' as const } }
+        : s,
   )
   const listed = cast.filter((s) => !s.session.archived_at).length
   const total = Number(new URLSearchParams(location.search).get('sessions') ?? 0)

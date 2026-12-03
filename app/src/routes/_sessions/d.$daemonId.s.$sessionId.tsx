@@ -91,9 +91,9 @@ function SessionPage() {
           // Keyed: another session starts from its own defaults (view, history depth, fit).
           <SessionView key={`${daemonId}/${sessionId}`} daemonId={daemonId} session={query.session} />
         ) : (
+          // Its hub's list came and it is not there: ended, or archived on another device (a notification
+          // can outlive both). Said at once, with where to look.
           <div className="flex flex-1 items-center justify-center p-6">
-            // Its hub's list came and it is not there: ended, or archived on another device (a notification // can outlive both). Said at
-            once, with where to look.
             <EmptyState title="This session is not here any more">
               <p className={ink.hint}>It ended, or was archived.</p>
               <span className="flex gap-4">

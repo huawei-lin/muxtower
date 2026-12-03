@@ -368,8 +368,9 @@ export function InputBar({
       ) : null}
       {note ? (
         // Quiet, lined up with what is typed: the lead column of the + left empty.
+        // On a phone at least 24 px high, so its small button's hit box (`SMALL_HIT`) ends where Send begins.
         <div className="flex flex-col gap-0.5">
-          <p data-component="composer note" className={cn('flex items-center', composerColumns.gap, ink.meta)} title={note}>
+          <p data-component="composer note" className={cn('flex items-center max-sm:min-h-6', composerColumns.gap, ink.meta)} title={note}>
             <span aria-hidden className={composerColumns.lead} />
             <span className={cn('min-w-0 flex-1 truncate', composerColumns.inset)}>{note}</span>
             {noteAction ? <span className="shrink-0">{noteAction}</span> : null}

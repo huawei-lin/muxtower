@@ -165,7 +165,7 @@ export function WaitingPrompt({
     return () => clearTimeout(timer)
   }, [late, since])
   return (
-    <div className="flex flex-col items-end gap-1" data-waiting>
+    <div className="flex flex-col items-end gap-1 max-sm:gap-2" data-waiting>
       <div className={bubble({ state: 'pending' })}>
         <Clamp>{item.text}</Clamp>
       </div>
@@ -219,7 +219,9 @@ export function OutgoingView({
   const failed = message.state === 'failed'
   const offer = message.state === 'queued' ? queued : undefined
   return (
-    <div className="flex flex-col items-end gap-1" data-outgoing={message.state}>
+    // On a phone, 8 px between the bubble, its line and the line under it: the line's small buttons (Send now,
+    // Resend) reach 8 px past their edges there (`SMALL_HIT`), and must not reach the bubble (its Show more).
+    <div className="flex flex-col items-end gap-1 max-sm:gap-2" data-outgoing={message.state}>
       <div className={bubble({ state: message.state === 'undelivered' || failed ? 'undelivered' : 'pending' })}>
         <Clamp>{message.text}</Clamp>
       </div>
