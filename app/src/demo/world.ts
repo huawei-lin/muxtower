@@ -120,6 +120,8 @@ export class World {
   /** Text sent with Enter is a message to the agent; keys and unsent text change nothing here. */
   input(id: string, text: string | null, enter: boolean) {
     const scene = this.scenes.get(id)
+    // At work with its queue in use (the demo's `?queued`): what is sent waits there, as with a working agent.
+    if (scene?.session.queue === 'ready') return
     if (scene && text?.trim() && enter) this.play(id, scene.reply?.(text.trim()) ?? [])
   }
 

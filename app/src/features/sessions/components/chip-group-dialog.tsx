@@ -97,7 +97,7 @@ export function ChipGroupDialog({
               const gone = picks.gone(project)
               return (
                 <div key={project} className="flex flex-col">
-                  <div className={`${look.hoverRow} flex items-center gap-1`}>
+                  <div className={`${look.hoverRow} flex items-center gap-1 ${gone ? 'max-sm:min-h-10' : ''}`}>
                     <Button
                       variant="ghost"
                       size="icon-xs"

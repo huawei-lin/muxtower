@@ -151,6 +151,12 @@ A daemon can also be a hub: other computers' daemons join it as nodes (`docs/des
   `py-2`. Other steps, and anything a value computed at runtime needs, live inside a primitive.
   A control's size is `ControlSize` ('sm' 32 px, 'md' 40 px) from components/ui; components take
   `size: ControlSize`, never a boolean or a size scale of their own.
+  Small text buttons (`Button size="xs"` or `variant="link"`: Send now, Resend, Retry) keep their small look but take a 40 px
+  target on a phone from the primitive (`SMALL_HIT`: an invisible box centred on them, 40 px high and at
+  least 40 wide; nothing moves); never per button. Keep other controls, and a message bubble, out of it: 8 px
+  above and below one, 12 px for a link (the queued message's column is `max-sm:gap-2` for this), 8 px beside one narrower than
+  40 px. `e2e/hit-area.spec.ts` taps around them on the demo (`?queued=<id>`: a working session with its
+  queue in use; `?fail=input`).
 - Enforced by `check:tokens` (`scripts/check-tokens.mjs`: colors; `scripts/check-styles.mjs`: layout-only
   class strings, the spacing scale, no native controls, no import of the builders, one ink and one look per
   element, no intent on a component with its own look; outside `components/ui/` and `lib/ansi.ts`). It has
