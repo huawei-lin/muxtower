@@ -194,9 +194,9 @@ class PushService:
         if payload.kind == "clear" and not payload.settled:
             return False
         result = self.sender.send(sub, wire)
-        if result is False:
+        if result == "gone":
             self.repo.delete(sub.id)
-        return result is True
+        return result == "sent"
 
     def _mark_clear_sent(self, sub_id: str, settled: list[str], checked_at: float) -> None:
         """Under the lock: keep notifications recorded while this clear was in flight."""

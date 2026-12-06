@@ -7,8 +7,9 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from pywebpush import WebPushException, webpush
+from requests.exceptions import RequestException
 
-from muxtower.notify.ports import StoredSubscription
+from muxtower.notify.ports import SendResult, StoredSubscription
 
 logger = logging.getLogger("muxtower.push")
 FALLBACK_SUBJECT = "mailto:muxtower@localhost"
@@ -49,7 +50,7 @@ class WebPushSender:
         raw = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
-    def send(self, sub: StoredSubscription, payload: str) -> bool | None:
+    def send(self, sub: StoredSubscription, payload: str) -> SendResult:
         try:
             webpush(
                 subscription_info={
@@ -64,7 +65,11 @@ class WebPushSender:
         except WebPushException as exc:
             status = exc.response.status_code if exc.response is not None else None
             if status in (404, 410):
-                return False
-            logger.warning("push to subscription %s failed: %s", sub.id, status)
-            return None
-        return True
+                return "gone"
+            reason = status or type(exc).__name__
+        except RequestException as exc:
+            reason = type(exc).__name__
+        else:
+            return "sent"
+        logger.warning("push to subscription %s failed: %s", sub.id, reason)
+        return "refused"

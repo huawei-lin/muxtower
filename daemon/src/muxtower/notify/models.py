@@ -58,7 +58,7 @@ class PushPayload(BaseModel):
     )
 
     def fit_settled(self, candidates: list[str]) -> str:
-        """Pack whole session IDs in priority order, accounting for JSON escaping and UTF-8."""
+        """Fill self.settled with whole IDs in priority order, then return the UTF-8-budgeted JSON."""
         self.settled = []
         remaining = MAX_PUSH_BYTES - len(self.model_dump_json().encode())
         for sid in candidates:

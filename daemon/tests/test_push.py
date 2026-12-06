@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.notify.ports import StoredSubscription
+from muxtower.notify.ports import SendResult, StoredSubscription
 from muxtower.notify.webpush_sender import subject
 from tests import screens
 from tests.fakes import FakeTmux
@@ -14,11 +14,11 @@ class FakeSender:
         self.sent: list[tuple[str, str]] = []
         self.gone: set[str] = set()
 
-    def send(self, sub: StoredSubscription, payload: str) -> bool:
+    def send(self, sub: StoredSubscription, payload: str) -> SendResult:
         if sub.endpoint in self.gone:
-            return False
+            return "gone"
         self.sent.append((sub.endpoint, payload))
-        return True
+        return "sent"
 
 
 SUB = {"endpoint": "https://push.example/a", "keys": {"p256dh": "k", "auth": "a"}, "client_ref": "daemon-1"}

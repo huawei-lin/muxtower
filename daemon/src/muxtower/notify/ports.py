@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Literal, Protocol
 
 from muxtower.notify.models import Subscribe, Subscription
 
@@ -16,9 +16,12 @@ class SubscriptionRepository(Protocol):
     def delete(self, sub_id: str) -> bool: ...
 
 
+SendResult = Literal["sent", "gone", "refused"]
+
+
 class PushSender(Protocol):
-    def send(self, sub: StoredSubscription, payload: str) -> bool | None:
-        """True if accepted, False if the subscription is gone, None for other refusals."""
+    def send(self, sub: StoredSubscription, payload: str) -> SendResult:
+        """Report push-service acceptance, an expired subscription, or a failed attempt."""
         ...
 
 

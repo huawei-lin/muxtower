@@ -234,7 +234,7 @@ def test_payload_refusal_keeps_subscription_and_pending_clear(tmp_path, monkeypa
 
 
 def test_a_clear_in_flight_keeps_the_new_notification_for_that_session(monkeypatch) -> None:
-    from muxtower.notify.ports import StoredSubscription
+    from muxtower.notify.ports import SendResult, StoredSubscription
 
     now = 100.0
     monkeypatch.setattr("muxtower.notify.service.time.time", lambda: now)
@@ -247,7 +247,7 @@ def test_a_clear_in_flight_keeps_the_new_notification_for_that_session(monkeypat
 
     send = sender.send
 
-    def in_flight(sub: StoredSubscription, wire: str) -> bool:
+    def in_flight(sub: StoredSubscription, wire: str) -> SendResult:
         nonlocal now
         payload = json.loads(wire)
         if payload["kind"] == "clear":
@@ -267,3 +267,40 @@ def test_a_clear_in_flight_keeps_the_new_notification_for_that_session(monkeypat
     directory.now["b"] = session(id="b")
     assert service.clear_settled() == 1
     assert json.loads(sender.sent[-1][1])["settled"] == ["b"]
+
+
+def test_connection_error_keeps_pending_clear_and_sends_to_next_subscription(tmp_path, monkeypatch, caplog) -> None:
+    from requests.exceptions import ConnectionError
+
+    from muxtower.notify.webpush_sender import WebPushSender
+
+    first = Subscribe(**SUB)
+    second = Subscribe(**{**SUB, "endpoint": "https://push.example/second"})
+    accepted: list[str] = []
+
+    def send(*, subscription_info, **kwargs):
+        endpoint = subscription_info["endpoint"]
+        if endpoint == first.endpoint:
+            raise ConnectionError(f"Could not connect to {endpoint}")
+        accepted.append(endpoint)
+
+    monkeypatch.setattr("muxtower.notify.webpush_sender.webpush", send)
+    sender = FakeSender()
+    directory = Directory(asking("a"), asking("b"))
+    subs = Subscriptions(first, second)
+    service = PushService(subs, sender, directory, "hub", lambda _: True)  # type: ignore[arg-type]
+    assert service.notify("a") == service.notify("b") == 2
+    directory.now.pop("b")
+
+    service.sender = WebPushSender(tmp_path)
+    assert service.notify_plan("Plan", "Limited") == 1
+    assert accepted == [second.endpoint]
+    assert len(subs.list()) == 2
+    assert "ConnectionError" in caplog.text
+    assert first.endpoint not in caplog.text
+
+    service.sender = sender
+    assert service.clear_settled() == 1
+    endpoint, wire = sender.sent[-1]
+    assert endpoint == first.endpoint
+    assert json.loads(wire)["settled"] == ["b"]
