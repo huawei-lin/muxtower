@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
+from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.tool import Tool
@@ -206,7 +206,10 @@ class SessionTools:
         if args.resume and self.resume_archived and self._archived(args.resume):
             archived = self.directory.get(args.resume)
             if args.account_id is not None and args.account_id != archived.account_id:
-                raise Conflict("the selected account differs from the archived session's account")
+                raise Conflict(
+                    "the selected account differs from the archived session's account",
+                    code=ConflictCode.ACCOUNT_MISMATCH,
+                )
             started = self.resume_archived(args.resume)  # its own machine, folder and options
             where = started.node or self.hub
             folder = self._started_folder(started)

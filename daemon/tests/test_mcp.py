@@ -144,3 +144,22 @@ def test_start_session_starts_on_the_device_it_names() -> None:
     launcher.create = refused
     with pytest.raises(Conflict, match="could not start it on laptop: tmux is not installed here"):
         tools.start_session(StartArgs(cwd="/srv/web", machine="laptop"))
+
+
+def test_archived_resume_account_mismatch_is_typed(app: FastAPI) -> None:
+    client = TestClient(app)
+    _, token = app.state.tokens.create("phone")
+    auth = {"Authorization": f"Bearer {token}"}
+    created = app.state.sessions.create(CreateSession(runtime="codex"))
+    assert client.post(f"/v1/sessions/{created.id}/archive", headers=auth).status_code == 204
+    result = _rpc(
+        client,
+        auth,
+        "tools/call",
+        {
+            "name": "start_session",
+            "arguments": {"resume": created.id, "account_id": "work"},
+        },
+    )["result"]
+    assert result["isError"]
+    assert result["structuredContent"]["code"] == "account_mismatch"
