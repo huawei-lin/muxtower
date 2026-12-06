@@ -41,7 +41,7 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
             update["origin"] = process.origin or session.origin  # what Claude Code says beats the tags
             if process.git and not here:  # read on its node, which runs git where the folder is
                 update["git"] = process.git
-        if d.accounts and (account := d.accounts(session)):
+        if session.account_id is None and d.accounts and (account := d.accounts(session)):
             update["account"] = account
     if d.summaries and (summary := d.summaries.lookup(session.last_message)):
         update["reply_summary"] = summary

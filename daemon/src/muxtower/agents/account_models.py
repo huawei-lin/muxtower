@@ -31,6 +31,13 @@ class AccountConfig(BaseModel):
         return root.resolve()
 
 
+class AccountBinding(BaseModel):
+    id: str = Field(pattern=ACCOUNT_ID)
+    runtime: str
+    root: Path
+    label: str
+
+
 class AccountInfo(BaseModel):
     id: str
     runtime: str

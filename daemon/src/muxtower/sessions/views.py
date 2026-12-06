@@ -29,6 +29,8 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         agent_name=live.title,
         permission_mode=mode_of(record.launch_args, runtime.config) if runtime else None,
         runtime=record.runtime,
+        account_id=record.account.id if record.account else None,
+        account=record.account.label if record.account else None,
         cwd=record.cwd,
         working_dir=deeper(record.cwd, live.works_in) if live.works_in else None,
         source=record.source,

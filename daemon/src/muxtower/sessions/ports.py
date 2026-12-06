@@ -14,6 +14,7 @@ from muxtower.terminal.models import ImageInput
 from muxtower.terminal.ports import PaneRef
 
 if TYPE_CHECKING:
+    from muxtower.agents.account_models import AccountBinding
     from muxtower.runtimes.models import AgentState
     from muxtower.sessions.claude_processes import ClaudeProcess
     from muxtower.sessions.models import Conversation, Session
@@ -47,6 +48,7 @@ class SessionRecord:
     launch_args: list[str] | None = None  # the agent's options it was started with (no prompt): to start it again
     agent_id: str | None = None  # the agent's own id for its conversation (Claude Code's session, Codex's thread)
     server_id: str | None = None  # the tmux server it ran in (`TmuxPort.server_id`)
+    account: AccountBinding | None = None
     interrupted_at: datetime | None = None  # its machine restarted under it: kept to be resumed (`recovery/`)
 
 

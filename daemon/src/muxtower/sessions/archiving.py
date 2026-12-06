@@ -20,6 +20,7 @@ def relaunch_of(record: SessionRecord | None, transcript: str | None) -> str | N
     return json.dumps({
         "launch_args": record.launch_args,
         "agent_id": record.agent_id or agent_id_of(transcript),
+        "account": record.account.model_dump(mode="json") if record.account else None,
         "named": record.named,
         "named_at": record.named_at.isoformat() if record.named_at else None,
         "auto_approve": record.auto_approve,

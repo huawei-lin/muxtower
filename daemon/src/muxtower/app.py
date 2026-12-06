@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from muxtower import __version__
 from muxtower.agents.account_config import validate_accounts
+from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.accounts import Accounts
 from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.processes import AgentProcesses
@@ -158,6 +159,7 @@ def create_app(
         tmux or TmuxCli(),
         runtimes,
         SessionConfig(settings.tmux_socket, settings.adopt_sockets, settings.local_url, settings.state_dir),
+        AccountLaunch(settings.accounts, daemon_name, Path.home()),
     )
     remote_control = remote_control or build_remote_control(settings)
     codex = codex or build_codex(settings)

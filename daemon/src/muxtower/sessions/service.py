@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from muxtower.agents.account_launch import AccountLaunch
 from muxtower.errors import Conflict, Invalid, NotFound, Unauthorized
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
@@ -60,11 +61,13 @@ class SessionService:
         tmux: TmuxPort,
         runtimes: dict[str, Runtime],
         config: SessionConfig,
+        accounts: AccountLaunch | None = None,
     ) -> None:
         self.repo = repo
         self.tmux = tmux
         self.runtimes = runtimes
         self.config = config
+        self.accounts = accounts
         self.live: dict[str, LiveSession] = {}
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
@@ -137,11 +140,13 @@ class SessionService:
         default_mode, default_args = self.launch_defaults(runtime.name)
         mode = request.permission_mode or default_mode
         args = launch_args(runtime.config, mode, default_args, request.args)
-        return self.launch(runtime, cwd, args, request.name, hooks=True, prompt=request.prompt)
+        return self.launch(
+            runtime, cwd, args, request.name, hooks=True, prompt=request.prompt, account_id=request.account_id
+        )
 
     def launch(
         self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
-        again: SessionRecord | None = None, prompt: str | None = None,
+        again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
@@ -155,6 +160,12 @@ class SessionService:
             )
         if not self.tmux.finds(self.config.socket, runtime.config.binary):
             raise Conflict(f"{runtime.config.binary} is not installed here (not on the PATH tmux runs agents with)")
+        binding = None
+        if hooks and self.accounts is not None:
+            binding = self.accounts.resolve(runtime.config, account_id, again.account if again else None)
+            self.accounts.check(runtime.config, binding)
+        elif account_id is not None or (again and again.account is not None):
+            raise Conflict("account selection is unavailable")
         session_id = again.id if again else uuid.uuid4().hex[:12]
         hook_token = secrets.token_urlsafe(24)
         argv = [runtime.config.binary]
@@ -174,6 +185,8 @@ class SessionService:
         if prompt:
             argv += ["--", prompt]
 
+        if binding is not None:
+            argv = AccountLaunch.apply(runtime.config, binding, env, argv)
         tmux_session = f"mxt-{session_id[:8]}"
         pane = self.tmux.new_session(self.config.socket, tmux_session, cwd, argv, env, DEFAULT_COLS, DEFAULT_ROWS)
         record = SessionRecord(
@@ -191,11 +204,17 @@ class SessionService:
             named_at=again.named_at if again else (datetime.now(UTC) if name else None),
             launch_args=again.launch_args if again else launch_options(list(args), runtime.config),
             agent_id=again.agent_id if again else None,
+            account=binding,
             server_id=self.tmux.server_id(self.config.socket),
         )
         self.repo.upsert(record)
         if (said := self.tmux.started(pane)) is not None:
-            self.repo.delete(session_id)
+            if again is not None and again.interrupted_at:
+                self.repo.upsert(again)
+            else:
+                self.repo.delete(session_id)
+            if binding is not None:
+                raise Conflict(f"{runtime.config.binary} exited while starting account {binding.label}")
             raise Conflict(f"{runtime.config.binary} exited as it started:\n{said}")
         if self.names and name and not again:
             self.names.note(session_id, record.name, MUXTOWER)

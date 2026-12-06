@@ -88,6 +88,13 @@ class Accounts:
     def codex(self) -> str | None:
         return self._codex.get()
 
+    def login_label(self, adapter: str) -> str | None:
+        if adapter == "claude-code":
+            return self.claude()
+        if adapter == "codex":
+            return self.codex()
+        return None
+
     def __call__(self, session: Session) -> str | None:
         if session.runtime == "codex" or session.source in (SessionSource.CODEX, SessionSource.CODEX_SHARED):
             return self.codex()

@@ -15,6 +15,8 @@ import shlex
 import time
 from datetime import UTC, datetime
 
+from muxtower.agents.account_launch import ACCOUNT_MARK
+from muxtower.agents.account_models import AccountBinding
 from muxtower.hooks.ports import MCP_TOKEN_ENV
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.interrupted import gone
@@ -191,6 +193,16 @@ class Reconciler:
                 cwd=pane.cwd, source=SessionSource.LAUNCHED, pane=PaneRef(pane.socket, pane.pane_id),
                 tmux_session=pane.session_name, hook_token_hash=None, auto_approve=False, created_at=created,
             )  # fmt: skip
+        if raw_account := marks.env.get(ACCOUNT_MARK):
+            try:
+                account = AccountBinding.model_validate_json(raw_account)
+            except ValueError:
+                logger.warning("pane %s has invalid account launch marks", pane.pane_id)
+                return False
+            if account.runtime != runtime.name or (record.account is not None and record.account != account):
+                logger.warning("pane %s has inconsistent account launch marks", pane.pane_id)
+                return False
+            record.account = account
         record.pane, record.tmux_session = PaneRef(pane.socket, pane.pane_id), pane.session_name
         record.server_id, record.interrupted_at = server, None
         logger.warning(

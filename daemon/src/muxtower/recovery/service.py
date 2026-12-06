@@ -19,6 +19,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from muxtower.agents.account_models import AccountBinding
 from muxtower.config import RecoverySettings
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.infra.bus import EventBus
@@ -126,6 +127,7 @@ class RecoveryService:
             auto_approve=bool(kept.get("auto_approve")),
             created_at=datetime.fromisoformat(kept["created_at"]) if kept.get("created_at") else view.created_at,
             named=bool(kept.get("named", True)), named_at=datetime.fromisoformat(named_at) if named_at else None,
+            account=AccountBinding.model_validate(kept["account"]) if kept.get("account") else None,
             launch_args=kept.get("launch_args"), agent_id=self.resumability.agent_of(record, view),
         )  # fmt: skip
         args = resume_args(again, runtime.config)
