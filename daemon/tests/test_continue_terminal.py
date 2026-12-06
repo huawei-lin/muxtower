@@ -418,3 +418,17 @@ def test_unknown_source_login_proceeds_with_target_notice(tmp_path: Path) -> Non
     done = client.post("/v1/sessions/cse_desk/continue").json()
     assert done["step"] == "done" and done["login_notice"] == notice
     assert len(_archives(port)) == 1
+
+
+def test_retry_rechecks_the_target_login(tmp_path: Path) -> None:
+    port, tmux = _port(), FakeTmux()
+    app, where = _app(tmp_path, port, tmux)
+    app.state.continuer.source_email = lambda: "work@example.com"
+    where.place = Place(AGENT, where.place.cwd, True, False, login_email="work@example.com")
+    tmux.exits_with = "synthetic failure"
+    client = _client(app)
+    assert client.post("/v1/sessions/cse_desk/continue").json()["retry"]
+    where.place = Place(AGENT, where.place.cwd, True, False, login_email="personal@example.com")
+    denied = client.post("/v1/sessions/cse_desk/continue").json()
+    assert denied["step"] == "failed" and denied["conflict"]["code"] == "account_mismatch"
+    assert len(_archives(port)) == 1 and not tmux.panes

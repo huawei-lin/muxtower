@@ -12,6 +12,10 @@
 
 For Claude Code, `muxtower run claude` passes `--settings` with HTTP hooks pointing at the daemon; nothing is written to your own `settings.json`. For Codex it passes the same hooks on the command line (`-c hooks=…`, trusted for that session only); nothing is written to `~/.codex`.
 
+For more than one login, configure [CLI accounts per machine](design.md#multiple-cli-accounts-per-machine).
+In New session, choose an Account independently of the Directory. Settings lists each
+machine's configured accounts and their IDs.
+
 **Codex without a terminal.** Codex keeps an app-server for the Codex clients on a machine (`codex` in a terminal, the desktop app, editors). With `codex.shared = true` muxtower joins it as one more client: every thread it has loaded is listed, with its conversation, its approvals and questions answered from the phone, and messages sent to it, as Remote Control does for Claude Code. A `codex` in tmux that runs there is listed once, as its tmux session. A request Codex made before muxtower looked is only flagged ("waiting where it runs"); muxtower never starts that app-server and never archives its threads. With `codex.headless = true` muxtower also runs an app-server of its own for threads started from the app's New session dialog (no tmux).
 
 Screen rules are plain TOML. Copy the shipped file to change it, for example after an agent update or with a custom theme:

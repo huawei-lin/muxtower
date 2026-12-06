@@ -31,5 +31,5 @@ def look(
         holder is not None,
         holder,
         accounts.claude_email() if accounts else None,
-        accounts.claude() if accounts else None,
+        accounts.claude_login_label() if accounts else None,
     )

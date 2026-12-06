@@ -2023,13 +2023,21 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete";
+        /** ConflictDetail */
+        ConflictDetail: {
+            code?: components["schemas"]["ConflictCode"] | null;
+            /** Detail */
+            detail: string;
+            login?: components["schemas"]["LoginConflict"] | null;
+        };
         /** ConflictResponse */
         ConflictResponse: {
             code?: components["schemas"]["ConflictCode"] | null;
             /** Detail */
             detail: string;
             login?: components["schemas"]["LoginConflict"] | null;
+            recovery?: components["schemas"]["RecoveryConflict"] | null;
         };
         /** Continuation */
         Continuation: {
@@ -3422,6 +3430,19 @@ export interface components {
              * @description interrupted by a restart, here and on the nodes: to start again or remove
              */
             sessions: components["schemas"]["Session"][];
+        };
+        /** RecoveryConflict */
+        RecoveryConflict: {
+            /** Failures */
+            failures: components["schemas"]["RecoveryFailure"][];
+            /** Started */
+            started: string[];
+        };
+        /** RecoveryFailure */
+        RecoveryFailure: {
+            error: components["schemas"]["ConflictDetail"];
+            /** Session Id */
+            session_id: string;
         };
         /** Resize */
         Resize: {

@@ -180,7 +180,11 @@ class ClaudeProcesses:
     def _path(self, info: dict[str, object]) -> Path | None:
         """The transcript a process file names (not followed)."""
         session_id = info.get("sessionId")
-        if not isinstance(session_id, str) or Path(session_id).name != session_id or not isinstance(info.get("cwd"), str):
+        if (
+            not isinstance(session_id, str)
+            or Path(session_id).name != session_id
+            or not isinstance(info.get("cwd"), str)
+        ):
             return None
         path = self.projects_dir / re.sub(r"[^A-Za-z0-9]", "-", str(info["cwd"])) / f"{session_id}.jsonl"
         return path if AgentHome("claude-code", self.home).contains(path) else None

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from muxtower.agents.home import claude_metadata, codex_home
+from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import SessionSource
 
@@ -39,13 +40,15 @@ class _Cached:
     def __init__(self, path: Path, read: Callable[[dict[str, Any]], str | None]) -> None:
         self.path = path
         self.read = read
-        self._stamp: float | None = None
+        self._stamp: tuple[int, int, int] | None = None
         self._value: str | None = None
 
     def get(self) -> str | None:
         try:
-            stamp = self.path.stat().st_mtime
+            stat = self.path.stat()
+            stamp = stat.st_ino, stat.st_mtime_ns, stat.st_size
         except OSError:
+            self._stamp, self._value = None, None
             return None
         if stamp != self._stamp:
             try:
@@ -81,9 +84,12 @@ class Accounts:
         return API_KEY if data.get("OPENAI_API_KEY") else None
 
     def claude_email(self) -> str | None:
-        if self.env.get("ANTHROPIC_API_KEY"):
+        if LOGIN_ADAPTERS["claude-code"].default_auth_override(self.env):
             return None
         return self._claude.get()
+
+    def claude_login_label(self) -> str | None:
+        return self.claude_email() or (API_KEY if self.env.get("ANTHROPIC_API_KEY") else None)
 
     def claude(self) -> str | None:
         return self._claude.get() or (API_KEY if self.env.get("ANTHROPIC_API_KEY") else None)

@@ -452,10 +452,44 @@
           "agent_login_expired",
           "agent_login_unreadable",
           "account_unavailable",
-          "account_mismatch"
+          "account_mismatch",
+          "recovery_incomplete"
         ],
         "title": "ConflictCode",
         "type": "string"
+      },
+      "ConflictDetail": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConflictCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoginConflict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ConflictDetail",
+        "type": "object"
       },
       "ConflictResponse": {
         "properties": {
@@ -477,6 +511,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/LoginConflict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecoveryConflict"
               },
               {
                 "type": "null"
@@ -3576,6 +3620,47 @@
           "sessions"
         ],
         "title": "Recovery",
+        "type": "object"
+      },
+      "RecoveryConflict": {
+        "properties": {
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryFailure"
+            },
+            "title": "Failures",
+            "type": "array"
+          },
+          "started": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Started",
+            "type": "array"
+          }
+        },
+        "required": [
+          "started",
+          "failures"
+        ],
+        "title": "RecoveryConflict",
+        "type": "object"
+      },
+      "RecoveryFailure": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ConflictDetail"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "error"
+        ],
+        "title": "RecoveryFailure",
         "type": "object"
       },
       "Resize": {

@@ -224,6 +224,8 @@ commands or refreshing credentials. An email is insufficient evidence of a login
   locally present auth. An unreadable store blocks only an explicit account and
   returns its login command. Default keeps its existing launch behavior when the
   store is unreadable or its auth mechanism is outside the supported stores.
+  With no configured accounts for that runtime, an absent default login file
+  also retains the CLI's existing launch behavior.
   Explicit accounts never consult the default login as a fallback.
 
 The owner signs in on the target machine using the configured directory.

@@ -49,6 +49,7 @@ class SessionRecord:
     agent_id: str | None = None  # the agent's own id for its conversation (Claude Code's session, Codex's thread)
     server_id: str | None = None  # the tmux server it ran in (`TmuxPort.server_id`)
     account: AccountBinding | None = None
+    launch_home: str | None = None
     interrupted_at: datetime | None = None  # its machine restarted under it: kept to be resumed (`recovery/`)
 
 

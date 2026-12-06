@@ -15,13 +15,14 @@ it leaves Archived. `resumable` says when it cannot, and why."""
 import asyncio
 import logging
 import os
+import threading
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
 from muxtower.agents.account_models import AccountBinding
 from muxtower.config import RecoverySettings
-from muxtower.errors import Conflict, Invalid, NotFound
+from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.recovery.resumable import Resumability, relaunch_of
 from muxtower.sessions.archive import SessionArchive
@@ -55,6 +56,7 @@ class RecoveryService:
         # The hub's: whether a node is online, and asking one to start an archived session again.
         self.node_online: Callable[[str], bool] = lambda _: False
         self.ask_node_resume: Callable[[str, str, str | None], Session] | None = None
+        self._launch_lock = threading.Lock()
         self._told: set[str] = set()  # interrupted sessions already handled for `mode`
         self.resumability = Resumability(sessions, processes, lambda node: self.node_online(node))
         if archive is not None:
@@ -65,26 +67,41 @@ class RecoveryService:
         return [self.sessions.view(r) for r in self.sessions.repo.list() if r.interrupted_at]
 
     def recover(self, session_ids: list[str]) -> list[Session]:
-        """Blocking. Starts each again (here, or on its node); those that are not interrupted are skipped."""
-        started = []
-        for session_id in dict.fromkeys(session_ids):
-            if self.on_node(session_id):
-                if self.ask_node is None:
-                    raise Conflict(f"{session_id} runs on a node, which this daemon cannot ask")
-                started.append(self.ask_node(session_id))
-                continue
-            record = self.sessions.repo.get(session_id)
-            if record is None:
-                raise NotFound(f"unknown session {session_id}")
-            if record.interrupted_at is None:
-                continue  # running already (started again by someone else meanwhile)
-            runtime = self.sessions.runtime_of(record)
-            if runtime is None:
-                raise Conflict(f"{record.runtime} is no longer a runtime here")
-            args = resume_args(record, runtime.config)
-            logger.info("starting %s (%s) again: %s", record.id, record.name, " ".join(args) or "(no arguments)")
-            started.append(self.sessions.launch(runtime, record.cwd, args, None, hooks=True, again=record))
+        """Starts each again, or raises the first failure after processing the whole batch."""
+        started, failures = self.recover_many(session_ids)
+        if failures:
+            raise failures[0][1]
         return started
+
+    def recover_many(self, session_ids: list[str]) -> tuple[list[Session], list[tuple[str, Exception]]]:
+        started: list[Session] = []
+        failures: list[tuple[str, Exception]] = []
+        for session_id in dict.fromkeys(session_ids):
+            try:
+                with self._launch_lock:
+                    session = self._recover(session_id)
+                if session is not None:
+                    started.append(session)
+            except (Conflict, Invalid, NotFound, Unavailable) as exc:
+                failures.append((session_id, exc))
+        return started, failures
+
+    def _recover(self, session_id: str) -> Session | None:
+        if self.on_node(session_id):
+            if self.ask_node is None:
+                raise Conflict(f"{session_id} runs on a node, which this daemon cannot ask")
+            return self.ask_node(session_id)
+        record = self.sessions.repo.get(session_id)
+        if record is None:
+            raise NotFound(f"unknown session {session_id}")
+        if record.interrupted_at is None:
+            return None
+        runtime = self.sessions.runtime_of(record)
+        if runtime is None:
+            raise Conflict(f"{record.runtime} is no longer a runtime here")
+        args = resume_args(record, runtime.config)
+        logger.info("starting interrupted session %s (%s) again", record.id, record.name)
+        return self.sessions.launch(runtime, record.cwd, args, None, hooks=True, again=record)
 
     # --- archived sessions ---------------------------------------------------------------------
 
@@ -95,6 +112,10 @@ class RecoveryService:
     def resume(self, session_id: str, cwd: str | None = None) -> Session:
         """Blocking. Starts an archived session again (here, or on its node), its conversation resumed, under
         its own id; it leaves Archived. `cwd`: another folder, when its own is gone. Conflict says why not."""
+        with self._launch_lock:
+            return self._resume(session_id, cwd)
+
+    def _resume(self, session_id: str, cwd: str | None) -> Session:
         if self.archive is None or (record := self.archive.record(session_id)) is None:
             raise NotFound(f"{session_id} is not archived")
         view = Session.model_validate_json(record.session)
@@ -128,10 +149,11 @@ class RecoveryService:
             created_at=datetime.fromisoformat(kept["created_at"]) if kept.get("created_at") else view.created_at,
             named=bool(kept.get("named", True)), named_at=datetime.fromisoformat(named_at) if named_at else None,
             account=AccountBinding.model_validate(kept["account"]) if kept.get("account") else None,
+            launch_home=kept.get("launch_home"),
             launch_args=kept.get("launch_args"), agent_id=self.resumability.agent_of(record, view),
         )  # fmt: skip
         args = resume_args(again, runtime.config)
-        logger.info("starting archived %s (%s) again: %s", again.id, again.name, " ".join(args))
+        logger.info("starting archived session %s (%s) again", again.id, again.name)
         started = self.sessions.launch(runtime, again.cwd, args, None, hooks=True, again=again)
         self.archive.delete(session_id)
         return started
@@ -145,8 +167,10 @@ class RecoveryService:
             return 0
         self._told |= set(new)
         if self.settings.mode == "auto":
-            self.recover(new)
-            return 0
+            _, failures = self.recover_many(new)
+            for session_id, error in failures:
+                logger.warning("could not automatically recover session %s: %s", session_id, error)
+            return len(failures)
         if self.settings.mode == "off":
             for session_id in new:
                 self.sessions.forget(session_id)

@@ -338,14 +338,20 @@ def test_a_task_goes_to_a_role_now_or_once_the_receiver_stops_waiting(
 
 
 def test_a_resumed_session_keeps_its_role_and_project(
-    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    home = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    projects = home / "projects" / "x"
+    projects.mkdir(parents=True)
     app = make_app()
     client = TestClient(app)
     _, device = app.state.tokens.create("phone")
     agent = "4f1c2e8a-1b2c-4d3e-8f90-123456789abc"
     first = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
-    transcripts = {first.id: f"/home/dev/.claude/projects/x/{agent}.jsonl"}
+    transcript = projects / f"{agent}.jsonl"
+    transcript.write_text("{}\n")
+    transcripts = {first.id: str(transcript)}
     app.state.teams.transcript_of = transcripts.get
     _tool(client, device, "set_role", role="worker", session_id=first.id)
     _tool(client, device, "set_project", project="shop", session_id=first.id)
@@ -359,12 +365,12 @@ def test_a_resumed_session_keeps_its_role_and_project(
 
     # Resumed by hand (`muxtower run claude --resume …`): known once its transcript is.
     by_hand = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="by hand"))
-    transcripts[by_hand.id] = f"/home/dev/.claude/projects/x/{agent}.jsonl"
+    transcripts[by_hand.id] = str(transcript)
     assert "role: worker" in _tool(client, device, "my_team")
     assert app.state.teams.find(by_hand.id).project == "shop"
     set_first = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="own"))
     _tool(client, device, "set_role", role="research", session_id=set_first.id)
-    transcripts[set_first.id] = f"/home/dev/.claude/projects/x/{agent}.jsonl"
+    transcripts[set_first.id] = str(transcript)
     assert app.state.teams.find(set_first.id).role == "research"  # given a role already: kept
 
     assert (

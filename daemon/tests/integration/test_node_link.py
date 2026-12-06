@@ -362,3 +362,38 @@ def test_a_node_s_triggers_are_its_hub_s(hub: tuple[FastAPI, str], tmp_path: Pat
         assert down.status_code >= 500 and "link to the hub is down" in down.json()["detail"]
     finally:
         link.stop()
+
+
+def test_a_node_owns_its_account_selection_and_login_check(hub: tuple[FastAPI, str], tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from muxtower.agents.account_models import AccountConfig
+
+    hub_app, url = hub
+    _, phone_token = hub_app.state.tokens.create("phone")
+    phone = TestClient(hub_app, headers={"Authorization": f"Bearer {phone_token}"})
+    root = tmp_path / "worker-login"
+    root.mkdir()
+    settings = _settings(tmp_path, "build-box", _free_port())
+    settings.accounts = [AccountConfig(id="work", label="work", runtime="codex", config_dir=root)]
+    tmux = FakeTmux()
+    node = create_app(settings, tmux=tmux, run_loops=False)
+    link = Running(node.state.hub.run_loop())
+    try:
+        joined = node.state.hub.join(url, hub_app.state.pairing.create_code("phone").code)
+        _until(lambda: hub_app.state.nodes.infos() and hub_app.state.nodes.infos()[0].accounts)
+        account = phone.get("/v1/nodes").json()[0]["accounts"]
+        assert account == [{"id": "work", "runtime": "codex", "label": "work"}]
+        body = {"runtime": "codex", "cwd": str(tmp_path), "node": joined.name, "account_id": "work"}
+        missing = phone.post("/v1/sessions", json=body)
+        assert missing.status_code == 409
+        assert missing.json()["code"] == "agent_login_missing"
+        assert missing.json()["login"]["account_id"] == "work"
+        assert not tmux.panes
+        (root / "auth.json").write_text('{"OPENAI_API_KEY": "synthetic"}')
+        ready = phone.post("/v1/sessions", json=body)
+        assert ready.status_code == 201
+        assert ready.json()["account_id"] == "work"
+        assert next(iter(tmux.panes.values())).env["CODEX_HOME"] == str(root)
+    finally:
+        link.stop()

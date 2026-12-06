@@ -15,6 +15,22 @@ export function SessionLaunchError({
   const text = message ?? error?.message ?? typed?.detail
   const command = typed?.login?.login_command
   if (!text) return null
+  if (typed?.recovery) {
+    return (
+      <Banner tone="error">
+        <div className="flex flex-col gap-1">
+          <p>{text}</p>
+          <ul>
+            {typed.recovery.failures.map(({ session_id, error }) => (
+              <li key={session_id}>
+                {session_id} · {error.detail}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Banner>
+    )
+  }
   if (!command) return <Banner tone="error">{text}</Banner>
   const [before, after] = text.split(`\`${command}\``, 2)
   return (

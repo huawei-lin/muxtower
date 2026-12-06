@@ -16,11 +16,14 @@ if TYPE_CHECKING:
 
 def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     """A session muxtower started or adopted, as listed: its state merged from hooks and screen."""
+    runtime = svc.runtime_of(record)
+    account = record.account.label if record.account else None
+    if record.account and runtime and svc.accounts:
+        account = svc.accounts.display(runtime.config, record.account)
     if record.interrupted_at:
-        return interrupted_view(record)
+        return interrupted_view(record).model_copy(update={"account": account})
     live = svc.live_of(record.id)
     eff = svc.effective(record)
-    runtime = svc.runtime_of(record)
     if eff.pending is not None and runtime is not None and eff.pending.options:
         eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options)
     return Session(
@@ -30,7 +33,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         permission_mode=mode_of(record.launch_args, runtime.config) if runtime else None,
         runtime=record.runtime,
         account_id=record.account.id if record.account else None,
-        account=record.account.label if record.account else None,
+        account=account,
         cwd=record.cwd,
         working_dir=deeper(record.cwd, live.works_in) if live.works_in else None,
         source=record.source,

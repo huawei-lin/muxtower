@@ -29,6 +29,7 @@ def _record(row: sqlite3.Row) -> SessionRecord:
         agent_id=row["agent_id"],
         server_id=row["server_id"],
         account=AccountBinding.model_validate_json(row["account_binding"]) if row["account_binding"] else None,
+        launch_home=row["launch_home"],
         interrupted_at=datetime.fromisoformat(row["interrupted_at"]) if row["interrupted_at"] else None,
     )
 
@@ -54,8 +55,8 @@ class SqliteSessionRepository:
                 """INSERT INTO sessions (id, name, runtime, cwd, source, socket, tmux_session, pane_id,
                                          hook_token_hash, auto_approve, created_at, named, launch_args, agent_id,
                                          server_id, interrupted_at, named_at, agent_name, agent_name_at,
-                                         account_binding)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                         account_binding, launch_home)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET name = excluded.name, runtime = excluded.runtime,
                        cwd = excluded.cwd, source = excluded.source, socket = excluded.socket,
                        tmux_session = excluded.tmux_session, pane_id = excluded.pane_id,
@@ -63,7 +64,8 @@ class SqliteSessionRepository:
                        named = excluded.named, launch_args = excluded.launch_args, agent_id = excluded.agent_id,
                        server_id = excluded.server_id, interrupted_at = excluded.interrupted_at,
                        named_at = excluded.named_at, agent_name = excluded.agent_name,
-                       agent_name_at = excluded.agent_name_at, account_binding = excluded.account_binding""",
+                       agent_name_at = excluded.agent_name_at, account_binding = excluded.account_binding,
+                       launch_home = excluded.launch_home""",
                 (
                     r.id, r.name, r.runtime, r.cwd, r.source.value, r.pane.socket, r.tmux_session,
                     r.pane.pane_id, r.hook_token_hash, int(r.auto_approve), r.created_at.isoformat(), int(r.named),
@@ -71,7 +73,7 @@ class SqliteSessionRepository:
                     r.interrupted_at.isoformat() if r.interrupted_at else None,
                     r.named_at.isoformat() if r.named_at else None, r.agent_name,
                     r.agent_name_at.isoformat() if r.agent_name_at else None,
-                    r.account.model_dump_json() if r.account else None,
+                    r.account.model_dump_json() if r.account else None, r.launch_home,
                 ),
             )  # fmt: skip
 

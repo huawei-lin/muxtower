@@ -74,7 +74,9 @@ class ProcessFiles:
         """Each `*.json` and what it holds, in no particular order (one that holds no JSON object is left
         out). Callers never change what they get: it is kept for the next."""
         try:
-            entries = [e for e in os.scandir(self.folder) if e.name.endswith(".json")]
+            entries = [
+                e for e in os.scandir(self.folder) if e.name.endswith(".json") and e.is_file(follow_symlinks=False)
+            ]
         except OSError:
             entries = []
         found: list[tuple[Path, dict[str, Any]]] = []
@@ -103,7 +105,10 @@ class ProcessFiles:
     def get(self, name: str) -> dict[str, Any] | None:
         """One file (`<pid>.json`), read again only once it changed; None when it is not there or holds no
         JSON object."""
-        stamp = _stamp(self.folder / name)
+        path = self.folder / name
+        if path.is_symlink():
+            return None
+        stamp = _stamp(path)
         if stamp is None:
             return None
         with self._lock:
@@ -111,7 +116,7 @@ class ProcessFiles:
         if known is not None and known[0] == stamp != RACY:
             return known[1]
         try:
-            parsed = json.loads((self.folder / name).read_text())
+            parsed = json.loads(path.read_text())
         except (OSError, ValueError):
             parsed = None
         info = parsed if isinstance(parsed, dict) else None

@@ -11,6 +11,7 @@ class ConflictCode(StrEnum):
     AGENT_LOGIN_UNREADABLE = "agent_login_unreadable"
     ACCOUNT_UNAVAILABLE = "account_unavailable"
     ACCOUNT_MISMATCH = "account_mismatch"
+    RECOVERY_INCOMPLETE = "recovery_incomplete"
 
 
 class LoginConflict(BaseModel):
@@ -20,10 +21,24 @@ class LoginConflict(BaseModel):
     login_command: str
 
 
-class ConflictResponse(BaseModel):
+class ConflictDetail(BaseModel):
     detail: str
     code: ConflictCode | None = None
     login: LoginConflict | None = None
+
+
+class RecoveryFailure(BaseModel):
+    session_id: str
+    error: ConflictDetail
+
+
+class RecoveryConflict(BaseModel):
+    started: list[str]
+    failures: list[RecoveryFailure]
+
+
+class ConflictResponse(ConflictDetail):
+    recovery: RecoveryConflict | None = None
 
 
 class NotFound(Exception):

@@ -119,3 +119,64 @@ def test_archived_resume_uses_only_the_bound_claude_home(
     assert recovered.status_code == 200
     assert recovered.json()["account_id"] == "work"
     assert any(pane.env.get("CLAUDE_CONFIG_DIR") == str(explicit) for pane in tmux.panes.values())
+
+
+def test_batch_recovers_other_accounts_when_one_login_is_missing(
+    make_app: Callable[..., FastAPI],
+    tmp_path: Path,
+) -> None:
+    roots = [tmp_path / label for label in ("work", "personal")]
+    for root in roots:
+        root.mkdir()
+        (root / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "synthetic"}))
+    app = make_app(accounts=[{"id": root.name, "runtime": "codex", "config_dir": root} for root in roots])
+    _, token = app.state.tokens.create("phone")
+    client = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    ids = []
+    for root in roots:
+        response = client.post("/v1/sessions", json={"runtime": "codex", "cwd": str(tmp_path), "account_id": root.name})
+        assert response.status_code == 201
+        session_id = response.json()["id"]
+        app.state.sessions.interrupt(app.state.sessions.repo.get(session_id))
+        ids.append(session_id)
+    (roots[0] / "auth.json").unlink()
+    response = client.post("/v1/recovery", json={"session_ids": ids})
+    assert response.status_code == 409
+    batch = response.json()["recovery"]
+    assert batch["started"] == [ids[1]]
+    assert batch["failures"][0]["session_id"] == ids[0]
+    assert batch["failures"][0]["error"]["code"] == "agent_login_missing"
+    assert app.state.sessions.repo.get(ids[0]).interrupted_at is not None
+    assert app.state.sessions.repo.get(ids[1]).interrupted_at is None
+
+
+def test_default_resume_looks_in_the_current_home(
+    make_app: Callable[..., FastAPI],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original, current = tmp_path / "original", tmp_path / "current"
+    agent = "0f0e0d0c-0000-4000-8000-00000000abcd"
+    for root in (original, current):
+        (root / "projects" / "-work").mkdir(parents=True)
+    (original / "projects" / "-work" / f"{agent}.jsonl").write_text("{}\n")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(original))
+    app = make_app()
+    _, token = app.state.tokens.create("phone")
+    client = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    opened = client.post("/v1/sessions", json={"runtime": "claude-code", "cwd": str(tmp_path)})
+    assert opened.status_code == 201 and opened.json()["account_id"] is None
+    session_id = opened.json()["id"]
+    record = app.state.sessions.repo.get(session_id)
+    record.agent_id = agent
+    tmux.panes.pop((record.pane.socket, record.pane.pane_id))
+    app.state.sessions.interrupt(record)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(current))
+    recovered = TestClient(make_app(), headers=client.headers)
+    refused = recovered.post("/v1/recovery", json={"session_ids": [session_id]})
+    assert refused.status_code == 409
+    assert "current Default login folder" in refused.json()["detail"]
+    assert not tmux.panes
+    (current / "projects" / "-work" / f"{agent}.jsonl").write_text("{}\n")
+    assert recovered.post("/v1/recovery", json={"session_ids": [session_id]}).status_code == 200

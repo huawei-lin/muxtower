@@ -153,7 +153,7 @@ class SessionService:
             check_login(
                 request.continuation_source,
                 self.default_accounts.claude_email(),
-                self.default_accounts.claude(),
+                self.default_accounts.claude_login_label(),
                 machine,
             )
         cwd = os.path.abspath(os.path.expanduser(request.cwd or self.default_folder()))
@@ -164,7 +164,7 @@ class SessionService:
         args = launch_args(runtime.config, mode, default_args, request.args)
         if request.resume is not None:
             if not runtime.config.resume:
-                raise Invalid(f"{runtime.name} does not support resume")
+                raise Invalid(f"{runtime.name} sessions cannot be resumed from here")
             args = [*args, *runtime.config.resume, request.resume]
         return self.launch(
             runtime,
@@ -212,15 +212,18 @@ class SessionService:
         if not self.tmux.finds(self.config.socket, runtime.config.binary):
             raise Conflict(f"{runtime.config.binary} is not installed here (not on the PATH tmux runs agents with)")
         binding = None
+        home = None
         if hooks and self.accounts is not None:
             saved = again.account if again else self._resume_binding(runtime, resume, account_id) if resume else None
             binding = self.accounts.resolve(runtime.config, account_id, saved)
             self.accounts.check(runtime.config, binding)
+            home = self.accounts.home_for(runtime.config, binding)
             known_agent = again.agent_id if again else resume
-            if known_agent and (binding or resume):
-                home = self.accounts.home_for(runtime.config, binding)
-                if home and self.account_readers and not self.account_readers.transcript(home, known_agent):
-                    raise Conflict("the conversation transcript is missing from its account folder")
+            changed_default = again and again.launch_home and home and again.launch_home != str(home.root)
+            if known_agent and home and (binding or resume or changed_default):
+                if self.account_readers and not self.account_readers.transcript(home, known_agent):
+                    scope = "its account folder" if binding else "the current Default login folder"
+                    raise Conflict(f"the conversation transcript is missing from {scope}")
         elif account_id is not None or (again and again.account is not None):
             raise Conflict("account selection is unavailable")
         session_id = again.id if again else uuid.uuid4().hex[:12]
@@ -262,6 +265,7 @@ class SessionService:
             launch_args=again.launch_args if again else launch_options(list(args), runtime.config),
             agent_id=again.agent_id if again else resume,
             account=binding,
+            launch_home=str(home.root) if home else None,
             server_id=self.tmux.server_id(self.config.socket),
         )
         self.repo.upsert(record)

@@ -22,6 +22,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from muxtower.agents.home import AgentHome
 from muxtower.agents.home import codex_home as default_codex_home
 from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
 from muxtower.sessions.claude_processes import ClaudeProcess
@@ -54,6 +55,7 @@ def runs_embedded(argv: list[str]) -> bool:
 class CodexProcesses:
     def __init__(self, codex_home: Path | None = None, proc: Path = Path("/proc"), shared: bool = True) -> None:
         self.home = codex_home or default_codex_home()
+        self.login_home = AgentHome("codex", self.home)
         self.sessions = str(self.home / "sessions") + os.sep
         self.proc = proc
         self.shared = shared  # the threads of the shared app-server can be driven from here (`SharedCodexSource`)
@@ -64,14 +66,22 @@ class CodexProcesses:
         """The rollout file the pane's Codex holds open, if it runs one."""
         pids = list(family(pane_pid, Children(self.proc), SEARCH_DEPTH))
         return next(
-            (f for f in open_files(pids, self.proc) if f.startswith(self.sessions) and THREAD_ID.search(f)), None
+            (
+                f
+                for f in open_files(pids, self.proc)
+                if f.startswith(self.sessions) and THREAD_ID.search(f) and self.login_home.contains(f)
+            ),
+            None,
         )
 
     def _query(self, sql: str, args: tuple[object, ...]) -> list[tuple[object, ...]]:
+        database = self.home / STATE_DB
+        if not self.login_home.contains(database):
+            return []
         try:
             # closed here: `with` on a connection only ends its transaction, and each one left to the garbage
             # collector keeps the database and its WAL open (macOS gives a process 256 files)
-            with closing(sqlite3.connect(f"file:{self.home / STATE_DB}?mode=ro", uri=True, timeout=1)) as db:
+            with closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=1)) as db:
                 return db.execute(sql, args).fetchall()
         except sqlite3.Error:
             return []
@@ -115,7 +125,11 @@ class CodexProcesses:
         named = next((m.group() for a in argv[1:] if (m := UUID.fullmatch(a))), None)  # codex resume <id>
         if named:
             rows = self._query("SELECT id, rollout_path, '' FROM threads WHERE id = ? AND archived = 0", (named,))
-            return (str(rows[0][0]), str(rows[0][1])) if rows and os.path.isfile(str(rows[0][1])) else None
+            return (
+                (str(rows[0][0]), str(rows[0][1]))
+                if rows and os.path.isfile(str(rows[0][1])) and self.login_home.contains(str(rows[0][1]))
+                else None
+            )
         started = started_at(pid, self.proc) or 0.0
         rows = self._query(
             "SELECT id, rollout_path, first_user_message FROM threads "
@@ -134,7 +148,11 @@ class CodexProcesses:
             if peers:
                 return None
         rows = shown or rows
-        return (str(rows[0][0]), str(rows[0][1])) if rows and os.path.isfile(str(rows[0][1])) else None
+        return (
+            (str(rows[0][0]), str(rows[0][1]))
+            if rows and os.path.isfile(str(rows[0][1])) and self.login_home.contains(str(rows[0][1]))
+            else None
+        )
 
     def _thread(self, pane_pid: int, screen: str) -> tuple[str, str] | None:
         rollout = self._rollout(pane_pid)

@@ -14,7 +14,6 @@ from muxtower import __version__
 from muxtower.agents.account_config import validate_accounts
 from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.account_readers import AccountReaders
-from muxtower.agents.accounts import Accounts
 from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.processes import AgentProcesses
 from muxtower.approval.auto import AutoApprover
@@ -103,6 +102,7 @@ from muxtower.shared.store import SharedStore
 from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.codex.shared import SharedCodexSource
 from muxtower.sources.remote_control.lineage_store import SqliteLineageStore, SqlitePlaceStore
+from muxtower.sources.remote_control.ports import RemoteLoginIdentity
 from muxtower.sources.remote_control.service import RemoteControlSource
 from muxtower.subscriptions.wiring import wire_plan_usage
 from muxtower.teams import placing
@@ -402,7 +402,8 @@ def create_app(
         ),
         audit,
     )  # fmt: skip
-    continuer.source_email = Accounts(env={}, claude_config=settings.remote_control.config_path).claude_email
+    if remote_control is not None and isinstance(remote_control.port, RemoteLoginIdentity):
+        continuer.source_email = remote_control.port.login_email
     continuer.is_node = lambda machine: machine in nodes.all()
     continuer.online = node_sessions.online
     continuer.carry = CarryOver(sessions.repo, marks, teams, chip_groups, lambda topic: bus.publish(topic, None))

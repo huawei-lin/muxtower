@@ -5,6 +5,7 @@ import shlex
 import sys
 import time
 from collections.abc import Mapping, Sequence
+from functools import lru_cache
 from pathlib import Path
 
 from muxtower.agents.account_models import AccountBinding, AccountConfig, AccountInfo
@@ -31,6 +32,7 @@ class AccountLaunch:
         self.machine = machine
         self.home = home
         self.env = env
+        self._metadata = lru_cache(maxsize=64)(self._account_metadata)
 
     def infos(self, runtimes: Mapping[str, RuntimeConfig]) -> list[AccountInfo]:
         infos = []
@@ -64,11 +66,26 @@ class AccountLaunch:
                 f"{', '.join(e.id for e in self.entries.values() if e.runtime == runtime.name) or 'none'}.",
                 code=ConflictCode.ACCOUNT_UNAVAILABLE,
             )
-        accounts = Accounts(self.home, {runtime.account_home_env: str(entry.config_dir)})
-        email = accounts.login_label(runtime.login_check)
-        return AccountBinding(
-            id=entry.id, runtime=entry.runtime, root=entry.config_dir, label=entry.label or email or entry.id
-        )
+        label = self._label(runtime, entry)
+        return AccountBinding(id=entry.id, runtime=entry.runtime, root=entry.config_dir, label=label)
+
+    def _account_metadata(self, variable: str, root: Path) -> Accounts:
+        return Accounts(self.home, {variable: str(root)})
+
+    def _label(self, runtime: RuntimeConfig, entry: AccountConfig) -> str:
+        if entry.label:
+            return entry.label
+        if runtime.account_home_env and runtime.login_check:
+            metadata = self._metadata(runtime.account_home_env, entry.config_dir)
+            if label := metadata.login_label(runtime.login_check):
+                return label
+        return entry.id
+
+    def display(self, runtime: RuntimeConfig, binding: AccountBinding) -> str:
+        entry = self.entries.get(binding.id)
+        if entry and entry.runtime == binding.runtime and entry.config_dir == binding.root:
+            return self._label(runtime, entry)
+        return binding.label
 
     def home_for(self, runtime: RuntimeConfig, binding: AccountBinding | None) -> AgentHome | None:
         if binding is not None:
