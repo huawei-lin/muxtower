@@ -198,3 +198,32 @@ def test_explicit_create_requires_advertised_account(tmp_path: Path, monkeypatch
         source.create(name, request)
     link.accounts = [AccountInfo(id="work", runtime="codex", label="work")]
     assert source.create(name, request).account_id == "work"
+
+
+def test_default_resume_uses_runtime_flags_on_an_older_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from muxtower.runtimes.spec import builtin_spec
+
+    hub, source, _ = nodes(tmp_path)
+    source.resume_flags = lambda runtime: builtin_spec(runtime).resume
+    name, _ = hub.claim("build-box")
+
+    async def send(_: str) -> None:
+        raise AssertionError("the request should be handled in the fake call")
+
+    async def hangup(_: int) -> None:
+        return None
+
+    link = NodeLink(name, send, hangup)
+    monkeypatch.setattr(hub, "link_of", lambda _: link)
+    sent = []
+
+    def call(_link: NodeLink, method: str, params: dict[str, Any], _timeout: float) -> dict[str, Any]:
+        sent.append((method, params["request"]))
+        return report(id="worker")
+
+    monkeypatch.setattr(source, "_call_link", call)
+    source.create(name, CreateSession(runtime="codex", resume="thread", args=["--model", "example"]))
+    method, request = sent[0]
+    assert method == "create"
+    assert request["args"] == ["--model", "example", "resume", "thread"]
+    assert "resume" not in request and "account_id" not in request

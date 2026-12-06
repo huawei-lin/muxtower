@@ -197,7 +197,7 @@ def create_app(
     audit = AuditLog(db)
     # Daemons joined to this one (nodes): their sessions are one more source.
     nodes = Nodes(SqliteNodeRepository(db), bus)
-    node_sessions = NodeSource(nodes)
+    node_sessions = NodeSource(nodes, lambda name: sessions.resolve_runtime(name).config.resume)
     node_processes = NodeProcesses(nodes)  # where the Remote Control sessions listed here run, if on a node
     processes.plugins.append(node_processes)
     directory = HubDirectory(

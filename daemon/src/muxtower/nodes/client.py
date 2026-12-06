@@ -264,7 +264,7 @@ class HubClient:
         None when this daemon is no node. Unavailable when the hub cannot answer it now."""
         if (
             tool == "start_session"
-            and (arguments.get("account_id") is not None or arguments.get("resume") is not None)
+            and arguments.get("account_id") is not None
             and self.store.load() is not None
             and not self.hub_accounts
         ):

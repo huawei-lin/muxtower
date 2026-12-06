@@ -42,8 +42,9 @@ def hub_id(node: str, session: Session) -> str:
 
 
 class NodeSource(PaneInputSource):
-    def __init__(self, nodes: Nodes) -> None:
+    def __init__(self, nodes: Nodes, resume_flags: Callable[[str], list[str]] = lambda _: []) -> None:
         self.nodes = nodes
+        self.resume_flags = resume_flags
         nodes.listed_as = self.listed_as
         # Whether another source here lists a session too (set by the directory), so a Remote Control
         # session that runs nowhere near a node stays with the source here.
@@ -299,7 +300,13 @@ class NodeSource(PaneInputSource):
             raw = self.call(name, "create", {"request": body}, CREATE_SECONDS)
         else:
             link = self.nodes.link_of(name)
-            if link.accounts is None or (
+            if request.account_id is None and request.resume is not None and link.accounts is None:
+                flags = self.resume_flags(request.runtime)
+                if not flags:
+                    raise Invalid(f"{request.runtime} sessions cannot be resumed from here")
+                body.pop("resume")
+                body["args"] = [*request.args, *flags, request.resume]
+            elif link.accounts is None or (
                 request.account_id is not None
                 and not any(item.id == request.account_id and item.runtime == request.runtime for item in link.accounts)
             ):
