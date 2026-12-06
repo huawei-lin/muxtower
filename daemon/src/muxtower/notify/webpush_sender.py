@@ -49,7 +49,7 @@ class WebPushSender:
         raw = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
-    def send(self, sub: StoredSubscription, payload: str) -> bool:
+    def send(self, sub: StoredSubscription, payload: str) -> bool | None:
         try:
             webpush(
                 subscription_info={
@@ -65,5 +65,6 @@ class WebPushSender:
             status = exc.response.status_code if exc.response is not None else None
             if status in (404, 410):
                 return False
-            logger.warning("push to subscription %s failed: %s", sub.id, status or exc)
+            logger.warning("push to subscription %s failed: %s", sub.id, status)
+            return None
         return True

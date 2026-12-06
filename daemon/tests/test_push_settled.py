@@ -41,7 +41,7 @@ def test_the_next_push_names_the_sessions_seen_or_answered_since() -> None:
     directory.now["c"] = session(id="c")
     directory.now["a"] = asking("a")
     assert service.notify("a") == 1
-    assert json.loads(sender.sent[-1][1])["settled"] == ["b", "c"]  # retry "b", and keep the new request for "a"
+    assert json.loads(sender.sent[-1][1])["settled"] == ["c", "b"]  # retry "b", and keep the new request for "a"
 
 
 def test_daemon_news_retries_a_clear_the_phone_may_have_held() -> None:
@@ -150,3 +150,51 @@ def test_a_device_a_push_skipped_keeps_its_settled_notifications_to_clear() -> N
     endpoint, payload = sender.sent[-1]
     clear = json.loads(payload)
     assert endpoint == subs.subs[1].endpoint and clear["kind"] == "clear" and clear["settled"] == ["a"]
+
+
+def test_visible_push_fits_long_settled_ids_in_newest_first_order(monkeypatch) -> None:
+    ids = [f"{'node-' * 18}~{i}" for i in range(64)]
+    now = iter(range(100, 1000))
+    monkeypatch.setattr("muxtower.notify.service.time.time", lambda: next(now))
+    sender = FakeSender()
+    directory = Directory(*(asking(sid) for sid in ids))
+    service = PushService(Subscriptions(Subscribe(**SUB)), sender, directory, "hub", lambda _: True)  # type: ignore[arg-type]
+    for sid in ids:
+        assert service.notify(sid) == 1
+    directory.now.clear()
+
+    assert service.notify_plan("🟢" * 80, "🟢" * 300) == 1
+    wire = sender.sent[-1][1]
+    settled = json.loads(wire)["settled"]
+    assert len(wire.encode()) <= 3993
+    assert 0 < len(settled) < len(ids)
+    assert settled == ids[::-1][: len(settled)]
+
+
+def test_payload_refusal_keeps_subscription_and_pending_clear(tmp_path, monkeypatch) -> None:
+    from pywebpush import WebPushException
+    from requests import Response
+
+    from muxtower.notify.webpush_sender import WebPushSender
+
+    response = Response()
+    response.status_code = 413
+
+    def refuse(**kwargs):
+        raise WebPushException("Payload Too Large", response=response)
+
+    monkeypatch.setattr("muxtower.notify.webpush_sender.webpush", refuse)
+    sender = FakeSender()
+    directory = Directory(asking("a"), asking("b"))
+    subs = Subscriptions(Subscribe(**SUB))
+    service = PushService(subs, sender, directory, "hub", lambda _: True)  # type: ignore[arg-type]
+    assert service.notify("a") == service.notify("b") == 1
+    directory.now.pop("b")
+    service.sender = WebPushSender(tmp_path)
+    assert service.notify_plan("Plan", "Limited") == 0
+    assert service.clear_settled() == 0
+    assert len(subs.list()) == 1
+
+    service.sender = sender
+    assert service.clear_settled() == 1
+    assert json.loads(sender.sent[-1][1])["settled"] == ["b"]

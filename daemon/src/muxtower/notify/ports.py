@@ -17,8 +17,8 @@ class SubscriptionRepository(Protocol):
 
 
 class PushSender(Protocol):
-    def send(self, sub: StoredSubscription, payload: str) -> bool:
-        """False when the push service says the subscription is gone."""
+    def send(self, sub: StoredSubscription, payload: str) -> bool | None:
+        """True if accepted, False if the subscription is gone, None for other refusals."""
         ...
 
 

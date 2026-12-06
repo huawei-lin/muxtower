@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from muxtower.infra.bus import EventBus
-from muxtower.notify.models import PushPayload, Subscribe, Subscription
+from muxtower.notify.models import MAX_PUSH_BYTES, PushPayload, Subscribe, Subscription
 from muxtower.notify.ports import PushSender, ShownStore, StoredSubscription, SubscriptionRepository
 from muxtower.notify.text import attention_text, done_text, interrupted_text, login_expired_text
 from muxtower.runtimes.models import AgentState
@@ -104,7 +104,7 @@ class PushService:
     ) -> int:  # fmt: skip
         checked_at = time.time()
         settled = self._settled()
-        told: list[str] = []
+        told: dict[str, list[str]] = {}
         for sub in self._paired():
             payload = PushPayload(
                 client_ref=sub.client_ref,
@@ -114,16 +114,13 @@ class PushService:
                 body=body,
                 trigger=trigger,
                 inbox_item=inbox_item,
-                settled=settled,
             )
-            if self.sender.send(sub, payload.model_dump_json()):
-                told.append(sub.id)
-            else:
-                self.repo.delete(sub.id)
-        if told and settled:
+            if self._deliver(sub, payload, settled):
+                told[sub.id] = payload.settled
+        if any(told.values()):
             with self._lock:
-                for sub_id in told:
-                    self._forget_shown(sub_id, settled, checked_at)
+                for sub_id, named in told.items():
+                    self._forget_shown(sub_id, named, checked_at)
                 self._save()
         return len(told)
 
@@ -149,7 +146,11 @@ class PushService:
         history window: a prior push may have been skipped, delayed, or held the last visible notification."""
         now = time.time()
         with self._lock:
-            recent = [sid for sid, at in self._notified.items() if now - at <= NOTIFIED_SECONDS and sid != sending]
+            recent = [
+                sid
+                for sid, at in sorted(self._notified.items(), key=lambda item: item[1], reverse=True)
+                if now - at <= NOTIFIED_SECONDS and sid != sending
+            ]
         return [session_id for session_id in recent if self._is_settled(session_id)]
 
     def _send(
@@ -158,30 +159,27 @@ class PushService:
     ) -> int:  # fmt: skip
         checked_at = time.time()
         settled = self._settled(view.id)
-        told: list[str] = []  # the subscriptions this push went to
+        told: dict[str, list[str]] = {}  # what each subscription was told to clear
         for sub in self._paired():
             if not wants(sub) or view.id in sub.muted:
                 continue
             payload = PushPayload(
                 client_ref=sub.client_ref, daemon_name=self.daemon_name, session_id=view.id,
                 session_name=view.name, state=view.state, kind=kind, title=title[:80], body=body[:300],
-                settled=settled,
             )  # fmt: skip
-            if self.sender.send(sub, payload.model_dump_json()):
-                told.append(sub.id)
+            if self._deliver(sub, payload, settled):
+                told[sub.id] = payload.settled
                 logger.info(
                     "pushed %s of %s to %s (%s); settled named: %s", kind, view.id, sub.device or "?", sub.id[:8],
-                    ", ".join(settled) or "none",
+                    ", ".join(payload.settled) or "none",
                 )  # fmt: skip
-            else:
-                self.repo.delete(sub.id)
         if told:
             with self._lock:
                 now = time.time()
                 # Only where it went: a device this push skipped (it takes no finished turns, or mutes this
                 # session) still shows the settled ones, and its clearing push (`clear_settled`) takes them.
-                for sub_id in told:
-                    self._forget_shown(sub_id, settled, checked_at)
+                for sub_id, named in told.items():
+                    self._forget_shown(sub_id, named, checked_at)
                     self._shown.setdefault(sub_id, {})[view.id] = now
                 self._notified.pop(view.id, None)
                 self._notified[view.id] = now  # newest last: the oldest is the first to go
@@ -189,6 +187,18 @@ class PushService:
                     del self._notified[next(iter(self._notified))]
                 self._save()
         return len(told)
+
+    def _deliver(self, sub: StoredSubscription, payload: PushPayload, settled: list[str]) -> bool:
+        wire = payload.fit_settled(settled)
+        if len(wire.encode()) > MAX_PUSH_BYTES:
+            logger.warning("push to subscription %s exceeds the payload budget", sub.id)
+            return False
+        if payload.kind == "clear" and not payload.settled:
+            return False
+        result = self.sender.send(sub, wire)
+        if result is False:
+            self.repo.delete(sub.id)
+        return result is True
 
     def _forget_shown(self, sub_id: str, settled: list[str], checked_at: float) -> None:
         """Under the lock: keep notifications recorded while this clear was in flight."""
@@ -234,7 +244,8 @@ class PushService:
             if not shown:
                 self._log_clear(sub, "none shown")
                 continue
-            settled = [sid for sid in shown if self._is_settled(sid)]
+            newest = sorted(shown, key=shown.__getitem__, reverse=True)
+            settled = [sid for sid in newest if self._is_settled(sid)]
             names = ", ".join(settled)
             # Which ones this daemon believes the device shows, to set against what the device logged
             # (`push-clear` diagnostics): ids only.
@@ -247,16 +258,14 @@ class PushService:
                 continue
             payload = PushPayload(
                 client_ref=sub.client_ref, daemon_name=self.daemon_name, kind="clear", title="", body="",
-                settled=settled,
             )  # fmt: skip
-            if not self.sender.send(sub, payload.model_dump_json()):
-                self._log_clear(sub, f"the clear push for {names} was refused: subscription dropped")
-                self.repo.delete(sub.id)
+            if not self._deliver(sub, payload, settled):
                 continue
             told += 1
-            self._log_clear(sub, f"sent: {len(settled)} of {len(shown)} shown settled ({names}){believed}")
+            names = ", ".join(payload.settled)
+            self._log_clear(sub, f"sent: {len(payload.settled)} of {len(shown)} shown settled ({names}){believed}")
             with self._lock:
-                self._forget_shown(sub.id, settled, checked_at)
+                self._forget_shown(sub.id, payload.settled, checked_at)
                 self._save()
         return told
 
