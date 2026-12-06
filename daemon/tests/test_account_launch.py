@@ -205,7 +205,6 @@ def test_default_check_requires_configured_accounts_and_matching_tmux_environmen
     )
 
     configured = make_app(accounts=[{"id": "work", "runtime": "codex", "config_dir": tmp_path / "work"}])
-    _, token = configured.state.tokens.create("phone")
     client = TestClient(configured, headers={"Authorization": f"Bearer {token}"})
     refused = client.post("/v1/sessions", json=request)
     assert refused.status_code == 409 and refused.json()["code"] == "agent_login_expired"
