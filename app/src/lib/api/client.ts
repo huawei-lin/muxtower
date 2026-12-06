@@ -1,5 +1,6 @@
 import createClient, { type Client } from 'openapi-fetch'
 import type { paths } from './schema'
+import type { ConflictResponse } from './types'
 
 export type DaemonClient = Client<paths>
 
@@ -23,11 +24,13 @@ export class ApiError extends Error {
   readonly status: number
   /** The daemon answered (rather than something in front of it). */
   readonly fromDaemon: boolean
+  readonly conflict?: ConflictResponse
 
-  constructor(status: number, detail: unknown, fromDaemon = true) {
+  constructor(status: number, detail: unknown, fromDaemon = true, conflict?: ConflictResponse) {
     super(typeof detail === 'string' ? detail : `request failed (${status})`)
     this.status = status
     this.fromDaemon = fromDaemon
+    this.conflict = conflict
   }
 
   /** The daemon rejected this device's token: it was revoked. */
@@ -56,7 +59,8 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
       kind === 'blocked'
         ? 'A sign-in page in front of this daemon refused the request.'
         : (result.error as { detail?: unknown } | undefined)?.detail
-    throw new ApiError(result.response.status, detail, kind !== 'blocked')
+    const conflict = result.response.status === 409 && typeof detail === 'string' ? (result.error as ConflictResponse) : undefined
+    throw new ApiError(result.response.status, detail, kind !== 'blocked', conflict)
   }
   return result.data as T
 }

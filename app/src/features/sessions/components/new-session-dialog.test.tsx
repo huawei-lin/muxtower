@@ -2,19 +2,23 @@ import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } fr
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, it } from 'vitest'
+import type { AccountInfo, NodeInfo } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { NewSessionDialog, type NewSessionPreset } from './new-session-dialog'
 
 /** The dialog open on a daemon whose default folder is ~/projects; what Start sends is collected. */
-function show(preset?: (daemonId: string) => NewSessionPreset) {
+function show(preset?: (daemonId: string) => NewSessionPreset, accounts?: AccountInfo[], nodes: Partial<NodeInfo>[] = []) {
   const sent: Record<string, unknown>[] = []
   server.use(
-    http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ token_name: 'phone', daemon_name: 'box', default_folder: '~/projects' })),
+    http.get(`${DAEMON_URL}/v1/me`, () =>
+      HttpResponse.json({ token_name: 'phone', daemon_name: 'box', default_folder: '~/projects', accounts }),
+    ),
     http.get(`${DAEMON_URL}/v1/runtimes`, () =>
       HttpResponse.json([{ name: 'claude-code', binary: 'claude', available: true, headless: false }]),
     ),
-    http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
+    http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json(nodes)),
+    http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
     http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
       sent.push((await request.json()) as Record<string, unknown>)
       return HttpResponse.json({ id: 'new1', name: 'new1' })
@@ -40,6 +44,7 @@ it('starts with an empty folder, the default shown in its place, and starts ther
   fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]).toMatchObject({ cwd: null, runtime: 'claude-code', prompt: null })
+  expect(sent[0]).not.toHaveProperty('account_id')
 })
 
 it('a preset fills the folder; the first message is focused, and Enter starts it there with it', async () => {
@@ -97,4 +102,38 @@ it('one folder: no choice to make, as before', async () => {
   show((daemonId) => ({ daemonId, node: null, cwd: '/home/me/workspace' }))
   expect(await screen.findByRole('combobox')).toHaveValue('/home/me/workspace')
   expect(screen.queryByRole('button', { name: /Where it/ })).toBeNull()
+})
+
+it('submits the configured account ID independently of the working folder', async () => {
+  const sent = show(undefined, [{ id: 'work', runtime: 'claude-code', label: 'Work account' }])
+  const account = await screen.findByRole('button', { name: 'Work account' })
+  const folder = screen.getByRole('combobox')
+  fireEvent.change(folder, { target: { value: '/srv/project' } })
+  fireEvent.click(account)
+  expect(account).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ cwd: '/srv/project', account_id: 'work' })
+})
+
+it('does not send an account selection to an older node', async () => {
+  const sent = show(
+    undefined,
+    [{ id: 'work', runtime: 'claude-code', label: 'Work account' }],
+    [
+      {
+        name: 'build-box',
+        online: true,
+        default_folder: '/srv',
+        runtimes: [{ name: 'claude-code', binary: 'claude', available: true, has_hooks: true, headless: false, default_mode: 'agent' }],
+      },
+    ],
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Work account' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'build-box' }))
+  expect(screen.queryByRole('group', { name: 'Account' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ node: 'build-box' })
+  expect(sent[0]).not.toHaveProperty('account_id')
 })

@@ -151,3 +151,19 @@ it('the message box note of a Claude-app session links to it', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Continue in terminal' }))
   expect(await screen.findByRole('dialog')).toBeInTheDocument()
 })
+
+it('shows the target Default login before continuing and with the result', async () => {
+  const login_notice = 'build-box will use its default login (not identified).'
+  const { release } = daemon([{ ...ready, login_notice }], () =>
+    HttpResponse.json({ ...ready, step: 'done', session_id: 'new-session', login_notice }),
+  )
+  renderWith((daemonId) => <ContinueLink daemonId={daemonId} session={desk} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue in terminal' }))
+  expect(await screen.findByText(login_notice)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Continue in terminal' }))
+  release()
+  const open = await screen.findByRole('button', { name: 'Open session' })
+  expect(screen.getByText(login_notice)).toBeInTheDocument()
+  fireEvent.click(open)
+  expect(await screen.findByText('opened new-session')).toBeInTheDocument()
+})

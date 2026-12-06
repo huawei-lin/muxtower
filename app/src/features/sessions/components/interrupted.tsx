@@ -1,3 +1,4 @@
+import { SessionLaunchError } from './session-launch-error'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { RotateCcw } from 'lucide-react'
@@ -87,7 +88,7 @@ export function RecoveryDialog({ entries, onClose }: { entries: SessionEntry[]; 
             </section>
           ))}
         </div>
-        {recover.error ? <Banner tone="error">{recover.error.message}</Banner> : null}
+        {recover.error ? <SessionLaunchError error={recover.error} /> : null}
         <div className="flex items-center justify-end gap-2">
           <Link to="/" search={{ view: 'interrupted' }} className={`${ink.link} mr-auto`} onClick={onClose}>
             Show them
@@ -135,7 +136,7 @@ export function InterruptedState({ daemonId, session }: { daemonId: string; sess
           Its machine restarted under it. Started again, it resumes its conversation in {folderOf(session) ?? 'its folder'}, with the
           options it was started with, and waits for you.
         </p>
-        {recover.error ? <Banner tone="error">{recover.error.message}</Banner> : null}
+        {recover.error ? <SessionLaunchError error={recover.error} /> : null}
         <Button className="mt-3" disabled={recover.isPending} onClick={() => recover.mutate([session.id])}>
           <RotateCcw /> Start again
         </Button>

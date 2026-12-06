@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { check, unwrap } from '@/lib/api/client'
-import type { Session } from '@/lib/api/types'
+import type { CreateSession, Session } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 import { forgetHistory } from '@/lib/composer-history'
@@ -25,17 +25,8 @@ export function useCreateSession(daemonId: string) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (body: {
-      runtime: string
-      cwd: string | null
-      name?: string | null
-      headless?: boolean
-      node?: string | null
-      permission_mode?: string | null
-      args?: string[]
-      /** Its first message, sent once it has started. */
-      prompt?: string | null
-    }) => unwrap(await client!.POST('/v1/sessions', { body: { ...body, headless: body.headless ?? false, args: body.args ?? [] } })),
+    mutationFn: async (body: CreateSession) =>
+      unwrap(await client!.POST('/v1/sessions', { body: { ...body, headless: body.headless ?? false, args: body.args ?? [] } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
 }

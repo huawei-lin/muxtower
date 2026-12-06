@@ -1,4 +1,4 @@
-import { Banner } from '@/components/ui/banner'
+import { SessionLaunchError } from './session-launch-error'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -43,7 +43,7 @@ export function ResumeDialog({ daemonId, session, onClose }: { daemonId: string;
               />
             </>
           ) : null}
-          {resume.error ? <Banner tone="error">{resume.error.message}</Banner> : null}
+          {resume.error ? <SessionLaunchError error={resume.error} /> : null}
           <Button type="submit" disabled={resume.isPending || (gone && !folder.trim())}>
             Resume
           </Button>

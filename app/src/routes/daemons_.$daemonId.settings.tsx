@@ -2,6 +2,7 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
+import { AccountSettings } from '@/features/daemons/components/account-settings'
 import { SettingsForm } from '@/features/daemons/components/settings-form'
 import { DictionarySettings } from '@/features/voice/components/dictionary'
 import { PlaybookSettings } from '@/features/playbook/components/playbook-settings'
@@ -43,6 +44,7 @@ function SettingsPage() {
           {daemon ? (
             <>
               {playbook ? <PlaybookSettings daemonId={daemonId} project={playbook} /> : null}
+              <AccountSettings daemonId={daemonId} node={node} />
               <SettingsForm
                 daemonId={daemonId}
                 node={node}

@@ -16,6 +16,7 @@ import { useNewSessionPrefs } from '../store'
 import { AgentMark } from './agent-mark'
 import { NewSessionDirectory, useNewSessionDirectory } from './new-session-directory'
 import { splitArgs } from '../model/launch'
+import { SessionLaunchError } from './session-launch-error'
 import { LaunchOptions } from './launch-options'
 import { Label } from '@/components/ui/label'
 import { chip } from '@/components/ui/chip'
@@ -57,12 +58,15 @@ export function NewSessionDialog({
   const runtime = picked ?? (available.includes(lastRuntime) || !available.length ? lastRuntime : available[0])
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
+  const [accountId, setAccountId] = useState<string | null>(null)
   const [headless, setHeadless] = useState(false)
   const [mode, setMode] = useState<string | null>(null)
   const [extra, setExtra] = useState('')
   const canRunHeadless = Boolean(runtimes.data?.find((r) => r.name === runtime)?.headless)
   const asHeadless = headless && canRunHeadless
   const me = useDaemonMe(current?.id ?? '')
+  const accounts = asHeadless ? [] : ((nodeName ? node?.accounts : me.data?.accounts) ?? []).filter((a) => a.runtime === runtime)
+  const accountUnavailable = accountId !== null && !accounts.some((account) => account.id === accountId)
   // The machine's default folder: shown in the empty field, and where it starts if left empty.
   const home = (nodeName ? node?.home_folder : me.data?.home_folder) ?? null
   const fallback = nodeName ? node?.default_folder : me.data?.default_folder
@@ -71,6 +75,7 @@ export function NewSessionDialog({
   const changeComputer = (name: string | null) => {
     directory.setCwd(directory.cwd)
     setNodeName(name)
+    setAccountId(null)
   }
 
   if (!current) return null
@@ -99,10 +104,11 @@ export function NewSessionDialog({
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            if (nodeName && !node) return
+            if ((nodeName && !node) || accountUnavailable) return
             create.mutate(
               {
                 runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
+                ...(accountId ? { account_id: accountId } : {}),
                 permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
               }, // prettier-ignore
               {
@@ -180,7 +186,10 @@ export function NewSessionDialog({
                   disabled={!r.available}
                   title={r.available ? undefined : `${r.binary} is not installed on this daemon`}
                   className={chip({ kind: 'choice' })}
-                  onClick={() => setRuntime(r.name)}
+                  onClick={() => {
+                    if (r.name !== runtime) setAccountId(null)
+                    setRuntime(r.name)
+                  }}
                 >
                   <AgentMark decorative agent={agentName(r.name)} />
                   {agentName(r.name)}
@@ -194,8 +203,49 @@ export function NewSessionDialog({
                 Headless
                 <span className={ink.aside}>No terminal; its approvals and replies come here</span>
               </span>
-              <Switch checked={headless} onCheckedChange={setHeadless} aria-label="Headless" />
+              <Switch
+                checked={headless}
+                onCheckedChange={(value) => {
+                  setHeadless(value)
+                  setAccountId(null)
+                }}
+                aria-label="Headless"
+              />
             </label>
+          ) : null}
+          {accounts.length ? (
+            <fieldset>
+              <legend className={`${ink.label} mb-1.5`}>Account</legend>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="plain"
+                  aria-pressed={accountId === null}
+                  className={chip({ kind: 'choice' })}
+                  onClick={() => setAccountId(null)}
+                >
+                  Default
+                </Button>
+                {accounts.map((account) => (
+                  <Button
+                    key={account.id}
+                    variant="plain"
+                    aria-pressed={accountId === account.id}
+                    className={chip({ kind: 'choice' })}
+                    onClick={() => setAccountId(account.id)}
+                  >
+                    {account.label}
+                  </Button>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          {accountUnavailable ? (
+            <Banner tone="warning">
+              The selected account is no longer available.{' '}
+              <Button variant="link" size={null} onClick={() => setAccountId(null)}>
+                Use Default
+              </Button>
+            </Banner>
           ) : null}
           <NewSessionDirectory
             directory={directory}
@@ -241,8 +291,8 @@ export function NewSessionDialog({
               }}
             />
           </Label>
-          {create.isError ? <Banner tone="error">{create.error.message}</Banner> : null}
-          <Button type="submit" disabled={create.isPending || (!!nodeName && !node)}>
+          {create.isError ? <SessionLaunchError error={create.error} /> : null}
+          <Button type="submit" disabled={create.isPending || accountUnavailable || (!!nodeName && !node)}>
             {create.isPending ? 'Starting…' : 'Start'}
           </Button>
         </form>

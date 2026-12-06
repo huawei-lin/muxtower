@@ -8,6 +8,7 @@ import { ink } from '@/components/ui/intents'
 import type { Continuation, Session } from '@/lib/api/types'
 import { useContinueCheck, useContinueInTerminal } from '../api/use-continue'
 import { deviceOf } from '../model/facets'
+import { SessionLaunchError } from './session-launch-error'
 
 /** What a run is doing, said while it runs. */
 export const PROGRESS: Partial<Record<Continuation['step'], string>> = {
@@ -31,14 +32,19 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
   const now = check.data
   const last = run.data ?? (now?.step === 'failed' ? now : undefined)
   const blocked = now?.step === 'blocked' ? now.reason : null
+  const notice = run.data?.login_notice ?? now?.login_notice
+  const finished = run.data?.step === 'done' ? run.data.session_id : null
   const progress = run.isPending ? (PROGRESS[now?.step ?? 'closing'] ?? PROGRESS.closing) : null
+
+  const openSession = (sessionId: string) => {
+    onClose()
+    void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId, sessionId }, search: true })
+  }
 
   const start = () =>
     run.mutate(undefined, {
       onSuccess: (result) => {
-        if (result.step !== 'done' || !result.session_id) return
-        onClose()
-        void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId, sessionId: result.session_id }, search: true })
+        if (result.step === 'done' && result.session_id && !result.login_notice) openSession(result.session_id)
       },
     })
 
@@ -52,6 +58,8 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
             waits for Deliver.
           </p>
           {check.isLoading ? <p className={ink.hint}>Looking for its conversation on {where}…</p> : null}
+          {notice ? <p className={ink.body}>{notice}</p> : null}
+          {check.error ? <Banner tone="error">{check.error.message}</Banner> : null}
           {blocked ? <Banner tone="warning">{blocked}</Banner> : null}
           {progress ? (
             <p role="status" className="flex items-center gap-1.5">
@@ -59,11 +67,15 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
               <span className={ink.body}>{progress}</span>
             </p>
           ) : null}
-          {!run.isPending && last?.step === 'failed' ? <Banner tone="error">{last.reason}</Banner> : null}
-          {!run.isPending && run.error ? <Banner tone="error">{run.error.message}</Banner> : null}
-          <Button onClick={start} disabled={run.isPending || check.isLoading || Boolean(blocked)}>
-            {runLabel(last)}
-          </Button>
+          {!run.isPending && last?.step === 'failed' ? <SessionLaunchError conflict={last.conflict} message={last.reason} /> : null}
+          {!run.isPending && run.error ? <SessionLaunchError error={run.error} /> : null}
+          {finished ? (
+            <Button onClick={() => openSession(finished)}>Open session</Button>
+          ) : (
+            <Button onClick={start} disabled={run.isPending || check.isLoading || check.isError || Boolean(blocked)}>
+              {runLabel(last)}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>
