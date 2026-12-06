@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 from muxtower.infra.db import Database
 from muxtower.notify.models import Subscribe
-from muxtower.notify.ports import StoredSubscription
+from muxtower.notify.ports import NotificationHistory, StoredSubscription
 
 
 class SqliteSubscriptionRepository:
@@ -55,20 +55,25 @@ class SqliteShownStore:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def load(self) -> tuple[dict[str, float], dict[str, dict[str, float]]]:
+    def load(self) -> tuple[NotificationHistory, NotificationHistory]:
+        shown: NotificationHistory = {}
+        retry: NotificationHistory = {}
         with self.db.connect() as conn:
-            notified = {r["session_id"]: r["at"] for r in conn.execute("SELECT * FROM push_notified ORDER BY at")}
-            shown: dict[str, dict[str, float]] = {}
             for r in conn.execute("SELECT * FROM push_shown"):
                 shown.setdefault(r["sub_id"], {})[r["session_id"]] = r["at"]
-        return notified, shown
+            for r in conn.execute("SELECT * FROM push_clear_retry"):
+                retry.setdefault(r["sub_id"], {})[r["session_id"]] = r["at"]
+        return shown, retry
 
-    def save(self, notified: dict[str, float], shown: dict[str, dict[str, float]]) -> None:
+    def save(self, shown: NotificationHistory, retry: NotificationHistory) -> None:
         with self.db.connect() as conn:
-            conn.execute("DELETE FROM push_notified")
             conn.execute("DELETE FROM push_shown")
-            conn.executemany("INSERT INTO push_notified (session_id, at) VALUES (?, ?)", list(notified.items()))
+            conn.execute("DELETE FROM push_clear_retry")
             conn.executemany(
                 "INSERT INTO push_shown (sub_id, session_id, at) VALUES (?, ?, ?)",
                 [(sub, sid, at) for sub, sessions in shown.items() for sid, at in sessions.items()],
+            )
+            conn.executemany(
+                "INSERT INTO push_clear_retry (sub_id, session_id, at) VALUES (?, ?, ?)",
+                [(sub, sid, at) for sub, sessions in retry.items() for sid, at in sessions.items()],
             )

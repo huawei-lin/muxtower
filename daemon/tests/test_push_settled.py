@@ -94,6 +94,8 @@ def test_a_gone_session_is_settled_and_apple_devices_get_no_clearing_push() -> N
     directory.now.pop("a")
     assert service.clear_settled() == 0  # iOS: never a push that shows nothing
     assert json.loads(sender.sent[-1][1])["kind"] == "attention"
+    assert service.notify_interrupted(1) == 1
+    assert json.loads(sender.sent[-1][1])["settled"] == ["a"]
 
 
 def test_notifications_shown_before_a_restart_are_still_taken_away_after_it(tmp_path, caplog) -> None:  # type: ignore[no-untyped-def]
@@ -150,6 +152,36 @@ def test_a_device_a_push_skipped_keeps_its_settled_notifications_to_clear() -> N
     endpoint, payload = sender.sent[-1]
     clear = json.loads(payload)
     assert endpoint == subs.subs[1].endpoint and clear["kind"] == "clear" and clear["settled"] == ["a"]
+
+
+def test_visible_push_retries_only_notifications_sent_to_that_subscription(tmp_path, monkeypatch) -> None:
+    from muxtower.infra.db import Database
+    from muxtower.notify.repository import SqliteShownStore
+
+    now = 100.0
+    monkeypatch.setattr("muxtower.notify.service.time.time", lambda: now)
+    db = Database(tmp_path / "push.db")
+    db.migrate()
+    store = SqliteShownStore(db)
+    sender = FakeSender()
+    directory = Directory(asking("a"), session(id="b", unread=True))
+    phone = Subscribe(**SUB)
+    desk = Subscribe(**{**SUB, "endpoint": "https://push.example/desk", "done": False})
+    subs = Subscriptions(phone, desk)
+    service = PushService(subs, sender, directory, "hub", lambda _: True, store)  # type: ignore[arg-type]
+    assert service.notify("a") == 2
+    assert service.notify_done("b") == 1
+    directory.now["b"] = session(id="b")
+    assert service.clear_settled() == 1  # the phone may hold this clear if "a" was dismissed
+
+    service = PushService(subs, sender, directory, "hub", lambda _: True, store)  # type: ignore[arg-type]
+    for _ in range(2):
+        assert service.notify_interrupted(1) == 2
+        assert [json.loads(payload)["settled"] for _, payload in sender.sent[-2:]] == [["b"], []]
+
+    now += 86_401
+    assert service.notify_interrupted(1) == 2
+    assert [json.loads(payload)["settled"] for _, payload in sender.sent[-2:]] == [[], []]
 
 
 def test_visible_push_fits_long_settled_ids_in_newest_first_order(monkeypatch) -> None:

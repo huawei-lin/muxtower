@@ -35,15 +35,16 @@ class PushService:
         self.sessions = sessions
         self.daemon_name = daemon_name
         self.paired = paired  # whether a device is still paired: a revoked one's subscriptions stop
-        self._notified: dict[str, float] = {}  # session id -> when it was last notified about
         # Per subscription: the sessions its device was last shown a notification of, not said settled since.
         self._shown: dict[str, dict[str, float]] = {}
+        # Per subscription: previously named in a clear, eligible for retry on visible pushes.
+        self._retry: dict[str, dict[str, float]] = {}
         self._lock = threading.Lock()  # pushes go out from worker threads
         # Kept over a restart (a daemon updated between a notification and its session being read would
         # otherwise never take it away): epoch seconds.
         self.store = store
         if store is not None:
-            self._notified, self._shown = store.load()
+            self._shown, self._retry = store.load()
         self._clear_logged: dict[str, tuple[str, float]] = {}  # per subscription: what was last logged, when
 
     def subscribe(self, body: Subscribe, device: str) -> Subscription:
@@ -103,7 +104,6 @@ class PushService:
         trigger: str | None = None, inbox_item: int | None = None,
     ) -> int:  # fmt: skip
         checked_at = time.time()
-        settled = self._settled()
         told: dict[str, list[str]] = {}
         for sub in self._paired():
             payload = PushPayload(
@@ -115,12 +115,12 @@ class PushService:
                 trigger=trigger,
                 inbox_item=inbox_item,
             )
-            if self._deliver(sub, payload, settled):
+            if self._deliver(sub, payload, self._settled(sub.id, checked_at)):
                 told[sub.id] = payload.settled
         if any(told.values()):
             with self._lock:
                 for sub_id, named in told.items():
-                    self._forget_shown(sub_id, named, checked_at)
+                    self._mark_clear_sent(sub_id, named, checked_at)
                 self._save()
         return len(told)
 
@@ -141,24 +141,22 @@ class PushService:
                 paired.append(sub)
         return paired
 
-    def _settled(self, sending: str | None = None) -> list[str]:
-        """Recent notifications to clear alongside a new visible push. Keep naming them within the
-        history window: a prior push may have been skipped, delayed, or held the last visible notification."""
-        now = time.time()
+    def _settled(self, sub_id: str, checked_at: float, sending: str | None = None) -> list[str]:
+        """Clear only notifications this subscription received. A prior push may have held them."""
         with self._lock:
-            recent = [
-                sid
-                for sid, at in sorted(self._notified.items(), key=lambda item: item[1], reverse=True)
-                if now - at <= NOTIFIED_SECONDS and sid != sending
-            ]
-        return [session_id for session_id in recent if self._is_settled(session_id)]
+            history = self._retry.get(sub_id, {}) | self._shown.get(sub_id, {})
+        newest = sorted(history, key=history.__getitem__, reverse=True)
+        return [
+            sid
+            for sid in newest
+            if sid != sending and 0 <= checked_at - history[sid] <= NOTIFIED_SECONDS and self._is_settled(sid)
+        ]
 
     def _send(
         self, view: Session, kind: Literal["attention", "done"], title: str, body: str,
         wants: Callable[[StoredSubscription], bool],
     ) -> int:  # fmt: skip
         checked_at = time.time()
-        settled = self._settled(view.id)
         told: dict[str, list[str]] = {}  # what each subscription was told to clear
         for sub in self._paired():
             if not wants(sub) or view.id in sub.muted:
@@ -167,7 +165,7 @@ class PushService:
                 client_ref=sub.client_ref, daemon_name=self.daemon_name, session_id=view.id,
                 session_name=view.name, state=view.state, kind=kind, title=title[:80], body=body[:300],
             )  # fmt: skip
-            if self._deliver(sub, payload, settled):
+            if self._deliver(sub, payload, self._settled(sub.id, checked_at, view.id)):
                 told[sub.id] = payload.settled
                 logger.info(
                     "pushed %s of %s to %s (%s); settled named: %s", kind, view.id, sub.device or "?", sub.id[:8],
@@ -179,12 +177,9 @@ class PushService:
                 # Only where it went: a device this push skipped (it takes no finished turns, or mutes this
                 # session) still shows the settled ones, and its clearing push (`clear_settled`) takes them.
                 for sub_id, named in told.items():
-                    self._forget_shown(sub_id, named, checked_at)
+                    self._mark_clear_sent(sub_id, named, checked_at)
                     self._shown.setdefault(sub_id, {})[view.id] = now
-                self._notified.pop(view.id, None)
-                self._notified[view.id] = now  # newest last: the oldest is the first to go
-                while len(self._notified) > NOTIFIED_KEPT:
-                    del self._notified[next(iter(self._notified))]
+                    self._retry.get(sub_id, {}).pop(view.id, None)
                 self._save()
         return len(told)
 
@@ -200,22 +195,31 @@ class PushService:
             self.repo.delete(sub.id)
         return result is True
 
-    def _forget_shown(self, sub_id: str, settled: list[str], checked_at: float) -> None:
+    def _mark_clear_sent(self, sub_id: str, settled: list[str], checked_at: float) -> None:
         """Under the lock: keep notifications recorded while this clear was in flight."""
         shown = self._shown.get(sub_id, {})
         for session_id in settled:
             notified_at = shown.get(session_id)
             if notified_at is not None and notified_at <= checked_at:
-                del shown[session_id]
+                self._retry.setdefault(sub_id, {})[session_id] = shown.pop(session_id)
 
     def _save(self) -> None:
         """Under the lock: what is remembered, written down (a subscription gone is forgotten with it)."""
-        if self.store is None:
-            return
         live = {sub.id for sub in self.repo.list()}
         self._shown = {sub: shown for sub, shown in self._shown.items() if sub in live and shown}
+        cutoff = time.time() - NOTIFIED_SECONDS
+        retry = {}
+        for sub_id, entries in self._retry.items():
+            if sub_id in live and entries:
+                newest = sorted(entries, key=entries.__getitem__, reverse=True)[:NOTIFIED_KEPT]
+                recent = {sid: entries[sid] for sid in newest if entries[sid] >= cutoff}
+                if recent:
+                    retry[sub_id] = recent
+        self._retry = retry
+        if self.store is None:
+            return
         try:
-            self.store.save(self._notified, self._shown)
+            self.store.save(self._shown, self._retry)
         except Exception:  # noqa: BLE001 - kept in memory all the same
             logger.exception("could not keep the notifications shown")
 
@@ -240,7 +244,7 @@ class PushService:
                 continue
             checked_at = time.time()
             with self._lock:
-                shown = dict(self._shown.get(sub.id, {}))
+                shown = {sid: at for sid, at in self._shown.get(sub.id, {}).items() if at <= checked_at}
             if not shown:
                 self._log_clear(sub, "none shown")
                 continue
@@ -265,7 +269,7 @@ class PushService:
             names = ", ".join(payload.settled)
             self._log_clear(sub, f"sent: {len(payload.settled)} of {len(shown)} shown settled ({names}){believed}")
             with self._lock:
-                self._forget_shown(sub.id, payload.settled, checked_at)
+                self._mark_clear_sent(sub.id, payload.settled, checked_at)
                 self._save()
         return told
 
