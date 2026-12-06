@@ -11,4 +11,5 @@ imports it.
 Patched here:
 - `credentials.py`: on macOS, without `~/.claude/.credentials.json`, the login is read from (and
   refreshed tokens written back to) the Keychain item the CLI keeps (`OAuthCredentials.keychain`).
+  Account-folder resolution uses the shipped Claude Code runtime spec.
 - `client.py`: re-reads stored credentials from either place (`OAuthCredentials.stored`).
