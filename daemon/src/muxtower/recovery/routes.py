@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 
 from muxtower.auth.deps import CurrentDevice
 from muxtower.auth.routes import Audit
+from muxtower.errors import ConflictResponse
 from muxtower.sessions.models import Session
 
 router = APIRouter(prefix="/v1", tags=["recovery"])
@@ -27,7 +28,7 @@ def interrupted(request: Request, _: CurrentDevice) -> Recovery:
     return Recovery(mode=state.settings.recovery.mode, sessions=listed)
 
 
-@router.post("/recovery")
+@router.post("/recovery", responses={409: {"model": ConflictResponse}})
 def recover(body: Recover, request: Request, device: CurrentDevice, audit: Audit) -> list[Session]:
     """Starts them again, each in its folder with its options, resuming its conversation, under its own id.
     Nothing is sent to them."""
@@ -44,7 +45,7 @@ class Resume(BaseModel):
     )
 
 
-@router.post("/sessions/{session_id}/resume")
+@router.post("/sessions/{session_id}/resume", responses={409: {"model": ConflictResponse}})
 def resume(
     session_id: str, request: Request, device: CurrentDevice, audit: Audit, body: Resume | None = None
 ) -> Session:

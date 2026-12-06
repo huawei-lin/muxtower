@@ -1794,6 +1794,15 @@ export interface components {
              */
             text: string;
         };
+        /** AccountInfo */
+        AccountInfo: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Runtime */
+            runtime: string;
+        };
         /**
          * AgentState
          * @enum {string}
@@ -2010,8 +2019,26 @@ export interface components {
             /** Value */
             value: string;
         };
+        /**
+         * ConflictCode
+         * @enum {string}
+         */
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch";
+        /** ConflictResponse */
+        ConflictResponse: {
+            code?: components["schemas"]["ConflictCode"] | null;
+            /** Detail */
+            detail: string;
+            login?: components["schemas"]["LoginConflict"] | null;
+        };
         /** Continuation */
         Continuation: {
+            conflict?: components["schemas"]["ConflictResponse"] | null;
+            /**
+             * Login Notice
+             * @description which Default login the target will use
+             */
+            login_notice?: string | null;
             /**
              * Machine
              * @description the machine it is continued on
@@ -2128,6 +2155,11 @@ export interface components {
         };
         /** CreateSession */
         CreateSession: {
+            /**
+             * Account Id
+             * @description machine-local CLI account ID; absent or null uses Default or inherits on resume
+             */
+            account_id?: string | null;
             /**
              * Args
              * @description extra arguments for the agent binary
@@ -2749,6 +2781,17 @@ export interface components {
          * @enum {string}
          */
         Listing: "listed" | "hidden" | "archived";
+        /** LoginConflict */
+        LoginConflict: {
+            /** Account Id */
+            account_id: string | null;
+            /** Login Command */
+            login_command: string;
+            /** Machine */
+            machine: string;
+            /** Runtime */
+            runtime: string;
+        };
         /** LoginStart */
         LoginStart: {
             session: components["schemas"]["Session"];
@@ -2819,6 +2862,11 @@ export interface components {
         };
         /** Me */
         Me: {
+            /**
+             * Accounts
+             * @description Absent means unsupported. An empty list means Default only.
+             */
+            accounts?: components["schemas"]["AccountInfo"][] | null;
             /**
              * Claude Login Expired
              * @description the Claude login this daemon reads Remote Control sessions with is missing or expired: those sessions (Claude Desktop's, the Claude app's) do not update until it is logged in again
@@ -2963,6 +3011,11 @@ export interface components {
          * @description A daemon joined to this one: its sessions are listed here, as from any other source.
          */
         NodeInfo: {
+            /**
+             * Accounts
+             * @description Absent means unsupported. An empty list means Default only.
+             */
+            accounts?: components["schemas"]["AccountInfo"][] | null;
             /**
              * Default Folder
              * @description where a new session starts there when given none
@@ -3585,6 +3638,11 @@ export interface components {
              * @description the account its agent runs as, as far as known (an email, or "API key")
              */
             account?: string | null;
+            /**
+             * Account Id
+             * @description machine-local CLI account ID; null uses Default
+             */
+            account_id?: string | null;
             /**
              * Agent Name
              * @description the name its agent gives it (Claude Code's title), offered when renaming
@@ -5951,6 +6009,15 @@ export interface operations {
                     "application/json": components["schemas"]["Session"][];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6075,6 +6142,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6382,6 +6458,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Continuation"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7025,6 +7110,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
                 };
             };
             /** @description Validation Error */

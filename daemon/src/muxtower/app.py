@@ -6,10 +6,12 @@ import socket
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 
 from muxtower import __version__
+from muxtower.agents.account_config import validate_accounts
 from muxtower.agents.accounts import Accounts
 from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.processes import AgentProcesses
@@ -142,9 +144,10 @@ def create_app(
     codex: CodexSource | None = None,
     codex_shared: SharedCodexSource | None = None,
 ) -> FastAPI:
+    runtimes = load_runtimes(settings.config_dir / "runtimes")
+    validate_accounts(settings.accounts, runtimes, Path.home())
     db = Database(settings.db_path)
     tokens = build_token_service(settings, db)  # migrates the database first
-    runtimes = load_runtimes(settings.config_dir / "runtimes")
     modes = {name: [m.id for m in rt.config.permission_modes] for name, rt in runtimes.items()}
     # The app's changes, before anything reads them.
     feature_settings = SettingsService(settings, db, modes=lambda: modes)

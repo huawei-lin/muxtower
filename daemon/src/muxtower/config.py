@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator
 
+from muxtower.agents.account_models import AccountConfig
 from muxtower.attachments.models import DEFAULT_MAX_MB
 
 
@@ -301,6 +302,15 @@ class NotifySettings(BaseModel):
 
 
 class Settings(BaseModel):
+    accounts: list[AccountConfig] = Field(default_factory=list)
+
+    @field_validator("accounts")
+    @classmethod
+    def unique_account_ids(cls, accounts: list[AccountConfig]) -> list[AccountConfig]:
+        if len({account.id for account in accounts}) != len(accounts):
+            raise ValueError("duplicate account ID")
+        return accounts
+
     name: str | None = None  # display name in the app; defaults to the hostname
     host: str = "127.0.0.1"
     port: int = 8731

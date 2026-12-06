@@ -5,6 +5,7 @@ from fastapi import APIRouter, Request
 from muxtower.auth.deps import CurrentDevice
 from muxtower.continuing.models import Continuation
 from muxtower.continuing.service import Continuer
+from muxtower.errors import ConflictResponse
 
 router = APIRouter(prefix="/v1", tags=["sessions"])
 
@@ -22,7 +23,7 @@ async def continue_check(session_id: str, request: Request, _: CurrentDevice) ->
     return await asyncio.to_thread(_continuer(request).check, session_id)
 
 
-@router.post("/sessions/{session_id}/continue")
+@router.post("/sessions/{session_id}/continue", responses={409: {"model": ConflictResponse}})
 async def continue_in_terminal(session_id: str, request: Request, device: CurrentDevice) -> Continuation:
     """Continue in terminal: archives it on the Claude account (the desktop app lets go of it), reads that back,
     then resumes its conversation in a muxtower pane on the machine it ran on, in its folder; the Remote Control

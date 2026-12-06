@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from muxtower.agents.account_models import ACCOUNTS_DESCRIPTION, AccountInfo
 from muxtower.runtimes.models import RuntimeInfo
 
 NODE_NAME = r"^[a-z0-9][a-z0-9-]{0,39}$"
@@ -23,6 +24,7 @@ class NodeInfo(BaseModel):
     reported_url: str | None = Field(default=None, description="where it says the app can reach it itself")
     direct_url: str | None = Field(default=None, description="the owner's address for it, used over the reported one")
     default_folder: str | None = Field(default=None, description="where a new session starts there when given none")
+    accounts: list[AccountInfo] | None = Field(default=None, description=ACCOUNTS_DESCRIPTION)
     home_folder: str | None = Field(default=None, description="the home directory on this machine")
 
 

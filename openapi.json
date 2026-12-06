@@ -15,6 +15,29 @@
         "title": "AcceptSuggestion",
         "type": "object"
       },
+      "AccountInfo": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "runtime",
+          "label"
+        ],
+        "title": "AccountInfo",
+        "type": "object"
+      },
       "AgentState": {
         "enum": [
           "needs_permission",
@@ -423,8 +446,74 @@
         "title": "Condition",
         "type": "object"
       },
+      "ConflictCode": {
+        "enum": [
+          "agent_login_missing",
+          "agent_login_expired",
+          "agent_login_unreadable",
+          "account_unavailable",
+          "account_mismatch"
+        ],
+        "title": "ConflictCode",
+        "type": "string"
+      },
+      "ConflictResponse": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConflictCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoginConflict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ConflictResponse",
+        "type": "object"
+      },
       "Continuation": {
         "properties": {
+          "conflict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConflictResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "login_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "which Default login the target will use",
+            "title": "Login Notice"
+          },
           "machine": {
             "anyOf": [
               {
@@ -702,7 +791,20 @@
         "type": "object"
       },
       "CreateSession": {
+        "additionalProperties": false,
         "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "machine-local CLI account ID; absent or null uses Default or inherits on resume",
+            "title": "Account Id"
+          },
           "args": {
             "description": "extra arguments for the agent binary",
             "items": {
@@ -2020,6 +2122,41 @@
         "title": "Listing",
         "type": "string"
       },
+      "LoginConflict": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "login_command": {
+            "title": "Login Command",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "account_id",
+          "machine",
+          "login_command"
+        ],
+        "title": "LoginConflict",
+        "type": "object"
+      },
       "LoginStart": {
         "properties": {
           "session": {
@@ -2198,6 +2335,21 @@
       },
       "Me": {
         "properties": {
+          "accounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AccountInfo"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent means unsupported. An empty list means Default only.",
+            "title": "Accounts"
+          },
           "claude_login_expired": {
             "default": false,
             "description": "the Claude login this daemon reads Remote Control sessions with is missing or expired: those sessions (Claude Desktop's, the Claude app's) do not update until it is logged in again",
@@ -2522,6 +2674,21 @@
       "NodeInfo": {
         "description": "A daemon joined to this one: its sessions are listed here, as from any other source.",
         "properties": {
+          "accounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AccountInfo"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent means unsupported. An empty list means Default only.",
+            "title": "Accounts"
+          },
           "default_folder": {
             "anyOf": [
               {
@@ -3878,6 +4045,18 @@
             ],
             "description": "the account its agent runs as, as far as known (an email, or \"API key\")",
             "title": "Account"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "machine-local CLI account ID; null uses Default",
+            "title": "Account Id"
           },
           "agent_name": {
             "anyOf": [
@@ -8075,6 +8254,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8259,6 +8448,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -8676,6 +8875,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -9526,6 +9735,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {

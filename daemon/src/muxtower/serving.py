@@ -14,7 +14,7 @@ from muxtower.chips.routes import router as chips_router
 from muxtower.config import Settings
 from muxtower.continuing.routes import router as continue_router
 from muxtower.diagnostics.routes import router as diagnostics_router
-from muxtower.errors import STATUSES
+from muxtower.errors import STATUSES, Conflict
 from muxtower.hooks.routes import router as hooks_router
 from muxtower.inbox.routes import router as inbox_router
 from muxtower.infra.tmux import TmuxError
@@ -60,7 +60,12 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
 
         def handler(_: Request, exc: Exception, status: int = status) -> JSONResponse:
             headers = DAEMON_AUTH_HEADER if status == 401 else None
-            return JSONResponse({"detail": str(exc)}, status_code=status, headers=headers)
+            body = (
+                exc.response.model_dump(mode="json", exclude_unset=True)
+                if isinstance(exc, Conflict)
+                else {"detail": str(exc)}
+            )
+            return JSONResponse(body, status_code=status, headers=headers)
 
         app.add_exception_handler(error, handler)
 

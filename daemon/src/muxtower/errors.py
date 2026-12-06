@@ -1,5 +1,30 @@
 """Domain errors. Services raise these; app.py maps them to HTTP status codes."""
 
+from enum import StrEnum
+
+from pydantic import BaseModel
+
+
+class ConflictCode(StrEnum):
+    AGENT_LOGIN_MISSING = "agent_login_missing"
+    AGENT_LOGIN_EXPIRED = "agent_login_expired"
+    AGENT_LOGIN_UNREADABLE = "agent_login_unreadable"
+    ACCOUNT_UNAVAILABLE = "account_unavailable"
+    ACCOUNT_MISMATCH = "account_mismatch"
+
+
+class LoginConflict(BaseModel):
+    runtime: str
+    account_id: str | None
+    machine: str
+    login_command: str
+
+
+class ConflictResponse(BaseModel):
+    detail: str
+    code: ConflictCode | None = None
+    login: LoginConflict | None = None
+
 
 class NotFound(Exception):
     pass
@@ -10,7 +35,13 @@ class Invalid(Exception):
 
 
 class Conflict(Exception):
-    pass
+    def __init__(self, detail: str, *, code: ConflictCode | None = None, login: LoginConflict | None = None) -> None:
+        super().__init__(detail)
+        self.response = ConflictResponse(detail=detail)
+        if code is not None:
+            self.response.code = code
+        if login is not None:
+            self.response.login = login
 
 
 class Forbidden(Exception):

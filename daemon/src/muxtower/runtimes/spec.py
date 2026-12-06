@@ -10,8 +10,9 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.matching import TIMED_OUT, Unfinished
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
@@ -181,6 +182,19 @@ class RuntimeConfig(BaseModel):
     name: str
     binary: str
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
+    account_home_env: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    login_command: str | None = None
+    login_check: str | None = None
+
+    @model_validator(mode="after")
+    def account_support(self) -> "RuntimeConfig":
+        if any((self.account_home_env, self.login_command, self.login_check)):
+            if not self.account_home_env or not self.login_command or self.login_check not in LOGIN_ADAPTERS:
+                raise ValueError("account support requires a home variable, login command and known login check")
+            if self.login_command.count("{root}") != 1:
+                raise ValueError("login command must contain one {root} placeholder")
+        return self
+
     default_state: AgentState = AgentState.UNKNOWN
     auto_approve_states: list[AgentState] = Field(default_factory=list)
     # Seconds between typed text and the Enter that sends it. A TUI that takes quickly typed characters

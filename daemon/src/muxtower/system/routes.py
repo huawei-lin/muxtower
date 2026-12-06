@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from muxtower import __version__
+from muxtower.agents.account_models import ACCOUNTS_DESCRIPTION, AccountInfo
 from muxtower.auth.deps import CurrentDevice
 
 router = APIRouter(prefix="/v1", tags=["system"])
@@ -31,6 +32,7 @@ class Me(BaseModel):
         default=None, description="where a new session starts when given no folder ([sessions] default_cwd, else home)"
     )
 
+    accounts: list[AccountInfo] | None = Field(default=None, description=ACCOUNTS_DESCRIPTION)
     home_folder: str | None = Field(default=None, description="the home directory on this machine")
 
 

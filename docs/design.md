@@ -101,7 +101,7 @@ The latest deliberate name wins (`sessions/naming.py`). A name muxtower gave it 
 
 A runtime's TOML lists its `permission_modes`, least to most permissive, each with the arguments it adds (`--permission-mode plan`, `--full-auto`…), one marked `usual` (what the agent does when its settings say nothing) and the dangerous ones (no asking, or no sandbox). A new session starts in the mode asked for (`CreateSession.permission_mode`), else `launch.<runtime>_mode`, else "agent": nothing added, the agent's own settings decide; then `launch.<runtime>_args`, then the request's `args` (`sessions/launch.py`). An agent's `start_session` may ask for a mode up to the default (or the usual one) and never a dangerous one, unless `launch.agents_may_escalate`; the mode is audited. Being an option, it is kept in `launch_args` and so across recovery; `Session.permission_mode` reads it back. The first start in bypass mode asks to accept it: a screen rule makes that `needs_trust`.
 
-## Multiple CLI accounts per machine (Phase 1 draft)
+## Multiple CLI accounts per machine
 
 An account identifies a CLI login folder on one machine. Claude Code uses
 `CLAUDE_CONFIG_DIR` and Codex uses `CODEX_HOME`. The owner configures each daemon
@@ -188,19 +188,16 @@ Remote Control still uses the source's Default login. Before archiving the remot
 session, the machine that will launch the terminal compares the source login
 email with its own current Default login email. Use the locally read login email
 from `agents/accounts.py` on each machine, independent of the display label, and
-carry the comparison through the existing continuation lookup path. Both emails
-must be known and match. If they differ, refuse before archive and report
-“Ran on <a>; <target> would use <b>.” If either email is unknown, refuse before
-archive, name the target login if known, and otherwise say the target's Default
-login could not be identified. Show the same explanation in the dialog and the
-operation result. Refusal keeps the remote session intact and avoids asking the
-owner to confirm a login that muxtower cannot identify. If the target cannot
-perform the comparison, report that before archiving.
+carry the comparison through the existing continuation lookup path. Refuse only a known mismatch before archive, with
+“Ran on <a>; <target> would use <b>.” If either email is unknown, continue and
+show “<target> will use its default login (<label or 'not identified'>)” in the
+dialog before archive and in the result. That keeps Continue in terminal
+available for setups whose Default does not expose an email.
 
 Use the target's Default for the launch and run its ordinary login check there.
-The existing Retry covers a failure after archive. Recompare against the source
-email captured for the operation before Retry and on the execution machine before
-launch, so a Default changed during the operation cannot select a different login.
+The existing Retry covers a failure after archive. Recompare on the execution
+machine before launch and before Retry against the source email captured for
+the operation, and refresh the notice if the target's login changed.
 The saved source email is comparison data only. Phase 2 covers cross-machine login
 pinning and preflight of credential usability before remote archive.
 
@@ -267,14 +264,15 @@ while running are Phase 2.
   `responses={409: {"model": ConflictResponse}}`. This is the general
   typed-error pattern. New conflict codes extend the enum. Login conflicts use
   `agent_login_missing`, `agent_login_expired` or `agent_login_unreadable` and
-  include `runtime`, `account_id`, `machine` and `login_command`. Render the
+  include a nested `login: LoginConflict` with `runtime`, `account_id`, `machine`
+  and `login_command`. Other codes can add their own nested data. Render the
   command from the runtime template with the folder shell-quoted. Preserve the
   code and relevant fields over the node link, in MCP errors and in failed
   continuation results.
   The command contains a path and may be logged. Tokens and credential contents
   stay out of logs and responses. Use `account_unavailable` for a removed,
-  remapped or unsupported account. Use a typed conflict for a continuation whose
-  login cannot be matched. Device authentication is independent.
+  remapped or unsupported account. Use `account_mismatch` when the source and
+  target emails are known and differ. Device authentication is independent.
 - Use the existing `POST /v1/sessions` and node `create` request. Give
   `CreateSession` and the node create request model `extra="forbid"` so new
   receivers reject unknown fields. The hub forwards a non-null `account_id`

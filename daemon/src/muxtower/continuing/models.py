@@ -4,6 +4,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from muxtower.errors import ConflictResponse
+
 
 class ContinueStep(StrEnum):
     READY = "ready"  # it can be continued
@@ -16,6 +18,8 @@ class ContinueStep(StrEnum):
 
 class Continuation(BaseModel):
     step: ContinueStep
+    login_notice: str | None = Field(default=None, description="which Default login the target will use")
+    conflict: ConflictResponse | None = None
     reason: str | None = Field(default=None, description="blocked or failed: why, said to the owner")
     machine: str | None = Field(default=None, description="the machine it is continued on")
     session_id: str | None = Field(default=None, description="done: the pane session it is now")

@@ -5,6 +5,9 @@
 name = "codex"
 binary = "codex"
 hooks = "codex"
+account_home_env = "CODEX_HOME"
+login_command = "CODEX_HOME={root} codex login"
+login_check = "codex"
 default_state = "idle"
 # Codex takes characters that arrive together for a paste, and an Enter right after them for a new line.
 enter_delay = 0.15

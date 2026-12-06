@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from muxtower.approval.models import ApprovalResult, Approve
 from muxtower.auth.deps import CurrentDevice
 from muxtower.auth.routes import Audit
-from muxtower.errors import Conflict, status_of
+from muxtower.errors import Conflict, ConflictResponse, status_of
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
@@ -79,7 +79,7 @@ def list_sessions(_: CurrentDevice, directory: Directory) -> list[Session]:
     return directory.list()
 
 
-@router.post("/sessions", status_code=201)
+@router.post("/sessions", status_code=201, responses={409: {"model": ConflictResponse}})
 async def create_session(body: CreateSession, device: CurrentDevice, launcher: LauncherDep, audit: Audit) -> Session:
     session = await asyncio.to_thread(launcher.create, body)
     headless = " headless" if body.headless else ""

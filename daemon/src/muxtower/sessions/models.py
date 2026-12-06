@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from muxtower.runtimes.models import AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
@@ -274,6 +274,7 @@ class Session(BaseModel):
     account: str | None = Field(
         default=None, description='the account its agent runs as, as far as known (an email, or "API key")'
     )
+    account_id: str | None = Field(default=None, description="machine-local CLI account ID; null uses Default")
     state: AgentState
     state_source: StateSource
     matched_rule: str | None
@@ -299,7 +300,12 @@ class Session(BaseModel):
 
 
 class CreateSession(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     runtime: str
+    account_id: str | None = Field(
+        default=None, description="machine-local CLI account ID; absent or null uses Default or inherits on resume"
+    )
     cwd: str | None = Field(
         default=None, description="its folder; none: the machine's default ([sessions] default_cwd)"
     )

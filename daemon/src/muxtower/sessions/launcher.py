@@ -5,7 +5,7 @@ import os
 import shutil
 from typing import Protocol
 
-from muxtower.errors import Conflict, Invalid
+from muxtower.errors import Conflict, ConflictCode, Invalid
 from muxtower.runtimes.models import ModeInfo, RuntimeInfo
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import CreateSession, Session
@@ -44,6 +44,8 @@ class Launcher:
         ]
 
     def create(self, request: CreateSession) -> Session:
+        if request.account_id is not None:
+            raise Conflict("account selection is unavailable", code=ConflictCode.ACCOUNT_UNAVAILABLE)
         if request.node is not None:
             if self.nodes is None:
                 raise Conflict("no node has joined this daemon")
