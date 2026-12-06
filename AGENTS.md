@@ -35,6 +35,7 @@ The machine you work on may run the real hub (port 8731) and other projects' ser
 
 ## Rules for every change
 
+- A bad entry in an optional feature's config disables that entry, logged; it never stops the daemon.
 - This repo is generic, public-facing software. No personal names, hostnames, domains, IPs, tokens, or references to any predecessor project in code, docs, tests, fixtures, or commit messages. Examples use `example.com`, `app.example`, `127.0.0.1`.
 - English only, in UI strings and docs.
 - An API change lands in the same commit as its regenerated `openapi.json` and the app and glasses code that uses it.

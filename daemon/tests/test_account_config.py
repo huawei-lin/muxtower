@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from muxtower.agents.account_config import validate_accounts
+from muxtower.agents.account_config import valid_accounts
 from muxtower.agents.logins import claude, codex
 from muxtower.agents.logins.ports import LoginStatus
 from muxtower.config import Settings
@@ -12,19 +12,52 @@ from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import CreateSession
 
 
-def test_accounts_validate_against_runtimes(tmp_path: Path) -> None:
+def test_bad_account_entries_leave_valid_entries_available(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     runtimes = load_runtimes(None)
-    entry = {"id": "work", "runtime": "claude-code", "config_dir": tmp_path / "work"}
-    settings = Settings(accounts=[entry])
-    validate_accounts(settings.accounts, runtimes, tmp_path, {}, "linux")
-    with pytest.raises(ValueError, match="does not support explicit accounts"):
-        validate_accounts(settings.accounts, runtimes, tmp_path, {}, "darwin")
-    with pytest.raises(ValueError, match="shares a login folder"):
-        validate_accounts(
-            settings.accounts, runtimes, tmp_path, {"CLAUDE_CONFIG_DIR": str(entry["config_dir"])}, "linux"
-        )
-    with pytest.raises(ValidationError, match="duplicate account ID"):
-        Settings(accounts=[entry, entry])
+    work = {"id": "work", "runtime": "codex", "config_dir": tmp_path / "work"}
+    settings = Settings(
+        accounts=[
+            "malformed",
+            {**work, "id": "default"},
+            {**work, "id": "relative", "config_dir": "relative"},
+            {**work, "id": "unsupported", "runtime": "generic"},
+            work,
+            {**work, "config_dir": tmp_path / "other"},
+            {**work, "id": "duplicate-root"},
+            {**work, "id": "default-root", "config_dir": tmp_path / "default"},
+            {**work, "id": "claude", "runtime": "claude-code", "config_dir": tmp_path / "claude"},
+        ]
+    )
+    accepted = valid_accounts(
+        settings.accounts, runtimes, tmp_path, {"CODEX_HOME": str(tmp_path / "default")}, "darwin"
+    )
+    assert [entry.id for entry in accepted] == ["work"]
+    for reason in (
+        "entry",
+        "reserved",
+        "absolute",
+        "does not support accounts",
+        "duplicate account ID",
+        "shares a login folder",
+        "unsupported on darwin",
+    ):
+        assert reason in caplog.text
+    assert Settings(accounts="malformed").accounts == []
+
+
+def test_daemon_advertises_and_launches_valid_account_after_skipping_bad_entries(make_app, tmp_path: Path) -> None:
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "synthetic"}))
+    app = make_app(
+        accounts=[
+            {"id": "invalid", "runtime": "generic", "config_dir": tmp_path / "invalid"},
+            {"id": "work", "runtime": "codex", "config_dir": root},
+        ]
+    )
+    assert [entry.id for entry in app.state.sessions.account_infos()] == ["work"]
+    made = app.state.sessions.create(CreateSession(runtime="codex", account_id="work", cwd=str(tmp_path)))
+    assert made.account_id == "work"
 
 
 def test_claude_login_preflight(tmp_path: Path) -> None:

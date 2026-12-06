@@ -122,8 +122,8 @@ label = "personal"
 ```
 
 IDs are stable and unique on the machine, use the node-name syntax, and reserve
-`default`. Expand `~` on that machine and require an absolute path. Reject duplicate
-roots and aliases of the runtime's default root after resolving symlinks. A root
+`default`. Expand `~` on that machine and require an absolute path. Skip invalid entries and log why. This includes duplicate IDs or roots and
+aliases of the runtime's default root after resolving symlinks. A root
 may be absent until the owner signs in. The display string is the configured label,
 then the login email, then the ID. Settings lists the accounts read-only. New
 session offers the chosen machine's compatible accounts alongside its implicit

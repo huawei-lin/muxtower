@@ -1,5 +1,6 @@
 """Daemon settings: defaults < config.toml < MUXTOWER_* environment variables < CLI flags."""
 
+import logging
 import os
 import tomllib
 from datetime import UTC, datetime, tzinfo
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from muxtower.agents.account_models import AccountConfig
 from muxtower.attachments.models import DEFAULT_MAX_MB
@@ -17,6 +18,8 @@ from muxtower.attachments.models import DEFAULT_MAX_MB
 def _xdg(var: str, fallback: str) -> Path:
     return Path(os.environ.get(var) or Path.home() / fallback) / "muxtower"
 
+
+logger = logging.getLogger("muxtower.config")
 
 DEFAULT_CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")
 DEFAULT_STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state")
@@ -304,11 +307,24 @@ class NotifySettings(BaseModel):
 class Settings(BaseModel):
     accounts: list[AccountConfig] = Field(default_factory=list)
 
-    @field_validator("accounts")
+    @field_validator("accounts", mode="before")
     @classmethod
-    def unique_account_ids(cls, accounts: list[AccountConfig]) -> list[AccountConfig]:
-        if len({account.id for account in accounts}) != len(accounts):
-            raise ValueError("duplicate account ID")
+    def parse_accounts(cls, value: object) -> list[AccountConfig]:
+        if not isinstance(value, list):
+            logger.warning("ignoring accounts: expected a list of account entries")
+            return []
+        accounts = []
+        for index, entry in enumerate(value, 1):
+            try:
+                accounts.append(AccountConfig.model_validate(entry))
+            except (OSError, RuntimeError):
+                logger.warning("ignoring account entry %s: cannot resolve login folder", index)
+            except ValidationError as exc:
+                problems = ", ".join(
+                    f"{'.'.join(map(str, item['loc'])) or 'entry'}: {item['msg']}"
+                    for item in exc.errors(include_input=False, include_context=False, include_url=False)
+                )
+                logger.warning("ignoring account entry %s: %s", index, problems)
         return accounts
 
     name: str | None = None  # display name in the app; defaults to the hostname
