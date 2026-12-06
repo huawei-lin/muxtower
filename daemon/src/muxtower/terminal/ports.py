@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -49,6 +50,7 @@ class TmuxPort(Protocol):
         ...
 
     def finds(self, socket: str, binary: str) -> bool: ...
+    def launch_env_matches(self, socket: str, expected: Mapping[str, str | None]) -> bool: ...
     def server_id(self, socket: str) -> str | None:
         """Which tmux server runs on that socket (its pid and start time): another one after a restart.
         None when none answers there."""

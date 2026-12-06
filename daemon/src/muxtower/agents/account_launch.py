@@ -93,11 +93,18 @@ class AccountLaunch:
         root = default_root(runtime, self.home, self.env)
         return AgentHome(runtime.name, root) if root is not None else None
 
-    def check(self, runtime: RuntimeConfig, binding: AccountBinding | None) -> None:
+    def default_check_env(self, runtime: RuntimeConfig) -> dict[str, str | None] | None:
+        if not runtime.account_home_env or not any(entry.runtime == runtime.name for entry in self.entries.values()):
+            return None
+        return {name: self.env.get(name) for name in ("HOME", runtime.account_home_env, *runtime.auth_overrides)}
+
+    def check(self, runtime: RuntimeConfig, binding: AccountBinding | None, *, check_default: bool = False) -> None:
         if not runtime.login_check or not runtime.account_home_env or not runtime.login_command:
             return
         adapter = LOGIN_ADAPTERS[runtime.login_check]
         override = self.env.get(runtime.account_home_env)
+        if binding is None and not check_default:
+            return
         if binding is None:
             if sys.platform in adapter.unsupported_platforms or any(
                 self.env.get(name) for name in runtime.auth_overrides
@@ -109,14 +116,6 @@ class AccountLaunch:
         status = adapter.check(root, time.time())
         code = _LOGIN_CODES.get(status)
         if code is None or (binding is None and status is LoginStatus.UNREADABLE):
-            return
-        # A missing default file can also mean an existing installation uses a CLI auth mechanism outside
-        # the supported stores. Keep the legacy launch path until account configuration opts in.
-        if (
-            binding is None
-            and status is LoginStatus.MISSING
-            and not any(entry.runtime == runtime.name for entry in self.entries.values())
-        ):
             return
         label = binding.label if binding else "Default"
         command = runtime.login_command

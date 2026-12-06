@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
@@ -167,6 +168,24 @@ class TmuxCli:
         shown = self._run(socket, "show-environment", "-g", "PATH", check=False)
         path = shown.stdout.strip().partition("=")[2] if shown.returncode == 0 else _ENV.get("PATH")
         return shutil.which(binary, path=path or None) is not None
+
+    def launch_env_matches(self, socket: str, expected: Mapping[str, str | None]) -> bool:
+        # A new server inherits the client environment. An existing server can supply
+        # its own values or take them from the client through update-environment.
+        if any(_ENV.get(name) != value for name, value in expected.items()):
+            return False
+        try:
+            shown = self._run(socket, "show-environment", "-g", check=False)
+        except TmuxError:
+            return False
+        if shown.returncode != 0:
+            return "no server running" in shown.stderr or "No such file or directory" in shown.stderr
+        inherited = {}
+        for line in shown.stdout.splitlines():
+            name, sep, value = line.partition("=")
+            if sep and name in expected:
+                inherited[name] = value
+        return all(inherited.get(name) == value for name, value in expected.items())
 
     def list_panes(self, socket: str) -> list[PaneInfo]:
         result = self._run(socket, "list-panes", "-a", "-F", _FIELDS, check=False)

@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
@@ -20,6 +21,7 @@ class FakeTmux:
     def __init__(self) -> None:
         self.panes: dict[tuple[str, str], FakePane] = {}
         self._next = 0
+        self.launch_environment: dict[str, str] | None = None
         self.missing: set[str] = set()  # binaries not installed
         self.servers: dict[str, str | None] = {}  # socket -> server identity (`server_id`)
         self.exits_with: str | None = None  # the next session started exits at once, saying this
@@ -54,6 +56,11 @@ class FakeTmux:
 
     def installed(self) -> bool:
         return "tmux" not in self.missing
+
+    def launch_env_matches(self, socket: str, expected: Mapping[str, str | None]) -> bool:
+        return self.launch_environment is None or all(
+            self.launch_environment.get(name) == value for name, value in expected.items()
+        )
 
     def finds(self, socket: str, binary: str) -> bool:
         return binary not in self.missing

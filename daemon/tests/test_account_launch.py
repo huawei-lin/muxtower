@@ -180,3 +180,38 @@ def test_default_resume_looks_in_the_current_home(
     assert not tmux.panes
     (current / "projects" / "-work" / f"{agent}.jsonl").write_text("{}\n")
     assert recovered.post("/v1/recovery", json={"session_ids": [session_id]}).status_code == 200
+
+
+def test_default_check_requires_configured_accounts_and_matching_tmux_environment(
+    make_app: Callable[..., FastAPI],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    default = tmp_path / "default"
+    default.mkdir()
+    (default / "auth.json").write_text(json.dumps({"tokens": {"access_token": "header.eyJleHAiOjF9.signature"}}))
+    monkeypatch.setenv("CODEX_HOME", str(default))
+    for name in ("OPENAI_API_KEY", "CODEX_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    request = {"runtime": "codex", "cwd": str(tmp_path)}
+    unconfigured = make_app()
+    _, token = unconfigured.state.tokens.create("phone")
+    assert (
+        TestClient(unconfigured)
+        .post("/v1/sessions", json=request, headers={"Authorization": f"Bearer {token}"})
+        .status_code
+        == 201
+    )
+
+    configured = make_app(accounts=[{"id": "work", "runtime": "codex", "config_dir": tmp_path / "work"}])
+    _, token = configured.state.tokens.create("phone")
+    client = TestClient(configured, headers={"Authorization": f"Bearer {token}"})
+    refused = client.post("/v1/sessions", json=request)
+    assert refused.status_code == 409 and refused.json()["code"] == "agent_login_expired"
+    assert refused.json()["login"]["login_command"] == f"CODEX_HOME={default} codex login"
+
+    tmux.launch_environment = {"HOME": str(Path.home()), "CODEX_HOME": str(tmp_path / "other")}
+    assert client.post("/v1/sessions", json=request).status_code == 201
+    tmux.launch_environment = {"HOME": str(Path.home()), "CODEX_HOME": str(default), "OPENAI_API_KEY": "synthetic"}
+    assert client.post("/v1/sessions", json=request).status_code == 201

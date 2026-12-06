@@ -216,7 +216,9 @@ class SessionService:
         if hooks and self.accounts is not None:
             saved = again.account if again else self._resume_binding(runtime, resume, account_id) if resume else None
             binding = self.accounts.resolve(runtime.config, account_id, saved)
-            self.accounts.check(runtime.config, binding)
+            expected = self.accounts.default_check_env(runtime.config) if binding is None else None
+            check_default = expected is not None and self.tmux.launch_env_matches(self.config.socket, expected)
+            self.accounts.check(runtime.config, binding, check_default=check_default)
             home = self.accounts.home_for(runtime.config, binding)
             known_agent = again.agent_id if again else resume
             changed_default = again and again.launch_home and home and again.launch_home != str(home.root)

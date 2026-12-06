@@ -226,8 +226,8 @@ commands or refreshing credentials. An email is insufficient evidence of a login
   locally present auth. An unreadable store blocks only an explicit account and
   returns its login command. Default keeps its existing launch behavior when the
   store is unreadable or its auth mechanism is outside the supported stores.
-  With no configured accounts for that runtime, an absent default login file
-  also retains the CLI's existing launch behavior.
+  Check Default only when that runtime has configured accounts and tmux will
+  inherit the daemon's login environment. Leave other Default launches to the CLI.
   Explicit accounts never consult the default login as a fallback.
 
 The owner signs in on the target machine using the configured directory.
