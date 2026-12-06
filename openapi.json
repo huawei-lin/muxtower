@@ -879,6 +879,18 @@
             "description": "its first message, given after every option (`--`): any length, lines and characters",
             "title": "Prompt"
           },
+          "resume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "native conversation ID to resume with its known account",
+            "title": "Resume"
+          },
           "runtime": {
             "title": "Runtime",
             "type": "string"

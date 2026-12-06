@@ -73,6 +73,7 @@ from muxtower.notify.service import PushService
 from muxtower.notify.webpush_sender import WebPushSender, subject
 from muxtower.origins import OriginPolicy
 from muxtower.playbook.service import PlaybookStore
+from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.search.index import SearchIndex
@@ -180,6 +181,7 @@ def create_app(
     marks = SessionMarks(SqliteMarksRepository(db))
     transcripts = Transcripts()
     archive = SessionArchive(SqliteArchiveRepository(db), transcripts, lambda: settings.archive.hide_after_days)
+    sessions.archived_accounts = lambda runtime, agent: archived_accounts(archive.repo.list(), runtime, agent)
     dictionary_store = DictionaryStore(db)  # the voice dictionary: kept on this daemon (the hub)
     asr = build_asr(settings)
     asr.dictionary = dictionary_store.load  # read at each transcription: an edit applies at once
@@ -229,6 +231,7 @@ def create_app(
             protocol=node_protocol.PROTOCOL, oldest=node_protocol.OLDEST, name=daemon_name, version=__version__,
             runtimes=launcher.runtimes(), platform=sys.platform, url=direct_url,
             default_folder=settings.sessions.folder(), home_folder=directory.folder_paths.home,
+            accounts=sessions.account_infos(),
         ),
         Updater(settings.hub.update),
     )  # fmt: skip

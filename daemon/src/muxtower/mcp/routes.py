@@ -66,14 +66,20 @@ async def _call(tools: McpTools, params: dict[str, Any], caller: Caller, audit: 
     args = tool.args.model_validate(params.get("arguments") or {})
     session_id = getattr(args, "session_id", None)
     CALLER.set(caller)  # the tool's thread runs in a copy of this context
+    conflict = None
     try:
         text, is_error = await asyncio.to_thread(tool.run, args), False
     except TOOL_ERRORS as exc:
         text, is_error = str(exc) or type(exc).__name__, True
+        if isinstance(exc, Conflict) and exc.response.code is not None:
+            conflict = exc.response.model_dump(mode="json", exclude_unset=True)
     mode = getattr(args, "permission_mode", None)  # the mode an agent started a session in is audited
     detail = ", ".join(d for d in ("error" if is_error else None, f"mode={mode}" if mode else None) if d) or None
     await asyncio.to_thread(audit.record, caller.actor, f"mcp:{tool.name}", session_id, detail)
-    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+    result = {"content": [{"type": "text", "text": text}], "isError": is_error}
+    if conflict is not None:
+        result["structuredContent"] = conflict
+    return result
 
 
 async def _handle(message: Any, tools: McpTools, caller: Caller, audit: AuditLog) -> dict[str, Any] | None:

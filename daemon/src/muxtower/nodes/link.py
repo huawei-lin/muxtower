@@ -6,6 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from muxtower.agents.account_models import AccountInfo
 from muxtower.errors import Unavailable
 from muxtower.nodes import protocol
 
@@ -22,6 +23,7 @@ class NodeLink:
         self._pending: dict[int, asyncio.Future[Any]] = {}
         self._next = 0
         self.closed = False
+        self.accounts: list[AccountInfo] | None = None
 
     async def call(self, method: str, params: dict[str, Any], timeout: float) -> Any:
         if self.closed:
@@ -60,7 +62,13 @@ class NodeLink:
             return
         if "error" in frame:
             error = frame["error"] if isinstance(frame["error"], dict) else {}
-            answer.set_exception(protocol.error_of(int(error.get("status", 502)), str(error.get("message", ""))))
+            answer.set_exception(
+                protocol.error_of(
+                    int(error.get("status", 502)),
+                    str(error.get("message", "")),
+                    error.get("data"),
+                )
+            )
         else:
             answer.set_result(frame.get("result"))
 

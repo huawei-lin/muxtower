@@ -67,6 +67,7 @@ class LinkSession:
 
     async def report(self) -> None:
         """The sessions here, whole: soon after a change, and every minute regardless."""
+        sent_accounts = None
         while True:
             try:
                 await asyncio.wait_for(self.dirty.wait(), RESEND_SECONDS)
@@ -75,6 +76,10 @@ class LinkSession:
             self.dirty.clear()
             sessions = await asyncio.to_thread(self.api.sessions)
             await self.ws.send(protocol.event("sessions", sessions))
+            accounts = await asyncio.to_thread(self.api.directory.local.account_infos)
+            if accounts != sent_accounts:
+                await self.ws.send(protocol.event("accounts", [item.model_dump() for item in accounts]))
+                sent_accounts = accounts
             await asyncio.sleep(DEBOUNCE_SECONDS)
 
     async def processes(self) -> None:

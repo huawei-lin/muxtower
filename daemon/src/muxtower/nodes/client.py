@@ -61,6 +61,7 @@ class HubClient:
         self.monitor = monitor
         self.bus = bus
         self.hello = hello
+        self.hub_accounts = False
         self.updater = updater or Updater("never")
         self._following: asyncio.Task[None] | None = None  # installing the hub's version, `_follow`
         self.connected = False
@@ -188,6 +189,7 @@ class HubClient:
             self._ws = ws
             self.connected, self.error, self.down_since = True, None, None
             logger.info("linked to the hub %s as %s", joined.url, joined.name)
+            self.hub_accounts = False
             self._session = LinkSession(ws, self.api, self.monitor, self.bus, self.hello, self._told)
             try:
                 await self._session.run()
@@ -197,6 +199,8 @@ class HubClient:
 
     def _told(self, kind: str, data: Any) -> None:
         """What the hub tells this node unasked: its version (`update.py`)."""
+        if kind == "hub" and isinstance(data, dict):
+            self.hub_accounts = data.get("accounts") is True
         if kind == "hub" and isinstance(data, dict) and isinstance(data.get("protocol"), int):
             self.hub_protocol = data["protocol"]
         if kind == "plan_usage" and isinstance(data, dict) and isinstance(data.get("enabled"), bool):
@@ -258,6 +262,13 @@ class HubClient:
     def team_tool(self, tool: str, arguments: dict[str, Any], session_id: str | None) -> str | None:
         """A team tool one of this node's sessions called, answered by the hub (which sees every session);
         None when this daemon is no node. Unavailable when the hub cannot answer it now."""
+        if (
+            tool == "start_session"
+            and (arguments.get("account_id") is not None or arguments.get("resume") is not None)
+            and self.store.load() is not None
+            and not self.hub_accounts
+        ):
+            raise NotSent("the hub does not advertise account selection")
         wait = START_ASK_SECONDS if tool == "start_session" else ASK_SECONDS
         result = self.ask("team_tool", {"tool": tool, "arguments": arguments, "session_id": session_id}, wait)
         if result is None and self.store.load() is None:

@@ -44,7 +44,7 @@ class Launcher:
         ]
 
     def create(self, request: CreateSession) -> Session:
-        if request.account_id is not None and (request.node is not None or request.headless):
+        if request.account_id is not None and request.headless:
             raise Conflict("account selection is unavailable", code=ConflictCode.ACCOUNT_UNAVAILABLE)
         if request.node is not None:
             if self.nodes is None:

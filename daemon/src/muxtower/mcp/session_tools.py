@@ -22,7 +22,6 @@ from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.teams.service import ROLE_CHARS, TeamService, fit_role
 
-RESUME_ARGS = {"claude-code": ["--resume"], "codex": ["resume"]}  # then the agent's own id for the conversation
 SAME_START_SECONDS = 120.0  # the same start asked again within this gets the session already started
 
 
@@ -44,6 +43,7 @@ class StartArgs(BaseModel):
     prompt: str | None = Field(default=None, description="its first message")
     name: str | None = None
     runtime: str = Field(default="claude-code", description="claude-code, codex, …")
+    account_id: str | None = Field(default=None, description="CLI account ID on the selected machine")
     machine: str | None = Field(default=None, description="a machine list_sessions shows (@name); default: yours")
     resume: str | None = Field(
         default=None,
@@ -204,17 +204,14 @@ class SessionTools:
     def _start(self, args: StartArgs, starter: str | None = None) -> tuple[str, str]:
         """`starter`: the session asking (None: the owner, a device, a trigger)."""
         if args.resume and self.resume_archived and self._archived(args.resume):
+            archived = self.directory.get(args.resume)
+            if args.account_id is not None and args.account_id != archived.account_id:
+                raise Conflict("the selected account differs from the archived session's account")
             started = self.resume_archived(args.resume)  # its own machine, folder and options
             where = started.node or self.hub
             folder = self._started_folder(started)
             return f"Started {started.name} ({started.id}) again on {where} in {folder}, as it was.", started.id
         node = self._node(args.machine)
-        agent_args: list[str] = []
-        if args.resume:
-            resume = RESUME_ARGS.get(args.runtime)
-            if resume is None:
-                raise Invalid(f"{args.runtime} sessions cannot be resumed from here")
-            agent_args = [*resume, args.resume, *agent_args]
         if args.permission_mode:  # never above what the owner set up (`sessions/launch.py`)
             local = self.directory.local
             runtime = local.resolve_runtime(args.runtime)
@@ -222,15 +219,18 @@ class SessionTools:
                 runtime.config, args.permission_mode, local.launch_defaults(runtime.name)[0], self.may_escalate()
             )
         request = CreateSession(
-            runtime=args.runtime, cwd=args.cwd, name=args.name, args=agent_args, prompt=args.prompt, node=node,
-            permission_mode=args.permission_mode,
+            runtime=args.runtime, cwd=args.cwd, name=args.name, resume=args.resume, prompt=args.prompt, node=node,
+            permission_mode=args.permission_mode, account_id=args.account_id,
         )  # fmt: skip
         try:
             created = self.launcher.create(request)
         except (Conflict, Unavailable) as exc:
             if node is None:
                 raise
-            raise type(exc)(f"could not start it on {node}: {exc}") from exc
+            detail = f"could not start it on {node}: {exc}"
+            if isinstance(exc, Conflict):
+                raise Conflict(detail, code=exc.response.code, login=exc.response.login) from exc
+            raise type(exc)(detail) from exc
         # It runs: from here nothing fails the call (a caller told it failed starts it again: a duplicate).
         notes: list[str] = []
         try:

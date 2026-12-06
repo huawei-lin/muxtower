@@ -6,7 +6,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from muxtower.auth.service import TokenService
 from muxtower.continuing.place import look
@@ -16,12 +16,13 @@ from muxtower.nodes.attachments import NodeUploads
 from muxtower.nodes.direct import TOKEN_PREFIX
 from muxtower.nodes.media import media_step
 from muxtower.nodes.processes import report
+from muxtower.nodes.protocol import CreateRequest
 from muxtower.nodes.shared import shared_step
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.former_bridges import carrying
 from muxtower.sessions.launcher import Launcher
-from muxtower.sessions.models import CreateSession, Session, UpdateSession
+from muxtower.sessions.models import Session, UpdateSession
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
 from muxtower.settings.service import SettingsService
@@ -191,7 +192,11 @@ class NodeApi:
                     raise Invalid("firsts: a list of first message ids")
                 return carrying(d, [str(f) for f in firsts], lookup.carries)
             case "create":
-                return _json(self.launcher.create(CreateSession.model_validate(params.get("request"))))
+                try:
+                    request = CreateRequest.model_validate(params).request
+                except ValidationError as exc:
+                    raise Invalid("invalid create request") from exc
+                return _json(self.launcher.create(request))
             case _:
                 raise Invalid(f"unknown method {method}")
         return None

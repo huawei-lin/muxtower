@@ -2193,6 +2193,11 @@ export interface components {
              * @description its first message, given after every option (`--`): any length, lines and characters
              */
             prompt?: string | null;
+            /**
+             * Resume
+             * @description native conversation ID to resume with its known account
+             */
+            resume?: string | null;
             /** Runtime */
             runtime: string;
         };

@@ -1,5 +1,7 @@
 """Session lifecycle and views: create, list, rename, terminate, hook ingestion."""
 
+from __future__ import annotations
+
 import hashlib
 import os
 import secrets
@@ -11,9 +13,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from muxtower.agents.account_launch import AccountLaunch
+from muxtower.agents.account_models import AccountBinding, AccountInfo
 from muxtower.agents.account_readers import AccountReaders
-from muxtower.agents.home import AgentHome
-from muxtower.errors import Conflict, Invalid, NotFound, Unauthorized
+from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
 from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch
@@ -71,6 +73,7 @@ class SessionService:
         self.config = config
         self.accounts = accounts
         self.account_readers: AccountReaders | None = None
+        self.archived_accounts: Callable[[str, str], list[AccountBinding | None]] = lambda _runtime, _agent: []
         self.live: dict[str, LiveSession] = {}
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
@@ -128,6 +131,9 @@ class SessionService:
 
     # --- lifecycle -----------------------------------------------------------------------------
 
+    def account_infos(self) -> list[AccountInfo]:
+        return self.accounts.infos({name: rt.config for name, rt in self.runtimes.items()}) if self.accounts else []
+
     def resolve_runtime(self, name_or_binary: str) -> Runtime:
         for runtime in self.runtimes.values():
             if name_or_binary in (runtime.name, runtime.config.binary):
@@ -143,13 +149,42 @@ class SessionService:
         default_mode, default_args = self.launch_defaults(runtime.name)
         mode = request.permission_mode or default_mode
         args = launch_args(runtime.config, mode, default_args, request.args)
+        if request.resume is not None:
+            if not runtime.config.resume:
+                raise Invalid(f"{runtime.name} does not support resume")
+            args = [*args, *runtime.config.resume, request.resume]
         return self.launch(
-            runtime, cwd, args, request.name, hooks=True, prompt=request.prompt, account_id=request.account_id
+            runtime,
+            cwd,
+            args,
+            request.name,
+            hooks=True,
+            prompt=request.prompt,
+            account_id=request.account_id,
+            resume=request.resume,
         )
+
+    def _resume_binding(self, runtime: Runtime, agent: str, account_id: str | None) -> AccountBinding | None:
+        matches = [
+            record.account for record in self.repo.list() if record.runtime == runtime.name and record.agent_id == agent
+        ]
+        matches += self.archived_accounts(runtime.name, agent)
+        distinct = {(match.id, match.root) if match else None: match for match in matches}
+        if account_id is not None and distinct:
+            distinct = {key: match for key, match in distinct.items() if match and match.id == account_id}
+            if not distinct:
+                raise Conflict(
+                    "the selected account differs from the conversation's known account",
+                    code=ConflictCode.ACCOUNT_MISMATCH,
+                )
+        if len(distinct) > 1:
+            raise Conflict("this conversation ID is ambiguous across accounts", code=ConflictCode.ACCOUNT_MISMATCH)
+        return next(iter(distinct.values()), None)
 
     def launch(
         self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
         again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
+        resume: str | None = None,
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
@@ -165,11 +200,13 @@ class SessionService:
             raise Conflict(f"{runtime.config.binary} is not installed here (not on the PATH tmux runs agents with)")
         binding = None
         if hooks and self.accounts is not None:
-            binding = self.accounts.resolve(runtime.config, account_id, again.account if again else None)
+            saved = again.account if again else self._resume_binding(runtime, resume, account_id) if resume else None
+            binding = self.accounts.resolve(runtime.config, account_id, saved)
             self.accounts.check(runtime.config, binding)
-            if binding and again and again.agent_id:
-                home = AgentHome(binding.runtime, binding.root)
-                if self.account_readers and not self.account_readers.transcript(home, again.agent_id):
+            known_agent = again.agent_id if again else resume
+            if known_agent and (binding or resume):
+                home = self.accounts.home_for(runtime.config, binding)
+                if home and self.account_readers and not self.account_readers.transcript(home, known_agent):
                     raise Conflict("the conversation transcript is missing from its account folder")
         elif account_id is not None or (again and again.account is not None):
             raise Conflict("account selection is unavailable")
@@ -210,7 +247,7 @@ class SessionService:
             named=again.named if again else False,  # a name given at launch is no rename (`naming.py`)
             named_at=again.named_at if again else (datetime.now(UTC) if name else None),
             launch_args=again.launch_args if again else launch_options(list(args), runtime.config),
-            agent_id=again.agent_id if again else None,
+            agent_id=again.agent_id if again else resume,
             account=binding,
             server_id=self.tmux.server_id(self.config.socket),
         )

@@ -96,6 +96,8 @@ class TeamService:
         """Its record with the agent's own id, once that is known: a session nobody gave a role or a project
         yet that resumes one muxtower knew (by that id) takes over that one's role and project."""
         agent = agent_id_of(self.transcript_of(session.id)) if self.directory.owns_folder(session) else None
+        if agent and session.account_id:
+            agent = self._scoped_agent(session, agent)
         if agent is None or (record is not None and record.agent_id == agent):
             return record
         untouched = record is None or (record.role is None and (record.project is None or record.project_auto))
@@ -109,8 +111,17 @@ class TeamService:
         self._save(record)
         return record
 
+    @staticmethod
+    def _scoped_agent(session: Session, agent_id: str) -> str:
+        return (
+            f"{session.node or ''}/{session.runtime}/{session.account_id}/{agent_id}"
+            if session.account_id
+            else agent_id
+        )
+
     def resumed(self, session_id: str, agent_id: str) -> None:
         """A session started to resume the agent's `agent_id`: it is that one again, role and project kept."""
+        agent_id = self._scoped_agent(self.directory.get(session_id), agent_id)
         with self._lock:
             was = next((r for r in self._records.values() if r.agent_id == agent_id), None)
         if was:

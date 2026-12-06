@@ -26,10 +26,12 @@ So a release that raises PROTOCOL but keeps OLDEST asks no node to update; raisi
 import json
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from muxtower.agents.account_models import AccountInfo
 from muxtower.errors import (
     Conflict,
+    ConflictResponse,
     Forbidden,
     Gone,
     Invalid,
@@ -41,6 +43,7 @@ from muxtower.errors import (
     Unavailable,
 )
 from muxtower.runtimes.models import RuntimeInfo
+from muxtower.sessions.models import CreateSession
 
 PROTOCOL = 2  # the newest link this side speaks (2: the node asks the hub, HUB_METHODS)
 OLDEST = 1  # the oldest it still speaks
@@ -94,7 +97,14 @@ class Hello(BaseModel):
     oldest: int | None = Field(default=None, description="the oldest protocol it still speaks (else just `protocol`)")
     url: str | None = Field(default=None, description="where the app can reach it itself (https), if anywhere")
     default_folder: str | None = Field(default=None, description="where a new session starts there when given none")
+    accounts: list[AccountInfo] | None = None
     home_folder: str | None = Field(default=None, description="the home directory on this machine")
+
+
+class CreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request: CreateSession
 
 
 def agree(protocol: int, oldest: int | None) -> int | None:
@@ -107,7 +117,13 @@ def status_of(exc: Exception) -> int:
     return next((status for status, kind in ERRORS.items() if isinstance(exc, kind)), 502)
 
 
-def error_of(status: int, message: str) -> Exception:
+def error_of(status: int, message: str, data: Any = None) -> Exception:
+    if status == 409 and data is not None:
+        try:
+            error = ConflictResponse.model_validate(data)
+        except ValidationError:
+            return Conflict(message)
+        return Conflict(message, code=error.code, login=error.login)
     return ERRORS.get(status, Unavailable)(message)
 
 
@@ -120,9 +136,10 @@ def answer(request_id: int, result: Any) -> str:
 
 
 def failure(request_id: int, exc: Exception) -> str:
-    return json.dumps(
-        {"id": request_id, "error": {"status": status_of(exc), "message": str(exc) or type(exc).__name__}}
-    )
+    error = {"status": status_of(exc), "message": str(exc) or type(exc).__name__}
+    if isinstance(exc, Conflict) and exc.response.code is not None:
+        error["data"] = exc.response.model_dump(mode="json", exclude_unset=True)
+    return json.dumps({"id": request_id, "error": error})
 
 
 def event(name: str, data: Any) -> str:

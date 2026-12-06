@@ -175,3 +175,26 @@ def test_a_queued_message_is_sent_now_where_its_session_runs(tmp_path: Path, mon
     assert isinstance(source, PaneInputSource)  # how the directory knows
     source.send_now("mac~a1")
     assert asked == [("mac~a1", "send_now")] and "send_now" in METHODS
+
+
+def test_explicit_create_requires_advertised_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from muxtower.agents.account_models import AccountInfo
+    from muxtower.errors import Conflict
+
+    hub, source, _ = nodes(tmp_path)
+    name, _ = hub.claim("build-box")
+
+    async def send(_: str) -> None:
+        raise AssertionError("the request should be handled in the fake call")
+
+    async def hangup(_: int) -> None:
+        return None
+
+    link = NodeLink(name, send, hangup)
+    monkeypatch.setattr(hub, "link_of", lambda _: link)
+    monkeypatch.setattr(source, "_call_link", lambda *_: report(id="worker", account_id="work"))
+    request = CreateSession(runtime="codex", account_id="work")
+    with pytest.raises(Conflict, match="did not advertise"):
+        source.create(name, request)
+    link.accounts = [AccountInfo(id="work", runtime="codex", label="work")]
+    assert source.create(name, request).account_id == "work"

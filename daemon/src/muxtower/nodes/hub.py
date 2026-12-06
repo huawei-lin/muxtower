@@ -176,6 +176,7 @@ class Nodes:
                     direct_url=node.record.direct_url,
                     default_folder=node.default_folder,
                     home_folder=node.home_folder,
+                    accounts=node.link.accounts if node.online and node.link else None,
                 )  # fmt: skip
                 for name, node in sorted(self.nodes.items())
             ]
@@ -241,6 +242,7 @@ class Nodes:
             node.record.reported_url = hello.url
             node.default_folder = hello.default_folder
             node.home_folder = hello.home_folder
+            link.accounts = hello.accounts
             node.record.last_seen = datetime.now(UTC)
             watched = {sid: list(h) for sid, h in node.screens.items()}
         if old is not None:

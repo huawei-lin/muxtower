@@ -8,9 +8,10 @@ from functools import partial
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from muxtower import __version__
+from muxtower.agents.account_models import AccountInfo
 from muxtower.auth.deps import WS_BEARER_PREFIX, WS_SUBPROTOCOL, CurrentDevice
 from muxtower.auth.routes import Audit
 from muxtower.mcp.service import McpTools
@@ -115,7 +116,9 @@ async def node_link(ws: WebSocket) -> None:
         return
     # First, so a node this hub refuses below knows which version to install (`nodes/update.py`).
     await ws.send_text(
-        protocol.event("hub", {"version": __version__, "protocol": protocol.PROTOCOL, "oldest": protocol.OLDEST})
+        protocol.event(
+            "hub", {"version": __version__, "protocol": protocol.PROTOCOL, "oldest": protocol.OLDEST, "accounts": True}
+        )
     )
     # Whether its machine reads its plans (`subscriptions/`): a node reads none until its hub says so.
     await ws.send_text(protocol.event("plan_usage", {"enabled": ws.app.state.settings.plan_usage.enabled}))
@@ -142,7 +145,12 @@ async def node_link(ws: WebSocket) -> None:
             frame = parse(await ws.receive_text())
             if frame is None:
                 continue
-            if "event" in frame:
+            if frame.get("event") == "accounts":
+                try:
+                    link.accounts = TypeAdapter(list[AccountInfo]).validate_python(frame.get("data"))
+                except ValidationError:
+                    logger.warning("node %s sent an invalid account advertisement", name)
+            elif "event" in frame:
                 nodes.on_event(name, str(frame["event"]), frame.get("data"))
             elif "method" in frame and "id" in frame:  # the node asks (protocol 2)
                 asyncio.create_task(_reply(ws, ws.app.state.mcp, name, frame))

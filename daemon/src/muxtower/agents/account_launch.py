@@ -7,7 +7,7 @@ import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from muxtower.agents.account_models import AccountBinding, AccountConfig
+from muxtower.agents.account_models import AccountBinding, AccountConfig, AccountInfo
 from muxtower.agents.accounts import Accounts
 from muxtower.agents.home import AgentHome, default_root
 from muxtower.agents.logins.ports import LoginStatus
@@ -32,6 +32,15 @@ class AccountLaunch:
         self.home = home
         self.env = env
 
+    def infos(self, runtimes: Mapping[str, RuntimeConfig]) -> list[AccountInfo]:
+        infos = []
+        for entry in self.entries.values():
+            runtime = runtimes[entry.runtime]
+            binding = self.resolve(runtime, entry.id, None)
+            if binding is not None:
+                infos.append(AccountInfo(id=binding.id, runtime=binding.runtime, label=binding.label))
+        return infos
+
     def resolve(
         self, runtime: RuntimeConfig, account_id: str | None, saved: AccountBinding | None
     ) -> AccountBinding | None:
@@ -50,7 +59,9 @@ class AccountLaunch:
             or (saved and (saved.runtime != entry.runtime or saved.root != entry.config_dir.resolve()))
         ):
             raise Conflict(
-                f"account {account_id} is unavailable on {self.machine}. Restore its original configuration to resume.",
+                f"account {account_id} is unavailable on {self.machine}. "
+                f"Configured IDs for {runtime.name}: "
+                f"{', '.join(e.id for e in self.entries.values() if e.runtime == runtime.name) or 'none'}.",
                 code=ConflictCode.ACCOUNT_UNAVAILABLE,
             )
         accounts = Accounts(self.home, {runtime.account_home_env: str(entry.config_dir)})

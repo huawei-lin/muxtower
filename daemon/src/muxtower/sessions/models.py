@@ -303,6 +303,7 @@ class CreateSession(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     runtime: str
+    resume: str | None = Field(default=None, description="native conversation ID to resume with its known account")
     account_id: str | None = Field(
         default=None, description="machine-local CLI account ID; absent or null uses Default or inherits on resume"
     )

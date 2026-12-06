@@ -25,6 +25,18 @@ RAN_HERE = (SessionSource.LAUNCHED, SessionSource.ADOPTED)  # in tmux: what muxt
 NOT_OURS = "muxtower never ran it: it ran in Claude's app or on Remote Control only, so start it there"
 
 
+def archived_accounts(records: list[ArchiveRecord], runtime: str, agent: str) -> list[AccountBinding | None]:
+    matches = []
+    for record in records:
+        kept = relaunch_of(record)
+        if (kept.get("agent_id") or agent_id_of(record.transcript)) != agent:
+            continue
+        if Session.model_validate_json(record.session).runtime != runtime:
+            continue
+        matches.append(AccountBinding.model_validate(kept["account"]) if kept.get("account") else None)
+    return matches
+
+
 def relaunch_of(record: ArchiveRecord) -> dict[str, Any]:
     """What starts it again, as kept (`SessionArchive.keep`)."""
     try:

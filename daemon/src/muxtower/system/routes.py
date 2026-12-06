@@ -55,4 +55,5 @@ def me(request: Request, device: CurrentDevice) -> Me:
         version=__version__,
         default_folder=state.settings.sessions.folder(),
         home_folder=state.directory.folder_paths.home,
+        accounts=state.sessions.account_infos(),
     )
