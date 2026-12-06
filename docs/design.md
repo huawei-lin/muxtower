@@ -101,6 +101,210 @@ The latest deliberate name wins (`sessions/naming.py`). A name muxtower gave it 
 
 A runtime's TOML lists its `permission_modes`, least to most permissive, each with the arguments it adds (`--permission-mode plan`, `--full-auto`…), one marked `usual` (what the agent does when its settings say nothing) and the dangerous ones (no asking, or no sandbox). A new session starts in the mode asked for (`CreateSession.permission_mode`), else `launch.<runtime>_mode`, else "agent": nothing added, the agent's own settings decide; then `launch.<runtime>_args`, then the request's `args` (`sessions/launch.py`). An agent's `start_session` may ask for a mode up to the default (or the usual one) and never a dangerous one, unless `launch.agents_may_escalate`; the mode is audited. Being an option, it is kept in `launch_args` and so across recovery; `Session.permission_mode` reads it back. The first start in bypass mode asks to accept it: a screen rule makes that `needs_trust`.
 
+## Multiple CLI accounts per machine (Phase 1 draft)
+
+An account identifies a CLI login folder on one machine. Claude Code uses
+`CLAUDE_CONFIG_DIR` and Codex uses `CODEX_HOME`. The owner configures each daemon
+in its own `config.toml`, read at startup.
+
+```toml
+[[accounts]]
+id = "work"
+runtime = "claude-code"
+config_dir = "~/.agent-logins/claude-work"
+label = "work"
+
+[[accounts]]
+id = "personal"
+runtime = "codex"
+config_dir = "~/.agent-logins/codex-personal"
+label = "personal"
+```
+
+IDs are stable and unique on the machine, use the node-name syntax, and reserve
+`default`. Expand `~` on that machine and require an absolute path. Reject duplicate
+roots and aliases of the runtime's default root after resolving symlinks. A root
+may be absent until the owner signs in. The display string is the configured label,
+then the login email, then the ID. Settings lists the accounts read-only. New
+session offers the chosen machine's compatible accounts alongside its implicit
+Default. Show the picker only with at least two eligible choices, including
+Default. Reset an incompatible selection on machine, runtime or launch-mode
+changes. The account and working directory are independent.
+
+### Binding and lifecycle
+
+Store the runtime, account ID (null for Default), effective canonical login
+folder and last display label in the local session record. Preserve the binding
+in archive relaunch data and the private tmux launch marks used to restore a
+surviving pane. A label edit changes only the display. A removed ID or a changed
+runtime or root blocks resume with an actionable conflict. Existing panes,
+transcripts and archives keep their original binding. Restoring the original
+entry allows a retry. Use a new ID for a different folder. Signing in as a
+different person in the same folder replaces the login for sessions bound to it.
+
+A fresh Default launch inherits the existing environment. A newly bound
+Default resumes in its original folder even after a change to the daemon's home
+override. Preserve the original CLI path conventions, including Claude's
+separate standard account metadata file and Keychain lookup. Older records
+without a binding keep their legacy behavior until a successful launch records
+one. For an explicit account, use the per-process environment in `infra/tmux.py`
+to set the selected runtime's home variable only for that launch. Check each
+CLI's auth precedence and suppress inherited credential overrides that would
+bypass a selected login folder. Apply the same isolation when restoring a pinned
+Default across a change of daemon default. Keep credential variables and login
+paths out of logs, and pass argv and environment values directly.
+
+Resolve and check the binding before creating a pane, preparing hook files or
+committing recovery changes. Interrupted relaunch (manual or automatic),
+archived resume, and MCP `start_session(resume=…)` use the saved account. Match
+native conversation IDs and inherit team data only within the bound runtime and
+root. An explicit resume ID with no known session binding must have its transcript
+in the selected root. Reject an ambiguous match or an explicit account that
+conflicts with the known binding. An alternate cwd changes only the project
+directory. Failure leaves saved history and retry state intact. Batch recovery
+reports failures by session and can still start the other sessions.
+
+The existing continue-elsewhere path is Claude Remote Control's Continue in
+terminal. Its source remains Default-only. Resolve the target's Default binding
+and transcript on the target machine and preflight the login before archiving
+the remote session. Pin the binding in the continuation job and recheck at launch
+and on Retry. A node can keep the binding locally and return an opaque reference
+to the hub. If the check fails after the remote archive, keep the job retryable.
+A known tmux binding follows its session through the existing resume paths.
+Phase 1 adds no general tmux migration. If a continuation targets another
+machine, require the matching login and transcript there. Machine-local IDs and
+display labels alone cannot establish a match.
+
+### Local login checks
+
+Check at start, resume and continue on the execution machine. Read local
+metadata afresh, without contacting a provider, running network-backed status
+commands or refreshing credentials. An email is insufficient evidence of a login.
+
+- Claude Code reads `claudeAiOauth` in the bound root's `.credentials.json`.
+  Compare valid `expiresAt` values in epoch milliseconds with the local clock.
+  On macOS, read only a Keychain item whose association with the selected root
+  is established. The vendored reader knows the standard item. Verify the
+  alternate-root naming and lookup for supported CLI versions before enabling
+  it, and treat an unverified store as unreadable.
+- Codex reads the bound root's `auth.json`. For OAuth, check the access token's
+  JWT `exp` in epoch seconds when present. The ID token supplies display metadata.
+  A key stored in that folder is locally present without an offline expiry signal.
+- Report missing for a supported store without usable auth material, expired
+  for a known expired token without a refresh credential, and unreadable for a
+  store that cannot be checked safely. A refresh credential makes an expired
+  access token potentially renewable. Let the CLI perform its usual refresh in
+  the bound folder. Local data cannot prove provider acceptance, detect revocation,
+  or infer expiry of opaque credentials. Unknown expiry alone permits launch with
+  locally present auth. Legacy Default auth mechanisms outside the supported
+  stores keep their existing launch behavior. Explicit accounts never consult the
+  default login as a fallback.
+
+The owner signs in on the target machine using the configured directory.
+
+```sh
+CLAUDE_CONFIG_DIR="$HOME/.agent-logins/claude-work" claude auth login
+CODEX_HOME="$HOME/.agent-logins/codex-personal" codex login
+```
+
+Both accounts run as the same OS user and share `~/.gitconfig`, `~/.ssh` and
+that user's filesystem access. Use separate worktrees on the same project so
+project-local files such as `.claude/settings.local.json` and `.env` are separate.
+
+### Login folder access audit
+
+Pass account context to readers and key caches by the root as well as PID or
+conversation ID. For an adopted pane, use the agent process's own home override
+when available, reading only the required variable and matching configured roots.
+If a known alternate root cannot be bound safely, keep screen access and withhold
+ambiguous account, transcript and resume data. Preserve legacy discovery where
+only Default is known. Keep resolved transcript paths inside the account root.
+
+| Current reader or consumer | Phase 1 behavior |
+| --- | --- |
+| `agents/accounts.py` and `sessions/decorate.py` | Read Claude's metadata at the standard `~/.claude.json` or the selected root's `.claude.json`, and Codex's `auth.json` in the selected root. Keep metadata caches per root and apply the configured label first. |
+| `sessions/claude_processes.py`, `sessions/claude_files.py`, and `agents/processes.py` | Resolve `sessions/<pid>.json`, `projects/` transcripts, continued-in links, names and holders within the bound root. Scope transcript-by-ID lookups as well as live-pane discovery. |
+| `sessions/transcripts.py`, `transcript_cwd.py`, `media_reading.py`, `search/`, archive and recovery | Use the scoped process lookup or saved transcript for conversation, cwd, media, indexing, archival and resume. Decoders take the file or events and have no independent login root. |
+| `agents/codex/processes.py` and `agents/codex/rollout.py` | Scope open-file rollout matches, session directories and the state database for names and thread matching to the bound root. Only the matching Default scope can merge with the shared source. |
+| `hooks/codex.py` and `hooks/claude_code.py` | This branch supplies Codex hooks and trust via `-c`, with a per-session relay target in daemon state and no writes to `~/.codex`. Keep the same flags on every account launch and relaunch. Codex reads its own config under its selected home. Claude's HTTP hooks stay in launch settings. |
+| `sources/remote_control/`, `vendor/claude_rc/credentials.py`, `config.py`, and `sessions/login.py` | Keep configured Remote Control paths, the standard `~/.claude/.credentials.json` and `~/.claude.json`, and the standard Keychain lookup. The existing app login flow stays Default-only. |
+| `nodes/processes.py`, `sessions/merged.py`, `ended_bridges.py`, `former_bridges.py`, and `continuing/place.py` | Restrict Remote Control bridge reporting, matching and routing to the Default source scope. Explicit-account panes still use their local transcripts. |
+| `sources/codex/adapter.py`, `sources/codex/shared.py`, `sources/codex/service.py`, and `builders.py` | Keep the existing Default shared socket and headless app-server environment. Neither source takes an account selection. |
+| `subscriptions/credentials.py`, `subscriptions/reader.py`, and `subscriptions/service.py` | Read the daemon's default CLI auth files for plan usage, independently of tmux. |
+| `summaries/` and `concierge/` | Their service launches retain the daemon's existing default login. The configured summarizer can still summarize a session's reply. |
+| `infra/tmux.py` and runtime launch settings | Inherit the existing environment for Default and scope explicit home overrides to the child process. Each CLI reads its permission settings in its own selected home. |
+
+References in transcript format docstrings and runtime TOML describe CLI-owned
+files. The `writes/tracker.py` reference is an example outside git. Phase 2 covers
+Remote Control per account, Codex headless and shared app-server per account,
+plan usage per account, and expiry alerts while a session runs. The corresponding
+services use Default in Phase 1.
+
+### API draft and mixed versions
+
+- `AccountInfo { id, runtime, label }` describes a configured choice. Add
+  `Me.accounts` and `NodeInfo.accounts` as optional lists. Absence means
+  unsupported, and an empty list means Default only. Nodes report their list at
+  link setup and when metadata changes. Discovery carries neither paths nor auth
+  status.
+- `Session.account_id: string | null` gives the configured ID. Null denotes a
+  Default or legacy session. The existing `Session.account` is the display string.
+  The binding remains on the execution daemon.
+- `CreateSession.account_id?: string | null` and MCP `start_session(account_id=…)`
+  accept a configured ID on the selected machine. Omit it or send null for a fresh
+  Default launch or to inherit the binding on resume. Explicit selection on a
+  headless or unsupported runtime is a conflict. The execution machine validates
+  the runtime and ID. Expose usable IDs in MCP discovery or selection errors.
+- Return **409 Conflict** on login failure, keeping the existing human-readable
+  `detail` string and adding typed fields alongside it. Include `code`
+  (`agent_login_missing`, `agent_login_expired` or `agent_login_unreadable`),
+  `runtime`, `account_id`, `machine` and `login_command`. Shell-quote the
+  configured folder in the owner-facing command. Preserve the fields over the
+  node link, in MCP errors and in failed continuation results. Redact the command
+  from audit and operational logs. Use `account_unavailable` for removed,
+  remapped or unsupported accounts. Device authentication is independent.
+- Advertise link support explicitly and gate on the current connection. Use a
+  distinct account-aware create RPC so old receivers cannot silently drop the
+  selection. Old nodes still handle Default launches and legacy recovery. Require
+  a target that supports continuation preflight and pinning before closing
+  a Remote Control session. An account-bearing request is never retried on a
+  legacy path. New nodes linked to old hubs can select accounts directly on
+  their own API. Gate account-bearing MCP forwarding on hub support and refuse
+  unsafe remote routing.
+- Older apps keep making Default launches and resuming by session ID. The
+  execution machine enforces the binding on resume. Use a dedicated
+  `POST /v1/sessions/with-account` route for explicit selection, with the same
+  `CreateSession` body and a required non-null `account_id`. The new daemon
+  rejects an explicit ID on the legacy route. An old daemon can ignore an
+  extra field on that route, while it rejects the dedicated route outright.
+  New clients discover support before using it and never fall back after an
+  explicit selection. Legacy continuation requests from old hubs retain their
+  Default-only behavior and have no preflight-and-pin guarantee.
+- Define the typed contract before wiring the launch and UI behavior. Generate
+  OpenAPI and both app and glasses types in the implementation commit. The
+  glasses launch UI can keep using Default.
+
+### Tests for the implementation
+
+- Temporary homes and fake auth stores for both CLIs. Cover labels, duplicate
+  IDs and paths, removed and remapped entries, changed defaults, legacy records,
+  and missing, unreadable, expired, refreshable, opaque and key-based logins.
+  Inject the clock and Keychain reader. Assert zero outbound calls and no
+  credentials in logs, reports or errors.
+- Fake tmux launches with two accounts in one cwd. Assert per-process overrides,
+  Default inheritance, auth precedence, scoped hook trust and approval relay,
+  reconciliation from launch marks, restart and archival round trips.
+- Duplicate fixture conversation IDs in different roots. Cover Claude process
+  data and continuation links, Codex rollouts and state databases, media, search,
+  archived transcripts, and exclusion from Default-only source matching.
+- Exercise local and linked create, MCP forwarding, interrupted and archived
+  resume, continuation preflight before archive, and Retry after a post-archive
+  failure. Cover mixed versions, disconnected nodes, reconnects and stale
+  advertisements. Verify a failed selection creates no pane or recovery mutation.
+- App tests cover independent cwd and account choices, picker visibility and
+  reset, Settings and operation errors. Verify generated schema compatibility
+  with legacy payloads.
+
 ## After a restart
 
 A machine (or its tmux) that restarts takes its sessions' panes along. Restarting muxtower does not: under a systemd user service the tmux server it starts runs outside that service, in a scope of its own (`infra/tmux.py`), since systemd ends everything in a service that stops. A session whose pane is gone is told apart (`sessions/interrupted.py`): ended when the tmux server it ran in is still there (its pane was closed), or is gone but this daemon saw it alive since it started (it was that server's last pane); interrupted otherwise (another server on its socket, none never seen, or a server not known), since when muxtower cannot tell it keeps the session rather than drop it. An interrupted session is kept with what starts it again, saved when it started: its options (never its first prompt, never a token; `option_values` says which take a value) and the agent's own id for its conversation (from its transcript's name). An adopted session is kept only when that id is known.
