@@ -1,40 +1,40 @@
 """Account-scoped process and conversation readers."""
 
 import os
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
 from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.account_models import AccountBinding
-from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.home import AgentHome
+from muxtower.agents.logins.ports import ScopedProcesses
+from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.infra.procfs import Children, family
 from muxtower.runtimes.spec import RuntimeConfig
-from muxtower.sessions.claude_processes import ClaudeProcesses
 from muxtower.sessions.ports import ClaudeProcessPort
 
 
 class AccountReaders:
-    def __init__(self, accounts: AccountLaunch, proc: Path = Path("/proc")) -> None:
+    def __init__(
+        self, accounts: AccountLaunch, runtimes: Mapping[str, RuntimeConfig], proc: Path = Path("/proc")
+    ) -> None:
         self.accounts = accounts
+        self.runtimes = runtimes
         self.proc = proc
         self.scoped = lru_cache(maxsize=64)(self._scoped)
 
-    def _scoped(self, runtime: str, root: Path) -> ClaudeProcesses | CodexProcesses | None:
-        if runtime == "claude-code":
-            return ClaudeProcesses(root, self.proc)
-        if runtime == "codex":
-            return CodexProcesses(root, self.proc, shared=False)
-        return None
+    def _scoped(self, runtime: str, root: Path) -> ScopedProcesses | None:
+        spec = self.runtimes.get(runtime)
+        return LOGIN_ADAPTERS[spec.login_check].processes(root, self.proc) if spec and spec.login_check else None
 
     def processes(self, home: AgentHome) -> ClaudeProcessPort | None:
-        return self.scoped(home.runtime, home.root)
+        reader = self.scoped(home.runtime, home.root)
+        return reader.panes if reader else None
 
     def transcript(self, home: AgentHome, agent_id: str) -> str | None:
         reader = self.scoped(home.runtime, home.root)
-        if isinstance(reader, ClaudeProcesses):
-            reader.stamp()
-        path = reader.transcript_for(agent_id) if reader else None
+        path = reader.transcript(agent_id) if reader else None
         return path if path and home.contains(path) and Path(path).is_file() else None
 
     def adopted(self, runtime: RuntimeConfig, pid: int) -> tuple[AgentHome | None, AccountBinding | None]:

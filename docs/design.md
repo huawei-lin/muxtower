@@ -134,8 +134,10 @@ changes. The account and working directory are independent.
 ### Runtime and session binding
 
 Each runtime owns its account support. Its TOML and `RuntimeSpec` declare
-`account_home_env` and a `login_command` template. A named login-check adapter
-implements a small port and is selected as hook harnesses are. A runtime without
+`account_home_env`, `account_default_folder`, `auth_overrides` and a bare
+`login_command`. The launcher prefixes the command with the home assignment
+for an explicit account or a Default override. A named login-check adapter
+provides the check, label reader and process factory, selected as hook harnesses are. A runtime without
 these declarations has no selectable accounts. Validate each config entry's
 `runtime` against the registered runtimes that support accounts on this machine.
 A third CLI adds a runtime spec and adapter entry without changing the config

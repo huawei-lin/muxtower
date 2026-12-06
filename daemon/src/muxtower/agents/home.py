@@ -4,6 +4,10 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from muxtower.runtimes.spec import RuntimeConfig
 
 
 @dataclass(frozen=True)
@@ -18,18 +22,36 @@ class AgentHome:
             return False
 
 
-def default_root(variable: str, folder: str, home: Path, env: Mapping[str, str]) -> Path:
-    override = env.get(variable)
-    return Path(override).expanduser() if override else home / folder
+def default_root(spec: "RuntimeConfig", home: Path, env: Mapping[str, str]) -> Path | None:
+    if not spec.account_home_env or not spec.account_default_folder:
+        return None
+    override = env.get(spec.account_home_env)
+    return Path(override).expanduser() if override else home / spec.account_default_folder
 
 
-def claude_home(home: Path | None = None, env: Mapping[str, str] = os.environ) -> Path:
-    return default_root("CLAUDE_CONFIG_DIR", ".claude", home or Path.home(), env)
+def _runtime_home(name: str, home: Path | None, env: Mapping[str, str], spec: "RuntimeConfig | None") -> Path:
+    from muxtower.runtimes.spec import builtin_spec
+
+    base = home or Path.home()
+    root = default_root(spec or builtin_spec(name), base, env) or default_root(builtin_spec(name), base, env)
+    assert root is not None
+    return root
 
 
-def codex_home(home: Path | None = None, env: Mapping[str, str] = os.environ) -> Path:
-    return default_root("CODEX_HOME", ".codex", home or Path.home(), env)
+def claude_home(
+    home: Path | None = None, env: Mapping[str, str] = os.environ, spec: "RuntimeConfig | None" = None
+) -> Path:
+    return _runtime_home("claude-code", home, env, spec)
 
 
-def claude_metadata(home: Path, env: Mapping[str, str]) -> Path:
-    return (claude_home(home, env) if env.get("CLAUDE_CONFIG_DIR") else home) / ".claude.json"
+def codex_home(
+    home: Path | None = None, env: Mapping[str, str] = os.environ, spec: "RuntimeConfig | None" = None
+) -> Path:
+    return _runtime_home("codex", home, env, spec)
+
+
+def claude_metadata(home: Path, env: Mapping[str, str], spec: "RuntimeConfig | None" = None) -> Path:
+    from muxtower.runtimes.spec import builtin_spec
+
+    variable = (spec or builtin_spec("claude-code")).account_home_env or builtin_spec("claude-code").account_home_env
+    return (claude_home(home, env, spec) if variable and env.get(variable) else home) / ".claude.json"

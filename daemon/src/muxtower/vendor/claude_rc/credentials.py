@@ -34,13 +34,15 @@ import httpx
 
 # --- reverse-engineered constants ------------------------------------------
 CLAUDE_CODE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+from muxtower.agents.home import claude_home
+
 # Token refresh is served by platform.claude.com, NOT api.anthropic.com.
 OAUTH_TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
 OAUTH_BETA = "oauth-2025-04-20"
 # The CLI's own refresh User-Agent, for parity.
 OAUTH_USER_AGENT = "anthropic-sdk-typescript/0.94.0 userOAuthProvider"
 
-DEFAULT_CREDENTIALS_PATH = Path.home() / ".claude" / ".credentials.json"
+DEFAULT_CREDENTIALS_PATH = claude_home(env={}) / ".credentials.json"
 DEFAULT_CONFIG_PATH = Path.home() / ".claude.json"
 KEYCHAIN_SERVICE = "Claude Code-credentials"
 

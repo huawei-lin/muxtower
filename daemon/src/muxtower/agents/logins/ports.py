@@ -1,8 +1,9 @@
-from collections.abc import Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
+
+from muxtower.sessions.ports import ClaudeProcessPort
 
 
 class LoginStatus(StrEnum):
@@ -12,16 +13,15 @@ class LoginStatus(StrEnum):
     UNREADABLE = "unreadable"
 
 
-class LoginCheck(Protocol):
-    def __call__(self, root: Path, now: float) -> LoginStatus: ...
+@dataclass(frozen=True)
+class ScopedProcesses:
+    panes: ClaudeProcessPort
+    transcript: Callable[[str], str | None]
 
 
 @dataclass(frozen=True)
 class LoginAdapter:
-    check: LoginCheck
-    default_folder: str
+    check: Callable[[Path, float], LoginStatus]
+    processes: Callable[[Path, Path], ScopedProcesses]
+    label: Callable[[Path], Callable[[], str | None]]
     unsupported_platforms: frozenset[str] = frozenset()
-    auth_overrides: tuple[str, ...] = ()
-
-    def default_auth_override(self, env: Mapping[str, str]) -> bool:
-        return any(env.get(name) for name in self.auth_overrides)

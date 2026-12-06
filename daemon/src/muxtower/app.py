@@ -15,6 +15,7 @@ from muxtower.agents.account_config import validate_accounts
 from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.account_readers import AccountReaders
 from muxtower.agents.codex.processes import CodexProcesses
+from muxtower.agents.home import claude_home, codex_home
 from muxtower.agents.processes import AgentProcesses
 from muxtower.approval.auto import AutoApprover
 from muxtower.approval.service import ApprovalService
@@ -168,9 +169,13 @@ def create_app(
     codex_shared = codex_shared or build_codex_shared(settings)
     sources: list[SessionSourcePort] = [s for s in (remote_control, codex, codex_shared) if s is not None]
     # Links panes to their agent's session: Remote Control, transcript, name (one plugin per agent).
-    processes = AgentProcesses([ClaudeProcesses(), CodexProcesses(shared=codex_shared is not None)])
+    specs = {name: runtime.config for name, runtime in runtimes.items()}
+    processes = AgentProcesses([
+        ClaudeProcesses(claude_home(spec=specs.get("claude-code"))),
+        CodexProcesses(codex_home(spec=specs.get("codex")), shared=codex_shared is not None),
+    ])  # fmt: skip
     assert sessions.accounts is not None
-    account_readers = AccountReaders(sessions.accounts)
+    account_readers = AccountReaders(sessions.accounts, specs)
     sessions.account_readers = account_readers
     monitor = Monitor(sessions, processes)
     approvals = ApprovalService(sessions)

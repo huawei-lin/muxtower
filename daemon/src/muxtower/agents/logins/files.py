@@ -1,5 +1,6 @@
 import json
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -32,3 +33,29 @@ def expiry_status(expiry: object, now: float, refresh: object) -> LoginStatus:
     ):
         return LoginStatus.EXPIRED
     return LoginStatus.PRESENT
+
+
+class CachedLabel:
+    """A value read from a file, again only when the file changed."""
+
+    def __init__(self, path: Path, read: Callable[[dict[str, Any]], str | None]) -> None:
+        self.path = path
+        self.read = read
+        self._stamp: tuple[int, int, int] | None = None
+        self._value: str | None = None
+
+    def __call__(self) -> str | None:
+        try:
+            stat = self.path.stat()
+            stamp = stat.st_ino, stat.st_mtime_ns, stat.st_size
+        except OSError:
+            self._stamp, self._value = None, None
+            return None
+        if stamp != self._stamp:
+            try:
+                data = json.loads(self.path.read_text())
+                self._value = self.read(data) if isinstance(data, dict) else None
+            except (OSError, ValueError):
+                self._value = None
+            self._stamp = stamp
+        return self._value

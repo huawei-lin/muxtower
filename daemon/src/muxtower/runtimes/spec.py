@@ -7,6 +7,7 @@ import re
 import time
 import tomllib
 from dataclasses import dataclass, field
+from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 
@@ -183,16 +184,35 @@ class RuntimeConfig(BaseModel):
     binary: str
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
     account_home_env: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    account_default_folder: str | None = None
+    auth_overrides: list[str] = Field(default_factory=list)
     login_command: str | None = None
     login_check: str | None = None
 
     @model_validator(mode="after")
     def account_support(self) -> "RuntimeConfig":
-        if any((self.account_home_env, self.login_command, self.login_check)):
-            if not self.account_home_env or not self.login_command or self.login_check not in LOGIN_ADAPTERS:
-                raise ValueError("account support requires a home variable, login command and known login check")
-            if self.login_command.count("{root}") != 1:
-                raise ValueError("login command must contain one {root} placeholder")
+        if any(
+            (
+                self.account_home_env,
+                self.account_default_folder,
+                self.auth_overrides,
+                self.login_command,
+                self.login_check,
+            )
+        ):
+            if (
+                not self.account_home_env
+                or not self.account_default_folder
+                or not self.login_command
+                or self.login_check not in LOGIN_ADAPTERS
+            ):
+                raise ValueError(
+                    "account support requires a home variable, default folder, login command and known login check"
+                )
+            if Path(self.account_default_folder).is_absolute() or ".." in Path(self.account_default_folder).parts:
+                raise ValueError("account_default_folder must be relative to the user's home")
+            if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in self.auth_overrides):
+                raise ValueError("auth_overrides must contain environment variable names")
         return self
 
     default_state: AgentState = AgentState.UNKNOWN
@@ -575,3 +595,9 @@ def load_runtimes(user_dir: Path | None) -> dict[str, Runtime]:
     if user_dir is not None:
         runtimes.update(_load_dir(user_dir, "user"))
     return runtimes
+
+
+@lru_cache
+def builtin_spec(name: str) -> RuntimeConfig:
+    entry = resources.files("muxtower.runtimes") / "defaults" / f"{name}.toml"
+    return RuntimeConfig.model_validate(tomllib.loads(entry.read_text()))

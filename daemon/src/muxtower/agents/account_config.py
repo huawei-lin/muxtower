@@ -27,8 +27,8 @@ def validate_accounts(
         adapter = LOGIN_ADAPTERS[spec.login_check]
         if platform in adapter.unsupported_platforms:
             raise ValueError(f"runtime {account.runtime} does not support explicit accounts on {platform}")
-        default = default_root(spec.account_home_env, adapter.default_folder, home, env)
+        default = default_root(spec, home, env)
         key = (account.runtime, account.config_dir)
-        if account.config_dir == default.resolve() or key in roots:
+        if (default is not None and account.config_dir == default.resolve()) or key in roots:
             raise ValueError(f"account {account.id} shares a login folder")
         roots.add(key)

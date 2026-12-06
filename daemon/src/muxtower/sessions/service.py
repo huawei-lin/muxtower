@@ -76,7 +76,7 @@ class SessionService:
         self.runtimes = runtimes
         self.config = config
         self.accounts = accounts
-        self.default_accounts = Accounts()
+        self.default_accounts = Accounts(runtimes={name: runtime.config for name, runtime in runtimes.items()})
         self.account_readers: AccountReaders | None = None
         self.archived_accounts: Callable[[str, str], list[AccountBinding | None]] = lambda _runtime, _agent: []
         self.live: dict[str, LiveSession] = {}

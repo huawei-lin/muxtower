@@ -4,12 +4,11 @@ import os
 import shlex
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
 
 from muxtower.agents.account_models import AccountBinding, AccountConfig, AccountInfo
-from muxtower.agents.accounts import Accounts
 from muxtower.agents.home import AgentHome, default_root
 from muxtower.agents.logins.ports import LoginStatus
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
@@ -32,7 +31,7 @@ class AccountLaunch:
         self.machine = machine
         self.home = home
         self.env = env
-        self._metadata = lru_cache(maxsize=64)(self._account_metadata)
+        self._metadata = lru_cache(maxsize=64)(self._label_reader)
 
     def infos(self, runtimes: Mapping[str, RuntimeConfig]) -> list[AccountInfo]:
         infos = []
@@ -69,16 +68,15 @@ class AccountLaunch:
         label = self._label(runtime, entry)
         return AccountBinding(id=entry.id, runtime=entry.runtime, root=entry.config_dir, label=label)
 
-    def _account_metadata(self, variable: str, root: Path) -> Accounts:
-        return Accounts(self.home, {variable: str(root)})
+    @staticmethod
+    def _label_reader(adapter: str, root: Path) -> Callable[[], str | None]:
+        return LOGIN_ADAPTERS[adapter].label(root)
 
     def _label(self, runtime: RuntimeConfig, entry: AccountConfig) -> str:
         if entry.label:
             return entry.label
-        if runtime.account_home_env and runtime.login_check:
-            metadata = self._metadata(runtime.account_home_env, entry.config_dir)
-            if label := metadata.login_label(runtime.login_check):
-                return label
+        if runtime.login_check:
+            return self._metadata(runtime.login_check, entry.config_dir)() or entry.id
         return entry.id
 
     def display(self, runtime: RuntimeConfig, binding: AccountBinding) -> str:
@@ -92,8 +90,8 @@ class AccountLaunch:
             return AgentHome(binding.runtime, binding.root)
         if not runtime.login_check or not runtime.account_home_env:
             return None
-        folder = LOGIN_ADAPTERS[runtime.login_check].default_folder
-        return AgentHome(runtime.name, default_root(runtime.account_home_env, folder, self.home, self.env))
+        root = default_root(runtime, self.home, self.env)
+        return AgentHome(runtime.name, root) if root is not None else None
 
     def check(self, runtime: RuntimeConfig, binding: AccountBinding | None) -> None:
         if not runtime.login_check or not runtime.account_home_env or not runtime.login_command:
@@ -101,7 +99,9 @@ class AccountLaunch:
         adapter = LOGIN_ADAPTERS[runtime.login_check]
         override = self.env.get(runtime.account_home_env)
         if binding is None:
-            if sys.platform in adapter.unsupported_platforms or adapter.default_auth_override(self.env):
+            if sys.platform in adapter.unsupported_platforms or any(
+                self.env.get(name) for name in runtime.auth_overrides
+            ):
                 return  # legacy auth the file reader cannot establish
         home = self.home_for(runtime, binding)
         assert home is not None
@@ -119,14 +119,9 @@ class AccountLaunch:
         ):
             return
         label = binding.label if binding else "Default"
-        command = (
-            runtime.login_command.replace("{root}", shlex.quote(str(root)))
-            if binding or override
-            else (
-                runtime.login_command.partition(" ")[2]
-                or runtime.login_command.replace("{root}", shlex.quote(str(root)))
-            )
-        )
+        command = runtime.login_command
+        if binding or override:
+            command = f"{runtime.account_home_env}={shlex.quote(str(root))} {command}"
         raise Conflict(
             f"{label} login is {status.value} on {self.machine}. Run `{command}` there.",
             code=code,
@@ -143,5 +138,5 @@ class AccountLaunch:
         assert runtime.account_home_env and runtime.login_check
         env[runtime.account_home_env] = str(binding.root)
         env[ACCOUNT_MARK] = binding.model_dump_json()
-        names = LOGIN_ADAPTERS[runtime.login_check].auth_overrides
+        names = runtime.auth_overrides
         return ["env", *(arg for name in names for arg in ("-u", name)), *argv] if names else argv
