@@ -27,6 +27,42 @@ const firstInView = (log: Locator) =>
     const row = [...el.querySelectorAll<HTMLElement>('[data-seq]')].find((r) => r.getBoundingClientRect().top >= top)!
     return { seq: row.dataset.seq!, top: Math.round(row.getBoundingClientRect().top) }
   })
+/** Records the reader's place once the virtual rows are laid out at their measured sizes. */
+async function measuredPosition(log: Locator) {
+  let read!: { seq: string; top: number }
+  await expect
+    .poll(async () => {
+      const position = await log.evaluate(async (el) => {
+        const sample = () => {
+          const { top, bottom } = el.getBoundingClientRect()
+          const rows = [...el.querySelectorAll<HTMLElement>('[data-index]')]
+          const rects = rows.map((row) => row.getBoundingClientRect())
+          if (!rects.length || rects[0]!.top > top || rects.at(-1)!.bottom < bottom) return
+          // VirtualRows positions each row after the rounded measured height and its 12 px gap.
+          // While the estimates are still in use, adjacent rows can overlap or leave a larger gap.
+          if (rects.some((rect, i) => i > 0 && rect.top - rects[i - 1]!.top !== Math.round(rects[i - 1]!.height) + 12)) return
+          const row = [...el.querySelectorAll<HTMLElement>('[data-seq]')].find((row) => {
+            const y = row.getBoundingClientRect().top
+            return y >= top && y < bottom
+          })
+          if (row) return { seq: row.dataset.seq!, top: row.getBoundingClientRect().top, offset: el.scrollTop }
+        }
+        const before = sample()
+        if (!before) return
+        // A measurement correction can update the scroll offset and the row transforms together.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+        const after = sample()
+        if (after?.seq === before.seq && after.top === before.top && after.offset === before.offset)
+          return { seq: after.seq, top: Math.round(after.top) }
+      })
+      if (!position) return false
+      read = position
+      return true
+    })
+    .toBe(true)
+  return read
+}
+
 const topOf = (log: Locator, seq: string) =>
   log.evaluate((el, seq) => Math.round(el.querySelector(`[data-seq="${seq}"]`)!.getBoundingClientRect().top), seq)
 const newMessages = (page: Page) => page.getByRole('button', { name: 'New messages' })
@@ -57,19 +93,7 @@ test('follows new messages at its end; scrolled up, says so, and New messages ta
   await expect(newMessages(page)).toHaveCount(0)
 
   await log.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
-  // Wait for the virtualiser to draw the middle before recording the reader's place.
-  await expect
-    .poll(() =>
-      log.evaluate((el) => {
-        const { top, bottom } = el.getBoundingClientRect()
-        return [...el.querySelectorAll('[data-seq]')].some((row) => {
-          const y = row.getBoundingClientRect().top
-          return y >= top && y < bottom
-        })
-      }),
-    )
-    .toBe(true)
-  const read = await firstInView(log)
+  const read = await measuredPosition(log)
   await box.fill('And the footer.')
   await box.press('Enter')
   await expect(newMessages(page)).toBeVisible()
