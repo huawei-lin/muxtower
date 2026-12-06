@@ -7,12 +7,14 @@ with; without one, an API key (`ANTHROPIC_API_KEY`) is "API key". Codex: `~/.cod
 ChatGPT sign-in, whose ID token names its email, or an API key."""
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import lru_cache
 from pathlib import Path
 
-from muxtower.agents.home import claude_metadata, codex_home
+from muxtower.agents.home import claude_metadata, codex_home, default_root
 from muxtower.agents.logins import claude, codex
 from muxtower.agents.logins.files import CachedLabel
+from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.runtimes.spec import RuntimeConfig, builtin_spec
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import SessionSource
@@ -28,13 +30,23 @@ class Accounts:
         claude_config: Path | None = None,
         runtimes: Mapping[str, RuntimeConfig] | None = None,
     ) -> None:
-        home = home or Path.home()
+        home = self.home = home or Path.home()
         self.env = os.environ if env is None else env
-        specs = runtimes or {}
+        specs = self.specs = runtimes or {}
+        self._readers = lru_cache(maxsize=64)(self._runtime_label)
         claude_spec = specs.get("claude-code") or builtin_spec("claude-code")
         self._claude_spec = claude_spec if claude_spec.account_home_env else builtin_spec("claude-code")
         self._claude = CachedLabel(claude_config or claude_metadata(home, self.env, claude_spec), claude.read_label)
         self._codex = codex.label(codex_home(home, self.env, specs.get("codex")))
+
+    def claude_launch_env(self) -> dict[str, str | None]:
+        variable = self._claude_spec.account_home_env
+        assert variable is not None
+        return {name: self.env.get(name) for name in ("HOME", variable, *self._claude_spec.auth_overrides)}
+
+    @staticmethod
+    def _runtime_label(adapter: str, root: Path) -> Callable[[], str | None]:
+        return LOGIN_ADAPTERS[adapter].label(root)
 
     def claude_email(self) -> str | None:
         if any(self.env.get(name) for name in self._claude_spec.auth_overrides):
@@ -55,4 +67,7 @@ class Accounts:
             return self.codex()
         if session.runtime.startswith("claude") or session.source == SessionSource.REMOTE_CONTROL:
             return self.claude()
+        spec = self.specs.get(session.runtime)
+        if spec and spec.login_check and (root := default_root(spec, self.home, self.env)) is not None:
+            return self._readers(spec.login_check, root)()
         return None

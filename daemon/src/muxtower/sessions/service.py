@@ -136,6 +136,10 @@ class SessionService:
 
     # --- lifecycle -----------------------------------------------------------------------------
 
+    def continuation_accounts(self) -> Accounts | None:
+        expected = self.default_accounts.claude_launch_env()
+        return self.default_accounts if self.tmux.launch_env_matches(self.config.socket, expected) else None
+
     def account_infos(self) -> AccountInfos:
         return self.accounts.infos({name: rt.config for name, rt in self.runtimes.items()}) if self.accounts else []
 
@@ -149,11 +153,12 @@ class SessionService:
     def create(self, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         runtime = self.resolve_runtime(request.runtime)
         if continuation_source:
+            accounts = self.continuation_accounts()
             machine = self.accounts.machine if self.accounts else "this machine"
             check_login(
                 continuation_source,
-                self.default_accounts.claude_email(),
-                self.default_accounts.claude_login_label(),
+                accounts.claude_email() if accounts else None,
+                accounts.claude_login_label() if accounts else None,
                 machine,
             )
         cwd = os.path.abspath(os.path.expanduser(request.cwd or self.default_folder()))

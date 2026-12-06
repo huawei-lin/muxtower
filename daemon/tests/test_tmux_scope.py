@@ -86,3 +86,22 @@ def test_a_start_that_times_out_is_not_tried_again_and_says_nothing_of_the_comma
     assert str(failed.value) == "tmux new-session: no answer in 0.3 s"
     assert token not in said and prompt not in said
     assert starts.read_text() == "x\n"
+
+
+def test_launch_env_verifies_both_client_and_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tmux, "_ENV", {"CODEX_HOME": "/login/work"})
+    cli = TmuxCli()
+    expected = {"CODEX_HOME": "/login/work", "OPENAI_API_KEY": None}
+    monkeypatch.setattr(
+        cli,
+        "_run",
+        lambda *_, **__: subprocess.CompletedProcess([], 0, "CODEX_HOME=/login/work\n-OPENAI_API_KEY\n", ""),
+    )
+    assert cli.launch_env_matches("s", expected)
+    monkeypatch.setattr(
+        cli, "_run", lambda *_, **__: subprocess.CompletedProcess([], 0, "CODEX_HOME=/login/other\n", "")
+    )
+    assert not cli.launch_env_matches("s", expected)
+    monkeypatch.setattr(cli, "_run", lambda *_, **__: subprocess.CompletedProcess([], 1, "", "no server running"))
+    assert cli.launch_env_matches("s", expected)
+    assert not cli.launch_env_matches("s", {**expected, "OPENAI_API_KEY": "synthetic"})

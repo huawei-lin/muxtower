@@ -402,7 +402,7 @@ def create_app(
     continuer = Continuer(
         directory, remote_control, launcher, SqliteJobStore(db),
         lambda node, remote_id, agent_id: (
-            look(processes, remote_id, agent_id, sessions.default_accounts) if node is None
+            look(processes, remote_id, agent_id, sessions.continuation_accounts()) if node is None
             else node_sessions.claude_conversation(node, remote_id, agent_id)
         ),
         audit,

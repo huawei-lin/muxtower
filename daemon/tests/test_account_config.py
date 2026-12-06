@@ -88,3 +88,25 @@ def test_create_session_rejects_unknown_fields() -> None:
     assert CreateSession(runtime="codex").account_id is None
     with pytest.raises(ValidationError, match="Extra inputs"):
         CreateSession.model_validate({"runtime": "codex", "account": "work"})
+
+
+def test_runtime_alias_uses_its_spec_and_adapter(make_app, tmp_path: Path) -> None:
+    config = tmp_path / "config" / "runtimes"
+    config.mkdir(parents=True)
+    (config / "other.toml").write_text(
+        'name = "other"\nbinary = "codex"\naccount_home_env = "OTHER_HOME"\n'
+        'account_default_folder = ".other"\nauth_overrides = ["OTHER_AUTH"]\n'
+        'login_command = "codex login"\nlogin_check = "codex"\n'
+    )
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "synthetic"}))
+    app = make_app(accounts=[{"id": "work", "runtime": "other", "config_dir": root}])
+    (info,) = app.state.sessions.account_infos()
+    assert info.runtime == "other" and info.label == "API key"
+    made = app.state.sessions.create(CreateSession(runtime="other", account_id="work", cwd=str(tmp_path)))
+    record = app.state.sessions.repo.get(made.id)
+    pane = app.state.sessions.tmux.pane(record.pane)
+    assert pane.env["OTHER_HOME"] == str(root)
+    assert pane.argv[:3] == ["env", "-u", "OTHER_AUTH"]
+    assert app.state.sessions.account_readers.scoped("other", root) is not None
