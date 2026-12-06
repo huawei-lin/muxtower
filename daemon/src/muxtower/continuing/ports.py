@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from muxtower.continuing.models import ContinueStep
+from muxtower.errors import ConflictResponse
 
 
 @dataclass(frozen=True)
@@ -13,20 +14,24 @@ class Place:
     transcript: bool  # its transcript is on that machine
     live: bool  # a Claude Code process there still has it open
     holder: str | None = None  # how that process was started (`entrypoint`: claude-desktop, cli…)
+    login_email: str | None = None
+    login_label: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {
             "agent_id": self.agent_id, "cwd": self.cwd, "transcript": self.transcript, "live": self.live,
-            "holder": self.holder,
+            "holder": self.holder, "login_email": self.login_email, "login_label": self.login_label,
         }  # fmt: skip
 
     @staticmethod
     def of(raw: Any) -> "Place":
         raw = raw if isinstance(raw, dict) else {}
         agent, cwd, holder = raw.get("agent_id"), raw.get("cwd"), raw.get("holder")
+        email, label = raw.get("login_email"), raw.get("login_label")
         return Place(
             agent if isinstance(agent, str) else None, cwd if isinstance(cwd, str) else None,
             raw.get("transcript") is True, raw.get("live") is True, holder if isinstance(holder, str) else None,
+            email if isinstance(email, str) else None, label if isinstance(label, str) else None,
         )  # fmt: skip
 
 
@@ -45,6 +50,9 @@ class Job:
     closed: bool = False
     reason: str | None = None
     session_id: str | None = None
+    source_email: str | None = None
+    login_notice: str | None = None
+    conflict: ConflictResponse | None = None
 
 
 class JobStore(Protocol):

@@ -176,6 +176,7 @@ class NodeApi:
                 return look(
                     self.processes, remote_id if isinstance(remote_id, str) else None,
                     agent_id if isinstance(agent_id, str) else None,
+                    accounts=d.local.default_accounts,
                 ).as_json()  # fmt: skip
             case "place":  # where a folder here sits in git, for a session the hub lists itself
                 return self.place(str(params.get("cwd") or ""))
@@ -193,7 +194,9 @@ class NodeApi:
                 return carrying(d, [str(f) for f in firsts], lookup.carries)
             case "create":
                 try:
-                    request = CreateRequest.model_validate(params).request
+                    launch = CreateRequest.model_validate(params)
+                    request = launch.request
+                    request.set_continuation_source(launch.continuation_source)
                 except ValidationError as exc:
                     raise Invalid("invalid create request") from exc
                 return _json(self.launcher.create(request))

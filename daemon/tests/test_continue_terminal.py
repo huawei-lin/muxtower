@@ -74,6 +74,7 @@ def _app(tmp_path: Path, port: FakeRemoteControl, tmux: FakeTmux | None = None) 
     folder.mkdir()
     where = Where(str(folder))
     app.state.continuer.look = where
+    app.state.continuer.source_email = lambda: None
     app.state.continuer.sleep = lambda seconds: None
     return app, where
 
@@ -211,7 +212,9 @@ def test_only_no_holder_or_the_claude_app_alone_lets_it_be_continued(
 def test_a_session_that_can_be_continued_says_so(tmp_path: Path) -> None:
     app, _ = _app(tmp_path, _port())
     checked = _client(app).get("/v1/sessions/cse_desk/continue").json()
-    assert checked == {"step": "ready", "reason": None, "machine": "build-box", "session_id": None, "retry": False}
+    assert checked["step"] == "ready" and checked["reason"] is None
+    assert checked["login_notice"] == "build-box will use its default login (not identified)."
+    assert checked["conflict"] is None
 
 
 # --- the run --------------------------------------------------------------------------------------
@@ -388,3 +391,30 @@ def test_it_is_audited_without_content(tmp_path: Path) -> None:
     [row] = _audit(app)
     assert row == ("continue-in-terminal", "cse_desk", f"session={done['session_id']} machine=build-box")
     assert "Plan the launch" not in str(row)
+
+
+def test_known_login_mismatch_blocks_before_archive(tmp_path: Path) -> None:
+    port = _port()
+    app, where = _app(tmp_path, port)
+    app.state.continuer.source_email = lambda: "work@example.com"
+    where.place = Place(AGENT, where.place.cwd, True, False, login_email="personal@example.com")
+    client = _client(app)
+    checked = client.get("/v1/sessions/cse_desk/continue").json()
+    assert checked["step"] == "blocked"
+    assert checked["conflict"]["code"] == "account_mismatch"
+    assert "work@example.com" in checked["reason"] and "personal@example.com" in checked["reason"]
+    refused = client.post("/v1/sessions/cse_desk/continue")
+    assert refused.status_code == 409 and refused.json()["code"] == "account_mismatch"
+    assert _archives(port) == []
+
+
+def test_unknown_source_login_proceeds_with_target_notice(tmp_path: Path) -> None:
+    port = _port()
+    app, where = _app(tmp_path, port)
+    where.place = Place(AGENT, where.place.cwd, True, False, login_label="API key")
+    client = _client(app)
+    notice = "build-box will use its default login (API key)."
+    assert client.get("/v1/sessions/cse_desk/continue").json()["login_notice"] == notice
+    done = client.post("/v1/sessions/cse_desk/continue").json()
+    assert done["step"] == "done" and done["login_notice"] == notice
+    assert len(_archives(port)) == 1

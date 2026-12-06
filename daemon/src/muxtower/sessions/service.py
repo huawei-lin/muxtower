@@ -15,6 +15,8 @@ from pathlib import Path
 from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.account_models import AccountBinding, AccountInfo
 from muxtower.agents.account_readers import AccountReaders
+from muxtower.agents.accounts import Accounts
+from muxtower.continuing.login import check_login
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
@@ -29,6 +31,8 @@ from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
 from muxtower.sessions.views import session_view
 from muxtower.terminal.ports import TmuxPort
+
+AccountInfos = list[AccountInfo]
 
 DEFAULT_COLS, DEFAULT_ROWS = 120, 40
 
@@ -72,6 +76,7 @@ class SessionService:
         self.runtimes = runtimes
         self.config = config
         self.accounts = accounts
+        self.default_accounts = Accounts()
         self.account_readers: AccountReaders | None = None
         self.archived_accounts: Callable[[str, str], list[AccountBinding | None]] = lambda _runtime, _agent: []
         self.live: dict[str, LiveSession] = {}
@@ -131,7 +136,7 @@ class SessionService:
 
     # --- lifecycle -----------------------------------------------------------------------------
 
-    def account_infos(self) -> list[AccountInfo]:
+    def account_infos(self) -> AccountInfos:
         return self.accounts.infos({name: rt.config for name, rt in self.runtimes.items()}) if self.accounts else []
 
     def resolve_runtime(self, name_or_binary: str) -> Runtime:
@@ -143,6 +148,14 @@ class SessionService:
 
     def create(self, request: CreateSession) -> Session:
         runtime = self.resolve_runtime(request.runtime)
+        if request.continuation_source:
+            machine = self.accounts.machine if self.accounts else "this machine"
+            check_login(
+                request.continuation_source,
+                self.default_accounts.claude_email(),
+                self.default_accounts.claude(),
+                machine,
+            )
         cwd = os.path.abspath(os.path.expanduser(request.cwd or self.default_folder()))
         if not os.path.isdir(cwd):
             raise Invalid(f"not a directory: {cwd}")

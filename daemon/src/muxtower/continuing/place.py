@@ -3,12 +3,15 @@ machine, or a node asked over the link: `claude_conversation`). Claude Code's pr
 conversation (`sessionId`) and its folder; its transcript is `projects/<folder>/<id>.jsonl`, or where that
 went on (`continued-in`), which is what is resumed."""
 
+from muxtower.agents.accounts import Accounts
 from muxtower.continuing.ports import Place
 from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
 
 
-def look(processes: ClaudeProcessPort, remote_id: str | None, agent_id: str | None) -> Place:
+def look(
+    processes: ClaudeProcessPort, remote_id: str | None, agent_id: str | None, accounts: Accounts | None = None
+) -> Place:
     """Blocking (files). By its Remote Control id while a process file names it, else by the conversation's
     own id (once known: a Retry after the Claude app let go of it)."""
     lookup = processes if isinstance(processes, ConversationLookup) else None
@@ -21,4 +24,12 @@ def look(processes: ClaudeProcessPort, remote_id: str | None, agent_id: str | No
     resumed = agent_id_of(transcript) or agent
     holders = [h for a in dict.fromkeys((agent, resumed)) if lookup and (h := lookup.holder(a)) is not None]
     holder = holders[0] if holders else None
-    return Place(resumed, (found[1] if found else None) or None, transcript is not None, holder is not None, holder)
+    return Place(
+        resumed,
+        (found[1] if found else None) or None,
+        transcript is not None,
+        holder is not None,
+        holder,
+        accounts.claude_email() if accounts else None,
+        accounts.claude() if accounts else None,
+    )

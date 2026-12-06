@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, computed_field, model_validator
 
 from muxtower.runtimes.models import AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
@@ -301,6 +301,14 @@ class Session(BaseModel):
 
 class CreateSession(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    _continuation_source: str | None = PrivateAttr(default=None)
+
+    @property
+    def continuation_source(self) -> str | None:
+        return self._continuation_source
+
+    def set_continuation_source(self, email: str | None) -> None:
+        self._continuation_source = email
 
     runtime: str
     resume: str | None = Field(default=None, description="native conversation ID to resume with its known account")

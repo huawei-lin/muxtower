@@ -289,7 +289,13 @@ class NodeSource(PaneInputSource):
     def create(self, name: str, request: CreateSession) -> Session:
         excluded = {field for field in ("account_id", "resume") if getattr(request, field) is None}
         body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
-        if request.account_id is None and request.resume is None:
+        if request.continuation_source:
+            link = self.nodes.link_of(name)
+            params: dict[str, Any] = {"request": body}
+            if link.accounts is not None:
+                params["continuation_source"] = request.continuation_source
+            raw = self._call_link(link, "create", params, CREATE_SECONDS)
+        elif request.account_id is None and request.resume is None:
             raw = self.call(name, "create", {"request": body}, CREATE_SECONDS)
         else:
             link = self.nodes.link_of(name)

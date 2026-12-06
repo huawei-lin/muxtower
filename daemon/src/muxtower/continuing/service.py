@@ -20,6 +20,7 @@ import threading
 import time
 from collections.abc import Callable
 
+from muxtower.continuing.login import check_login
 from muxtower.continuing.models import Continuation, ContinueStep
 from muxtower.continuing.ports import Job, JobStore, Place
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
@@ -52,6 +53,7 @@ class Continuer:
         self.directory, self.remote, self.launcher = directory, remote, launcher
         self.store, self.look, self.audit = store, look, audit
         self.is_node: Callable[[str], bool] = lambda _: False  # a machine name that is a node of this hub
+        self.source_email: Callable[[], str | None] = lambda: None
         self.online: Callable[[str], bool] = lambda _: False
         self.carry: Callable[[Job, Session], None] = lambda job, started: None  # `carry.py`
         self.changed: Callable[[], None] = lambda: None  # the lists follow each step
@@ -68,9 +70,26 @@ class Continuer:
             if job.step != ContinueStep.FAILED or job.closed or not listed:  # else: tried again from the start
                 return _view(job)
         session = self.directory.get(session_id)
-        reason, _ = self.blocked(session)
+        reason, found = self.blocked(session)
+        login_notice = None
+        if found:
+            _, place = found
+            try:
+                login_notice = check_login(
+                    self.source_email(),
+                    place.login_email,
+                    place.login_label,
+                    session.machine or self.directory.hub_name,
+                )
+            except Conflict as exc:
+                return Continuation(
+                    step=ContinueStep.BLOCKED, reason=str(exc), machine=session.machine, conflict=exc.response
+                )
         return Continuation(
-            step=ContinueStep.BLOCKED if reason else ContinueStep.READY, reason=reason, machine=session.machine
+            login_notice=login_notice,
+            step=ContinueStep.BLOCKED if reason else ContinueStep.READY,
+            reason=reason,
+            machine=session.machine,
         )
 
     def _where(self, session: Session) -> tuple[str | None, str | None]:
@@ -171,9 +190,13 @@ class Continuer:
             raise Conflict(reason or "it cannot be continued in a terminal")
         node, place = found
         assert place.agent_id is not None
+        source_email = self.source_email()
+        login_notice = check_login(
+            source_email, place.login_email, place.login_label, session.machine or self.directory.hub_name
+        )
         job = Job(
             session.id, session.machine or "", node, place.cwd or session.cwd or "", place.agent_id, session.name,
-            session.unread, ContinueStep.CLOSING,
+            session.unread, ContinueStep.CLOSING, source_email=source_email, login_notice=login_notice,
         )  # fmt: skip
         if not job.cwd:
             raise Conflict(f"Its folder on {job.machine} is not known")
@@ -205,10 +228,11 @@ class Continuer:
             waited += 1.0
 
     def _start(self, job: Job, actor: str) -> Continuation:
-        job.step, job.reason = ContinueStep.STARTING, None
+        job.step, job.reason, job.conflict = ContinueStep.STARTING, None, None
         self._save(job)
         try:
             place = self._let_go(job)
+            job.login_notice = check_login(job.source_email, place.login_email, place.login_label, job.machine)
             if place.live and place.holder == DESKTOP:
                 raise Conflict(
                     f"the Claude app on {job.machine} still has it open: close that conversation there, or quit "
@@ -225,8 +249,11 @@ class Continuer:
                 runtime=RUNTIME, cwd=job.cwd, name=job.name, args=["--resume", place.agent_id or job.agent_id],
                 node=job.node,
             )  # fmt: skip
+            request.set_continuation_source(job.source_email)
             started = self.launcher.create(request)
         except FAILED as exc:
+            if isinstance(exc, Conflict) and exc.response.code is not None:
+                job.conflict = exc.response
             return self._failed(
                 job, actor, f"It is closed in the Claude app, but did not start on {job.machine}: {exc}"
             )
@@ -255,5 +282,5 @@ class Continuer:
 def _view(job: Job) -> Continuation:
     return Continuation(
         step=job.step, reason=job.reason, machine=job.machine, session_id=job.session_id,
-        retry=job.step == ContinueStep.FAILED and job.closed,
+        retry=job.step == ContinueStep.FAILED and job.closed, login_notice=job.login_notice, conflict=job.conflict,
     )  # fmt: skip

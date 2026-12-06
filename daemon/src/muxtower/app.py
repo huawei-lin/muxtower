@@ -197,7 +197,7 @@ def create_app(
     processes.plugins.append(node_processes)
     directory = HubDirectory(
         sessions, terminal, approvals, sources, summaries, daemon_name, processes,
-        marks, transcripts, archive, Accounts(), nodes=node_sessions, node_processes=node_processes,
+        marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions
@@ -397,11 +397,12 @@ def create_app(
     continuer = Continuer(
         directory, remote_control, launcher, SqliteJobStore(db),
         lambda node, remote_id, agent_id: (
-            look(processes, remote_id, agent_id) if node is None
+            look(processes, remote_id, agent_id, sessions.default_accounts) if node is None
             else node_sessions.claude_conversation(node, remote_id, agent_id)
         ),
         audit,
     )  # fmt: skip
+    continuer.source_email = Accounts(env={}, claude_config=settings.remote_control.config_path).claude_email
     continuer.is_node = lambda machine: machine in nodes.all()
     continuer.online = node_sessions.online
     continuer.carry = CarryOver(sessions.repo, marks, teams, chip_groups, lambda topic: bus.publish(topic, None))

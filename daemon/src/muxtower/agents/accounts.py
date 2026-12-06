@@ -58,10 +58,12 @@ class _Cached:
 
 
 class Accounts:
-    def __init__(self, home: Path | None = None, env: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self, home: Path | None = None, env: Mapping[str, str] | None = None, claude_config: Path | None = None
+    ) -> None:
         home = home or Path.home()
         self.env = os.environ if env is None else env
-        self._claude = _Cached(claude_metadata(home, self.env), self._claude_account)
+        self._claude = _Cached(claude_config or claude_metadata(home, self.env), self._claude_account)
         self._codex = _Cached(codex_home(home, self.env) / "auth.json", self._codex_account)
 
     @staticmethod
@@ -77,6 +79,11 @@ class Accounts:
             if email := _jwt_email(tokens.get("id_token")):
                 return email
         return API_KEY if data.get("OPENAI_API_KEY") else None
+
+    def claude_email(self) -> str | None:
+        if self.env.get("ANTHROPIC_API_KEY"):
+            return None
+        return self._claude.get()
 
     def claude(self) -> str | None:
         return self._claude.get() or (API_KEY if self.env.get("ANTHROPIC_API_KEY") else None)

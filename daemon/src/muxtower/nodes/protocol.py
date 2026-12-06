@@ -105,6 +105,7 @@ class CreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     request: CreateSession
+    continuation_source: str | None = None
 
 
 def agree(protocol: int, oldest: int | None) -> int | None:
