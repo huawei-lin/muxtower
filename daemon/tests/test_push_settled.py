@@ -41,7 +41,26 @@ def test_the_next_push_names_the_sessions_seen_or_answered_since() -> None:
     directory.now["c"] = session(id="c")
     directory.now["a"] = asking("a")
     assert service.notify("a") == 1
-    assert json.loads(sender.sent[-1][1])["settled"] == ["c"]  # "a" and "b" were said already
+    assert json.loads(sender.sent[-1][1])["settled"] == ["b", "c"]  # retry "b", and keep the new request for "a"
+
+
+def test_daemon_news_retries_a_clear_the_phone_may_have_held() -> None:
+    sender = FakeSender()
+    directory = Directory(asking("a"), session(id="b", unread=True))
+    service = PushService(Subscriptions(Subscribe(**SUB)), sender, directory, "hub", lambda _: True)  # type: ignore[arg-type]
+    assert service.notify("a") == 1
+    assert service.notify_done("b") == 1
+
+    directory.now["b"] = session(id="b")
+    # If "a" was dismissed on the phone, its worker will hold "b" to leave a visible notification.
+    assert service.clear_settled() == 1
+    assert json.loads(sender.sent[-1][1])["settled"] == ["b"]
+
+    assert service.notify_interrupted(1) == 1
+    recovery = json.loads(sender.sent[-1][1])
+    assert recovery["kind"] == "recovery" and recovery["settled"] == ["b"]
+    assert service.notify_login_expired() == 1
+    assert json.loads(sender.sent[-1][1])["settled"] == ["b"]
 
 
 def test_settled_notifications_are_taken_away_only_while_another_stays_on_screen() -> None:
