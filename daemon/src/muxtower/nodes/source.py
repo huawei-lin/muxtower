@@ -287,14 +287,14 @@ class NodeSource(PaneInputSource):
         folder = self._call(session_id, "detect_folder", timeout=CREATE_SECONDS)
         return folder if isinstance(folder, str) else None
 
-    def create(self, name: str, request: CreateSession) -> Session:
+    def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         excluded = {field for field in ("account_id", "resume") if getattr(request, field) is None}
         body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
-        if request.continuation_source:
+        if continuation_source:
             link = self.nodes.link_of(name)
             params: dict[str, Any] = {"request": body}
             if link.accounts is not None:
-                params["continuation_source"] = request.continuation_source
+                params["continuation_source"] = continuation_source
             raw = self._call_link(link, "create", params, CREATE_SECONDS)
         elif request.account_id is None and request.resume is None:
             raw = self.call(name, "create", {"request": body}, CREATE_SECONDS)

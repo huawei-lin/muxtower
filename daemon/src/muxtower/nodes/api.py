@@ -195,11 +195,9 @@ class NodeApi:
             case "create":
                 try:
                     launch = CreateRequest.model_validate(params)
-                    request = launch.request
-                    request.set_continuation_source(launch.continuation_source)
                 except ValidationError as exc:
                     raise Invalid("invalid create request") from exc
-                return _json(self.launcher.create(request))
+                return _json(self.launcher.create(launch.request, continuation_source=launch.continuation_source))
             case _:
                 raise Invalid(f"unknown method {method}")
         return None

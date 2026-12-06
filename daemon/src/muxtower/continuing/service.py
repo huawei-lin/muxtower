@@ -249,8 +249,7 @@ class Continuer:
                 runtime=RUNTIME, cwd=job.cwd, name=job.name, args=["--resume", place.agent_id or job.agent_id],
                 node=job.node,
             )  # fmt: skip
-            request.set_continuation_source(job.source_email)
-            started = self.launcher.create(request)
+            started = self.launcher.create(request, continuation_source=job.source_email)
         except FAILED as exc:
             if isinstance(exc, Conflict) and exc.response.code is not None:
                 job.conflict = exc.response

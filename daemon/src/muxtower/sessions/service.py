@@ -146,12 +146,12 @@ class SessionService:
         known = ", ".join(sorted(self.runtimes))
         raise Invalid(f"unknown runtime {name_or_binary!r}; known: {known}")
 
-    def create(self, request: CreateSession) -> Session:
+    def create(self, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         runtime = self.resolve_runtime(request.runtime)
-        if request.continuation_source:
+        if continuation_source:
             machine = self.accounts.machine if self.accounts else "this machine"
             check_login(
-                request.continuation_source,
+                continuation_source,
                 self.default_accounts.claude_email(),
                 self.default_accounts.claude_login_label(),
                 machine,

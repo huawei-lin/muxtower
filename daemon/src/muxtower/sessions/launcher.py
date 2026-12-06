@@ -13,7 +13,7 @@ from muxtower.sessions.ports import HeadlessStarter
 
 
 class NodeStarter(Protocol):
-    def create(self, name: str, request: CreateSession) -> Session: ...
+    def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session: ...
 
 
 class Launcher:
@@ -43,15 +43,17 @@ class Launcher:
             for rt in self.directory.local.runtimes.values()
         ]
 
-    def create(self, request: CreateSession) -> Session:
+    def create(self, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         if request.account_id is not None and request.headless:
             raise Conflict("account selection is unavailable", code=ConflictCode.ACCOUNT_UNAVAILABLE)
         if request.node is not None:
             if self.nodes is None:
                 raise Conflict("no node has joined this daemon")
-            return self.directory.get(self.nodes.create(request.node, request).id)
+            return self.directory.get(
+                self.nodes.create(request.node, request, continuation_source=continuation_source).id
+            )
         if not request.headless:
-            return self.directory.local.create(request)
+            return self.directory.local.create(request, continuation_source=continuation_source)
         runtime = self.directory.local.resolve_runtime(request.runtime).name
         starter = self.starters.get(runtime)
         if starter is None:

@@ -227,7 +227,7 @@ def test_it_is_closed_on_the_account_then_resumed_in_a_pane_and_listed_once(tmp_
     archive = port.archive_session
     port.archive_session = lambda sid: (order.append("archive"), archive(sid))[1]  # type: ignore[method-assign]
     create = app.state.launcher.create
-    app.state.launcher.create = lambda request: (order.append("start"), create(request))[1]
+    app.state.launcher.create = lambda request, **context: (order.append("start"), create(request, **context))[1]
 
     done = _client(app).post("/v1/sessions/cse_desk/continue").json()
 
