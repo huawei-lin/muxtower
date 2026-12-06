@@ -22,6 +22,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from muxtower.agents.home import codex_home as default_codex_home
 from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
 from muxtower.sessions.claude_processes import ClaudeProcess
 
@@ -52,7 +53,7 @@ def runs_embedded(argv: list[str]) -> bool:
 
 class CodexProcesses:
     def __init__(self, codex_home: Path | None = None, proc: Path = Path("/proc"), shared: bool = True) -> None:
-        self.home = codex_home or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        self.home = codex_home or default_codex_home()
         self.sessions = str(self.home / "sessions") + os.sep
         self.proc = proc
         self.shared = shared  # the threads of the shared app-server can be driven from here (`SharedCodexSource`)
@@ -159,6 +160,20 @@ class CodexProcesses:
         row = next(iter(self._query("SELECT name, title FROM threads WHERE id = ?", (thread[0],))), None)
         name = next((str(v).strip() for v in row or () if v and str(v).strip()), None)
         return name[:80] if name else None
+
+    def transcript_for(self, agent_id: str) -> str | None:
+        if not UUID.fullmatch(agent_id):
+            return None
+        rows = self._query("SELECT rollout_path FROM threads WHERE id = ?", (agent_id,))
+        for (raw,) in rows:
+            path = Path(str(raw))
+            if path.is_file() and path.resolve().is_relative_to(self.home.resolve()):
+                return str(path)
+        for directory in ("sessions", "archived_sessions"):
+            for path in (self.home / directory).rglob(f"rollout-*-{agent_id}.jsonl"):
+                if path.is_file() and path.resolve().is_relative_to(self.home.resolve()):
+                    return str(path)
+        return None
 
     def running(self) -> dict[str, ClaudeProcess]:
         return {}

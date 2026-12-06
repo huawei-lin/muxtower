@@ -3,6 +3,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -72,3 +73,49 @@ def test_launch_restore_and_recover_account(
     assert recovered.status_code == 200
     assert recovered.json()[0]["account_id"] == "work"
     assert tmux.pane(sessions.repo.get(record.id).pane).env["CODEX_HOME"] == str(roots["work"])
+
+
+def test_archived_resume_uses_only_the_bound_claude_home(
+    make_app: Callable[..., FastAPI],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    default, explicit = tmp_path / "default", tmp_path / "work"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(default))
+    agent = "0f0e0d0c-0000-4000-8000-00000000abcd"
+    for root in (default, explicit):
+        (root / "projects" / "-work").mkdir(parents=True)
+        (root / "projects" / "-work" / f"{agent}.jsonl").write_text("{}\n")
+    (explicit / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "synthetic"}}))
+    app = make_app(accounts=[{"id": "work", "runtime": "claude-code", "config_dir": explicit}])
+    _, token = app.state.tokens.create("phone")
+    auth = {"Authorization": f"Bearer {token}"}
+    client = TestClient(app)
+    opened = client.post(
+        "/v1/sessions",
+        headers=auth,
+        json={
+            "runtime": "claude-code",
+            "cwd": str(tmp_path),
+            "account_id": "work",
+        },
+    )
+    assert opened.status_code == 201
+    session_id = opened.json()["id"]
+    record = app.state.sessions.repo.get(session_id)
+    record.agent_id = agent
+    app.state.sessions.interrupt(record)
+    app.state.archiver.archive(session_id)
+    archive = app.state.archiver.archive_store.record(session_id)
+    assert archive.transcript == str(explicit / "projects" / "-work" / f"{agent}.jsonl")
+    archived = archive
+    Path(archive.transcript).unlink()
+    denied = client.post(f"/v1/sessions/{session_id}/resume", headers=auth)
+    assert denied.status_code == 409 and app.state.archiver.archive_store.record(session_id) == archived
+    Path(archive.transcript).write_text("{}\n")
+    app.state.recovery.resumability._found.clear()
+    recovered = client.post(f"/v1/sessions/{session_id}/resume", headers=auth)
+    assert recovered.status_code == 200
+    assert recovered.json()["account_id"] == "work"
+    assert any(pane.env.get("CLAUDE_CONFIG_DIR") == str(explicit) for pane in tmux.panes.values())

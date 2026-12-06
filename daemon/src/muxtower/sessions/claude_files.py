@@ -151,7 +151,7 @@ class TranscriptIndex:
         if time.monotonic() - self._read_at < fresh:
             return
         try:
-            folders = [e for e in os.scandir(self.projects_dir) if e.is_dir()]
+            folders = [e for e in os.scandir(self.projects_dir) if e.is_dir(follow_symlinks=False)]
         except OSError:
             folders = []
         stamps: dict[str, Stamp] = {}
@@ -168,7 +168,9 @@ class TranscriptIndex:
         for name in changed:
             folder = self.projects_dir / name
             try:
-                names = [e.name for e in os.scandir(folder) if e.name.endswith(".jsonl")]
+                names = [
+                    e.name for e in os.scandir(folder) if e.name.endswith(".jsonl") and e.is_file(follow_symlinks=False)
+                ]
                 read[name] = {n.removesuffix(".jsonl"): folder / n for n in names}
             except OSError:
                 read[name] = {}

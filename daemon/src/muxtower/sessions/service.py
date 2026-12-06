@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from muxtower.agents.account_launch import AccountLaunch
+from muxtower.agents.account_readers import AccountReaders
+from muxtower.agents.home import AgentHome
 from muxtower.errors import Conflict, Invalid, NotFound, Unauthorized
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
@@ -68,6 +70,7 @@ class SessionService:
         self.runtimes = runtimes
         self.config = config
         self.accounts = accounts
+        self.account_readers: AccountReaders | None = None
         self.live: dict[str, LiveSession] = {}
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
@@ -164,6 +167,10 @@ class SessionService:
         if hooks and self.accounts is not None:
             binding = self.accounts.resolve(runtime.config, account_id, again.account if again else None)
             self.accounts.check(runtime.config, binding)
+            if binding and again and again.agent_id:
+                home = AgentHome(binding.runtime, binding.root)
+                if self.account_readers and not self.account_readers.transcript(home, again.agent_id):
+                    raise Conflict("the conversation transcript is missing from its account folder")
         elif account_id is not None or (again and again.account is not None):
             raise Conflict("account selection is unavailable")
         session_id = again.id if again else uuid.uuid4().hex[:12]

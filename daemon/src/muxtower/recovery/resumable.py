@@ -10,6 +10,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from muxtower.agents.account_models import AccountBinding
+from muxtower.agents.home import AgentHome
 from muxtower.errors import Invalid
 from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.models import ResumeBlock, Session
@@ -44,24 +46,32 @@ class Resumability:
         self._found: dict[str, tuple[ArchiveRecord, object, float, ResumeBlock | None]] = {}
         self._found_lock = threading.Lock()
 
+    def _transcript(self, record: ArchiveRecord, agent: str) -> str | None:
+        if raw := relaunch_of(record).get("account"):
+            binding = AccountBinding.model_validate(raw)
+            home = AgentHome(binding.runtime, binding.root)
+            readers = self.sessions.account_readers
+            return readers.transcript(home, agent) if readers else None
+        return self.processes.transcript_for(agent) if self.processes else None
+
     def agent_of(self, record: ArchiveRecord, view: Session, formers: dict[str, str] | None = None) -> str | None:
         """The agent's own id of an archived session's conversation: as kept, else its transcript's name,
         else from what a Remote Control session of it left; then where it went on (`continued-in`)."""
         agent = relaunch_of(record).get("agent_id") or agent_id_of(record.transcript)
-        if agent is None and self.processes is not None:
+        if agent is None and self.processes is not None and view.account_id is None:
             formers = self.sessions.repo.remote_ids() if formers is None else formers
             remote_ids = [r for r, s in formers.items() if s == view.id]
             for remote_id in filter(None, [record.remote_id, *remote_ids]):
                 if agent := self.processes.agent_for_remote(remote_id):
                     break
         if agent and view.runtime == "claude-code" and self.processes is not None:
-            latest = self.processes.transcript_for(agent)
+            latest = self._transcript(record, agent)
             agent = agent_id_of(latest) or agent if latest else agent
         return agent
 
     def _transcript_gone(self, record: ArchiveRecord, view: Session, agent: str) -> bool:
-        if view.runtime == "claude-code" and self.processes is not None:
-            return self.processes.transcript_for(agent) is None
+        if view.account_id is not None or (view.runtime == "claude-code" and self.processes is not None):
+            return self._transcript(record, agent) is None
         return bool(record.transcript) and not os.path.exists(record.transcript or "")
 
     def resumable(self, record: ArchiveRecord, view: Session) -> ResumeBlock | None:

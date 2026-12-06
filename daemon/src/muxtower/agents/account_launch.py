@@ -9,6 +9,7 @@ from pathlib import Path
 
 from muxtower.agents.account_models import AccountBinding, AccountConfig
 from muxtower.agents.accounts import Accounts
+from muxtower.agents.home import AgentHome, default_root
 from muxtower.agents.logins.ports import LoginStatus
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.errors import Conflict, ConflictCode, LoginConflict
@@ -58,6 +59,14 @@ class AccountLaunch:
             id=entry.id, runtime=entry.runtime, root=entry.config_dir, label=entry.label or email or entry.id
         )
 
+    def home_for(self, runtime: RuntimeConfig, binding: AccountBinding | None) -> AgentHome | None:
+        if binding is not None:
+            return AgentHome(binding.runtime, binding.root)
+        if not runtime.login_check or not runtime.account_home_env:
+            return None
+        folder = LOGIN_ADAPTERS[runtime.login_check].default_folder
+        return AgentHome(runtime.name, default_root(runtime.account_home_env, folder, self.home, self.env))
+
     def check(self, runtime: RuntimeConfig, binding: AccountBinding | None) -> None:
         if not runtime.login_check or not runtime.account_home_env or not runtime.login_command:
             return
@@ -66,9 +75,9 @@ class AccountLaunch:
         if binding is None:
             if sys.platform in adapter.unsupported_platforms or adapter.default_auth_override(self.env):
                 return  # legacy auth the file reader cannot establish
-            root = Path(override).expanduser() if override else self.home / adapter.default_folder
-        else:
-            root = binding.root
+        home = self.home_for(runtime, binding)
+        assert home is not None
+        root = home.root
         status = adapter.check(root, time.time())
         code = _LOGIN_CODES.get(status)
         if code is None or (binding is None and status is LoginStatus.UNREADABLE):

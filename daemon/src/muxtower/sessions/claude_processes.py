@@ -20,7 +20,6 @@ pane's session follows it (`moved`): its transcript is the new one, and its Remo
 one of the live process whose `sessionId` is where the transcript went on, so it is listed once."""
 
 import json
-import os
 import re
 import threading
 import time
@@ -28,6 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from muxtower.agents.home import AgentHome, claude_home
 from muxtower.infra.procfs import Children, alive, family, started_at
 from muxtower.sessions.claude_files import ProcessFiles, TranscriptIndex
 from muxtower.sessions.models import GitPlace
@@ -151,8 +151,9 @@ def _remote_id(info: object) -> str | None:
 class ClaudeProcesses:
     def __init__(self, claude_dir: Path | None = None, proc: Path = Path("/proc")) -> None:
         self.proc = proc
-        home = claude_dir or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+        home = claude_dir or claude_home()
         self.sessions_dir = home / "sessions"
+        self.home = home
         self.projects_dir = home / "projects"
         self._running: tuple[float, dict[str, ClaudeProcess]] = (0.0, {})
         self.files = ProcessFiles(self.sessions_dir)  # process files, parsed once per change
@@ -178,9 +179,11 @@ class ClaudeProcesses:
 
     def _path(self, info: dict[str, object]) -> Path | None:
         """The transcript a process file names (not followed)."""
-        if not isinstance(info.get("sessionId"), str) or not isinstance(info.get("cwd"), str):
+        session_id = info.get("sessionId")
+        if not isinstance(session_id, str) or Path(session_id).name != session_id or not isinstance(info.get("cwd"), str):
             return None
-        return self.projects_dir / re.sub(r"[^A-Za-z0-9]", "-", str(info["cwd"])) / f"{info['sessionId']}.jsonl"
+        path = self.projects_dir / re.sub(r"[^A-Za-z0-9]", "-", str(info["cwd"])) / f"{session_id}.jsonl"
+        return path if AgentHome("claude-code", self.home).contains(path) else None
 
     def _moved_to(self, info: dict[str, object]) -> dict[str, object] | None:
         """The live process the pane's conversation was moved to (Claude Code's background), when its own

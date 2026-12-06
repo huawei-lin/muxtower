@@ -12,13 +12,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from muxtower.agents.home import AgentHome
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.live import ScreenState
 from muxtower.sessions.names import CLAUDE, SET_IN_CLAUDE
 from muxtower.sessions.naming import seen as seen_name
-from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup
+from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, SessionSource
 from muxtower.sessions.reconcile import Reconciler
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_cwd import TranscriptCwds
@@ -118,7 +119,6 @@ class Monitor(Reconciler):
         result = TickResult(sessions_changed=self.reconcile())
         now = time.monotonic()
         wall = time.time()
-        lookup = self.processes if isinstance(self.processes, PaneAgentLookup) else None
         for record in svc.repo.list():
             if record.interrupted_at:
                 continue
@@ -152,12 +152,34 @@ class Monitor(Reconciler):
             if queue != live.queue:
                 live.queue, result.sessions_changed = queue, True
             pid = pane.pid if pane else 0
-            remote_id = self.processes.remote_id(pid, text) if self.processes and pid else None
-            named = self.processes.transcript(pid, text) if self.processes and pid else None
-            transcript = newest(live.hook_transcript, named)
+            processes = self.processes
+            account = record.account
+            home = None
+            if readers := svc.account_readers:
+                if account is None and runtime and pid and record.source == SessionSource.ADOPTED:
+                    home, account = readers.adopted(runtime.config, pid)
+                    if account is not None:
+                        record.account = account
+                        svc.repo.upsert(record)
+                        result.sessions_changed = True
+                if account is not None:
+                    home = AgentHome(account.runtime, account.root)
+                    processes = readers.processes(home)
+                elif home is not None:
+                    processes = None
+            lookup = processes if isinstance(processes, PaneAgentLookup) else None
+            remote_id = processes.remote_id(pid, text) if home is None and processes and pid else None
+            named = processes.transcript(pid, text) if processes and pid else None
+            hook_transcript = live.hook_transcript
+            if home is not None:
+                if named and not home.contains(named):
+                    named = None
+                if hook_transcript and (account is None or not home.contains(hook_transcript)):
+                    hook_transcript = None
+            transcript = newest(hook_transcript, named)
             if transcript != live.transcript and named and transcript != named:
                 logger.info("session %s: following %s, written to since %s", record.id, transcript, named)
-            title = self.processes.name(pid, text) if self.processes and pid else None
+            title = processes.name(pid, text) if processes and pid else None
             origin = lookup.name_origin(pid, text) if lookup and pid and title else None
             if origin != live.title_origin:
                 live.title_origin = origin

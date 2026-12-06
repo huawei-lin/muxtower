@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from muxtower.agents.home import claude_home, codex_home
 from muxtower.subscriptions.ports import ClaudeLogin, CodexLogin, Secret
 
 
@@ -48,7 +49,7 @@ class CliLogins:
         self.env = env
 
     def claude(self) -> ClaudeLogin | None:
-        folder = Path(self.env["CLAUDE_CONFIG_DIR"]) if self.env.get("CLAUDE_CONFIG_DIR") else self.home / ".claude"
+        folder = claude_home(self.home, self.env)
         data = _load(folder / ".credentials.json")
         oauth = data.get("claudeAiOauth") if isinstance(data, dict) else None
         token = _text(oauth.get("accessToken")) if isinstance(oauth, dict) else None
@@ -61,7 +62,7 @@ class CliLogins:
         return ClaudeLogin(Secret(token), expires_at, _text(oauth.get("subscriptionType")))
 
     def codex(self) -> CodexLogin | None:
-        folder = Path(self.env["CODEX_HOME"]) if self.env.get("CODEX_HOME") else self.home / ".codex"
+        folder = codex_home(self.home, self.env)
         data = _load(folder / "auth.json")
         tokens = data.get("tokens") if isinstance(data, dict) else None
         if not isinstance(tokens, dict):
