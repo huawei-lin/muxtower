@@ -38,6 +38,7 @@ class Subscription(BaseModel):
 class PushPayload(BaseModel):
     client_ref: str
     daemon_name: str
+    sent_at: float  # daemon epoch seconds, captured before checking which sessions settled
     session_id: str | None = Field(default=None, description="none for news of the daemon itself")
     session_name: str | None = None
     state: AgentState | None = None

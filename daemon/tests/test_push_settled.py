@@ -172,6 +172,7 @@ def test_visible_push_retries_only_notifications_sent_to_that_subscription(tmp_p
     assert service.notify("a") == 2
     assert service.notify_done("b") == 1
     directory.now["b"] = session(id="b")
+    now += 1
     assert service.clear_settled() == 1  # the phone may hold this clear if "a" was dismissed
 
     service = PushService(subs, sender, directory, "hub", lambda _: True, store)  # type: ignore[arg-type]
@@ -228,5 +229,41 @@ def test_payload_refusal_keeps_subscription_and_pending_clear(tmp_path, monkeypa
     assert len(subs.list()) == 1
 
     service.sender = sender
+    assert service.clear_settled() == 1
+    assert json.loads(sender.sent[-1][1])["settled"] == ["b"]
+
+
+def test_a_clear_in_flight_keeps_the_new_notification_for_that_session(monkeypatch) -> None:
+    from muxtower.notify.ports import StoredSubscription
+
+    now = 100.0
+    monkeypatch.setattr("muxtower.notify.service.time.time", lambda: now)
+    sender = FakeSender()
+    directory = Directory(asking("a"), asking("b"))
+    subs = Subscriptions(Subscribe(**SUB))
+    service = PushService(subs, sender, directory, "hub", lambda _: True)  # type: ignore[arg-type]
+    assert service.notify("a") == service.notify("b") == 1
+    directory.now["b"] = session(id="b")
+
+    send = sender.send
+
+    def in_flight(sub: StoredSubscription, wire: str) -> bool:
+        nonlocal now
+        payload = json.loads(wire)
+        if payload["kind"] == "clear":
+            now += 1
+            directory.now["b"] = asking("b")
+            assert service.notify("b") == 1
+            newer = json.loads(sender.sent[-1][1])
+            assert newer["sent_at"] > payload["sent_at"]
+        return send(sub, wire)
+
+    now += 1
+    with monkeypatch.context() as patch:
+        patch.setattr(sender, "send", in_flight)
+        assert service.clear_settled() == 1
+
+    now += 1
+    directory.now["b"] = session(id="b")
     assert service.clear_settled() == 1
     assert json.loads(sender.sent[-1][1])["settled"] == ["b"]

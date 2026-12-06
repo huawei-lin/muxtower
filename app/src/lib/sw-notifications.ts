@@ -75,13 +75,18 @@ export async function closeSessions(
   ref: string,
   sessions: readonly string[],
   keepOne = false,
+  sentAt?: number,
 ): Promise<CloseOutcome> {
   const asked = sessions.map((id) => sessionTag(ref, id))
   if (!asked.length) return { asked, present: [], closed: [], held: [] }
   const tags = new Set(asked)
   const shown = await registration.getNotifications()
   const present = shown.map((n) => ({ tag: n.tag, at: shownAt(n) }))
-  const closing = shown.filter((n) => tags.has(n.tag))
+  const closing = shown.filter((n) => {
+    const shownSentAt = (n.data as { sentAt?: unknown } | null | undefined)?.sentAt
+    // Compare times from the same daemon. Either side may predate the timestamp field.
+    return tags.has(n.tag) && (typeof sentAt !== 'number' || typeof shownSentAt !== 'number' || shownSentAt < sentAt)
+  })
   if (keepOne && closing.length >= shown.length) return { asked, present, closed: [], held: closing.map((n) => n.tag) }
   for (const n of closing) n.close()
   return { asked, present, closed: closing.map((n) => n.tag), held: [] }
@@ -89,4 +94,5 @@ export async function closeSessions(
 
 /** Whether a notification that replaces one of the same session alerts again: only when the owner is
  *  needed (a finished turn after a finished turn updates it quietly). */
-export const alertsAgain = (kind: string | undefined) => kind === 'attention' || kind === 'trigger' || kind === 'inbox' || kind === 'plan_usage'
+export const alertsAgain = (kind: string | undefined) =>
+  kind === 'attention' || kind === 'trigger' || kind === 'inbox' || kind === 'plan_usage'

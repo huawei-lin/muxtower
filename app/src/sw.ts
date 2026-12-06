@@ -32,6 +32,7 @@ interface PushPayload {
   inbox_item?: number | null // the Inbox item an `inbox` push is about (due, handed, or due and not handed)
   title: string
   body: string
+  sent_at?: number // daemon epoch seconds, shared by notifications and clears
   settled?: string[] // sessions notified about before, seen or answered since
 }
 
@@ -63,7 +64,7 @@ self.addEventListener('push', (event) => {
   // while the device shows another of its own, and none is closed if that one would be the last.
   if (data.kind === 'clear')
     return event.waitUntil(
-      closeSessions(self.registration, data.client_ref, data.settled ?? [], true).then((outcome) =>
+      closeSessions(self.registration, data.client_ref, data.settled ?? [], true, data.sent_at).then((outcome) =>
         log('clear', { kind: data.kind, ref: data.client_ref }, outcome, true),
       ),
     )
@@ -73,19 +74,19 @@ self.addEventListener('push', (event) => {
     // One notification per session: a newer one replaces it (a finished turn replaces a handled
     // approval), alerting again only when the owner is needed. Something waiting for you stays on screen until dismissed or settled
     // (seen or answered): the app closes those it sees settled, and each push names the ones settled since.
-    Promise.all([
-      closeSessions(self.registration, data.client_ref, data.settled ?? []),
-      self.registration.showNotification(data.title, {
+    self.registration
+      .showNotification(data.title, {
         body: data.body,
         tag,
         renotify: alertsAgain(data.kind),
         requireInteraction: data.kind !== 'done',
         timestamp: Date.now(),
-        data: { url, at: Date.now() }, // when it came (Safari has no `timestamp`)
+        data: { url, at: Date.now(), sentAt: data.sent_at }, // when it came (Safari has no `timestamp`)
         icon: `${appBase()}icon-192.png`, // Android draws no SVG here
         badge: `${appBase()}badge-96.png`, // the status bar's monochrome mark; without it, the browser's
-      } as NotificationOptions),
-    ]).then(([outcome]) => log('show', { kind: data.kind ?? null, ref: data.client_ref, session: data.session_id ?? null, tag }, outcome)),
+      } as NotificationOptions)
+      .then(() => closeSessions(self.registration, data.client_ref, data.settled ?? [], false, data.sent_at))
+      .then((outcome) => log('show', { kind: data.kind ?? null, ref: data.client_ref, session: data.session_id ?? null, tag }, outcome)),
   )
 })
 

@@ -109,6 +109,7 @@ class PushService:
             payload = PushPayload(
                 client_ref=sub.client_ref,
                 daemon_name=self.daemon_name,
+                sent_at=checked_at,
                 kind=kind,
                 title=title,
                 body=body,
@@ -149,7 +150,7 @@ class PushService:
         return [
             sid
             for sid in newest
-            if sid != sending and 0 <= checked_at - history[sid] <= NOTIFIED_SECONDS and self._is_settled(sid)
+            if sid != sending and 0 < checked_at - history[sid] <= NOTIFIED_SECONDS and self._is_settled(sid)
         ]
 
     def _send(
@@ -162,7 +163,7 @@ class PushService:
             if not wants(sub) or view.id in sub.muted:
                 continue
             payload = PushPayload(
-                client_ref=sub.client_ref, daemon_name=self.daemon_name, session_id=view.id,
+                client_ref=sub.client_ref, daemon_name=self.daemon_name, sent_at=checked_at, session_id=view.id,
                 session_name=view.name, state=view.state, kind=kind, title=title[:80], body=body[:300],
             )  # fmt: skip
             if self._deliver(sub, payload, self._settled(sub.id, checked_at, view.id)):
@@ -173,13 +174,15 @@ class PushService:
                 )  # fmt: skip
         if told:
             with self._lock:
-                now = time.time()
                 # Only where it went: a device this push skipped (it takes no finished turns, or mutes this
                 # session) still shows the settled ones, and its clearing push (`clear_settled`) takes them.
                 for sub_id, named in told.items():
                     self._mark_clear_sent(sub_id, named, checked_at)
-                    self._shown.setdefault(sub_id, {})[view.id] = now
-                    self._retry.get(sub_id, {}).pop(view.id, None)
+                    shown = self._shown.setdefault(sub_id, {})
+                    retry = self._retry.get(sub_id, {})
+                    if checked_at >= max(shown.get(view.id, 0), retry.get(view.id, 0)):
+                        shown[view.id] = checked_at
+                        retry.pop(view.id, None)
                 self._save()
         return len(told)
 
@@ -200,7 +203,7 @@ class PushService:
         shown = self._shown.get(sub_id, {})
         for session_id in settled:
             notified_at = shown.get(session_id)
-            if notified_at is not None and notified_at <= checked_at:
+            if notified_at is not None and notified_at < checked_at:
                 self._retry.setdefault(sub_id, {})[session_id] = shown.pop(session_id)
 
     def _save(self) -> None:
@@ -244,7 +247,7 @@ class PushService:
                 continue
             checked_at = time.time()
             with self._lock:
-                shown = {sid: at for sid, at in self._shown.get(sub.id, {}).items() if at <= checked_at}
+                shown = {sid: at for sid, at in self._shown.get(sub.id, {}).items() if at < checked_at}
             if not shown:
                 self._log_clear(sub, "none shown")
                 continue
@@ -261,7 +264,8 @@ class PushService:
                 self._log_clear(sub, f"all {len(shown)} shown are settled ({names}): kept until a push or the app")
                 continue
             payload = PushPayload(
-                client_ref=sub.client_ref, daemon_name=self.daemon_name, kind="clear", title="", body="",
+                client_ref=sub.client_ref, daemon_name=self.daemon_name, sent_at=checked_at,
+                kind="clear", title="", body="",
             )  # fmt: skip
             if not self._deliver(sub, payload, settled):
                 continue

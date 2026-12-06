@@ -21,6 +21,41 @@ describe('closeSessions', () => {
     expect(r.closed).toEqual(['d1:a'])
     expect(await closeSessions(r.registration, 'd1', ['b'], true)).toMatchObject({ closed: [], held: ['d1:b'] }) // the last one stays
   })
+  it('retries a held close alongside a visible push, even if the first close is skipped', async () => {
+    let attempts = 0
+    const shown: ShownNotification[] = [
+      {
+        tag: 'd1:b',
+        data: { at: 100, sentAt: 1 },
+        close: () => {
+          if (++attempts === 2) shown.shift()
+        },
+      },
+    ]
+    const registration = { getNotifications: async () => [...shown] }
+    expect((await closeSessions(registration, 'd1', ['b'], true, 2)).held).toEqual(['d1:b'])
+    expect(attempts).toBe(0)
+    expect((await closeSessions(registration, 'd1', ['b'], false, 3)).closed).toEqual(['d1:b'])
+    expect((await closeSessions(registration, 'd1', ['b'], false, 4)).present).toEqual([{ tag: 'd1:b', at: 100 }])
+    expect((await closeSessions(registration, 'd1', ['b'], false, 5)).present).toEqual([])
+  })
+
+  it('keeps a newer notification when an older settled push arrives late', async () => {
+    const closed: string[] = []
+    const shown = [
+      { tag: 'd1:a', data: { at: 1000, sentAt: 40 }, close: () => closed.push('a') },
+      { tag: 'd1:b', data: { at: 900, sentAt: 60 }, close: () => closed.push('b') },
+      { tag: 'd1:c', data: { at: 1100 }, close: () => closed.push('c') },
+    ]
+    const registration = { getNotifications: async () => shown }
+    // A legacy notification has no comparable daemon time and remains eligible for cleanup.
+    await closeSessions(registration, 'd1', ['a', 'b', 'c'], true, 50)
+    expect(closed).toEqual(['a', 'c'])
+    // An old daemon still clears its listed sessions on the new worker.
+    await closeSessions(registration, 'd1', ['b'])
+    expect(closed).toEqual(['a', 'c', 'b'])
+  })
+
   it('says what it was asked, what was there and when it came, by tag only', async () => {
     const shown: ShownNotification[] = [
       { tag: 'd1:a', timestamp: 5, data: { at: 7 }, close: () => undefined },
