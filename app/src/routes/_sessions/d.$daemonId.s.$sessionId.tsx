@@ -399,7 +399,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               images={session.capabilities.images}
               key={textDialog?.rule}
               textDialog={textDialog}
-              track={atPrompt || textDialog ? undefined : outgoing.track}
+              track={textDialog ? undefined : outgoing.track} // a code typed into a dialog is never shown as a message
               suggestion={session.runtime === 'claude-code' && !DIALOG_STATES.has(session.state) ? session.suggestion : null}
               keySends={!liveOn || !liveBusyNow} // Live busy with speech: ⌘↵ sends that; idle: it takes the suggestion
               extra={
