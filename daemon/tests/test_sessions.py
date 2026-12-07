@@ -243,7 +243,7 @@ def test_messages_held_through_a_login_are_dropped_with_notice(
     app.state.monitor.tick()
     held = client.get(url, headers=auth).json()["held_inputs"]
     assert len(held) == 2
-    assert client.post(f"{url}/held-inputs/{held[1]}/type-now", headers=auth).status_code == 409
+    assert client.post(f"{url}/held-inputs/{held[1]['id']}/type-now", headers=auth).status_code == 409
 
     pane.screen = screens.PERMISSION  # the login ended, even though another dialog replaced it
     assert app.state.monitor.tick().sessions_changed
@@ -274,7 +274,9 @@ def test_held_input_can_be_typed_into_the_dialog_or_cancelled(
     url = f"/v1/sessions/{sid}"
     for message in ("cancel this", "type this"):
         assert client.post(f"{url}/input", headers=auth, json={"text": message, "enter": True}).status_code == 202
-    cancel, send = client.get(url, headers=auth).json()["held_inputs"]
+    waiting = client.get(url, headers=auth).json()["held_inputs"]
+    assert [item["delivery"] for item in waiting] == ["auto", "auto"]
+    cancel, send = (item["id"] for item in waiting)
     assert client.delete(f"{url}/held-inputs/{cancel}", headers=auth).status_code == 204
     assert client.post(f"{url}/held-inputs/{send}/type-now", headers=auth).status_code == 204
     assert client.post(f"{url}/held-inputs/{send}/type-now", headers=auth).status_code == 404
@@ -320,8 +322,11 @@ deliver_after = true
     app.state.monitor.tick()
     shown = client.get(url, headers=headers).json()
     [held] = shown["held_inputs"]
-    assert shown["manual_held_inputs"] == [held]
+    assert held["delivery"] == "owner"
     assert pane.sent == []
+    assert client.post(f"{url}/input", headers=headers, json={"text": "next message", "enter": True}).status_code == 204
+    assert pane.sent == [("text", "next message"), ("key", "Enter")]
+    pane.sent.clear()
 
     pane.screen = "A known tip"
     app.state.monitor.tick()
@@ -330,7 +335,7 @@ deliver_after = true
     app.state.monitor.tick()
     assert pane.sent == [("text", "hello"), ("key", "Enter")]
     assert client.get(url, headers=headers).json()["held_inputs"] == [held]
-    assert client.delete(f"{url}/held-inputs/{held}", headers=headers).status_code == 204
+    assert client.delete(f"{url}/held-inputs/{held['id']}", headers=headers).status_code == 204
 
 
 def test_ending_a_session_clears_its_live_login_notice(

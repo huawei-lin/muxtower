@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from muxtower.runtimes.models import AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
@@ -142,6 +142,16 @@ class AlsoWriting(BaseModel):
     files: list[str] = Field(description="written by both, relative to the worktree")
 
 
+class HeldInputDelivery(StrEnum):
+    AUTO = "auto"
+    OWNER = "owner"
+
+
+class HeldInputView(BaseModel):
+    id: str
+    delivery: HeldInputDelivery
+
+
 class Session(BaseModel):
     id: str
     name: str
@@ -182,8 +192,8 @@ class Session(BaseModel):
         "POST …/send-now; `draft` first needs the terminal's input box cleared (it would be sent too); always "
         "`none` for an agent without such keys",
     )
-    held_inputs: list[str] = Field(default_factory=list, description="ids of the owner's messages waiting for a dialog")
-    manual_held_inputs: list[str] = Field(default_factory=list, description="held input ids that require owner action")
+    held_inputs: list[HeldInputView] = Field(default_factory=list, description="the owner's messages held for a dialog")
+
     login_input_notice_id: str | None = Field(default=None, description="identifies a login discard notice")
     role: SessionRole | None = None
     remote_id: str | None = Field(
@@ -294,6 +304,16 @@ class Session(BaseModel):
     @property
     def folder(self) -> str:
         return self.folder_cwd or self.cwd
+
+    @field_validator("held_inputs", mode="before")
+    @classmethod
+    def read_legacy_held_ids(cls, value: object) -> object:
+        # Older snapshots may contain plain ids. Never infer that one can go automatically.
+        if isinstance(value, list):
+            return [
+                {"id": item, "delivery": HeldInputDelivery.OWNER} if isinstance(item, str) else item for item in value
+            ]
+        return value
 
     @computed_field  # type: ignore[prop-decorator]
     @property

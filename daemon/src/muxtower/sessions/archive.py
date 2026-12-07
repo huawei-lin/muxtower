@@ -60,7 +60,6 @@ def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None) -> 
             "needs_attention": False,
             "queue": Queue.NONE,
             "held_inputs": [],
-            "manual_held_inputs": [],
             "pending": None,
             "auto_approve": False,
             "can_auto_approve": False,
@@ -183,6 +182,8 @@ class SessionArchive:
         what starts it again (`recovery/`)."""
         if session.held_inputs and session.pending and session.pending.login:
             session = session.model_copy(update={"login_input_notice_id": uuid4().hex})
+        if session.held_inputs:
+            session = session.model_copy(update={"held_inputs": []})
         record = ArchiveRecord(
             session_id=session.id,
             remote_id=session.remote_id,

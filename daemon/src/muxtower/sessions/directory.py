@@ -29,7 +29,7 @@ from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.marks import SessionMarks
 from muxtower.sessions.media_reading import MediaReading
 from muxtower.sessions.merged import merged
-from muxtower.sessions.models import AlsoWriting, Conversation, Session, UpdateSession
+from muxtower.sessions.models import AlsoWriting, Conversation, HeldInputDelivery, HeldInputView, Session, UpdateSession
 from muxtower.sessions.names import CODEX, REMOTE_CONTROL, NameSeen, SessionNames
 from muxtower.sessions.naming import AgentName, as_seen, chosen
 from muxtower.sessions.owner_marks import OwnerMarks
@@ -153,14 +153,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return session
         with self._held_lock:
             waiting = self._held.get(session.id, {})
-            ids = list(waiting)
-            manual = [key for key, item in waiting.items() if not item.deliver_after]
+            held = [
+                HeldInputView(
+                    id=key, delivery=HeldInputDelivery.AUTO if item.deliver_after else HeldInputDelivery.OWNER
+                )
+                for key, item in waiting.items()
+            ]
             notice = self._login_dropped.get(session.id)
         return (
-            session.model_copy(
-                update={"held_inputs": ids, "manual_held_inputs": manual, "login_input_notice_id": notice}
-            )
-            if ids or notice
+            session.model_copy(update={"held_inputs": held, "login_input_notice_id": notice})
+            if held or notice
             else session
         )
 
@@ -524,7 +526,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return self._input_locks[hash(session_id) % len(self._input_locks)]
 
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
-        """The owner's text goes straight into a focused field, or waits for a choice dialog to close."""
+        """The owner's text goes straight into a focused field, or waits through a choice dialog.
+
+        With no dialog and only messages waiting for the owner held, new text goes in at once, ahead of them.
+        The owner decides what to do with those held messages.
+        """
         with self._input_lock(session_id):
             if body.text is not None:
                 session = self.get(session_id)

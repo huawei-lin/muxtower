@@ -1667,6 +1667,31 @@
         "title": "Health",
         "type": "object"
       },
+      "HeldInputDelivery": {
+        "enum": [
+          "auto",
+          "owner"
+        ],
+        "title": "HeldInputDelivery",
+        "type": "string"
+      },
+      "HeldInputView": {
+        "properties": {
+          "delivery": {
+            "$ref": "#/components/schemas/HeldInputDelivery"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "delivery"
+        ],
+        "title": "HeldInputView",
+        "type": "object"
+      },
       "HideSession": {
         "properties": {
           "hidden": {
@@ -4318,9 +4343,9 @@
             "description": "its folder's repository; null outside one, or elsewhere"
           },
           "held_inputs": {
-            "description": "ids of the owner's messages waiting for a dialog",
+            "description": "the owner's messages held for a dialog",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/HeldInputView"
             },
             "title": "Held Inputs",
             "type": "array"
@@ -4393,14 +4418,6 @@
             ],
             "description": "where it runs, as the owner named it",
             "title": "Machine"
-          },
-          "manual_held_inputs": {
-            "description": "held input ids that require owner action",
-            "items": {
-              "type": "string"
-            },
-            "title": "Manual Held Inputs",
-            "type": "array"
           },
           "matched_rule": {
             "anyOf": [

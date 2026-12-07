@@ -128,10 +128,6 @@ state = "plan_review"
 pattern = 'How\s+would\s+you\s+like\s+to\s+proceed\?'
 last_lines = 12
 
-# Any other dialog of Claude Code's (a tip, /config, /model, /resume, "Resume this conversation?"…): the owner's
-# to answer, and nothing typed goes into it. Tried after every dialog known by name, and seen only where a
-# dialog can be (the screen without its input box, or the panel framed right above the box): what a reply
-# quotes above the box is none. It says its title: the first line under its top rule.
 [[rules]]
 name = "teach-auto-mode"
 state = "needs_answer"
@@ -141,6 +137,10 @@ last_lines = 20
 pattern = '(?m)^[ \t]*Teach auto mode about your environment\?[ \t]*\n(?:[^\n]*\n){0,16}?[ \t]*(?:Enter to confirm|↑/↓ to navigate)[^\n]*Esc to cancel[ \t]*\Z'
 detail = ['(?m)^([ \t]*Teach auto mode about your environment\?)[ \t]*$']
 
+# Any other dialog of Claude Code's (a tip, /config, /model, /resume, "Resume this conversation?"…): the owner's
+# to answer, and nothing typed goes into it. Tried after every dialog known by name, and seen only where a
+# dialog can be (the screen without its input box, or the panel framed right above the box): what a reply
+# quotes above the box is none. It says its title: the first line under its top rule.
 [[rules]]
 # Its footer, as its last line: a key and what it does ("Enter to confirm · Esc to resume", "↓ to navigate
 # · ↑ to switch tabs · Esc to go back", "s to use this session only · Enter to save · Esc to cancel"). Not

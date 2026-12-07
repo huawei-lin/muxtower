@@ -2594,6 +2594,17 @@ export interface components {
             /** Version */
             version: string;
         };
+        /**
+         * HeldInputDelivery
+         * @enum {string}
+         */
+        HeldInputDelivery: "auto" | "owner";
+        /** HeldInputView */
+        HeldInputView: {
+            delivery: components["schemas"]["HeldInputDelivery"];
+            /** Id */
+            id: string;
+        };
         /** HideSession */
         HideSession: {
             /**
@@ -3784,9 +3795,9 @@ export interface components {
             git?: components["schemas"]["GitPlace"] | null;
             /**
              * Held Inputs
-             * @description ids of the owner's messages waiting for a dialog
+             * @description the owner's messages held for a dialog
              */
-            held_inputs?: string[];
+            held_inputs?: components["schemas"]["HeldInputView"][];
             /**
              * Hidden
              * @description the owner hid it: kept out of the lists and done notifications
@@ -3820,11 +3831,6 @@ export interface components {
              * @description where it runs, as the owner named it
              */
             machine?: string | null;
-            /**
-             * Manual Held Inputs
-             * @description held input ids that require owner action
-             */
-            manual_held_inputs?: string[];
             /** Matched Rule */
             matched_rule: string | null;
             /** Name */

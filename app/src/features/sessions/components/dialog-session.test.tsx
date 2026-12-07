@@ -119,17 +119,22 @@ it('shows held inputs, types one into the dialog, and cancels the other', async 
     }),
   )
   const Wrapper = wrapper()
-  const view = (held_inputs: string[], login_input_notice_id: string | null = null) => (
+  const view = (held_inputs: Session['held_inputs'], login_input_notice_id: string | null = null) => (
     <Wrapper>
-      <HeldInputControls daemonId={id} session={{ ...session, held_inputs, manual_held_inputs: ['second'], login_input_notice_id }} />
+      <HeldInputControls daemonId={id} session={{ ...session, held_inputs, login_input_notice_id }} />
     </Wrapper>
   )
-  const { rerender } = render(view(['first', 'second']))
+  const { rerender } = render(
+    view([
+      { id: 'first', delivery: 'auto' },
+      { id: 'second', delivery: 'owner' },
+    ]),
+  )
   expect(screen.getByText('Message 1 held for a dialog')).toBeInTheDocument()
   expect(screen.getByText('Message 2 held for a dialog · waiting for you')).toBeInTheDocument()
   fireEvent.click(screen.getAllByRole('button', { name: 'Type it into the dialog now' })[0]!)
   await waitFor(() => expect(resolved).toEqual(['typed first']))
-  rerender(view(['second']))
+  rerender(view([{ id: 'second', delivery: 'owner' }]))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(resolved).toEqual(['typed first', 'cancelled second']))
