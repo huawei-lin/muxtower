@@ -21,6 +21,7 @@ muxtower: approve and drive coding agents running in tmux on a remote machine (a
 
 The machine you work on may run the real hub (port 8731) and other projects' servers.
 - Ports: never 8731. The dev daemon is `muxtower serve --dev` (port 8741), and the app's and glasses' dev servers proxy there. For anything else, take a free port (`node app/scripts/free-port-pair.mjs` prints a free pair, or bind port 0), and check that nothing answers on it before you use it. The e2e suite picks its own when `MUXTOWER_E2E_PORT` is unset, and never reuses a running server.
+- In a worktree, run daemon commands with `PYTHONPATH=src` (from `daemon/`): an env shared with another checkout imports that checkout's muxtower, so you would run and test its code, not yours (the tests refuse to run then).
 - Stopping: by the PID you started (save it: `cmd & echo $! > server.pid`), or the process group you started it in. Never `pkill`/`killall`, never `pkill -f '<pattern>'`, and never a `kill $(pgrep|ps|lsof …)` you did not just check: a pattern also matches the hub and other projects' processes (a `pkill -f "port 8731"` once stopped the hub for every session).
 - Stop what you started before you report, and leave no dev server running.
 
