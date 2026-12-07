@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { X } from 'lucide-react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 import { check } from '@/lib/api/client'
 import type { Session } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
+import { useDismissedAlerts } from '@/lib/dismissed-alerts'
 import { daemonKey } from '@/lib/query'
 
 export function HeldInputControls({ daemonId, session }: { daemonId: string; session: Session }) {
@@ -22,9 +24,29 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
   const ids = session.held_inputs ?? []
+  const notice = `login-input:${daemonId}/${session.id}/${session.login_input_notice_id ?? ''}`
+  const dismissed = useDismissedAlerts((s) => s.keys.includes(notice))
+  const showNotice = session.login_input_dropped && !dismissed
+  if (!showNotice && !ids.length && !resolve.error) return null
   return (
     <div className={`${look.bar.bottom} flex shrink-0 flex-col gap-2 px-3 py-2`}>
-      {session.login_input_dropped ? <Banner tone="info">A message held during a login was not sent</Banner> : null}
+      {showNotice ? (
+        <Banner
+          tone="info"
+          action={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Dismiss login notice"
+              onClick={() => useDismissedAlerts.getState().dismiss(notice)}
+            >
+              <X aria-hidden />
+            </Button>
+          }
+        >
+          A message held during a login was not sent
+        </Banner>
+      ) : null}
       {ids.map((id, index) => (
         <div key={id} className="flex flex-wrap items-center gap-2">
           <p className={ink.hint}>{ids.length > 1 ? `Message ${index + 1} held for a dialog` : 'Message held for a dialog'}</p>

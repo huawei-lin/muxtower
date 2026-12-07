@@ -119,9 +119,9 @@ it('shows held inputs, types one into the dialog, and cancels the other', async 
     }),
   )
   const Wrapper = wrapper()
-  const view = (held_inputs: string[], login_input_dropped = false) => (
+  const view = (held_inputs: string[], login_input_dropped = false, login_input_notice_id = 'discard') => (
     <Wrapper>
-      <HeldInputControls daemonId={id} session={{ ...session, held_inputs, login_input_dropped }} />
+      <HeldInputControls daemonId={id} session={{ ...session, held_inputs, login_input_dropped, login_input_notice_id }} />
     </Wrapper>
   )
   const { rerender } = render(view(['first', 'second']))
@@ -135,4 +135,8 @@ it('shows held inputs, types one into the dialog, and cancels the other', async 
   rerender(view([], true))
   expect(screen.getByText('A message held during a login was not sent')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Type it into the dialog now' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss login notice' }))
+  expect(screen.queryByText('A message held during a login was not sent')).toBeNull()
+  rerender(view([], true, 'another-discard'))
+  expect(screen.getByText('A message held during a login was not sent')).toBeInTheDocument()
 })

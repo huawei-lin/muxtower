@@ -734,7 +734,78 @@ QUEUE_TAKEN = QUEUED_TOOL.replace("  ⎿  Queued · ctrl+x ctrl+s to send now\n"
 QUEUE_QUOTED = QUEUE_TAKEN.replace("● Running", "  ⎿  Queued · ctrl+x ctrl+s to send now\n● Running")
 
 
-LOGIN_CODE = """────────────────────────────────────────────
- Login · Paste code here if prompted >
+# Claude Code 2.1.336 captures with example URLs. The first-start code screen keeps a wrapped URL.
+LOGIN_SELECT = """\
+ ▐▛███▛█   Claude Code v2.1.336
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /tmp
 
- Esc to cancel"""
+▎ Auto mode is now Claude Code's default permission mode.
+▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for
+▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and
+▎ blocks the rest.
+▎ https://example.com/docs/permission-modes
+
+❯ /login
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Login
+
+  Claude Code can be used with your Claude subscription or billed based on API usage through your
+  Console account.
+
+  Select login method:
+
+  ❯ 1. Claude account with subscription · Individual, Team, or Enterprise
+    2. Anthropic Console account · API usage billing
+    3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI
+
+  Esc to cancel
+"""
+
+
+LOGIN_CODE = """\
+ ▐▛███▛█   Claude Code v2.1.336
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /tmp
+
+▎ Auto mode is now Claude Code's default permission mode.
+▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for
+▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and
+▎ blocks the rest.
+▎ https://example.com/docs/permission-modes
+
+❯ /login
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Login
+
+  Browser didn't open? Use the URL below to sign in (c to copy)
+
+https://example.com/oauth/authorize?client_id=example
+
+  Paste code here if prompted
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+  │                                                                                              │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  Esc to cancel
+"""
+
+
+ONBOARD_CODE = """\
+.......█ █   █ █..........................................
+
+ Browser didn't open? Use the URL below to sign in (c to copy)
+
+https://example.com/oauth/authorize?
+client_id=example
+
+ Paste code here if prompted
+
+ ╭─────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                 │
+ ╰─────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ Esc to go back
+"""

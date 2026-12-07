@@ -4382,6 +4382,18 @@
             "description": "a message held during a login was not sent",
             "title": "Login Input Dropped"
           },
+          "login_input_notice_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "identifies a login discard notice",
+            "title": "Login Input Notice Id"
+          },
           "machine": {
             "anyOf": [
               {

@@ -235,8 +235,18 @@ def test_a_frame_of_its_own_is_no_preview() -> None:
 
 def test_login_code_cue_quoted_above_the_input_box_is_not_a_dialog() -> None:
     rt = claude()
-    assert rt.classify(screens.LOGIN_CODE).takes_text
-    assert not rt.classify(screens.LOGIN_CODE + "\n\n" + screens.IDLE).takes_text
+    for screen in (screens.LOGIN_CODE, screens.ONBOARD_CODE):
+        found = rt.classify(screen)
+        assert found.rule == "login-code" and found.takes_text and found.login
+        assert not rt.classify(screen + "\n\n" + screens.IDLE).takes_text
+
+
+def test_both_login_selectors_are_marked_as_authentication() -> None:
+    rt = claude()
+    for screen in (screens.FIRST_LOGIN, screens.LOGIN_SELECT):
+        found = rt.classify(screen)
+        assert found.rule == "first-start-login" and found.login and not found.takes_text
+        assert len(found.options) == 3
 
 
 def test_invalid_text_dialog_rules_leave_the_rest_of_the_runtime_enabled(

@@ -128,7 +128,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
         self._held: dict[str, dict[str, SendInput]] = {}
         self._held_login: set[str] = set()
-        self._login_dropped: set[str] = set()
+        self._login_dropped: dict[str, str] = {}
         self._input_locks = [threading.Lock() for _ in range(32)]  # serialize sends and edits for a pane
         self._held_lock = threading.Lock()
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
@@ -146,10 +146,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return session
         with self._held_lock:
             ids = list(self._held.get(session.id, {}))
-            dropped = session.id in self._login_dropped
+            notice = self._login_dropped.get(session.id)
         return (
-            session.model_copy(update={"held_inputs": ids, "login_input_dropped": dropped})
-            if ids or dropped
+            session.model_copy(
+                update={"held_inputs": ids, "login_input_dropped": bool(notice), "login_input_notice_id": notice}
+            )
+            if ids or notice
             else session
         )
 
@@ -496,6 +498,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 self.local.tmux.send_key(record.pane, step.key)
             elif step.text:
                 self.local.tmux.send_text(record.pane, step.text)
+        self._clear_login_notice(session_id)
         self.terminal.monitor.wake()
 
     def send_now(self, session_id: str) -> None:
@@ -527,6 +530,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     if body.images or body.attachments:
                         raise Conflict("the dialog takes text only")
                     self._type_into_dialog(session_id, body)
+                    self._clear_login_notice(session_id)
                     return False
                 if body.dialog_rule is not None or (session.pending and session.pending.takes_text):
                     raise Conflict("that text dialog is no longer open")
@@ -541,7 +545,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             elif self.held(session_id):
                 self._observe_held_login(session_id)
             self.send_input(session_id, body)
+            if body.text is not None:
+                self._clear_login_notice(session_id)
             return False
+
+    def _clear_login_notice(self, session_id: str) -> None:
+        with self._held_lock:
+            cleared = self._login_dropped.pop(session_id, None)
+        if cleared:
+            self.terminal.monitor.sessions_changed()
 
     def _mark_login(self, session_id: str) -> None:
         with self._held_lock:
@@ -581,6 +593,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             body = self._take_held(session_id, input_id)
             if type_now:
                 self._type_into_dialog(session_id, body)
+                self._clear_login_notice(session_id)
 
     def _type_into_dialog(self, session_id: str, body: SendInput) -> None:
         try:
@@ -600,7 +613,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                         with self._held_lock:
                             self._held.pop(session_id, None)
                             self._held_login.discard(session_id)
-                            self._login_dropped.discard(session_id)
+                            self._login_dropped.pop(session_id, None)
                         break
                     if session.pending and session.pending.login:
                         self._mark_login(session_id)
@@ -615,7 +628,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                         if login:
                             self._held.pop(session_id, None)
                             self._held_login.discard(session_id)
-                            self._login_dropped.add(session_id)
+                            self._login_dropped[session_id] = uuid4().hex
                     if login:
                         self.terminal.monitor.sessions_changed()
                         break
@@ -630,6 +643,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     except Exception:  # noqa: BLE001 - a paste may have landed; never retry it blindly
                         logger.warning("a held message to %s could not be sent", session_id)
                         break
+                    self._clear_login_notice(session_id)
 
     def held(self, session_id: str) -> int:
         with self._held_lock:

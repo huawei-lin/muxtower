@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -202,15 +203,16 @@ def test_words_sent_while_a_claude_dialog_shows_are_held_and_go_in_once_it_has_g
     assert client.post(url, json={"text": "now", "enter": True}, headers=auth).status_code == 204
 
 
+@pytest.mark.parametrize("login_screen", [screens.LOGIN_CODE, screens.ONBOARD_CODE], ids=["login", "onboarding"])
 def test_login_code_goes_into_the_dialog_and_never_the_chat(
-    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, login_screen: str
 ) -> None:
     pane = tmux.add_pane("default", "work", "claude")
     pane.screen = screens.IDLE
     app.state.monitor.tick()
     row = client.get("/v1/sessions", headers=auth).json()[0]
     url = f"/v1/sessions/{row['id']}/input"
-    pane.screen = screens.LOGIN_CODE  # it came up since the last monitor tick
+    pane.screen = login_screen  # it came up since the last monitor tick
     code = {"text": "example-code", "enter": True}
     assert client.post(url, headers=auth, json=code).status_code == 204
     assert pane.sent == [("text", "example-code"), ("key", "Enter")]
@@ -233,7 +235,7 @@ def test_messages_held_through_a_login_are_dropped_with_notice(
     sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
     url = f"/v1/sessions/{sid}"
     assert client.post(f"{url}/input", headers=auth, json={"text": "before login", "enter": True}).status_code == 202
-    pane.screen = "Select login method:\n\n❯ 1. Sign in\n  2. Go back"
+    pane.screen = screens.LOGIN_SELECT
     app.state.monitor.tick()
     assert client.post(f"{url}/input", headers=auth, json={"text": "example-code", "enter": True}).status_code == 202
     pane.screen = screens.LOGIN_CODE
@@ -246,9 +248,19 @@ def test_messages_held_through_a_login_are_dropped_with_notice(
     assert app.state.monitor.tick().sessions_changed
     shown = client.get(url, headers=auth).json()
     assert shown["held_inputs"] == [] and shown["login_input_dropped"]
+    notice_id = shown["login_input_notice_id"]
+    assert notice_id
     pane.screen = screens.IDLE
     app.state.monitor.tick()
     assert pane.sent == []
+    assert (
+        client.post(f"{url}/input", headers=auth, json={"text": "hello", "dialog_rule": "login-code"}).status_code
+        == 409
+    )
+    assert client.get(url, headers=auth).json()["login_input_notice_id"] == notice_id
+    assert client.post(f"{url}/input", headers=auth, json={"text": "hello", "enter": True}).status_code == 204
+    assert client.get(url, headers=auth).json()["login_input_dropped"] is None
+    assert pane.sent == [("text", "hello"), ("key", "Enter")]
 
 
 def test_held_input_can_be_typed_into_the_dialog_or_cancelled(

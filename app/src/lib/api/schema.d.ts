@@ -3816,6 +3816,11 @@ export interface components {
              */
             login_input_dropped?: boolean | null;
             /**
+             * Login Input Notice Id
+             * @description identifies a login discard notice
+             */
+            login_input_notice_id?: string | null;
+            /**
              * Machine
              * @description where it runs, as the owner named it
              */
