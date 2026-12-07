@@ -280,3 +280,54 @@ def test_owner_input_uses_the_nodes_live_dialog(
         assert pane.sent[-2:] == [("text", "review the change"), ("key", "Enter")]
 
     asyncio.run(run())
+
+
+def test_protocol_two_node_gets_teammate_tasks_when_idle(make_app: Callable[..., FastAPI], tmux: FakeTmux) -> None:
+    app = make_app()
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.IDLE
+    app.state.monitor.tick()
+    [idle] = app.state.directory.list()
+    hub = app.state.nodes
+    name, _ = hub.claim("build-box")
+    remote_id = f"{name}~{idle.id}"
+    delivered: list[str] = []
+
+    async def run() -> None:
+        async def send(frame: str) -> None:
+            request = json.loads(frame)
+            assert request["method"] == "input"
+            assert request["params"]["session_id"] == idle.id
+            delivered.append(request["params"]["body"]["text"])
+            link.answered({"id": request["id"], "result": None})
+
+        async def hangup(_: int) -> None:
+            pass
+
+        link = NodeLink(name, send, hangup)
+        hub.take(name, link, Hello(protocol=2, oldest=1, name=name, version="1"))
+        assert link.protocol_version == 2
+
+        def report_state(state: AgentState, needs_attention: bool) -> None:
+            hub.on_event(
+                name,
+                "sessions",
+                [idle.model_copy(update={"state": state, "needs_attention": needs_attention}).model_dump(mode="json")],
+            )
+
+        tasks = app.state.team_tasks
+        report_state(AgentState.NEEDS_ANSWER, False)  # the dialog state also guards input on its own
+        await asyncio.to_thread(tasks.send, None, "phone", remote_id, "review the change", wait=False)
+        await asyncio.to_thread(tasks.deliver)
+        assert delivered == [] and len(tasks.repo.held()) == 1
+
+        report_state(AgentState.IDLE, True)
+        await asyncio.to_thread(tasks.deliver)
+        assert delivered == [] and len(tasks.repo.held()) == 1
+
+        report_state(AgentState.IDLE, False)
+        await asyncio.to_thread(tasks.deliver)
+        assert len(delivered) == 1 and delivered[0].endswith("review the change")
+        assert not tasks.repo.held()
+
+    asyncio.run(run())
