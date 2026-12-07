@@ -154,14 +154,16 @@ class TaskService:
             self.repo.update(task)
             self.changed()
             return "undeliverable"
-        if not _by_remote_control(session) and (session.needs_attention or self.directory.dialog_now(session.id)):
-            return "waiting"  # typing now would answer its prompt (or a dialog that came up since the last look)
         # A text that opens with its sender's own label (a trigger's "[trigger <name>] external event data …")
         # says who it is from already: not said twice.
         said = task.text.startswith(f"[{task.from_label}]")
         message = task.text if said else f"{PREFIX} {task.from_label}] {task.text}"
         try:
-            self.directory.send_input(session.id, SendInput(text=message, enter=True))
+            body = SendInput(text=message, enter=True)
+            if _by_remote_control(session):
+                self.directory.send_input(session.id, body)
+            elif not self.directory.send_if_no_dialog(session.id, body):
+                return "waiting"
         except Exception as exc:  # noqa: BLE001 - held, and tried again: the loop must go on
             logger.warning("task %s to %s not delivered yet: %s", task.id, session.id, exc)
             return "failed"

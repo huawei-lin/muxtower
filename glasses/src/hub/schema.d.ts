@@ -3811,11 +3811,6 @@ export interface components {
             /** @description How it is listed: archived wins over hidden (an archived session is never hidden). */
             readonly listing: components["schemas"]["Listing"];
             /**
-             * Login Input Dropped
-             * @description a message held during a login was not sent
-             */
-            login_input_dropped?: boolean | null;
-            /**
              * Login Input Notice Id
              * @description identifies a login discard notice
              */
@@ -3825,6 +3820,11 @@ export interface components {
              * @description where it runs, as the owner named it
              */
             machine?: string | null;
+            /**
+             * Manual Held Inputs
+             * @description held input ids that require owner action
+             */
+            manual_held_inputs?: string[];
             /** Matched Rule */
             matched_rule: string | null;
             /** Name */

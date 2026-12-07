@@ -183,7 +183,7 @@ class Session(BaseModel):
         "`none` for an agent without such keys",
     )
     held_inputs: list[str] = Field(default_factory=list, description="ids of the owner's messages waiting for a dialog")
-    login_input_dropped: bool | None = Field(default=None, description="a message held during a login was not sent")
+    manual_held_inputs: list[str] = Field(default_factory=list, description="held input ids that require owner action")
     login_input_notice_id: str | None = Field(default=None, description="identifies a login discard notice")
     role: SessionRole | None = None
     remote_id: str | None = Field(

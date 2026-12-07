@@ -119,24 +119,25 @@ it('shows held inputs, types one into the dialog, and cancels the other', async 
     }),
   )
   const Wrapper = wrapper()
-  const view = (held_inputs: string[], login_input_dropped = false, login_input_notice_id = 'discard') => (
+  const view = (held_inputs: string[], login_input_notice_id: string | null = null) => (
     <Wrapper>
-      <HeldInputControls daemonId={id} session={{ ...session, held_inputs, login_input_dropped, login_input_notice_id }} />
+      <HeldInputControls daemonId={id} session={{ ...session, held_inputs, manual_held_inputs: ['second'], login_input_notice_id }} />
     </Wrapper>
   )
   const { rerender } = render(view(['first', 'second']))
   expect(screen.getByText('Message 1 held for a dialog')).toBeInTheDocument()
+  expect(screen.getByText('Message 2 held for a dialog · waiting for you')).toBeInTheDocument()
   fireEvent.click(screen.getAllByRole('button', { name: 'Type it into the dialog now' })[0]!)
   await waitFor(() => expect(resolved).toEqual(['typed first']))
   rerender(view(['second']))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(resolved).toEqual(['typed first', 'cancelled second']))
-  rerender(view([], true))
+  rerender(view([], 'discard'))
   expect(screen.getByText('A message held during a login was not sent')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Type it into the dialog now' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss login notice' }))
   expect(screen.queryByText('A message held during a login was not sent')).toBeNull()
-  rerender(view([], true, 'another-discard'))
+  rerender(view([], 'another-discard'))
   expect(screen.getByText('A message held during a login was not sent')).toBeInTheDocument()
 })

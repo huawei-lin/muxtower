@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -247,7 +248,7 @@ def test_messages_held_through_a_login_are_dropped_with_notice(
     pane.screen = screens.PERMISSION  # the login ended, even though another dialog replaced it
     assert app.state.monitor.tick().sessions_changed
     shown = client.get(url, headers=auth).json()
-    assert shown["held_inputs"] == [] and shown["login_input_dropped"]
+    assert shown["held_inputs"] == [] and shown["login_input_notice_id"]
     notice_id = shown["login_input_notice_id"]
     assert notice_id
     pane.screen = screens.IDLE
@@ -259,7 +260,7 @@ def test_messages_held_through_a_login_are_dropped_with_notice(
     )
     assert client.get(url, headers=auth).json()["login_input_notice_id"] == notice_id
     assert client.post(f"{url}/input", headers=auth, json={"text": "hello", "enter": True}).status_code == 204
-    assert client.get(url, headers=auth).json()["login_input_dropped"] is None
+    assert client.get(url, headers=auth).json()["login_input_notice_id"] is None
     assert pane.sent == [("text", "hello"), ("key", "Enter")]
 
 
@@ -280,3 +281,71 @@ def test_held_input_can_be_typed_into_the_dialog_or_cancelled(
     pane.screen = screens.IDLE
     app.state.monitor.tick()
     assert pane.sent == [("text", "type this"), ("key", "Enter")]
+
+
+def test_text_held_for_an_unknown_dialog_waits_for_the_owner(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    config = tmp_path / "config"
+    runtimes = config / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "claude-code.toml").write_text(
+        """
+name = "claude-code"
+binary = "claude"
+default_state = "idle"
+[[rules]]
+name = "dialog-footer"
+state = "needs_answer"
+pattern = "Esc to cancel"
+[[rules]]
+name = "known-tip"
+state = "needs_answer"
+pattern = "A known tip"
+deliver_after = true
+"""
+    )
+    app = make_app(config_dir=config)
+    client = TestClient(app)
+    _, token = app.state.tokens.create("phone")
+    headers = {"Authorization": f"Bearer {token}"}
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.LOGIN_CODE
+    app.state.monitor.tick()
+    [session] = client.get("/v1/sessions", headers=headers).json()
+    assert session["matched_rule"] == "dialog-footer"
+    url = f"/v1/sessions/{session['id']}"
+    assert client.post(f"{url}/input", headers=headers, json={"text": "example-code", "enter": True}).status_code == 202
+    pane.screen = screens.IDLE
+    app.state.monitor.tick()
+    shown = client.get(url, headers=headers).json()
+    [held] = shown["held_inputs"]
+    assert shown["manual_held_inputs"] == [held]
+    assert pane.sent == []
+
+    pane.screen = "A known tip"
+    app.state.monitor.tick()
+    assert client.post(f"{url}/input", headers=headers, json={"text": "hello", "enter": True}).status_code == 202
+    pane.screen = screens.IDLE
+    app.state.monitor.tick()
+    assert pane.sent == [("text", "hello"), ("key", "Enter")]
+    assert client.get(url, headers=headers).json()["held_inputs"] == [held]
+    assert client.delete(f"{url}/held-inputs/{held}", headers=headers).status_code == 204
+
+
+def test_ending_a_session_clears_its_live_login_notice(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    created = client.post("/v1/sessions", json={"runtime": "claude-code", "cwd": str(tmp_path)}, headers=auth).json()
+    sid = created["id"]
+    [pane] = tmux.panes.values()
+    pane.screen = screens.LOGIN_SELECT
+    app.state.monitor.tick()
+    url = f"/v1/sessions/{sid}"
+    assert client.post(f"{url}/input", headers=auth, json={"text": "example-code"}).status_code == 202
+    pane.screen = screens.IDLE
+    app.state.monitor.tick()
+    assert client.get(url, headers=auth).json()["login_input_notice_id"]
+    assert not app.state.directory.held(sid)
+    assert client.delete(url, headers=auth).status_code == 204
+    assert sid not in app.state.directory._login_dropped

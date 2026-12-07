@@ -100,15 +100,20 @@ class HubDirectory(SessionDirectory):
             return result
         # An older node can still take ordinary input, but cannot safely hold text across dialogs.
         if body.text is not None:
-            if body.dialog_rule is not None or self.at_prompt(session_id):
-                raise Conflict("update the node to send text while it shows a dialog")
             session = self.get(session_id)
-            if session.runtime == "claude-code" and session.capabilities.screen:
-                runtime = self.local.resolve_runtime(session.runtime)
+            if body.dialog_rule is not None or self._at_prompt(session):
+                raise Conflict("update the node to send text while it shows a dialog")
+            runtime = self._dialog_runtime(session)
+            if runtime and runtime.config.hold_dialog_input:
                 if shown_is_dialog(runtime.classify(self.nodes.screen(session_id, 0).text)):
                     raise Conflict("update the node to send text while it shows a dialog")
         self.send_input(session_id, body)
         return False
+
+    def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
+        if self._on_node(session_id):
+            return self.nodes.send_if_no_dialog(session_id, body)
+        return super().send_if_no_dialog(session_id, body)
 
     def resolve_held(self, session_id: str, input_id: str, *, type_now: bool) -> None:
         if self._on_node(session_id):

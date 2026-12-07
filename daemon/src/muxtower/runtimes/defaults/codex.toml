@@ -3,6 +3,7 @@
 # Codex's TUI (its own snapshot tests). Rules are tried in order, first match wins.
 # Override by copying this file to ~/.config/muxtower/runtimes/codex.toml.
 name = "codex"
+hold_dialog_input = false # the composer sends to Codex as usual
 binary = "codex"
 hooks = "codex"
 account_home_env = "CODEX_HOME"

@@ -4370,18 +4370,6 @@
             "description": "How it is listed: archived wins over hidden (an archived session is never hidden).",
             "readOnly": true
           },
-          "login_input_dropped": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "a message held during a login was not sent",
-            "title": "Login Input Dropped"
-          },
           "login_input_notice_id": {
             "anyOf": [
               {
@@ -4405,6 +4393,14 @@
             ],
             "description": "where it runs, as the owner named it",
             "title": "Machine"
+          },
+          "manual_held_inputs": {
+            "description": "held input ids that require owner action",
+            "items": {
+              "type": "string"
+            },
+            "title": "Manual Held Inputs",
+            "type": "array"
           },
           "matched_rule": {
             "anyOf": [

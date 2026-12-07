@@ -81,7 +81,7 @@ def test_what_is_no_dialog(screen: str, state: AgentState) -> None:
 def test_dialogs_known_by_name_keep_their_own_state_and_rule() -> None:
     rt = claude()
     known = {
-        "PERMISSION": (AgentState.NEEDS_PERMISSION, "tool-permission-generic"),
+        "PERMISSION": (AgentState.NEEDS_PERMISSION, "tool-permission-confirm"),
         "QUESTION": (AgentState.NEEDS_ANSWER, "question"),
         "CLAUDE_QUESTION_PREVIEWS": (AgentState.NEEDS_ANSWER, "question"),
         "TRUST": (AgentState.NEEDS_TRUST, "workspace-trust"),

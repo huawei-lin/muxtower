@@ -272,5 +272,11 @@ def test_owner_input_uses_the_nodes_live_dialog(
         hub.on_event(name, "sessions", api.sessions())
         pending = directory.get(remote_id).pending
         assert pending and pending.login and pending.takes_text
+        task = SendInput(text="review the change", enter=True)
+        assert not await asyncio.to_thread(directory.send_if_no_dialog, remote_id, task)
+        pane.screen = screens.IDLE
+        node.state.monitor.tick()
+        assert await asyncio.to_thread(directory.send_if_no_dialog, remote_id, task)
+        assert pane.sent[-2:] == [("text", "review the change"), ("key", "Enter")]
 
     asyncio.run(run())

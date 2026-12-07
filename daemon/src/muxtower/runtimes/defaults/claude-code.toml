@@ -51,9 +51,18 @@ sender = '^[ \t]*Another\s+Claude\s+session\s+sent\s+a\s+message:\s+from\s+([^\n
 
 [[rules]]
 name = "tool-permission"
+deliver_after = true
 state = "needs_permission"
 pattern = 'Tab\s+to\s+amend.*ctrl\+e\s+to\s+explain'
 last_lines = 4
+
+[[rules]]
+# The tool approval's own prompt and rejection choice together identify it.
+name = "tool-permission-confirm"
+state = "needs_permission"
+deliver_after = true
+pattern = 'Do\s+you\s+want\s+to\s+proceed\?[^\n]*\n[ \t]*❯?[ \t]*1\.[ \t]*Yes\b(?:[^\n]*\n){1,8}?[ \t]*(?:❯[ \t]*)?\d+\.[ \t]*No, and tell Claude what to do differently[^\n]*\Z'
+last_lines = 12
 
 [[rules]]
 name = "tool-permission-generic"
@@ -123,6 +132,15 @@ last_lines = 12
 # to answer, and nothing typed goes into it. Tried after every dialog known by name, and seen only where a
 # dialog can be (the screen without its input box, or the panel framed right above the box): what a reply
 # quotes above the box is none. It says its title: the first line under its top rule.
+[[rules]]
+name = "teach-auto-mode"
+state = "needs_answer"
+kind = "dialog"
+deliver_after = true
+last_lines = 20
+pattern = '(?m)^[ \t]*Teach auto mode about your environment\?[ \t]*\n(?:[^\n]*\n){0,16}?[ \t]*(?:Enter to confirm|↑/↓ to navigate)[^\n]*Esc to cancel[ \t]*\Z'
+detail = ['(?m)^([ \t]*Teach auto mode about your environment\?)[ \t]*$']
+
 [[rules]]
 # Its footer, as its last line: a key and what it does ("Enter to confirm · Esc to resume", "↓ to navigate
 # · ↑ to switch tabs · Esc to go back", "s to use this session only · Enter to save · Esc to cancel"). Not

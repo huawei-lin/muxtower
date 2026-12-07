@@ -45,8 +45,8 @@ from muxtower.errors import (
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.models import CreateSession
 
-HELD_INPUT_PROTOCOL = 3
-PROTOCOL = HELD_INPUT_PROTOCOL  # 3: dialog-aware input is handled where the pane runs
+SAFE_INPUT_PROTOCOL = 4
+PROTOCOL = SAFE_INPUT_PROTOCOL  # 4: guarded task input and opt-in delivery of held text
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 CLOSE_REVOKED = 4401  # the hub no longer knows this node: it should stop trying
@@ -59,6 +59,7 @@ METHODS = frozenset({
     "resume_archived", "search", "search_status", "accept_suggestion", "send_now",
     "settings", "set_settings", "mint_token", "revoke_token", "names", "default_folder", "ended_bridges",
     "carries", "attachment", "place", "claude_conversation", "shared", "media", "owner_input", "resolve_held_input",
+    "send_if_no_dialog",
 })  # fmt: skip
 
 # place: the project a folder there belongs to, read from git there (`teams/remote_places.py`); read only.

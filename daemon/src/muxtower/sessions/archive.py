@@ -18,6 +18,7 @@ import threading
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from muxtower.errors import Conflict
 from muxtower.runtimes.models import AgentState, Queue
@@ -59,9 +60,7 @@ def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None) -> 
             "needs_attention": False,
             "queue": Queue.NONE,
             "held_inputs": [],
-            "login_input_dropped": (
-                True if view.held_inputs and view.pending and view.pending.login else view.login_input_dropped
-            ),
+            "manual_held_inputs": [],
             "pending": None,
             "auto_approve": False,
             "can_auto_approve": False,
@@ -182,6 +181,8 @@ class SessionArchive:
     ) -> None:  # fmt: skip
         """Keeps an ended session: its view, and its transcript or else its conversation items; `relaunch`,
         what starts it again (`recovery/`)."""
+        if session.held_inputs and session.pending and session.pending.login:
+            session = session.model_copy(update={"login_input_notice_id": uuid4().hex})
         record = ArchiveRecord(
             session_id=session.id,
             remote_id=session.remote_id,

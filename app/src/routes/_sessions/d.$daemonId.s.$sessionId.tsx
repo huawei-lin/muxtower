@@ -292,7 +292,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </div>
       ) : null}
 
-      {session.held_inputs?.length || session.login_input_dropped ? <HeldInputControls daemonId={daemonId} session={session} /> : null}
+      {session.held_inputs?.length || session.login_input_notice_id ? <HeldInputControls daemonId={daemonId} session={session} /> : null}
 
       {session.in_background ? (
         // Claude Code moved the conversation to a process of its own: it runs on there, listed here as before.

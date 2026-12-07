@@ -35,6 +35,9 @@ def test_options_are_parsed_and_broader_approval_preferred() -> None:
     rt = claude()
     result = rt.classify(screens.PERMISSION)
     assert [o.key for o in result.options] == ["1", "2", "3"]
+    assert result.deliver_after
+    broad = rt.classify("Do you want to sign in?\n ❯ 1. Yes\n   2. No")
+    assert broad.rule == "tool-permission-generic" and not broad.deliver_after
     assert rt.choose_option(AgentState.NEEDS_PERMISSION, result.options) == "2"
     assert rt.choose_option(AgentState.PLAN_REVIEW, rt.classify(screens.PLAN).options) == "1"
     assert rt.choose_option(AgentState.NEEDS_ANSWER, rt.classify(screens.QUESTION).options) is None
@@ -42,9 +45,9 @@ def test_options_are_parsed_and_broader_approval_preferred() -> None:
     assert tip.options[0].label == "Yes" and rt.choose_option(tip.state, tip.options) is None
 
 
-def test_generic_dialog_is_a_question_not_trust_and_prompt_is_not_a_menu() -> None:
+def test_named_tip_is_a_question_and_the_composer_is_not_a_menu() -> None:
     result = claude().classify(screens.AUTO_MODE_TIP)
-    assert result.state == AgentState.NEEDS_ANSWER and result.rule == "dialog-footer" and result.kind == "dialog"
+    assert result.state == AgentState.NEEDS_ANSWER and result.rule == "teach-auto-mode" and result.kind == "dialog"
     assert result.detail == "Teach auto mode about your environment?"
     assert [o.label for o in result.options] == ["Yes", "Not now", "Don't show again"]
     assert claude().parse_menu(screens.IDLE) is None
@@ -96,15 +99,17 @@ def test_full_width_line_that_ends_on_a_word_keeps_the_space() -> None:
     assert menu and menu.options[1].label == "Yes, and switch to auto mode · auto mode handles these"
 
 
-def test_user_file_replaces_builtin_and_bad_file_is_ignored(tmp_path: Path) -> None:
+def test_user_file_replaces_builtin_and_bad_rule_is_ignored(tmp_path: Path, caplog: LogCaptureFixture) -> None:
     (tmp_path / "claude-code.toml").write_text(
         'name = "claude-code"\nbinary = "claude"\n[[rules]]\nname = "custom"\nstate = "busy"\npattern = "WORKING"\n'
     )
     (tmp_path / "broken.toml").write_text(
         'name = "broken"\nbinary = "x"\n[[rules]]\nname="r"\nstate="busy"\npattern="("\n'
+        '[[rules]]\nname="good"\nstate="idle"\npattern="waiting"\n'
     )
     runtimes = load_runtimes(tmp_path)
-    assert "broken" not in runtimes
+    assert runtimes["broken"].classify("waiting").rule == "good"
+    assert "ignoring invalid rule 1 in runtime file broken.toml" in caplog.text
     rt = runtimes["claude-code"]
     assert rt.source == "user:claude-code.toml"
     assert rt.classify("WORKING").rule == "custom"
@@ -182,7 +187,7 @@ def test_an_unanchored_lookahead_is_refused(tmp_path: Path) -> None:
     (tmp_path / "slow.toml").write_text(
         'name = "slow"\nbinary = "slow"\n[[rules]]\nname = "x"\nstate = "needs_trust"\npattern = \'(?=.*a)(?=.*b)\'\n'
     )
-    assert "slow" not in load_runtimes(tmp_path)  # logged and left out, like any broken file
+    assert not load_runtimes(tmp_path)["slow"].rules
 
 
 def test_a_dialog_s_words_above_the_input_box_are_no_dialog() -> None:
@@ -276,4 +281,4 @@ pattern = "^Your answer:"
     rt = load_runtimes(tmp_path)["custom"]
     assert len(rt.rules) == 1
     assert rt.classify("Your answer:").takes_text
-    assert caplog.text.count("ignoring invalid dialog rule") == 2
+    assert caplog.text.count("ignoring invalid rule") == 2

@@ -269,6 +269,7 @@ def create_app(
     watches = SessionWatches(directory)  # sessions watching sessions (MCP watch_session)
 
     def gone(session_id: str) -> None:
+        directory.forget_input(session_id)
         writes.forget(session_id)
         watches.forget(session_id)
 

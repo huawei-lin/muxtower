@@ -24,9 +24,10 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
   const ids = session.held_inputs ?? []
+  const manual = session.manual_held_inputs ?? []
   const notice = `login-input:${daemonId}/${session.id}/${session.login_input_notice_id ?? ''}`
   const dismissed = useDismissedAlerts((s) => s.keys.includes(notice))
-  const showNotice = session.login_input_dropped && !dismissed
+  const showNotice = session.login_input_notice_id && !dismissed
   if (!showNotice && !ids.length && !resolve.error) return null
   return (
     <div className={`${look.bar.bottom} flex shrink-0 flex-col gap-2 px-3 py-2`}>
@@ -49,7 +50,10 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
       ) : null}
       {ids.map((id, index) => (
         <div key={id} className="flex flex-wrap items-center gap-2">
-          <p className={ink.hint}>{ids.length > 1 ? `Message ${index + 1} held for a dialog` : 'Message held for a dialog'}</p>
+          <p className={ink.hint}>
+            {ids.length > 1 ? `Message ${index + 1} held for a dialog` : 'Message held for a dialog'}
+            {manual.includes(id) ? ' · waiting for you' : null}
+          </p>
           <Button
             size="sm"
             variant="outline"
