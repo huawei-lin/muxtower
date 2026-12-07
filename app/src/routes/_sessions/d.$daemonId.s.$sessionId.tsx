@@ -29,6 +29,7 @@ import { InterruptedState } from '@/features/sessions/components/interrupted'
 import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
 import { useSessionViews, type SessionView as View } from '@/features/sessions/store'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
+import { HeldInputControls } from '@/features/terminal/components/held-input-controls'
 import { InputBar } from '@/features/terminal/components/input-bar'
 import { SendNowButton, SendNowLine } from '@/features/terminal/components/send-now'
 import { TerminalMenuItems } from '@/features/terminal/components/terminal-menu-items'
@@ -151,6 +152,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // Working (or stopped on a prompt mid-turn): what is sent waits in the agent's queue.
   const active = session.state !== 'idle' && session.state !== 'error' && session.state !== 'unknown'
   const atPrompt = session.runtime === 'claude-code' && DIALOG_STATES.has(session.state)
+  const textDialog =
+    session.pending?.takes_text && session.matched_rule ? { rule: session.matched_rule, login: !!session.pending.login } : undefined
   const outgoing = useOutgoing(daemonId, session.id, hasConversation ? conversation.data : undefined, active, atPrompt)
   // What waits in the agent's queue can be sent in now: under its message in the conversation, else (the
   // terminal, or a message not sent from this page) over the message box.
@@ -289,6 +292,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </div>
       ) : null}
 
+      {session.held_inputs?.length || session.login_input_dropped ? <HeldInputControls daemonId={daemonId} session={session} /> : null}
+
       {session.in_background ? (
         // Claude Code moved the conversation to a process of its own: it runs on there, listed here as before.
         <HeaderStrip icon={<Info />} wrap>
@@ -392,7 +397,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               sessionId={session.id}
               keys={session.capabilities.keys}
               images={session.capabilities.images}
-              track={outgoing.track}
+              key={textDialog?.rule}
+              textDialog={textDialog}
+              track={atPrompt || textDialog ? undefined : outgoing.track}
               suggestion={session.runtime === 'claude-code' && !DIALOG_STATES.has(session.state) ? session.suggestion : null}
               keySends={!liveOn || !liveBusyNow} // Live busy with speech: ⌘↵ sends that; idle: it takes the suggestion
               extra={
@@ -403,8 +410,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                   </>
                 ) : null
               }
-              cover={dictation.active ? <VoiceBar dictation={dictation} /> : null}
-              mention={mention}
+              cover={!textDialog && dictation.active ? <VoiceBar dictation={dictation} /> : null}
+              mention={textDialog ? undefined : mention}
               guard={guardKey}
               note={queuedNote ?? composerNote(session)}
               noteDetail={queuedNote ? nowLine : null}

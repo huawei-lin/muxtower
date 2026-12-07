@@ -39,7 +39,7 @@ def _json(value: Any) -> Any:
 # What changes something here: audited as done by the hub, like a device's actions.
 MUTATING = frozenset({
     "input", "approve", "deny", "update", "terminate", "archive", "create", "recover", "resume_archived",
-    "accept_suggestion", "send_now",
+    "accept_suggestion", "send_now", "owner_input", "resolve_held_input",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
 CHANGES_LIST = MUTATING | {"mark_read"}
@@ -104,6 +104,14 @@ class NodeApi:
                 return _json(d.screen(sid, int(params.get("history", 200))))
             case "input":
                 d.send_input(sid, SendInput.model_validate(params.get("body")))
+            case "owner_input":
+                try:
+                    body = SendInput.model_validate(params.get("body"))
+                except ValidationError:
+                    raise Invalid("invalid owner input") from None
+                return d.send_or_hold(sid, body)
+            case "resolve_held_input":
+                d.resolve_held(sid, str(params.get("input_id", "")), type_now=params.get("type_now") is True)
             case "approve":
                 return _json(d.approve(sid, params.get("option"), params.get("answers")))
             case "deny":

@@ -43,6 +43,20 @@ const box = () => screen.getByRole('textbox', { name: 'Message the agent' })
 const reply = () => screen.getByRole('textbox', { name: 'Reply to this quote' })
 
 describe('InputBar', () => {
+  it('sends the login code only to the matching dialog and keeps it out of the saved draft', () => {
+    device(false)
+    useDrafts.getState().setDraft('nas/s1', 'chat draft')
+    const { rerender } = render(<InputBar daemonId="nas" sessionId="s1" textDialog={{ rule: 'login-code', login: true }} />)
+    const code = screen.getByRole('textbox', { name: 'Login code' })
+    expect(code).toHaveValue('')
+    fireEvent.change(code, { target: { value: 'example-code' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(mutate.mock.calls[0]![0]).toEqual({ text: 'example-code', enter: true, dialogRule: 'login-code' })
+    expect(code).toHaveValue('')
+    rerender(<InputBar daemonId="nas" sessionId="s1" />)
+    expect(box()).toHaveValue('chat draft')
+  })
+
   it('takes focus with the cursor at the end when a message is filled in from outside', () => {
     device(true)
     render(<InputBar daemonId="nas" sessionId="s1" />)

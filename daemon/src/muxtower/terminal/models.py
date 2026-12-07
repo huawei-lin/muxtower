@@ -32,6 +32,7 @@ class SendInput(BaseModel):
     text: str | None = Field(default=None, max_length=20000)
     key: str | None = None
     enter: bool = False
+    dialog_rule: str | None = Field(default=None, description="type text only if this dialog rule still matches")
     images: list[ImageInput] = Field(default_factory=list, max_length=MAX_IMAGES)
     attachments: list[str] = Field(
         default_factory=list, max_length=MAX_IMAGES,
@@ -43,6 +44,8 @@ class SendInput(BaseModel):
     def _one_of(self) -> "SendInput":
         if (self.text is None) == (self.key is None):
             raise ValueError("send exactly one of text or key")
+        if self.dialog_rule is not None and self.text is None:
+            raise ValueError("a dialog rule goes with text")
         if (self.images or self.attachments) and self.text is None:
             raise ValueError("images and files go with a message (text)")
         if self.key is not None and not KEY_RE.match(self.key):

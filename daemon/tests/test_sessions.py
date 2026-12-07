@@ -200,3 +200,71 @@ def test_words_sent_while_a_claude_dialog_shows_are_held_and_go_in_once_it_has_g
     assert pane.sent == [("text", "also do X"), ("key", "Enter"), ("text", "and Y"), ("key", "Enter")]
     assert app.state.directory.held(sid) == 0
     assert client.post(url, json={"text": "now", "enter": True}, headers=auth).status_code == 204
+
+
+def test_login_code_goes_into_the_dialog_and_never_the_chat(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+) -> None:
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.IDLE
+    app.state.monitor.tick()
+    row = client.get("/v1/sessions", headers=auth).json()[0]
+    url = f"/v1/sessions/{row['id']}/input"
+    pane.screen = screens.LOGIN_CODE  # it came up since the last monitor tick
+    code = {"text": "example-code", "enter": True}
+    assert client.post(url, headers=auth, json=code).status_code == 204
+    assert pane.sent == [("text", "example-code"), ("key", "Enter")]
+    assert app.state.directory.held(row["id"]) == 0
+
+    app.state.monitor.tick()
+    pending = client.get("/v1/sessions", headers=auth).json()[0]["pending"]
+    assert pending["takes_text"] and pending["login"] and not pending["options"]
+    pane.screen = screens.IDLE
+    assert client.post(url, headers=auth, json={**code, "dialog_rule": "login-code"}).status_code == 409
+    assert len(pane.sent) == 2
+
+
+def test_messages_held_through_a_login_are_dropped_with_notice(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+) -> None:
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.PERMISSION
+    app.state.monitor.tick()
+    sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
+    url = f"/v1/sessions/{sid}"
+    assert client.post(f"{url}/input", headers=auth, json={"text": "before login", "enter": True}).status_code == 202
+    pane.screen = "Select login method:\n\n❯ 1. Sign in\n  2. Go back"
+    app.state.monitor.tick()
+    assert client.post(f"{url}/input", headers=auth, json={"text": "example-code", "enter": True}).status_code == 202
+    pane.screen = screens.LOGIN_CODE
+    app.state.monitor.tick()
+    held = client.get(url, headers=auth).json()["held_inputs"]
+    assert len(held) == 2
+    assert client.post(f"{url}/held-inputs/{held[1]}/type-now", headers=auth).status_code == 409
+
+    pane.screen = screens.PERMISSION  # the login ended, even though another dialog replaced it
+    assert app.state.monitor.tick().sessions_changed
+    shown = client.get(url, headers=auth).json()
+    assert shown["held_inputs"] == [] and shown["login_input_dropped"]
+    pane.screen = screens.IDLE
+    app.state.monitor.tick()
+    assert pane.sent == []
+
+
+def test_held_input_can_be_typed_into_the_dialog_or_cancelled(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+) -> None:
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.PERMISSION
+    app.state.monitor.tick()
+    sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
+    url = f"/v1/sessions/{sid}"
+    for message in ("cancel this", "type this"):
+        assert client.post(f"{url}/input", headers=auth, json={"text": message, "enter": True}).status_code == 202
+    cancel, send = client.get(url, headers=auth).json()["held_inputs"]
+    assert client.delete(f"{url}/held-inputs/{cancel}", headers=auth).status_code == 204
+    assert client.post(f"{url}/held-inputs/{send}/type-now", headers=auth).status_code == 204
+    assert client.post(f"{url}/held-inputs/{send}/type-now", headers=auth).status_code == 404
+    pane.screen = screens.IDLE
+    app.state.monitor.tick()
+    assert pane.sent == [("text", "type this"), ("key", "Enter")]

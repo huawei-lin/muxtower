@@ -1,11 +1,14 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 import { PendingActionCard } from '@/features/approval/components/pending-action-card'
+import { HeldInputControls } from '@/features/terminal/components/held-input-controls'
 import type { PendingAction, Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { addDaemon, wrapper } from '@/test/render'
+import { server } from '@/test/server'
 import { SessionHeader } from './session-header'
 import { SessionListRow } from './session-list-row'
 
@@ -72,11 +75,7 @@ describe('a session waiting on a Claude Code dialog', () => {
     )
     expect(screen.getByText('Waiting on a Claude Code dialog')).toBeInTheDocument()
     expect(screen.getByText('Resume this conversation?')).toBeInTheDocument()
-    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
-      'Resume',
-      'Start a new conversation',
-      'Esc',
-    ])
+    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Resume', 'Start a new conversation', 'Esc'])
   })
 
   it('without choices on screen, points at the screen', () => {
@@ -90,4 +89,50 @@ describe('a session waiting on a Claude Code dialog', () => {
     expect(screen.getByText('Waiting on a Claude Code dialog')).toBeInTheDocument()
     expect(screen.getByText('Answer it on the screen, with the keys there.')).toBeInTheDocument()
   })
+})
+
+it.each([
+  [true, 'Type the code in the message box and send'],
+  [false, 'Type your answer in the message box and send'],
+])('points a text dialog to the message box (login: %s)', (login, copy) => {
+  const { id } = addDaemon()
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <PendingActionCard daemonId={id} sessionId="s1" pending={{ ...pending, options: [], takes_text: true, login }} />
+    </Wrapper>,
+  )
+  expect(screen.getByText(copy)).toBeInTheDocument()
+})
+
+it('shows held inputs, types one into the dialog, and cancels the other', async () => {
+  const { id, url } = addDaemon()
+  const resolved: string[] = []
+  server.use(
+    http.post(`${url}/v1/sessions/s1/held-inputs/:id/type-now`, ({ params }) => {
+      resolved.push(`typed ${params.id}`)
+      return new HttpResponse(null, { status: 204 })
+    }),
+    http.delete(`${url}/v1/sessions/s1/held-inputs/:id`, ({ params }) => {
+      resolved.push(`cancelled ${params.id}`)
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  const Wrapper = wrapper()
+  const view = (held_inputs: string[], login_input_dropped = false) => (
+    <Wrapper>
+      <HeldInputControls daemonId={id} session={{ ...session, held_inputs, login_input_dropped }} />
+    </Wrapper>
+  )
+  const { rerender } = render(view(['first', 'second']))
+  expect(screen.getByText('Message 1 held for a dialog')).toBeInTheDocument()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Type it into the dialog now' })[0]!)
+  await waitFor(() => expect(resolved).toEqual(['typed first']))
+  rerender(view(['second']))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(resolved).toEqual(['typed first', 'cancelled second']))
+  rerender(view([], true))
+  expect(screen.getByText('A message held during a login was not sent')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Type it into the dialog now' })).toBeNull()
 })

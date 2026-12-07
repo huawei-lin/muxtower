@@ -38,7 +38,11 @@ export function PendingActionCard({ daemonId, sessionId, pending }: { daemonId: 
           ) : null}
         </div>
       ) : null}
-      {pending.questions?.length ? (
+      {pending.takes_text ? (
+        <p className={ink.hint}>
+          {pending.login ? 'Type the code in the message box and send' : 'Type your answer in the message box and send'}
+        </p>
+      ) : pending.questions?.length ? (
         <QuestionForm questions={pending.questions!} busy={busy} onSubmit={(answers) => answer.mutate(answers)} />
       ) : options.length ? (
         <div className="flex flex-col gap-2">
@@ -56,7 +60,9 @@ export function PendingActionCard({ daemonId, sessionId, pending }: { daemonId: 
           ))}
         </div>
       ) : (
-        <p className={ink.hint}>{dialog ? 'Answer it on the screen, with the keys there.' : 'Waiting for the choices to appear on screen…'}</p>
+        <p className={ink.hint}>
+          {dialog ? 'Answer it on the screen, with the keys there.' : 'Waiting for the choices to appear on screen…'}
+        </p>
       )}
       <Button variant="ghost" className="self-start" disabled={busy} onClick={() => deny.mutate()}>
         <X /> {dialog ? 'Esc' : 'Deny (Esc)'}

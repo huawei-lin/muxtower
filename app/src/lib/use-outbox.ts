@@ -62,9 +62,9 @@ export function useOutgoing(daemonId: string, sessionId: string, items: Conversa
   const track = useCallback<Track>(
     (text) => {
       const id = add(key, text, newestSeq(items), busy.current)
-      return { sent: (result) => settle(key, id, result?.held), failed: (error) => fail(key, id, whyNotSent(error)) }
+      return { sent: (result) => (result?.held ? remove(key, [id]) : settle(key, id)), failed: (error) => fail(key, id, whyNotSent(error)) }
     },
-    [add, key, items, fail, settle],
+    [add, key, items, fail, remove, settle],
   )
   const dismiss = useCallback((id: string) => remove(key, [id]), [key, remove])
   return { pending, track: items ? track : undefined, dismiss }

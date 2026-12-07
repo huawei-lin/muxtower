@@ -23,6 +23,7 @@ class NodeLink:
         self._pending: dict[int, asyncio.Future[Any]] = {}
         self._next = 0
         self.closed = False
+        self.protocol_version = protocol.OLDEST
         self.accounts: list[AccountInfo] | None = None
 
     async def call(self, method: str, params: dict[str, Any], timeout: float) -> Any:

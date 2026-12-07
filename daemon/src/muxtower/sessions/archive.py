@@ -58,6 +58,10 @@ def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None) -> 
             "matched_rule": None,
             "needs_attention": False,
             "queue": Queue.NONE,
+            "held_inputs": [],
+            "login_input_dropped": (
+                True if view.held_inputs and view.pending and view.pending.login else view.login_input_dropped
+            ),
             "pending": None,
             "auto_approve": False,
             "can_auto_approve": False,

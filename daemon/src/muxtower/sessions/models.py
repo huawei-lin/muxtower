@@ -45,6 +45,8 @@ class PendingAction(BaseModel):
         "the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default",
     )
     sender: str | None = Field(default=None, description="peer_message: who sent it, as the dialog says")
+    takes_text: bool | None = Field(default=None, description="the dialog has a focused text field")
+    login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")
 
 
 class Listing(StrEnum):
@@ -180,6 +182,8 @@ class Session(BaseModel):
         "POST …/send-now; `draft` first needs the terminal's input box cleared (it would be sent too); always "
         "`none` for an agent without such keys",
     )
+    held_inputs: list[str] = Field(default_factory=list, description="ids of the owner's messages waiting for a dialog")
+    login_input_dropped: bool | None = Field(default=None, description="a message held during a login was not sent")
     role: SessionRole | None = None
     remote_id: str | None = Field(
         default=None,

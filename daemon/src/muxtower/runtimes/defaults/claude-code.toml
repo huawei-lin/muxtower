@@ -29,6 +29,16 @@ prompt = '^─{8,}[^\n]*\n❯[^\n]*(?:\n[^─\n][^\n]*)*\n─{8,}|^>[^\n]*\n\s*\
 panel_rule = '^─{8,}\s*$'
 
 [[rules]]
+# /login replaces the input box with its own field. The cue belongs below the Login heading.
+name = "login-code"
+state = "needs_answer"
+takes_text = true
+login = true
+replaces_prompt = true
+last_lines = 18
+pattern = '(?m)^[ \t│]*(?:Login[ \t]+·[ \t]+|Login[ \t]*\n(?:[^\n]*\n){0,12}?[ \t│]*)Paste code here if prompted\b'
+
+[[rules]]
 # A message from another Claude session (its SendMessage, or Remote Control from no app of the owner's)
 # held for the owner: delivered or denied by its own two choices, never by a default.
 name = "peer-message"
@@ -97,6 +107,7 @@ last_lines = 30
 [[rules]]
 name = "first-start-login"
 state = "needs_answer"
+login = true
 pattern = 'Select\s+login\s+method:(?:[ \t]*\n)+(?:[ \t]*(?:❯[ \t]*)?\d+\.[^\n]*(?:\n|\Z))+\Z'
 last_lines = 12
 

@@ -2962,6 +2962,18 @@
             "description": "peer_message: a message from another agent session, held for the owner (`detail` is the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default",
             "title": "Kind"
           },
+          "login": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the dialog belongs to an authentication flow",
+            "title": "Login"
+          },
           "options": {
             "items": {
               "$ref": "#/components/schemas/Option"
@@ -3003,6 +3015,18 @@
           },
           "state": {
             "$ref": "#/components/schemas/AgentState"
+          },
+          "takes_text": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the dialog has a focused text field",
+            "title": "Takes Text"
           },
           "tool_name": {
             "anyOf": [
@@ -4089,6 +4113,18 @@
             "title": "Attachments",
             "type": "array"
           },
+          "dialog_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "type text only if this dialog rule still matches",
+            "title": "Dialog Rule"
+          },
           "enter": {
             "default": false,
             "title": "Enter",
@@ -4281,6 +4317,14 @@
             ],
             "description": "its folder's repository; null outside one, or elsewhere"
           },
+          "held_inputs": {
+            "description": "ids of the owner's messages waiting for a dialog",
+            "items": {
+              "type": "string"
+            },
+            "title": "Held Inputs",
+            "type": "array"
+          },
           "hidden": {
             "default": false,
             "description": "the owner hid it: kept out of the lists and done notifications",
@@ -4325,6 +4369,18 @@
             "$ref": "#/components/schemas/Listing",
             "description": "How it is listed: archived wins over hidden (an archived session is never hidden).",
             "readOnly": true
+          },
+          "login_input_dropped": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a message held during a login was not sent",
+            "title": "Login Input Dropped"
           },
           "machine": {
             "anyOf": [
@@ -9121,6 +9177,94 @@
         ]
       }
     },
+    "/v1/sessions/{session_id}/held-inputs/{input_id}": {
+      "delete": {
+        "operationId": "cancel_held_input_v1_sessions__session_id__held_inputs__input_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "input_id",
+            "required": true,
+            "schema": {
+              "title": "Input Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Held Input",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/held-inputs/{input_id}/type-now": {
+      "post": {
+        "operationId": "type_held_input_v1_sessions__session_id__held_inputs__input_id__type_now_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "input_id",
+            "required": true,
+            "schema": {
+              "title": "Input Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Type Held Input",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/v1/sessions/{session_id}/hide": {
       "post": {
         "description": "Hide it from the lists (`{\"hidden\": false}` shows it again); the same on every device.",
@@ -9241,7 +9385,7 @@
         },
         "responses": {
           "202": {
-            "description": "held: the session shows a dialog; typed in once it has gone"
+            "description": "held for a dialog; see held_inputs on the session"
           },
           "204": {
             "description": "Successful Response"

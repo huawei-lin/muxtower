@@ -27,7 +27,7 @@ from muxtower.errors import Conflict, NotFound
 from muxtower.infra.bus import EventBus
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.models import NodeInfo
-from muxtower.nodes.protocol import CLOSE_REVOKED, Hello
+from muxtower.nodes.protocol import CLOSE_REVOKED, OLDEST, Hello, agree
 from muxtower.nodes.repository import NodeRecord, NodeRepository
 from muxtower.nodes.update import newer
 from muxtower.runtimes.models import RuntimeInfo
@@ -243,6 +243,7 @@ class Nodes:
             node.default_folder = hello.default_folder
             node.home_folder = hello.home_folder
             link.accounts = hello.accounts
+            link.protocol_version = agree(hello.protocol, hello.oldest) or OLDEST
             node.record.last_seen = datetime.now(UTC)
             watched = {sid: list(h) for sid, h in node.screens.items()}
         if old is not None:

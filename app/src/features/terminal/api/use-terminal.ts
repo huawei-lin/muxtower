@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { check, unwrap } from '@/lib/api/client'
 import { useStreamStatus, useStreamSubscription } from '@/lib/api/streams'
 import type { ImageInput } from '@/lib/api/types'
@@ -40,14 +40,32 @@ export function useScreen(daemonId: string, sessionId: string, history: number, 
 
 export function useSendInput(daemonId: string, sessionId: string) {
   const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
   return useMutation({
-    /** `held`: the session shows a dialog; the hub types it in once that has gone (202). */
+    onSuccess: ({ held }) => {
+      if (held) void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') })
+    },
     /** `attachments`: the ids of files uploaded for this message (`useUploadAttachment`). */
-    mutationFn: async (body: { text?: string; key?: string; enter?: boolean; images?: ImageInput[]; attachments?: string[] }) => {
+    mutationFn: async (body: {
+      text?: string
+      key?: string
+      enter?: boolean
+      images?: ImageInput[]
+      attachments?: string[]
+      dialogRule?: string
+    }) => {
       const files = body.attachments?.length ? { attachments: body.attachments } : {}
+      const dialog = body.dialogRule ? { dialog_rule: body.dialogRule } : {}
       const res = await client!.POST('/v1/sessions/{session_id}/input', {
         params: { path: { session_id: sessionId } },
-        body: { text: body.text ?? null, key: body.key ?? null, enter: body.enter ?? false, images: body.images ?? [], ...files },
+        body: {
+          text: body.text ?? null,
+          key: body.key ?? null,
+          enter: body.enter ?? false,
+          images: body.images ?? [],
+          ...files,
+          ...dialog,
+        },
       })
       check(res)
       return { held: res.response.status === 202 }

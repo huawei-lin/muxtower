@@ -5,6 +5,7 @@ changed. Every consumer (API, stream, push, auto-approve) reads the results inst
 import asyncio
 import logging
 import os
+import threading
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -75,6 +76,7 @@ class Monitor(Reconciler):
         self._not_ours: dict[tuple[str, str, int], float] = {}  # mxt- panes found not to be ours: when
         self._loop: asyncio.AbstractEventLoop | None = None
         self._woken: asyncio.Event | None = None
+        self._sessions_changed = threading.Event()
         self.after_tick: Callable[[], None] | None = None  # set by the app: messages held for a prompt go in
         self.screen_feed = ScreenFeed()  # shared with the hub's node screens (app.py)
         self.cwds = TranscriptCwds()  # where each agent works now, read once per version of its transcript
@@ -84,6 +86,10 @@ class Monitor(Reconciler):
         said the state changed), so what was typed shows at once."""
         if self._loop is not None and self._woken is not None:
             self._loop.call_soon_threadsafe(self._woken.set)
+
+    def sessions_changed(self) -> None:
+        self._sessions_changed.set()
+        self.wake()
 
     # Viewers (open terminal views) make the loop also capture colors + scrollback for that session.
     def add_viewer(self, session_id: str, history: int) -> None:
@@ -226,6 +232,9 @@ class Monitor(Reconciler):
                 self.after_tick()
             except Exception:
                 logger.exception("delivering held messages failed")
+        if self._sessions_changed.is_set():
+            self._sessions_changed.clear()
+            result.sessions_changed = True
         return result
 
     def _suggest(self, record: Any, live: Any, runtime: Any, c: Classification, text: str, ansi: str | None) -> bool:

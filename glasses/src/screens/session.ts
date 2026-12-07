@@ -60,6 +60,9 @@ export function layout(session: Session, draft: Draft | null = null): Layout {
     lines.push(...asking.lines, '')
     choices = asking.choices
   }
+  if (session.pending?.takes_text)
+    lines.push(...wrap(session.pending.login ? 'Enter the login code in the app.' : 'Type your answer in the app.', TEXT_WIDTH), '')
+  if (session.login_input_dropped) lines.push(...wrap('A message held during a login was not sent', TEXT_WIDTH), '')
   // Under the question, what led to it. Summary first: what the agent needs (its platform's turn summary),
   // then the hub's short version of the reply (or the platform's one-liner); the full reply follows for
   // whoever pages on.

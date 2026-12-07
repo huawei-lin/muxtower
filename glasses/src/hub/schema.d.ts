@@ -979,6 +979,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/held-inputs/{input_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel Held Input */
+        delete: operations["cancel_held_input_v1_sessions__session_id__held_inputs__input_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{session_id}/held-inputs/{input_id}/type-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Type Held Input */
+        post: operations["type_held_input_v1_sessions__session_id__held_inputs__input_id__type_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/hide": {
         parameters: {
             query?: never;
@@ -3139,6 +3173,11 @@ export interface components {
              * @description peer_message: a message from another agent session, held for the owner (`detail` is the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default
              */
             kind?: string | null;
+            /**
+             * Login
+             * @description the dialog belongs to an authentication flow
+             */
+            login?: boolean | null;
             /** Options */
             options?: components["schemas"]["Option"][];
             /**
@@ -3157,6 +3196,11 @@ export interface components {
              */
             sender?: string | null;
             state: components["schemas"]["AgentState"];
+            /**
+             * Takes Text
+             * @description the dialog has a focused text field
+             */
+            takes_text?: boolean | null;
             /** Tool Name */
             tool_name?: string | null;
         };
@@ -3646,6 +3690,11 @@ export interface components {
              */
             attachments?: string[];
             /**
+             * Dialog Rule
+             * @description type text only if this dialog rule still matches
+             */
+            dialog_rule?: string | null;
+            /**
              * Enter
              * @default false
              */
@@ -3734,6 +3783,11 @@ export interface components {
             /** @description its folder's repository; null outside one, or elsewhere */
             git?: components["schemas"]["GitPlace"] | null;
             /**
+             * Held Inputs
+             * @description ids of the owner's messages waiting for a dialog
+             */
+            held_inputs?: string[];
+            /**
              * Hidden
              * @description the owner hid it: kept out of the lists and done notifications
              * @default false
@@ -3756,6 +3810,11 @@ export interface components {
             last_message: string | null;
             /** @description How it is listed: archived wins over hidden (an archived session is never hidden). */
             readonly listing: components["schemas"]["Listing"];
+            /**
+             * Login Input Dropped
+             * @description a message held during a login was not sent
+             */
+            login_input_dropped?: boolean | null;
             /**
              * Machine
              * @description where it runs, as the owner named it
@@ -6572,6 +6631,66 @@ export interface operations {
             };
         };
     };
+    cancel_held_input_v1_sessions__session_id__held_inputs__input_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                input_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    type_held_input_v1_sessions__session_id__held_inputs__input_id__type_now_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                input_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     hide_session_v1_sessions__session_id__hide_post: {
         parameters: {
             query?: never;
@@ -6653,7 +6772,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description held: the session shows a dialog; typed in once it has gone */
+            /** @description held for a dialog; see held_inputs on the session */
             202: {
                 headers: {
                     [name: string]: unknown;

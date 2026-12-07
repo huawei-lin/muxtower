@@ -18,6 +18,7 @@ from fastapi import FastAPI
 
 from muxtower.app import create_app
 from muxtower.config import load_settings
+from muxtower.nodes.protocol import PROTOCOL
 from tests import screens
 from tests.fakes import FakeTmux
 
@@ -114,14 +115,14 @@ def test_a_node_s_session_is_driven_through_its_hub(hub: tuple[FastAPI, str], tm
 
         # Its screen, input and approval go to the node's pane.
         assert "rm -rf build/" in phone.get(f"/v1/sessions/{sid}/screen").json()["text"]
-        # Words sent while its dialog shows are held by the hub (Enter would pick a choice), typed in after.
+        # Words sent while its dialog shows are held on the node (Enter would pick a choice).
         assert phone.post(f"/v1/sessions/{sid}/input", json={"text": "hi", "enter": True}).status_code == 202
         assert phone.post(f"/v1/sessions/{sid}/approve", json={"option": "1"}).json()["option"] == "1"
         assert ("text", "hi") not in pane.sent
         pane.screen = screens.IDLE
-        node.state.monitor.tick()
+        node.state.monitor.tick()  # the node checks the pane and delivers what it held
+        link.call(node.state.bus.publish, "sessions", None)
         _until(lambda: (s := listed()) and s["state"] != "needs_permission", seconds=5)
-        hub_app.state.monitor.tick()  # after it, what was held goes in
         assert ("text", "hi") in pane.sent and pane.sent[-1] == ("key", "Enter")
         assert phone.post(f"/v1/sessions/{sid}/resize", json={"cols": 80, "rows": 40}).status_code == 204
         assert ("resize", "80x40") in pane.sent
@@ -179,7 +180,7 @@ def test_a_node_s_sessions_see_the_whole_team_through_the_hub(hub: tuple[FastAPI
     link = Running(node.state.hub.run_loop())
     try:
         assert node.state.hub.join(hub_url, hub_app.state.pairing.create_code("phone").code).name == "mac"
-        _until(lambda: node.state.hub.status().connected and node.state.hub.hub_protocol == 2)
+        _until(lambda: node.state.hub.status().connected and node.state.hub.hub_protocol == PROTOCOL)
         _until(lambda: any(s.id == f"mac~{worker.id}" for s in hub_app.state.directory.list()))
         hub_mcp = TestClient(hub_app)
         tool(hub_mcp, device, "set_role", role="research", session_id=research.id)
@@ -336,7 +337,7 @@ def test_a_node_s_triggers_are_its_hub_s(hub: tuple[FastAPI, str], tmp_path: Pat
     link = Running(node.state.hub.run_loop())
     try:
         assert node.state.hub.join(hub_url, hub_app.state.pairing.create_code("phone").code).name == "mac"
-        _until(lambda: node.state.hub.status().connected and node.state.hub.hub_protocol == 2)
+        _until(lambda: node.state.hub.status().connected and node.state.hub.hub_protocol == PROTOCOL)
 
         # Kept on the hub: the node lists its triggers and fires them there.
         assert [t["name"] for t in cli.get("/v1/triggers").json()] == ["price-drop"]

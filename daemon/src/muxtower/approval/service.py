@@ -63,6 +63,8 @@ class ApprovalService:
     ) -> ApprovalResult:
         record = self.sessions.record(session_id)
         runtime, state, screen = self._check(record, strict)
+        if screen.classification.takes_text:
+            raise Conflict("the dialog takes a typed answer")
         if answers is not None:
             hook = self.sessions.live_of(record.id).hook
             questions = hook.questions if hook else []

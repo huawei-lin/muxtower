@@ -116,6 +116,21 @@ def merge(hook: HookState | None, screen: ScreenState | None, now: float, busy_s
     options: list[Option] = screen.classification.options if screen else []
     rule = screen.classification.rule if screen else None
 
+    if screen is not None and (screen.classification.takes_text or screen.classification.login):
+        c = screen.classification
+        return Effective(
+            screen_state,
+            StateSource.SCREEN,
+            rule,
+            PendingAction(
+                state=screen_state,
+                kind=c.kind,
+                options=options,
+                takes_text=c.takes_text,
+                login=c.login,
+            ),
+        )
+
     if hook is not None and hook.state in ATTENTION_STATES:
         cleared = screen is not None and (
             (screen_state == AgentState.BUSY and screen.since > hook.at)

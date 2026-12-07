@@ -242,7 +242,7 @@ def get_screen(session_id: str, _: CurrentDevice, directory: Directory, history:
 @router.post(
     "/sessions/{session_id}/input",
     status_code=204,
-    responses={202: {"description": "held: the session shows a dialog; typed in once it has gone"}},
+    responses={202: {"description": "held for a dialog; see held_inputs on the session"}},
 )
 def send_input(session_id: str, body: SendInput, device: CurrentDevice, directory: Directory, audit: Audit) -> Response:
     # The typed text itself is never logged.
@@ -255,6 +255,20 @@ def send_input(session_id: str, body: SendInput, device: CurrentDevice, director
         raise
     audit.record(device.name, "input", session_id, what + (" held" if held else ""))
     return Response(status_code=202 if held else 204)
+
+
+@router.post("/sessions/{session_id}/held-inputs/{input_id}/type-now", status_code=204)
+def type_held_input(session_id: str, input_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> None:
+    directory.resolve_held(session_id, input_id, type_now=True)
+    audit.record(device.name, "typed held input", session_id)
+
+
+@router.delete("/sessions/{session_id}/held-inputs/{input_id}", status_code=204)
+def cancel_held_input(
+    session_id: str, input_id: str, device: CurrentDevice, directory: Directory, audit: Audit
+) -> None:
+    directory.resolve_held(session_id, input_id, type_now=False)
+    audit.record(device.name, "cancelled held input", session_id)
 
 
 class AcceptSuggestion(BaseModel):

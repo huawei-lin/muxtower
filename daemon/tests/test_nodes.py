@@ -1,6 +1,7 @@
 """The hub's view of its nodes, without a network: joining, what they report, ids, offline."""
 
 import asyncio
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from fastapi import FastAPI
 
 from muxtower.infra.bus import EventBus
 from muxtower.infra.db import Database
+from muxtower.nodes.api import NodeApi
 from muxtower.nodes.hub import Nodes
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import METHODS, PROTOCOL, Hello
@@ -20,6 +22,9 @@ from muxtower.sessions.folder_paths import FolderPaths
 from muxtower.sessions.models import CreateSession, GitPlace
 from muxtower.sessions.ports import PaneInputSource, SessionSource
 from muxtower.teams.ports import Checkout
+from muxtower.terminal.models import SendInput
+from tests import screens
+from tests.fakes import FakeTmux
 from tests.test_notify_text import session
 
 
@@ -227,3 +232,45 @@ def test_default_resume_uses_runtime_flags_on_an_older_node(tmp_path: Path, monk
     assert method == "create"
     assert request["args"] == ["--model", "example", "resume", "thread"]
     assert "resume" not in request and "account_id" not in request
+
+
+def test_owner_input_uses_the_nodes_live_dialog(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux
+) -> None:
+    node = make_app(state_dir=tmp_path / "node")
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.IDLE
+    node.state.monitor.tick()
+    api = NodeApi(node.state.directory, None, None, None, node.state.audit, None)  # type: ignore[arg-type]
+    [reported] = api.sessions()
+    sid = reported["id"]
+    app = make_app(state_dir=tmp_path / "hub")
+    hub = app.state.nodes
+    name, _ = hub.claim("build-box")
+    hub.on_event(name, "sessions", [reported])
+
+    async def run() -> None:
+        async def send(frame: str) -> None:
+            request = json.loads(frame)
+            result = await asyncio.to_thread(api.handle, request["method"], request["params"])
+            link.answered({"id": request["id"], "result": result})
+
+        async def hangup(_: int) -> None:
+            pass
+
+        link = NodeLink(name, send, hangup)
+        hub.take(name, link, Hello(protocol=PROTOCOL, oldest=1, name=name, version="1"))
+        remote_id = f"{name}~{sid}"
+        pane.screen = screens.LOGIN_CODE
+        directory = app.state.directory
+        assert not await asyncio.to_thread(
+            directory.send_or_hold, remote_id, SendInput(text="example-code", enter=True)
+        )
+        assert pane.sent == [("text", "example-code"), ("key", "Enter")]
+        assert node.state.directory.held(sid) == 0
+        node.state.monitor.tick()
+        hub.on_event(name, "sessions", api.sessions())
+        pending = directory.get(remote_id).pending
+        assert pending and pending.login and pending.takes_text
+
+    asyncio.run(run())

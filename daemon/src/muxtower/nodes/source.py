@@ -21,6 +21,7 @@ from muxtower.continuing.ports import Place
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound
 from muxtower.nodes.hub import Node, Nodes
 from muxtower.nodes.link import NodeLink
+from muxtower.nodes.protocol import HELD_INPUT_PROTOCOL
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.models import Capabilities, Conversation, CreateSession, Session, UpdateSession
@@ -209,6 +210,27 @@ class NodeSource(PaneInputSource):
 
     def send_input(self, session_id: str, body: SendInput) -> None:
         self._call(session_id, "input", {"body": body.model_dump(mode="json")})
+
+    def owner_input(self, session_id: str, body: SendInput) -> bool | None:
+        node, session = self._require(session_id)
+        link = self.nodes.link_of(node.record.name)
+        if link.protocol_version < HELD_INPUT_PROTOCOL:
+            return None
+        return (
+            self._call_link(
+                link,
+                "owner_input",
+                {
+                    "session_id": session.id,
+                    "body": body.model_dump(mode="json"),
+                },
+                CALL_SECONDS,
+            )
+            is True
+        )
+
+    def resolve_held_input(self, session_id: str, input_id: str, *, type_now: bool) -> None:
+        self._call(session_id, "resolve_held_input", {"input_id": input_id, "type_now": type_now})
 
     def upload_step(self, session_id: str, params: dict[str, Any]) -> Any:
         """One step of a file's upload to its node (`attachments.py`)."""

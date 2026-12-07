@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from typing import Literal
+from uuid import uuid4
 
 from muxtower.approval.models import Answers, ApprovalResult
 from muxtower.approval.service import ApprovalService
@@ -18,7 +19,7 @@ from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
 from muxtower.errors import Conflict, NotFound
 from muxtower.runtimes.models import AgentState
-from muxtower.runtimes.spec import ANSI
+from muxtower.runtimes.spec import ANSI, Classification
 from muxtower.sessions.anchors import ProjectAnchors
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.decorate import decorate
@@ -83,6 +84,10 @@ PROMPT_STATES = frozenset(
 )
 
 
+def shown_is_dialog(shown: Classification | None) -> bool:
+    return shown is not None and shown.state in PROMPT_STATES
+
+
 class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def __init__(
         self,
@@ -121,7 +126,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.writing: Callable[[str], list[AlsoWriting]] | None = None  # set by the app: `writes/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
-        self._held: dict[str, list[SendInput]] = {}  # the owner's messages waiting for a prompt to go (`hold`)
+        self._held: dict[str, dict[str, SendInput]] = {}
+        self._held_login: set[str] = set()
+        self._login_dropped: set[str] = set()
+        self._input_locks = [threading.Lock() for _ in range(32)]  # serialize sends and edits for a pane
         self._held_lock = threading.Lock()
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
         self._listed: tuple[float, list[Session]] = (float("-inf"), [])  # the latest `list()`, and when it began
@@ -133,7 +141,17 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return next((s for s in self.sources if s.owns(session_id)), None)
 
     def _decorate(self, session: Session) -> Session:
-        return decorate(session, self)
+        session = decorate(session, self)
+        if session.node is not None or session.archived_at:
+            return session
+        with self._held_lock:
+            ids = list(self._held.get(session.id, {}))
+            dropped = session.id in self._login_dropped
+        return (
+            session.model_copy(update={"held_inputs": ids, "login_input_dropped": dropped})
+            if ids or dropped
+            else session
+        )
 
     def _linked(self, local: Session) -> Session:
         """A tmux session whose Claude Code also runs Remote Control is listed once (`merged`)."""
@@ -417,26 +435,41 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         """A Claude Code pane (here or on a node) showing a dialog (permission, question, trust, plan): typed
         into, the words would go nowhere and Enter would pick its first choice. Not one only on Remote
         Control, whose messages go in structured."""
-        session = self.get(session_id)
-        if session.source is SessionSource.REMOTE_CONTROL or not session.capabilities.screen:
-            return False
-        return session.runtime == "claude-code" and session.state in PROMPT_STATES
+        return self._at_prompt(self.get(session_id))
+
+    @staticmethod
+    def _at_prompt(session: Session) -> bool:
+        return (
+            session.source is not SessionSource.REMOTE_CONTROL
+            and session.capabilities.screen
+            and session.runtime == "claude-code"
+            and session.state in PROMPT_STATES
+        )
 
     def dialog_now(self, session_id: str) -> bool:
-        """Blocking. A pane here showing a dialog right now, read again from its screen: the state the last
-        look saw can be a moment old, and a dialog that came up since (a tip right after a turn) would take
-        what is typed. Only before typing words into one; a session elsewhere is checked where it runs."""
+        """Blocking. Read the local pane again before typing, since the last look can be a moment old."""
+        shown = self._input_screen(session_id)
+        return shown is not None and shown.state in PROMPT_STATES
+
+    def _input_screen(self, session_id: str, *, required: bool = False) -> Classification | None:
         if self.source_of(session_id) is not None:
-            return False
+            return None
         try:
             record = self.local.record(session_id)
         except NotFound:
-            return False
+            return None
         runtime = self.local.runtime_of(record)
-        if runtime is None or runtime.name != "claude-code":  # as `at_prompt`
-            return False
-        text = self.local.tmux.capture(record.pane)
-        return text is not None and runtime.classify(text).state in PROMPT_STATES
+        if runtime is None:
+            return None
+        if runtime.name != "claude-code" and not any(r.takes_text or r.login for r, _ in runtime.rules):
+            return None
+        screen = self.local.tmux.capture(record.pane)
+        if screen is None and required:
+            raise Conflict("the terminal screen could not be checked")
+        shown = runtime.classify(screen) if screen is not None else None
+        if shown and shown.login:
+            self._mark_login(session_id)
+        return shown
 
     def accept_suggestion(self, session_id: str, text: str) -> None:
         """Send the prompt its agent suggests (`Session.suggestion`), as it is: read again from its screen
@@ -475,56 +508,148 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         send_queued(self.local, self.local.record(session_id), self.get(session_id).state)
         self.terminal.monitor.wake()
 
+    def _input_lock(self, session_id: str) -> threading.Lock:
+        return self._input_locks[hash(session_id) % len(self._input_locks)]
+
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
-        """The owner's message: typed in now, or, while its session shows a dialog (`at_prompt`), held and
-        typed in once the dialog has gone (`deliver_held`), in the order sent. True when held."""
-        dialog = body.text is not None and (self.at_prompt(session_id) or self.dialog_now(session_id))
-        with self._held_lock:  # never held across a look at the pane
-            if body.text is not None and (self._held.get(session_id) or dialog):
-                if self.get(session_id).archived_at:
+        """The owner's text goes straight into a focused field, or waits for a choice dialog to close."""
+        with self._input_lock(session_id):
+            if body.text is not None:
+                session = self.get(session_id)
+                if session.archived_at:
                     raise Conflict("this session is archived")
-                self._held.setdefault(session_id, []).append(body)
-                return True
-        self.send_input(session_id, body)
-        return False
+                shown = self._input_screen(session_id, required=True)
+                if session.pending and session.pending.login:
+                    self._mark_login(session_id)
+                if shown and shown.takes_text:
+                    if body.dialog_rule is not None and body.dialog_rule != shown.rule:
+                        raise Conflict("that text dialog is no longer open")
+                    if body.images or body.attachments:
+                        raise Conflict("the dialog takes text only")
+                    self._type_into_dialog(session_id, body)
+                    return False
+                if body.dialog_rule is not None or (session.pending and session.pending.takes_text):
+                    raise Conflict("that text dialog is no longer open")
+                dialog = shown_is_dialog(shown) or self._at_prompt(session)
+                with self._held_lock:
+                    if dialog or self._held.get(session_id):
+                        self._held.setdefault(session_id, {})[uuid4().hex] = body
+                        if (shown and shown.login) or (session.pending and session.pending.login):
+                            self._held_login.add(session_id)
+                        self.terminal.monitor.sessions_changed()
+                        return True
+            elif self.held(session_id):
+                self._observe_held_login(session_id)
+            self.send_input(session_id, body)
+            return False
+
+    def _mark_login(self, session_id: str) -> None:
+        with self._held_lock:
+            if session_id in self._held:
+                self._held_login.add(session_id)
+
+    def _observe_held_login(self, session_id: str) -> None:
+        self._input_screen(session_id)
+        session = self.get(session_id)
+        if session.pending and session.pending.login:
+            self._mark_login(session_id)
+
+    def _take_held(self, session_id: str, input_id: str) -> SendInput:
+        with self._held_lock:
+            waiting = self._held.get(session_id)
+            if waiting is None or input_id not in waiting:
+                raise NotFound("that held message is no longer waiting")
+            body = waiting.pop(input_id)
+            if not waiting:
+                del self._held[session_id]
+                self._held_login.discard(session_id)
+        self.terminal.monitor.sessions_changed()
+        return body
+
+    def resolve_held(self, session_id: str, input_id: str, *, type_now: bool) -> None:
+        with self._input_lock(session_id):
+            if type_now:
+                shown = self._input_screen(session_id, required=True)
+                if not shown_is_dialog(shown):
+                    raise Conflict("there is no dialog to type into")
+                session = self.get(session_id)
+                if session.pending and session.pending.login:
+                    self._mark_login(session_id)
+                with self._held_lock:
+                    if session_id in self._held_login:
+                        raise Conflict("a message held during a login cannot be sent")
+            body = self._take_held(session_id, input_id)
+            if type_now:
+                self._type_into_dialog(session_id, body)
+
+    def _type_into_dialog(self, session_id: str, body: SendInput) -> None:
+        try:
+            self.send_input(session_id, body)
+        except Exception:  # noqa: BLE001 - an input error may contain the text
+            raise Conflict("could not type into the dialog") from None
 
     def deliver_held(self) -> None:
-        """Blocking, after each look at the panes: what was held for a dialog goes in once it has gone; a
-        session that ended drops what was held for it."""
+        """After each look, send what waited for an ordinary dialog. A login invalidates the whole queue."""
         with self._held_lock:
-            waiting = list(self._held)
-        for session_id in waiting:
-            session = self.find(session_id)
-            if session is None or session.archived_at:
-                with self._held_lock:
-                    self._held.pop(session_id, None)
-                continue
-            if self.at_prompt(session_id) or self.dialog_now(session_id):
-                continue
-            with self._held_lock:
-                bodies = self._held.pop(session_id, [])
-            for i, body in enumerate(bodies):
-                try:
-                    self.send_input(session_id, body)
-                except Exception:  # noqa: BLE001 - kept, tried again at the next look
-                    logger.warning("a held message to %s did not go in yet", session_id)
+            waiting = [(sid, list(bodies)) for sid, bodies in self._held.items()]
+        for session_id, ids in waiting:
+            for input_id in ids:
+                with self._input_lock(session_id):
+                    session = self.find(session_id)
+                    if session is None or session.archived_at:
+                        with self._held_lock:
+                            self._held.pop(session_id, None)
+                            self._held_login.discard(session_id)
+                            self._login_dropped.discard(session_id)
+                        break
+                    if session.pending and session.pending.login:
+                        self._mark_login(session_id)
+                    try:
+                        shown = self._input_screen(session_id, required=True)
+                    except Conflict:
+                        break
+                    if shown and shown.login:
+                        break
                     with self._held_lock:
-                        self._held[session_id] = bodies[i:] + self._held.get(session_id, [])
-                    break
+                        login = session_id in self._held_login
+                        if login:
+                            self._held.pop(session_id, None)
+                            self._held_login.discard(session_id)
+                            self._login_dropped.add(session_id)
+                    if login:
+                        self.terminal.monitor.sessions_changed()
+                        break
+                    if shown_is_dialog(shown) or self._at_prompt(session):
+                        break
+                    try:
+                        body = self._take_held(session_id, input_id)
+                    except NotFound:  # cancelled or typed since this look began
+                        continue
+                    try:
+                        self.send_input(session_id, body)
+                    except Exception:  # noqa: BLE001 - a paste may have landed; never retry it blindly
+                        logger.warning("a held message to %s could not be sent", session_id)
+                        break
 
     def held(self, session_id: str) -> int:
         with self._held_lock:
-            return len(self._held.get(session_id, []))
+            return len(self._held.get(session_id, {}))
 
     def approve(self, session_id: str, option: str | None, answers: Answers | None = None) -> ApprovalResult:
         source = self.source_of(session_id)
         if source is None:
-            return self.approvals.approve(session_id, option, answers=answers)
+            with self._input_lock(session_id):
+                if self.held(session_id):
+                    self._observe_held_login(session_id)
+                return self.approvals.approve(session_id, option, answers=answers)
         state, picked = source.approve(session_id, option, answers)
         return ApprovalResult(session_id=session_id, state=state, option=picked)
 
     def deny(self, session_id: str) -> ApprovalResult:
         source = self.source_of(session_id)
         if source is None:
-            return self.approvals.deny(session_id)
+            with self._input_lock(session_id):
+                if self.held(session_id):
+                    self._observe_held_login(session_id)
+                return self.approvals.deny(session_id)
         return ApprovalResult(session_id=session_id, state=source.deny(session_id), option=None)

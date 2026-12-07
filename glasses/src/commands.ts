@@ -28,8 +28,9 @@ export async function runCommand(client: HubClient, command: Command, effects: C
         return 'Denied'
       case 'input': {
         const body = { text: command.text ?? null, key: command.key ?? null, enter: command.text !== undefined }
-        unwrap(await client.POST('/v1/sessions/{session_id}/input', { params: { path: { session_id: command.id } }, body }))
-        return command.key ? 'Interrupted' : 'Sent'
+        const result = await client.POST('/v1/sessions/{session_id}/input', { params: { path: { session_id: command.id } }, body })
+        unwrap(result)
+        return result.response.status === 202 ? 'Message held' : command.key ? 'Interrupted' : 'Sent'
       }
       case 'refresh':
         effects.sessions(unwrap(await client.GET('/v1/sessions')))

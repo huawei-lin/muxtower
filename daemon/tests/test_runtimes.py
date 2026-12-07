@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from pytest import LogCaptureFixture
+
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import left_of_preview, load_runtimes
 from tests import screens
@@ -229,3 +231,39 @@ def test_menu_beside_a_preview_keeps_only_its_own_column() -> None:
 def test_a_frame_of_its_own_is_no_preview() -> None:
     lines = ["  ┌──────┐", "  │ box  │", "  └──────┘"]
     assert left_of_preview(lines) == lines
+
+
+def test_login_code_cue_quoted_above_the_input_box_is_not_a_dialog() -> None:
+    rt = claude()
+    assert rt.classify(screens.LOGIN_CODE).takes_text
+    assert not rt.classify(screens.LOGIN_CODE + "\n\n" + screens.IDLE).takes_text
+
+
+def test_invalid_text_dialog_rules_leave_the_rest_of_the_runtime_enabled(
+    tmp_path: Path, caplog: LogCaptureFixture
+) -> None:
+    (tmp_path / "custom.toml").write_text(
+        """
+name = "custom"
+binary = "custom"
+[[rules]]
+name = "bad-flag"
+state = "needs_answer"
+takes_text = "yes"
+pattern = "invalid field"
+[[rules]]
+name = "bad-pattern"
+state = "needs_answer"
+takes_text = true
+pattern = "("
+[[rules]]
+name = "text-field"
+state = "needs_answer"
+takes_text = true
+pattern = "^Your answer:"
+"""
+    )
+    rt = load_runtimes(tmp_path)["custom"]
+    assert len(rt.rules) == 1
+    assert rt.classify("Your answer:").takes_text
+    assert caplog.text.count("ignoring invalid dialog rule") == 2

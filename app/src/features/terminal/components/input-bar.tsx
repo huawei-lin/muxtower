@@ -71,6 +71,7 @@ export function InputBar({
   keys = [],
   images = false,
   track,
+  textDialog,
   extra,
   cover,
   mention,
@@ -86,6 +87,7 @@ export function InputBar({
   keys?: string[]
   images?: boolean
   track?: Track
+  textDialog?: { rule: string; login: boolean }
   extra?: ReactNode
   cover?: ReactNode
   /** What `@` offers to mention, in the textarea and in each quote's reply (from another feature, as a slot). */
@@ -107,10 +109,13 @@ export function InputBar({
   const sendTracked = useSendInput(daemonId, sessionId)
   const accept = useAcceptSuggestion(daemonId, sessionId)
   const draftKey = keyOf(daemonId, sessionId)
-  const draft = useDrafts((s) => s.drafts[draftKey] ?? '')
+  const savedDraft = useDrafts((s) => s.drafts[draftKey] ?? '')
+  const [dialogDraft, setDialogDraft] = useState('')
+  const draft = textDialog ? dialogDraft : savedDraft
   const setDraft = useDrafts((s) => s.setDraft)
-  const setText = (value: string) => setDraft(draftKey, value)
-  const quotes = useDrafts((s) => s.quotes[draftKey]) ?? NO_QUOTES
+  const setText = (value: string) => (textDialog ? setDialogDraft(value) : setDraft(draftKey, value))
+  const savedQuotes = useDrafts((s) => s.quotes[draftKey])
+  const quotes = textDialog ? NO_QUOTES : (savedQuotes ?? NO_QUOTES)
   const setQuotes = useDrafts((s) => s.setQuotes)
   const message = withQuotes(quotes, draft)
   const touch = useMediaQuery(TOUCH_QUERY) // a phone: its keyboard covers half the screen, its return key is a new line
@@ -119,6 +124,7 @@ export function InputBar({
   /** Files added (picked, pasted, dropped): pictures as pictures where the session takes them, the rest
    *  uploaded. */
   const attach = (list: FileList | File[] | null | undefined) => {
+    if (textDialog) return
     const all = Array.from(list ?? [])
     const shown = images ? imagesIn(all) : []
     if (shown.length) void pictures.add(shown)
@@ -198,6 +204,14 @@ export function InputBar({
   // Send pressed while files are still uploading: it goes once they are done (or failed, or removed).
   const [waiting, setWaiting] = useState(false)
   const submit = () => {
+    if (textDialog) {
+      if (dialogDraft.trim() && !send.isPending)
+        send.mutate(
+          { text: dialogDraft.trim(), enter: true, dialogRule: textDialog.rule },
+          { onSuccess: () => setDialogDraft((current) => (current === dialogDraft ? '' : current)) },
+        )
+      return
+    }
     if (pictures.pending) return // a picture is still being made small: Send waits for it
     if (files.uploading) return setWaiting(true)
     setWaiting(false)
@@ -318,7 +332,7 @@ export function InputBar({
       return
     }
     if (mentions.onKeyDown(e)) return // the mention menu's: Up/Down, Enter/Tab to insert, Esc
-    if (editing.onKeyDown(e)) return
+    if (!textDialog && editing.onKeyDown(e)) return
     const command = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
     if (e.key === 'Enter' && command && !e.shiftKey && !e.altKey && keySends && takeRef.current()) {
       e.preventDefault()
@@ -338,7 +352,7 @@ export function InputBar({
     }
     if (!touch) {
       e.preventDefault()
-      editing.recordSend()
+      if (!textDialog) editing.recordSend()
       submit()
     }
   }
@@ -391,7 +405,7 @@ export function InputBar({
       <div className="flex flex-col">
         <Fold open={open}>
           <div className="flex flex-col gap-2 pb-2">
-            {narrow ? <PanelAttach any={picker} pictures={images ? picturePicker : undefined} /> : null}
+            {narrow && !textDialog ? <PanelAttach any={picker} pictures={images ? picturePicker : undefined} /> : null}
             {guarded.hint ? (
               <Banner tone="warning" aligned>
                 {guarded.hint}
@@ -407,14 +421,14 @@ export function InputBar({
           onSubmit={(e) => {
             e.preventDefault()
             if (takeRef.current()) return // the box empty: Send takes the agent's suggestion
-            editing.recordSend()
+            if (!textDialog) editing.recordSend()
             submit()
           }}
         >
           <Button
             variant={open ? 'secondary' : 'ghost'}
             size="icon"
-            aria-label={`${open ? 'Hide' : 'Show'} keys${narrow ? (images ? ', pictures and files' : ' and files') : ''}`}
+            aria-label={`${open ? 'Hide' : 'Show'} keys${narrow && !textDialog ? (images ? ', pictures and files' : ' and files') : ''}`}
             aria-expanded={open}
             title={`${open ? 'Hide keys' : 'Keys: esc, ^C, ^U, ⇧tab, arrows, enter'}${touch ? '' : `\n${DRIVES}`}`}
             className="shrink-0"
@@ -458,18 +472,22 @@ export function InputBar({
               rows={1}
               enterKeyHint={touch ? 'enter' : 'send'}
               value={draft}
+              autoComplete={textDialog?.login ? 'off' : undefined}
+              spellCheck={textDialog?.login ? false : undefined}
               placeholder={
                 offered
                   ? touch || !keySends
                     ? `Send takes: ${offered}`
                     : `${SEND_KEYS} or Send: ${offered}`
                   : !quotes.length
-                    ? 'Message the agent'
+                    ? textDialog?.login
+                      ? 'Login code'
+                      : 'Message the agent'
                     : armed && !touch
                       ? 'Add a message, or Enter again to send'
                       : 'Add a message'
               }
-              aria-label="Message the agent"
+              aria-label={textDialog?.login ? 'Login code' : 'Message the agent'}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={keyDown}
               onKeyUp={() => setHeld(null)}
