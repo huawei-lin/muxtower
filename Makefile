@@ -1,7 +1,7 @@
 .PHONY: glyphs contract contract-check check wheel site site-deploy public-app
 
 contract:
-	cd daemon && poetry run python -c "from muxtower.cli.serve import print_openapi; print_openapi()" > ../openapi.json
+	cd daemon && PYTHONPATH=src poetry run python -c "from muxtower.cli.serve import print_openapi; print_openapi()" > ../openapi.json
 	cd app && npm run --silent gen:api
 	cd glasses && npm run --silent gen:api
 
