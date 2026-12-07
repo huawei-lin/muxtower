@@ -21,7 +21,7 @@ from muxtower.continuing.ports import Place
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound
 from muxtower.nodes.hub import Node, Nodes
 from muxtower.nodes.link import NodeLink
-from muxtower.nodes.protocol import PROTOCOL
+from muxtower.nodes.protocol import HELD_INPUT_PROTOCOL
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.models import Capabilities, Conversation, CreateSession, Session, UpdateSession
@@ -214,7 +214,7 @@ class NodeSource(PaneInputSource):
     def owner_input(self, session_id: str, body: SendInput) -> bool | None:
         node, session = self._require(session_id)
         link = self.nodes.link_of(node.record.name)
-        if link.protocol_version < PROTOCOL:
+        if link.protocol_version < HELD_INPUT_PROTOCOL:
             return None
         return (
             self._call_link(
@@ -232,7 +232,7 @@ class NodeSource(PaneInputSource):
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool | None:
         node, session = self._require(session_id)
         link = self.nodes.link_of(node.record.name)
-        if link.protocol_version < PROTOCOL:
+        if link.protocol_version < HELD_INPUT_PROTOCOL:
             return None
         params = {"session_id": session.id, "body": body.model_dump(mode="json")}
         return self._call_link(link, "send_if_no_dialog", params, CALL_SECONDS) is True
@@ -240,7 +240,7 @@ class NodeSource(PaneInputSource):
     def resolve_held_input(self, session_id: str, input_id: str, *, type_now: bool) -> None:
         node, session = self._require(session_id)
         link = self.nodes.link_of(node.record.name)
-        if link.protocol_version < PROTOCOL:
+        if link.protocol_version < HELD_INPUT_PROTOCOL:
             raise NotFound("that held message is no longer waiting")
         params = {"session_id": session.id, "input_id": input_id, "type_now": type_now}
         self._call_link(link, "resolve_held_input", params, CALL_SECONDS)

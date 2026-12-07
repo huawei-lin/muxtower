@@ -45,7 +45,8 @@ from muxtower.errors import (
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.models import CreateSession
 
-PROTOCOL = 3  # dialog-aware owner input, held input actions and guarded task input
+HELD_INPUT_PROTOCOL = 3  # owner_input, resolve_held_input, send_if_no_dialog
+PROTOCOL = HELD_INPUT_PROTOCOL
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 CLOSE_REVOKED = 4401  # the hub no longer knows this node: it should stop trying
