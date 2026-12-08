@@ -1,20 +1,20 @@
-import type { Session } from "@/hub/types";
-import { initialNav, type AppState } from "@/state/model";
+import type { Session } from '@/hub/types'
+import { initialNav, type AppState } from '@/state/model'
 
-export const NOW = Date.parse("2026-10-18T12:00:00Z");
+export const NOW = Date.parse('2026-10-18T12:00:00Z')
 
 export function session(id: string, over: Partial<Session> = {}): Session {
   return {
     id,
     name: id,
-    runtime: "claude-code",
-    cwd: "",
-    source: "remote_control",
-    machine: "box",
+    runtime: 'claude-code',
+    cwd: '',
+    source: 'remote_control',
+    machine: 'box',
     capabilities: {
       screen: false,
       conversation: true,
-      keys: ["Escape"],
+      keys: ['Escape'],
       bang_commands: false,
       holds_dialog_input: false,
       left_backgrounds: false,
@@ -23,48 +23,41 @@ export function session(id: string, over: Partial<Session> = {}): Session {
       terminate: false,
       rename: false,
     },
-    state: "idle",
-    state_source: "remote",
+    state: 'idle',
+    state_source: 'remote',
     matched_rule: null,
     needs_attention: false,
     pending: null,
     last_message: null,
     auto_approve: false,
     can_auto_approve: false,
-    created_at: "2026-10-18T10:00:00Z",
-    updated_at: "2026-10-18T11:50:00Z",
+    created_at: '2026-10-18T10:00:00Z',
+    updated_at: '2026-10-18T11:50:00Z',
     ...over,
-  } as Session;
+  } as Session
 }
 
-export const waiting = (
-  id: string,
-  updated: string,
-  over: Partial<Session> = {},
-) =>
+export const waiting = (id: string, updated: string, over: Partial<Session> = {}) =>
   session(id, {
-    state: "needs_permission",
+    state: 'needs_permission',
     needs_attention: true,
     updated_at: updated,
     pending: {
-      state: "needs_permission",
-      tool_name: "Bash",
-      detail: "npm run db:migrate",
+      state: 'needs_permission',
+      tool_name: 'Bash',
+      detail: 'npm run db:migrate',
       options: [
-        { key: "allow", label: "Yes" },
-        { key: "deny", label: "No" },
+        { key: 'allow', label: 'Yes' },
+        { key: 'deny', label: 'No' },
       ],
-      recommended: "allow",
+      recommended: 'allow',
     },
     ...over,
-  } as Partial<Session>);
+  } as Partial<Session>)
 
-export const appState = (
-  sessions: Session[],
-  over: Partial<AppState> = {},
-): AppState => ({
-  link: "open",
-  hubName: "hub",
+export const appState = (sessions: Session[], over: Partial<AppState> = {}): AppState => ({
+  link: 'open',
+  hubName: 'hub',
   sessions,
   loaded: true,
   nav: initialNav(),
@@ -73,4 +66,4 @@ export const appState = (
   features: { summaries: true, asr: true },
   diag: null,
   ...over,
-});
+})
