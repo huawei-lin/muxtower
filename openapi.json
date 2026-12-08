@@ -38,6 +38,33 @@
         "title": "AccountInfo",
         "type": "object"
       },
+      "AccountLoginInfo": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LoginStatus"
+          }
+        },
+        "required": [
+          "id",
+          "runtime",
+          "label",
+          "status"
+        ],
+        "title": "AccountLoginInfo",
+        "type": "object"
+      },
       "AgentState": {
         "enum": [
           "needs_permission",
@@ -2227,6 +2254,19 @@
         "title": "Listing",
         "type": "string"
       },
+      "LoginAttempt": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "LoginAttempt",
+        "type": "object"
+      },
       "LoginConflict": {
         "properties": {
           "account_id": {
@@ -2262,6 +2302,56 @@
         "title": "LoginConflict",
         "type": "object"
       },
+      "LoginInput": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "LoginInput",
+        "type": "object"
+      },
+      "LoginScreen": {
+        "properties": {
+          "screen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screen"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoginStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timed_out": {
+            "default": false,
+            "title": "Timed Out",
+            "type": "boolean"
+          }
+        },
+        "title": "LoginScreen",
+        "type": "object"
+      },
       "LoginStart": {
         "properties": {
           "session": {
@@ -2286,6 +2376,16 @@
         ],
         "title": "LoginStart",
         "type": "object"
+      },
+      "LoginStatus": {
+        "enum": [
+          "present",
+          "missing",
+          "expired",
+          "unreadable"
+        ],
+        "title": "LoginStatus",
+        "type": "string"
       },
       "MachineSettings": {
         "properties": {
@@ -6733,6 +6833,285 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/accounts": {
+      "get": {
+        "description": "Show configured accounts and their current local login check.",
+        "operationId": "accounts_v1_accounts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccountLoginInfo"
+                  },
+                  "title": "Response Accounts V1 Accounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accounts",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/v1/accounts/{runtime}/{account}/login": {
+      "post": {
+        "description": "Run the configured login command on its machine, or return the running attempt.",
+        "operationId": "start_v1_accounts__runtime___account__login_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "title": "Account",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginAttempt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/v1/accounts/{runtime}/{account}/login/{attempt_id}": {
+      "get": {
+        "description": "Return the visible terminal or the final login check after cleanup.",
+        "operationId": "screen_v1_accounts__runtime___account__login__attempt_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "title": "Account",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginScreen"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Screen",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/v1/accounts/{runtime}/{account}/login/{attempt_id}/input": {
+      "post": {
+        "description": "Paste one line into the running login command and press Enter.",
+        "operationId": "send_v1_accounts__runtime___account__login__attempt_id__input_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "title": "Account",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
     "/v1/asr": {
       "post": {
         "description": "Speech to text: the body is the recording (WAV from the glasses). `language` (e.g. `zh`, `en`)\npins the language; without it the provider detects it. `source` names what asked (`live`: the app's\nLive mode), for the audit log's counts. `hint=command`: the recording may be only a spoken command\n(send, pause\u2026): transcribed with a prompt of those words (`words`: the app's, in the languages it\nlistens for; else the English ones), in the configured language if one is set. Nothing is stored.",

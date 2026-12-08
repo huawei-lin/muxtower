@@ -45,8 +45,14 @@ from muxtower.errors import (
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.models import CreateSession
 
-HELD_INPUT_PROTOCOL = 3  # owner_input, resolve_held_input, send_if_no_dialog
-PROTOCOL = HELD_INPUT_PROTOCOL
+# The link version each method came in; one not listed every version speaks. A new method adds its row here and
+# raises PROTOCOL to it.
+METHOD_SINCE = {
+    "owner_input": 3, "resolve_held_input": 3, "send_if_no_dialog": 3,
+    "account_logins": 4, "start_account_login": 4, "account_login_screen": 4, "account_login_input": 4,
+}  # fmt: skip
+PROTOCOL = 4
+assert PROTOCOL == max(METHOD_SINCE.values())
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 CLOSE_REVOKED = 4401  # the hub no longer knows this node: it should stop trying
@@ -59,8 +65,14 @@ METHODS = frozenset({
     "resume_archived", "search", "search_status", "accept_suggestion", "send_now",
     "settings", "set_settings", "mint_token", "revoke_token", "names", "default_folder", "ended_bridges",
     "carries", "attachment", "place", "claude_conversation", "shared", "media", "owner_input", "resolve_held_input",
-    "send_if_no_dialog",
+    "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
 })  # fmt: skip
+
+
+def supports(version: int, method: str) -> bool:
+    """Whether a link speaking `version` knows `method`."""
+    return version >= METHOD_SINCE.get(method, OLDEST)
+
 
 # place: the project a folder there belongs to, read from git there (`teams/remote_places.py`); read only.
 # media: an image or a video one of its sessions' conversations shows (`nodes/media.py`): `stat`, or `read` a piece

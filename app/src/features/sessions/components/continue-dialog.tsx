@@ -67,8 +67,10 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
               <span className={ink.body}>{progress}</span>
             </p>
           ) : null}
-          {!run.isPending && last?.step === 'failed' ? <SessionLaunchError conflict={last.conflict} message={last.reason} /> : null}
-          {!run.isPending && run.error ? <SessionLaunchError error={run.error} /> : null}
+          {!run.isPending && last?.step === 'failed' ? (
+            <SessionLaunchError conflict={last.conflict} message={last.reason} daemonId={daemonId} node={session.node} />
+          ) : null}
+          {!run.isPending && run.error ? <SessionLaunchError error={run.error} daemonId={daemonId} node={session.node} /> : null}
           {finished ? (
             <Button onClick={() => openSession(finished)}>Open session</Button>
           ) : (

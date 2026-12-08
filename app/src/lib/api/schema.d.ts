@@ -4,6 +4,86 @@
  */
 
 export interface paths {
+    "/v1/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Accounts
+         * @description Show configured accounts and their current local login check.
+         */
+        get: operations["accounts_v1_accounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/accounts/{runtime}/{account}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start
+         * @description Run the configured login command on its machine, or return the running attempt.
+         */
+        post: operations["start_v1_accounts__runtime___account__login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/accounts/{runtime}/{account}/login/{attempt_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Screen
+         * @description Return the visible terminal or the final login check after cleanup.
+         */
+        get: operations["screen_v1_accounts__runtime___account__login__attempt_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/accounts/{runtime}/{account}/login/{attempt_id}/input": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send
+         * @description Paste one line into the running login command and press Enter.
+         */
+        post: operations["send_v1_accounts__runtime___account__login__attempt_id__input_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/asr": {
         parameters: {
             query?: never;
@@ -1837,6 +1917,16 @@ export interface components {
             /** Runtime */
             runtime: string;
         };
+        /** AccountLoginInfo */
+        AccountLoginInfo: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Runtime */
+            runtime: string;
+            status: components["schemas"]["LoginStatus"];
+        };
         /**
          * AgentState
          * @enum {string}
@@ -2863,6 +2953,11 @@ export interface components {
          * @enum {string}
          */
         Listing: "listed" | "hidden" | "archived";
+        /** LoginAttempt */
+        LoginAttempt: {
+            /** Id */
+            id: string;
+        };
         /** LoginConflict */
         LoginConflict: {
             /** Account Id */
@@ -2874,6 +2969,25 @@ export interface components {
             /** Runtime */
             runtime: string;
         };
+        /** LoginInput */
+        LoginInput: {
+            /**
+             * Text
+             * Format: password
+             */
+            text: string;
+        };
+        /** LoginScreen */
+        LoginScreen: {
+            /** Screen */
+            screen?: string | null;
+            status?: components["schemas"]["LoginStatus"] | null;
+            /**
+             * Timed Out
+             * @default false
+             */
+            timed_out: boolean;
+        };
         /** LoginStart */
         LoginStart: {
             session: components["schemas"]["Session"];
@@ -2883,6 +2997,11 @@ export interface components {
              */
             url: string | null;
         };
+        /**
+         * LoginStatus
+         * @enum {string}
+         */
+        LoginStatus: "present" | "missing" | "expired" | "unreadable";
         /** MachineSettings */
         MachineSettings: {
             /** Machine */
@@ -4855,6 +4974,143 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    accounts_v1_accounts_get: {
+        parameters: {
+            query?: {
+                node?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountLoginInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_v1_accounts__runtime___account__login_post: {
+        parameters: {
+            query?: {
+                node?: string | null;
+            };
+            header?: never;
+            path: {
+                runtime: string;
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginAttempt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    screen_v1_accounts__runtime___account__login__attempt_id__get: {
+        parameters: {
+            query?: {
+                node?: string | null;
+            };
+            header?: never;
+            path: {
+                runtime: string;
+                account: string;
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginScreen"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_v1_accounts__runtime___account__login__attempt_id__input_post: {
+        parameters: {
+            query?: {
+                node?: string | null;
+            };
+            header?: never;
+            path: {
+                runtime: string;
+                account: string;
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     transcribe_v1_asr_post: {
         parameters: {
             query?: {

@@ -1,3 +1,4 @@
+import { AccountLoginAction } from '@/features/account-login'
 import { Banner } from '@/components/ui/banner'
 import { ApiError } from '@/lib/api/client'
 import type { ConflictResponse } from '@/lib/api/types'
@@ -6,14 +7,22 @@ export function SessionLaunchError({
   error,
   conflict,
   message,
+  daemonId,
+  node,
+  failureTarget,
 }: {
   error?: Error
   conflict?: ConflictResponse | null
   message?: string | null
+  daemonId?: string
+  node?: string | null
+  failureTarget?: (sessionId: string) => { daemonId: string; node?: string | null } | undefined
 }) {
   const typed = conflict ?? (error instanceof ApiError ? error.conflict : undefined)
   const text = message ?? error?.message ?? typed?.detail
-  const command = typed?.login?.login_command
+  const login = typed?.login
+  const command = login?.login_command
+  const canLogin = typed?.code === 'agent_login_missing' || typed?.code === 'agent_login_expired'
   if (!text) return null
   if (typed?.recovery) {
     return (
@@ -23,7 +32,7 @@ export function SessionLaunchError({
           <ul>
             {typed.recovery.failures.map(({ session_id, error }) => (
               <li key={session_id}>
-                {session_id} · {error.detail}
+                {session_id} · {error.login ? <SessionLaunchError conflict={error} {...failureTarget?.(session_id)} /> : error.detail}
               </li>
             ))}
           </ul>
@@ -35,17 +44,24 @@ export function SessionLaunchError({
   const [before, after] = text.split(`\`${command}\``, 2)
   return (
     <Banner tone="error">
-      {after === undefined ? (
-        <>
-          {text} <code>{command}</code>
-        </>
-      ) : (
-        <>
-          {before}
-          <code>{command}</code>
-          {after}
-        </>
-      )}
+      <div className="flex flex-col items-start gap-2">
+        <p>
+          {after === undefined ? (
+            <>
+              {text} <code>{command}</code>
+            </>
+          ) : (
+            <>
+              {before}
+              <code>{command}</code>
+              {after}
+            </>
+          )}
+        </p>
+        {daemonId && login?.account_id && canLogin ? (
+          <AccountLoginAction target={{ daemonId, node: node ?? undefined, runtime: login.runtime, account: login.account_id }} />
+        ) : null}
+      </div>
     </Banner>
   )
 }

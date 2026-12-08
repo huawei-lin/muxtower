@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from muxtower.agents.account_login.service import AccountLogins
 from muxtower.auth.service import TokenService
 from muxtower.continuing.place import look
 from muxtower.errors import Invalid
@@ -52,6 +53,7 @@ class NodeApi:
         audit: AuditLog, processes: ClaudeProcessPort,
     ) -> None:  # fmt: skip
         self.processes = processes
+        self.account_logins: AccountLogins | None = None
         self.usage_now: Callable[[], MachineUsage] | None = None  # set once the usage sampler runs
         self.plans: PlanReader | None = None  # this machine's plans (`subscriptions/`), sent to the hub
         self.recover: Callable[[list[str]], list[Session]] | None = None  # set by the recovery service
@@ -86,6 +88,11 @@ class NodeApi:
             return None
         found = (self.directory.checkout or checkout)(folder)
         return None if found.source == "folder" else {"project": found.project, "source": found.source}
+
+    def _logins(self) -> AccountLogins:
+        if self.account_logins is None:
+            raise Invalid("account login is not set up here")
+        return self.account_logins
 
     def handle(self, method: str, params: dict[str, Any]) -> Any:
         d = self.directory
@@ -208,6 +215,21 @@ class NodeApi:
                 except ValidationError as exc:
                     raise Invalid("invalid create request") from exc
                 return _json(self.launcher.create(launch.request, continuation_source=launch.continuation_source))
+            case "account_logins":
+                return [_json(info) for info in self._logins().list()]
+            case "start_account_login":
+                self.audit.record("hub", "account_login")
+                return _json(self._logins().start(str(params.get("runtime", "")), str(params.get("account", ""))))
+            case "account_login_screen":
+                runtime, account = str(params.get("runtime", "")), str(params.get("account", ""))
+                return _json(self._logins().screen(runtime, account, str(params.get("attempt_id", ""))))
+            case "account_login_input":
+                code = params.get("text")
+                if not isinstance(code, str):
+                    raise Invalid("expected a login code")
+                self.audit.record("hub", "account_login_input", detail=f"text chars={len(code)}")  # never the code
+                runtime, account = str(params.get("runtime", "")), str(params.get("account", ""))
+                self._logins().send(runtime, account, str(params.get("attempt_id", "")), code)
             case _:
                 raise Invalid(f"unknown method {method}")
         return None

@@ -13,6 +13,8 @@ from fastapi import FastAPI
 from muxtower import __version__
 from muxtower.agents.account_config import valid_accounts
 from muxtower.agents.account_launch import AccountLaunch
+from muxtower.agents.account_login.ports import LoginTerminal
+from muxtower.agents.account_login.service import AccountLogins
 from muxtower.agents.account_readers import AccountReaders
 from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.home import claude_home, codex_home
@@ -43,6 +45,7 @@ from muxtower.continuing.place import look
 from muxtower.continuing.repository import SqliteJobStore
 from muxtower.continuing.service import Continuer
 from muxtower.diagnostics.service import DiagnosticsService
+from muxtower.errors import Unavailable
 from muxtower.inbox.firing import InboxWork
 from muxtower.inbox.schedule import InboxSchedule
 from muxtower.inbox.service import InboxService
@@ -51,6 +54,7 @@ from muxtower.inbox.tools import InboxTools
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.bus import EventBus
 from muxtower.infra.db import Database
+from muxtower.infra.login_tmux import LoginTmux
 from muxtower.infra.tmux import TmuxCli
 from muxtower.infra.watchdog import LoopWatchdog
 from muxtower.listen.service import ListenService
@@ -147,6 +151,7 @@ def create_app(
     remote_control: RemoteControlSource | None = None,
     codex: CodexSource | None = None,
     codex_shared: SharedCodexSource | None = None,
+    login_terminal: LoginTerminal | None = None,
 ) -> FastAPI:
     runtimes = load_runtimes(settings.config_dir / "runtimes")
     accounts = valid_accounts(settings.accounts, runtimes, Path.home())
@@ -175,6 +180,10 @@ def create_app(
         CodexProcesses(codex_home(spec=specs.get("codex")), shared=codex_shared is not None),
     ])  # fmt: skip
     assert sessions.accounts is not None
+    account_logins = AccountLogins(
+        sessions.accounts, specs, login_terminal or LoginTmux(), settings.account_login_timeout_seconds,
+        settings.state_dir / "login-sockets",
+    )  # fmt: skip
     account_readers = AccountReaders(sessions.accounts, specs)
     sessions.account_readers = account_readers
     monitor = Monitor(sessions, processes)
@@ -223,6 +232,7 @@ def create_app(
         lambda sid: session.name if (session := directory.find(sid)) else None,
     )  # fmt: skip
     node_api = NodeApi(directory, launcher, archiver, placements, audit, processes)
+    node_api.account_logins = account_logins
     node_api.usage_now = lambda: usage.current
     node_api.recover = recovery.recover
     node_api.resume_archived = recovery.resume
@@ -284,6 +294,10 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tasks: list[asyncio.Task[None]] = []
         watchdog = LoopWatchdog()
+        try:
+            await asyncio.to_thread(account_logins.sweep)
+        except Unavailable as exc:  # a login is then refused; the daemon still starts
+            logger.warning("account login folder: %s", exc)
         if run_loops:
             watchdog.start(asyncio.get_running_loop())  # a blocked loop is logged with what blocks it
             loops = {
@@ -335,10 +349,17 @@ def create_app(
                 task = asyncio.create_task(coro, name=name)
                 task.add_done_callback(_log_crash)
                 tasks.append(task)
-        yield
-        watchdog.stop()
-        for task in tasks:
-            task.cancel()
+        if accounts:
+            login_task = asyncio.create_task(account_logins.run_loop(), name="account-logins")
+            login_task.add_done_callback(_log_crash)
+            tasks.append(login_task)
+        try:
+            yield
+        finally:
+            watchdog.stop()
+            for task in tasks:
+                task.cancel()
+            await asyncio.to_thread(account_logins.close)
         for source in (codex, codex_shared):
             if source is not None:
                 source.port.close()
@@ -442,7 +463,7 @@ def create_app(
         project_colours=project_colours, inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service,
-        node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
+        account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push,
         pairing=PairingService(db, tokens, settings.pairing, daemon_name),
