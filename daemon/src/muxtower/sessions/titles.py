@@ -1,8 +1,9 @@
-"""A name the owner gives a Claude Code session in muxtower is its name on Claude's side too. One that
-also runs Remote Control is retitled there (claude.ai lists it so, and its Claude Code takes the title).
-Another, in tmux, is told `/rename <name>`, typed in only while it is idle at its input box: never in the
-middle of a turn or into a dialog (where it would be an answer). Until then the rename waits, and is tried
-again whenever its state changes. Kept in memory: a restart drops a rename not yet typed in."""
+"""A name the owner gives a session in muxtower is its name on the agent's side too, for an agent whose
+runtime has a `rename_command` (Claude Code's `/rename`). One that also runs Remote Control is retitled there
+(claude.ai lists it so, and its Claude Code takes the title). Another, in tmux, is told `/rename <name>`,
+typed in only while it is idle at its input box: never in the middle of a turn or into a dialog (where it
+would be an answer). Until then the rename waits, and is tried again whenever its state changes. Kept in
+memory: a restart drops a rename not yet typed in."""
 
 import asyncio
 import logging
@@ -18,7 +19,6 @@ from muxtower.terminal.models import SendInput
 
 logger = logging.getLogger("muxtower.titles")
 
-RUNTIME = "claude-code"
 SETTLE_SECONDS = 1.0
 
 
@@ -32,9 +32,13 @@ class ClaudeTitles:
         self._lock = threading.Lock()
         self.waiting: dict[str, str] = {}  # session id -> name to /rename it to, once idle
 
+    def _command(self, session: Session) -> str | None:
+        runtime = self.directory.local.runtimes.get(session.runtime)
+        return runtime.config.rename_command if runtime else None
+
     def renamed(self, session: Session, name: str) -> None:
         """Blocking. Its new name, on Claude's side too."""
-        if session.runtime != RUNTIME or not name.strip():
+        if self._command(session) is None or not name.strip():
             return
         remote_id = session.remote_id
         remote = self.directory.source_of(remote_id) if remote_id else None
@@ -61,8 +65,11 @@ class ClaudeTitles:
                 continue
             if session.state != AgentState.IDLE or session.needs_attention or session.pending is not None:
                 continue  # at work, or a dialog up: later
+            if (command := self._command(session)) is None:
+                self._done(session_id, name)
+                continue
             try:
-                self.directory.send_input(session_id, SendInput(text=f"/rename {name}", enter=True))
+                self.directory.send_input(session_id, SendInput(text=f"{command} {name}", enter=True))
             except Exception as exc:  # noqa: BLE001 - tried again on the next change
                 logger.warning("could not rename %s in Claude Code: %s", session_id, exc)
                 continue

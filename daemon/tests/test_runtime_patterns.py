@@ -15,7 +15,7 @@ from muxtower import matching
 from muxtower.matching import TIMED_OUT
 from muxtower.runtimes import patterns
 from muxtower.runtimes.patterns import ScreenPattern
-from muxtower.runtimes.spec import load_runtimes
+from muxtower.runtimes.spec import RuntimeConfig, inherited_fields, load_runtimes
 from tests import screens
 
 WIDTH, LINES = 120, 40
@@ -176,17 +176,48 @@ def test_a_broken_pattern_leaves_out_its_file_only(tmp_path: Path) -> None:
     assert "bad" not in runtimes and "claude-code" in runtimes
 
 
-def test_older_runtime_override_inherits_new_runtime_behaviour(tmp_path: Path) -> None:
-    (tmp_path / "override.toml").write_text('name = "claude-code"\nbinary = "claude"\nbang_commands = false\n')
-    runtime = load_runtimes(tmp_path)["claude-code"]
-    assert not runtime.config.bang_commands
-    assert runtime.config.left_backgrounds
-    assert runtime.config.lookup_continued_transcript
+def test_an_older_override_copy_keeps_what_the_agent_is_but_its_own_screen_reading(tmp_path: Path) -> None:
+    """A codex.toml copied before 0.1.260 has no hold_dialog_input: its Codex messages are not held, as
+    shipped. Its rules stay its own (none here), never mixed with the shipped ones."""
+    (tmp_path / "codex.toml").write_text('name = "codex"\nbinary = "codex"\n')
+    (tmp_path / "claude-code.toml").write_text('name = "claude-code"\nbinary = "claude"\nbang_commands = false\n')
+    runtimes = load_runtimes(tmp_path)
+    codex, claude = runtimes["codex"].config, runtimes["claude-code"].config
+    assert codex.hold_dialog_input is False and codex.linked_thread and codex.login_check == "codex"
+    assert codex.rules == [] and codex.prompt is None
+    assert not claude.bang_commands  # what the copy says wins
+    assert claude.left_backgrounds and claude.lookup_continued_transcript and claude.rename_command == "/rename"
+
+
+# What an override copy gives itself, read from the screen it describes or naming it: a copy that leaves one
+# out means it. Every other field a shipped file sets away from its default is marked `Shipped`.
+OWN = {
+    "name", "binary", "hooks", "default_state", "auto_approve_states", "rules", "prompt", "prompt_last_lines",
+    "panel_rule", "panel_lines", "menu", "context", "suggestion", "send_queued", "approve", "deny",
+    "permission_modes",
+}  # fmt: skip
+
+
+def test_a_field_a_shipped_file_sets_away_from_its_default_is_inherited_or_the_copys_own() -> None:
+    """The next field a shipped file sets: an older override copy lacks it, so it must say which it is."""
+    inherited = set(inherited_fields())
+    assert not inherited & OWN
+    for name, runtime in load_runtimes(None).items():
+        config = runtime.config
+        for field, info in RuntimeConfig.model_fields.items():
+            differs = getattr(config, field) != info.get_default(call_default_factory=True)
+            assert not differs or field in inherited | OWN, f"{name}.toml sets {field}: mark it Shipped or list it"
 
 
 def test_shipped_runtimes_say_what_differs_between_them() -> None:
     """What the app and the daemon once told by a runtime's name, as each shipped spec says it."""
     shipped = load_runtimes(None)
-    fields = ("bang_commands", "left_backgrounds", "linked_thread", "lookup_continued_transcript", "hold_dialog_input")
+    fields = (
+        "bang_commands", "left_backgrounds", "linked_thread", "lookup_continued_transcript", "hold_dialog_input",
+        "rename_command",
+    )  # fmt: skip
     said = {name: tuple(getattr(shipped[name].config, f) for f in fields) for name in ("claude-code", "codex")}
-    assert said == {"claude-code": (True, True, False, True, True), "codex": (False, False, True, False, False)}
+    assert said == {
+        "claude-code": (True, True, False, True, True, "/rename"),
+        "codex": (False, False, True, False, False, None),
+    }

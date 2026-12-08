@@ -13,6 +13,7 @@ default_state = "idle"
 auto_approve_states = ["needs_permission", "needs_trust"]
 resume = ["--resume"]
 lookup_continued_transcript = true
+rename_command = "/rename"
 bang_commands = true
 left_backgrounds = true
 option_values = [

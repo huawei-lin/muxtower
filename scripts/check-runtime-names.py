@@ -2,8 +2,10 @@
 """Behaviour that differs by runtime comes from its runtime TOML or a registry, never from comparing its name.
 
 Fails on a comparison with a shipped runtime's name (the `name` of runtimes/defaults/*.toml) in daemon/src
-(==, !=, is, in a literal tuple/list/set, match/case) and app/src (==, ===, !=, !==, switch/case,
-.includes): Python is read with `ast`, TypeScript with the app's own `typescript` (check-runtime-names.mjs).
+(==, !=, is, in a literal tuple/list/set, match/case) and app/src and glasses/src (==, ===, !=, !==,
+switch/case, .includes), and on such a name given to a module's or class's constant (`X = "codex"`,
+`const X = 'codex'`), which would hide the comparisons made through it. Python is read with `ast`,
+TypeScript with the app's own `typescript` (check-runtime-names.mjs): one parser per language, so two scripts.
 A comparison that must stay is listed in runtime-names-allowed.txt with its reason, by path and line text;
 an entry that no longer matches fails too. `--self-test` checks the check."""
 
@@ -24,7 +26,13 @@ def python_findings(source: str, names: set[str]) -> set[int]:
         return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in names
 
     found = set()
-    for node in ast.walk(ast.parse(source)):
+    module = ast.parse(source)
+    # A name held in a module's or class's own constant: every comparison through it is the constant's.
+    for scope in [module, *(node for node in ast.walk(module) if isinstance(node, ast.ClassDef))]:
+        for statement in scope.body:
+            if isinstance(statement, (ast.Assign, ast.AnnAssign)) and statement.value and literal(statement.value):
+                found.add(statement.lineno)
+    for node in ast.walk(module):
         if isinstance(node, ast.Compare):
             for left, op, right in zip([node.left, *node.comparators], node.ops, node.comparators):
                 candidates = [left, right]
@@ -62,8 +70,14 @@ match runtime:
     case "other" | {name!r}: pass
 registry = {{{name!r}: adapter}}
 # runtime == {name!r}
+RUNTIME = {name!r}
+KIND: str = {name!r}
+class Spec:
+    runtime = {name!r}
+    def f(self):
+        local = {name!r}
 """
-    assert python_findings(python, {name}) == {1, 2, 3, 4, 5, 7, 9, 11}
+    assert python_findings(python, {name}) == {1, 2, 3, 4, 5, 7, 9, 11, 14, 15, 17}
     typescript = f"""runtime === {name!r}
 {name!r} !== runtime
 runtime == `{name}`
@@ -76,8 +90,12 @@ ids.includes({name!r});
 [{name!r}]['includes'](runtime)
 const registry = {{ [{name!r}]: adapter }}
 // runtime === {name!r}
+const RUNTIME = {name!r}
+export const KIND = {name!r} as const
+class Spec {{ runtime = {name!r} }}
+function f() {{ const local = {name!r} }}
 """
-    assert typescript_findings({name}, typescript) == {"fixture.ts": [1, 2, 3, 4, 5, 7, 9, 10]}
+    assert typescript_findings({name}, typescript) == {"fixture.ts": [1, 2, 3, 4, 5, 7, 9, 10, 13, 14, 15]}
 
 
 def main() -> int:

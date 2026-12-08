@@ -38,8 +38,6 @@ class Accounts:
         self._claude_spec = claude_spec if claude_spec.account_home_env else builtin_spec("claude-code")
         self._claude = CachedLabel(claude_config or claude_metadata(home, self.env, claude_spec), claude.read_label)
         self._codex = codex.label(codex_home(home, self.env, specs.get("codex")))
-        # Login adapters this class reads itself (an API key counts, a configured home is honoured), by name.
-        self._own_labels: dict[str, Callable[[], str | None]] = {"claude-code": self.claude, "codex": self.codex}
 
     def claude_launch_env(self) -> dict[str, str | None]:
         variable = self._claude_spec.account_home_env
@@ -70,8 +68,9 @@ class Accounts:
         if session.source == SessionSource.REMOTE_CONTROL:
             return self.claude()
         spec = self.specs.get(session.runtime) or _shipped(session.runtime)
-        if spec and spec.login_check and (reader := self._own_labels.get(spec.login_check)):
-            return reader()
+        adapter = LOGIN_ADAPTERS.get(spec.login_check or "") if spec else None
+        if adapter and adapter.own_label:
+            return adapter.own_label(self)
         if spec and spec.login_check and (root := default_root(spec, self.home, self.env)) is not None:
             return self._readers(spec.login_check, root)()
         return None

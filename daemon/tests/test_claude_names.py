@@ -65,11 +65,14 @@ def _session(**over: Any) -> SimpleNamespace:
     return SimpleNamespace(**{**base, **over})
 
 
+LOCAL = SimpleNamespace(runtimes=load_runtimes(None))  # the shipped specs: Claude Code's says "/rename"
+
+
 def test_renamed_with_remote_control_it_is_retitled_there() -> None:
     retitled: list[tuple[str, str]] = []
     remote = SimpleNamespace(rename=lambda sid, title: retitled.append((sid, title)))
     typed: list[Any] = []
-    directory: Any = SimpleNamespace(source_of=lambda sid: remote, send_input=lambda *a: typed.append(a))
+    directory: Any = SimpleNamespace(local=LOCAL, source_of=lambda sid: remote, send_input=lambda *a: typed.append(a))
     ClaudeTitles(directory).renamed(_session(remote_id="cse_1"), "browser\nworker")  # type: ignore[arg-type]
     assert retitled == [("cse_1", "browser worker")] and typed == []
 
@@ -78,6 +81,7 @@ def test_renamed_in_tmux_it_is_told_rename_only_while_idle_at_its_input_box() ->
     now = {"s1": _session(state=AgentState.BUSY)}
     typed: list[tuple[str, str]] = []
     directory: Any = SimpleNamespace(
+        local=LOCAL,
         source_of=lambda sid: None,
         find=lambda sid: now.get(sid),
         send_input=lambda sid, body: typed.append((sid, body.text)),
@@ -92,4 +96,4 @@ def test_renamed_in_tmux_it_is_told_rename_only_while_idle_at_its_input_box() ->
     titles.flush()
     assert typed == [("s1", "/rename Muxtower Worker")] and titles.waiting == {}
     titles.renamed(_session(runtime="codex"), "x")  # type: ignore[arg-type]
-    assert titles.waiting == {}  # Codex: nothing to tell
+    assert titles.waiting == {}  # Codex: no rename_command, nothing to tell

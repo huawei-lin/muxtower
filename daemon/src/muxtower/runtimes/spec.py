@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
@@ -194,15 +195,27 @@ class PermissionMode(BaseModel):
     usual: bool = False  # what the agent does when its own settings say nothing (its place in the order)
 
 
+@dataclass(frozen=True)
+class Shipped:
+    """Marks a RuntimeConfig field that an override file leaving it out takes from the shipped file of the
+    same name. Owners override a runtime by copying its shipped file, so a copy made before a field was
+    added lacks it; these say what the agent and its CLI are and do (accounts, options, how it takes
+    input), which a copy is not meant to change by leaving them out. What reads the screen (rules, prompt,
+    menu, approve, …) is the copy's own: never mixed with the shipped one."""
+
+
+SHIPPED = Shipped()
+
+
 class RuntimeConfig(BaseModel):
     name: str
     binary: str
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
-    account_home_env: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
-    account_default_folder: str | None = None
-    auth_overrides: list[str] = Field(default_factory=list)
-    login_command: str | None = None
-    login_check: str | None = None
+    account_home_env: Annotated[str | None, SHIPPED] = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    account_default_folder: Annotated[str | None, SHIPPED] = None
+    auth_overrides: Annotated[list[str], SHIPPED] = Field(default_factory=list)
+    login_command: Annotated[str | None, SHIPPED] = None
+    login_check: Annotated[str | None, SHIPPED] = None
 
     @model_validator(mode="after")
     def account_support(self) -> "RuntimeConfig":
@@ -234,32 +247,36 @@ class RuntimeConfig(BaseModel):
     auto_approve_states: list[AgentState] = Field(default_factory=list)
     # Seconds between typed text and the Enter that sends it. A TUI that takes quickly typed characters
     # for a paste (Codex) turns an Enter right behind them into a new line instead of sending.
-    enter_delay: float = Field(default=0.0, ge=0, le=2)
+    enter_delay: Annotated[float, SHIPPED] = Field(default=0.0, ge=0, le=2)
     # A hook that says "working" is believed until the screen has shown no sign of work for this many seconds
     # (0: always). For an agent whose hooks do not report every way a turn ends (Codex has no failure event).
-    busy_stale_seconds: float = Field(default=0.0, ge=0)
-    hold_dialog_input: StrictBool = True
+    busy_stale_seconds: Annotated[float, SHIPPED] = Field(default=0.0, ge=0)
+    # A message sent while one of its dialogs shows waits until it closes (typed in, it would answer it).
+    hold_dialog_input: Annotated[StrictBool, SHIPPED] = True
+    # Its own command that retitles the conversation (Claude Code: `/rename <name>`): typed in, idle, when
+    # the owner renames a session in muxtower (`sessions/titles.py`). None: it has no such command.
+    rename_command: Annotated[str | None, SHIPPED] = None
     # Its prompt runs a line that starts with `!` as a shell command (Claude Code): the app offers to put code in so.
-    bang_commands: StrictBool = False
+    bang_commands: Annotated[StrictBool, SHIPPED] = False
     # ← at its empty prompt moves the conversation to the background (Claude Code 2.1.322+): the app asks first.
-    left_backgrounds: StrictBool = False
+    left_backgrounds: Annotated[StrictBool, SHIPPED] = False
     # A pane of it also linked to a thread (`Session.remote_id`) is a thread of the agent's own shared server
     # (Codex): messages go to that thread whole, and archiving closes only the pane. Otherwise the link is
     # Remote Control, which would hand an owner's message over as another session's: the pane is typed into.
-    linked_thread: StrictBool = False
+    linked_thread: Annotated[StrictBool, SHIPPED] = False
     # Where its conversation went on is looked up from its transcripts (Claude Code moves to a new file on
     # /clear, /compact or a resume), and the lookups kept (`recovery/resumable.py`).
-    lookup_continued_transcript: StrictBool = False
+    lookup_continued_transcript: Annotated[StrictBool, SHIPPED] = False
     rules: list[RuleConfig] = Field(default_factory=list)
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation
     # (followed by its id), and which options take a value, to tell them from a first prompt (never resent).
-    resume: list[str] = Field(default_factory=list)
-    option_values: list[str] = Field(default_factory=list)
+    resume: Annotated[list[str], SHIPPED] = Field(default_factory=list)
+    option_values: Annotated[list[str], SHIPPED] = Field(default_factory=list)
     # The name muxtower gives a session, handed to the agent as it starts ("{name}" in them), so its own
     # title (Claude Code's prompt box, claude.ai's Remote Control list) says the same; not when the
     # arguments already give one (`name_options`).
-    name_args: list[str] = Field(default_factory=list)
-    name_options: list[str] = Field(default_factory=list)
+    name_args: Annotated[list[str], SHIPPED] = Field(default_factory=list)
+    name_options: Annotated[list[str], SHIPPED] = Field(default_factory=list)
     # The agent's input box, as it shows at the bottom (a match starts at its first line). A dialog either
     # takes its place, or (`panel_rule`) sits right above it, framed by rule lines. While the box shows,
     # rules for a dialog see only that framed panel, or nothing: the words a dialog uses, quoted in a reply
@@ -629,9 +646,9 @@ class Runtime:
         return [Step(key=move)] * abs(target - menu.cursor) + [Step(key=self.config.approve.confirm_key)]
 
 
-# Fields added after users could copy a shipped file to override it: an older copy leaves them out and keeps
-# the shipped value (behaviour that once came from the runtime's name).
-NEWER_FIELDS = ("bang_commands", "left_backgrounds", "linked_thread", "lookup_continued_transcript")
+def inherited_fields() -> list[str]:
+    """The RuntimeConfig fields an override leaving them out takes from the shipped file (`Shipped`)."""
+    return [name for name, info in RuntimeConfig.model_fields.items() if SHIPPED in info.metadata]
 
 
 def _load_dir(
@@ -661,12 +678,12 @@ def _load_dir(
                         continue
                     kept.append(parsed)
                 data["rules"] = kept
-            config = RuntimeConfig.model_validate(data)
-            default = shipped.get(config.name) if shipped else None
+            named = data.get("name")
+            default = shipped.get(named) if shipped and isinstance(named, str) else None
             if default is not None:
-                for field in NEWER_FIELDS:
-                    if field not in config.model_fields_set:
-                        setattr(config, field, getattr(default.config, field))
+                for name in inherited_fields():
+                    data.setdefault(name, getattr(default.config, name))
+            config = RuntimeConfig.model_validate(data)
             found[config.name] = Runtime(config, f"{source}:{entry.name}")
         except ValueError as exc:
             # A broken user file must not take the daemon down; log and keep the shipped default.
