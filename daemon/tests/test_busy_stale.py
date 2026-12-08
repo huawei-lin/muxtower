@@ -35,7 +35,7 @@ def test_a_long_turn_stays_busy(text: str) -> None:
 
 def test_its_own_transcript_view_hides_work_and_is_no_sign_it_stopped() -> None:
     found = CLAUDE.classify(screens.TRANSCRIPT_VIEW)
-    assert (found.state, found.rule, found.box) == (AgentState.IDLE, None, False)
+    assert (found.state, found.rule, found.box_missing) == (AgentState.IDLE, None, True)
     hook = HookState(AgentState.BUSY, at=0)
     assert merge(hook, shown(screens.TRANSCRIPT_VIEW, 1), now=10 * STALE, busy_stale=STALE).state == AgentState.BUSY
 
@@ -45,11 +45,11 @@ def test_a_working_hook_no_stop_followed_ends_once_the_box_shows_idle(text: str)
     hook = apply_event(None, HookEvent(hook_event_name="UserPromptSubmit"))
     assert hook is not None and hook.state == AgentState.BUSY
     found = CLAUDE.classify(text)
-    assert (found.state, found.rule, found.box) == (AgentState.IDLE, None, True)
+    assert (found.state, found.rule, found.box_missing) == (AgentState.IDLE, None, False)
     idle = ScreenState(found, text, hook.at + 1)
     assert merge(hook, idle, now=hook.at + STALE, busy_stale=STALE).state == AgentState.BUSY  # not long enough yet
     after = merge(hook, idle, now=hook.at + 1 + STALE + 1, busy_stale=STALE)
-    assert (after.state, after.source, after.pending) == (AgentState.IDLE, StateSource.SCREEN, None)
+    assert (after.state, after.source, after.pending) == (AgentState.IDLE, StateSource.STALE_HOOK, None)
 
 
 def test_a_dialog_that_ended_the_turn_leaves_no_dialog_behind() -> None:
@@ -69,9 +69,9 @@ def test_a_hook_since_the_screen_went_idle_starts_the_wait_again() -> None:
 
 
 def test_the_box_is_known_only_for_a_runtime_that_names_one() -> None:
-    assert RUNTIMES["codex"].classify(screens.CODEX_INTERRUPTED).box is True
-    assert RUNTIMES["codex"].classify(screens.CODEX_ERROR).box is True
-    assert RUNTIMES["opencode"].classify("> ").box is None
+    assert not RUNTIMES["codex"].classify(screens.CODEX_INTERRUPTED).box_missing
+    assert not RUNTIMES["codex"].classify(screens.CODEX_ERROR).box_missing
+    assert not RUNTIMES["opencode"].classify("> ").box_missing  # it names no box: none can be missing
 
 
 HIDDEN = CLAUDE.config.busy_stale_hidden
@@ -95,16 +95,16 @@ def test_codex_gone_to_a_shell_is_not_working_forever() -> None:
         "user@build-box:~/projects/web$ "
     )
     found = codex.classify(text)
-    assert (found.rule, found.box) == (None, False)
+    assert (found.rule, found.box_missing) == (None, True)
     c = codex.config
     hook = HookState(AgentState.BUSY, at=0)
     screen = ScreenState(found, text, 1)
     waits = {"busy_stale": c.busy_stale_seconds, "busy_stale_hidden": c.busy_stale_hidden}
     assert merge(hook, screen, now=1 + c.busy_stale_seconds + 1, **waits).state == AgentState.BUSY
     after = merge(hook, screen, now=1 + c.busy_stale_hidden + 1, **waits)
-    assert (after.state, after.source) == (AgentState.IDLE, StateSource.SCREEN)
+    assert (after.state, after.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
 
 
-def test_the_hidden_wait_defaults_to_ten_times_the_box_s() -> None:
+def test_the_hidden_wait_defaults_to_the_box_s() -> None:
     config = RUNTIMES["codex"].config.model_copy(update={"busy_stale_hidden_seconds": None})
-    assert config.busy_stale_hidden == 10 * config.busy_stale_seconds
+    assert config.busy_stale_hidden == config.busy_stale_seconds

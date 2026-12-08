@@ -4273,7 +4273,7 @@ export interface components {
          * StateSource
          * @enum {string}
          */
-        StateSource: "hook" | "screen" | "default" | "remote";
+        StateSource: "hook" | "screen" | "default" | "remote" | "stale_hook";
         /**
          * StreamPing
          * @description Is this connection still alive? Answered with a `pong` frame (a daemon older than this answers with an

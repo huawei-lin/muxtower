@@ -49,7 +49,7 @@ def test_a_hook_that_says_busy_is_believed_until_the_screen_has_shown_nothing_at
     assert merge(hook, idle, now=500).state == AgentState.BUSY  # the default: always believed
     assert merge(hook, idle, now=20, busy_stale=20).state == AgentState.BUSY  # not for long enough yet
     eff = merge(hook, idle, now=33, busy_stale=20)  # the turn failed: no Stop will ever come
-    assert eff.state == AgentState.IDLE and eff.source == StateSource.SCREEN
+    assert eff.state == AgentState.IDLE and eff.source == StateSource.STALE_HOOK
     assert merge(hook, screen(AgentState.BUSY, 12), now=500, busy_stale=20).state == AgentState.BUSY  # visibly working
 
 

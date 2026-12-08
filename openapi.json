@@ -5321,7 +5321,8 @@
           "hook",
           "screen",
           "default",
-          "remote"
+          "remote",
+          "stale_hook"
         ],
         "title": "StateSource",
         "type": "string"

@@ -101,3 +101,38 @@ def test_a_long_message_to_a_session_on_a_prompt_comes_back_with_a_note(
     send = app.state.mcp.tools["send_message"]
     assert "send_task is safer" in send.run(send.args(session_id=worker.id, text="Here is the report:\nall green"))
     assert "send_task" not in send.run(send.args(session_id=worker.id, text="2"))
+
+
+def test_a_working_hook_dropped_as_stale_tells_the_watcher_nothing(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    """The owner's Esc (no Stop) or a view hiding work: idle all the same, but no "finished" (no reply came)."""
+    import time
+
+    from muxtower.runtimes.models import AgentState
+    from muxtower.sessions.live import ScreenState
+    from muxtower.sessions.models import StateSource
+    from tests import screens
+
+    app = make_app()
+    client = TestClient(app)
+    svc = app.state.sessions
+    research = svc.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="research"))
+    worker = svc.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
+    tools = app.state.mcp.tools
+    CALLER.set(Caller(f"session {research.id}", research.id))
+    tools["watch_session"].run(tools["watch_session"].args(session_id=worker.id))
+    _hook(client, tmux, worker.id, {"hook_event_name": "UserPromptSubmit"})
+    app.state.watches.updates()
+
+    live, record = svc.live_of(worker.id), svc.record(worker.id)
+    long_ago = time.monotonic() - 3600
+    assert live.hook is not None
+    live.hook.at = long_ago
+    runtime = svc.runtime_of(record)
+    live.screen = ScreenState(runtime.classify(screens.INTERRUPTED), screens.INTERRUPTED, long_ago)
+    svc.refresh(record, live, AgentState.BUSY)
+    session = svc.get(worker.id)
+    assert (session.state, session.state_source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+    app.state.watches.updates()
+    assert app.state.watches.recorded(research.id, 0) == []

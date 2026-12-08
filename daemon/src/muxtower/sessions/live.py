@@ -172,10 +172,10 @@ def merge(
         return Effective(screen_state, StateSource.SCREEN, rule, None)
     if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None:
         # Without the box the screen may hide work (a view of the agent's own): only a far longer wait ends it.
-        wait = busy_stale if screen.classification.box is not False else busy_stale_hidden
+        wait = busy_stale_hidden if screen.classification.box_missing else busy_stale
         if wait and now - max(hook.at, screen.since) > wait:
             # No Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work.
-            return Effective(screen_state, StateSource.SCREEN, None, None)
+            return Effective(screen_state, StateSource.STALE_HOOK, None, None)
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)
     return Effective(screen_state, StateSource.DEFAULT, None, None)

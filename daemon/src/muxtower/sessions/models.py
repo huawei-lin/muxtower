@@ -17,6 +17,8 @@ class StateSource(StrEnum):
     SCREEN = "screen"  # a screen rule matched
     DEFAULT = "default"  # nothing matched; the runtime's default state
     REMOTE = "remote"  # reported by the agent's own controller protocol (Remote Control)
+    # The screen's, once a hook's "working" no turn end followed was dropped (`busy_stale_seconds`): no finished turn
+    STALE_HOOK = "stale_hook"
 
 
 class NotifyLevel(StrEnum):

@@ -8,11 +8,11 @@ from muxtower.sessions.turns import MIN_BUSY_SECONDS, SETTLE_SECONDS, TurnWatche
 CAPS = Capabilities(screen=True, conversation=False, keys=[], resize=False, terminate=False, rename=False)
 
 
-def at(state: AgentState, sid: str = "s1") -> Session:
+def at(state: AgentState, sid: str = "s1", source: StateSource = StateSource.HOOK) -> Session:
     now = datetime.now(UTC)
     return Session(
         id=sid, name=sid, runtime="claude-code", cwd="/w", source=SessionSource.ADOPTED, capabilities=CAPS,
-        state=state, state_source=StateSource.HOOK, matched_rule=None, needs_attention=state == AgentState.NEEDS_ANSWER,
+        state=state, state_source=source, matched_rule=None, needs_attention=state == AgentState.NEEDS_ANSWER,
         pending=None, last_message=None, auto_approve=False, can_auto_approve=False, created_at=now, updated_at=now,
     )  # fmt: skip
 
@@ -46,3 +46,15 @@ def test_sessions_seen_at_startup_are_only_learned() -> None:
     watcher = TurnWatcher()
     assert watcher.observe([at(AgentState.IDLE, "a"), at(AgentState.IDLE, "b")], 0) == []
     assert watcher.observe([at(AgentState.IDLE, "a")], 100) == []
+
+
+def test_idle_because_a_working_hook_went_stale_is_no_finished_turn() -> None:
+    """The owner's Esc (no Stop follows it), or a transcript view hiding work: no unread mark, no push."""
+    watcher = TurnWatcher()
+    stale = StateSource.STALE_HOOK
+    steps = [(0.0, AgentState.BUSY, StateSource.HOOK), (70.0, AgentState.IDLE, stale), (90.0, AgentState.IDLE, stale)]
+    assert [t for t, state, source in steps if watcher.observe([at(state, source=source)], t)] == []
+    # Its next turn, ended by a Stop, is announced as ever.
+    later = [(100.0, AgentState.BUSY, StateSource.HOOK), (120.0, AgentState.IDLE, StateSource.HOOK)]
+    later.append((120.0 + SETTLE_SECONDS, AgentState.IDLE, StateSource.HOOK))
+    assert [t for t, state, source in later if watcher.observe([at(state, source=source)], t)] == [120 + SETTLE_SECONDS]
