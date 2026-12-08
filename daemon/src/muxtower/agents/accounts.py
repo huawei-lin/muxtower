@@ -63,11 +63,25 @@ class Accounts:
         return self._codex()
 
     def __call__(self, session: Session) -> str | None:
-        if session.runtime == "codex" or session.source in (SessionSource.CODEX, SessionSource.CODEX_SHARED):
+        if session.source in (SessionSource.CODEX, SessionSource.CODEX_SHARED):
             return self.codex()
-        if session.runtime.startswith("claude") or session.source == SessionSource.REMOTE_CONTROL:
+        if session.source == SessionSource.REMOTE_CONTROL:
             return self.claude()
-        spec = self.specs.get(session.runtime)
+        spec = self.specs.get(session.runtime) or _shipped(session.runtime)
+        adapter = LOGIN_ADAPTERS.get(spec.login_check or "") if spec else None
+        if adapter and adapter.own_label:
+            return adapter.own_label(self)
         if spec and spec.login_check and (root := default_root(spec, self.home, self.env)) is not None:
             return self._readers(spec.login_check, root)()
+        return None
+
+
+@lru_cache(maxsize=16)
+def _shipped(name: str) -> RuntimeConfig | None:
+    """A shipped runtime's spec, when none was given (Remote Control's accounts, tests)."""
+    if not name.replace("-", "").isalnum():
+        return None
+    try:
+        return builtin_spec(name)
+    except (OSError, ValueError):
         return None

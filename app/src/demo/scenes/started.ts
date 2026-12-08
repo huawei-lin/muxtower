@@ -9,6 +9,12 @@ import { claudeInput, claudeWelcome, codexInput, codexWelcome } from './terminal
 const HOMES: Record<string, string> = { [DEMO_DAEMON.name]: HOME, [NODE]: '/Users/dev' }
 export const DEFAULT_FOLDER: Record<string, string> = { [DEMO_DAEMON.name]: `${HOME}/code`, [NODE]: '/Users/dev/code' }
 
+const STARTS = {
+  'claude-code': { runtime: 'claude-code', welcome: claudeWelcome, footer: claudeInput, reply: () => talk('claude', 1) },
+  codex: { runtime: 'codex', welcome: codexWelcome, footer: codexInput, reply: () => talk('codex', 1) },
+}
+const byRuntime = new Map(Object.entries(STARTS))
+
 /** What a reader asks for when starting a session (`POST /v1/sessions`). */
 export interface Start {
   runtime: string
@@ -26,7 +32,7 @@ export function startedScene(start: Start, others: Session[], n: number): Scene 
   const home = HOMES[machine] ?? HOME
   const asked = start.cwd?.trim().replace(/\/+$/, '') || DEFAULT_FOLDER[machine] || `${home}/code`
   const cwd = asked === '~' ? home : asked.replace(/^~\//, `${home}/`)
-  const codex = start.runtime === 'codex'
+  const scene = byRuntime.get(start.runtime) ?? STARTS['claude-code']
   const shown = cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd
   const near = others.find((s) => folderPath(s) === cwd && (s.node ?? DEMO_DAEMON.name) === machine && s.project)
   const id = start.node ? `${start.node}~new-${n}` : `new-${n}`
@@ -36,7 +42,7 @@ export function startedScene(start: Start, others: Session[], n: number): Scene 
       id,
       name: start.name?.trim() || cwd.split('/').filter(Boolean).at(-1) || 'session',
       cwd,
-      runtime: codex ? 'codex' : 'claude-code',
+      runtime: scene.runtime,
       machine,
       node: start.node || null,
       tmux_session: `mxt-new-${n}`,
@@ -52,9 +58,9 @@ export function startedScene(start: Start, others: Session[], n: number): Scene 
       created_at: now,
       updated_at: now,
     }),
-    history: codex ? codexWelcome(shown) : claudeWelcome(shown),
-    footer: codex ? codexInput : claudeInput,
+    history: scene.welcome(shown),
+    footer: scene.footer,
     items: [],
-    reply: talk(codex ? 'codex' : 'claude', 1),
+    reply: scene.reply(),
   }
 }

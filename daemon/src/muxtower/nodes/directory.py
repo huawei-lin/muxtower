@@ -20,7 +20,7 @@ from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
 from muxtower.sessions.models import Conversation, Session, UpdateSession
 from muxtower.sessions.names import NameSeen
-from muxtower.sessions.titles import ClaudeTitles
+from muxtower.sessions.titles import Titles
 from muxtower.shared.models import SharedFile
 from muxtower.terminal.models import Resize, Screen, SendInput
 
@@ -32,7 +32,7 @@ class HubDirectory(SessionDirectory):
         super().__init__(*args, **kwargs)
         self.nodes = nodes
         self.node_processes = node_processes
-        self.titles: ClaudeTitles | None = None  # a rename on Claude's side too (`sessions/titles.py`)
+        self.titles: Titles | None = None  # a rename on Claude's side too (`sessions/titles.py`)
         self.sources = [nodes, *self.sources]  # asked first: it yields what it does not run (`owns`)
         nodes.elsewhere = lambda session_id: any(s is not nodes and s.owns(session_id) for s in self.sources)
 

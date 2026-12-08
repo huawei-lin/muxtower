@@ -103,6 +103,20 @@ class Capabilities(BaseModel):
         default=False, description="where it runs can be set by the owner or detected from its log (/placement)"
     )
     images: bool = Field(default=False, description="a message to it may carry images (SendInput.images)")
+    holds_dialog_input: bool = Field(
+        default=False,
+        description="a message sent while a choice dialog shows is held until it closes (input answers 202, "
+        "`held_inputs`)",
+    )
+    bang_commands: bool = Field(default=False, description="its prompt runs a line starting with ! as a shell command")
+    left_backgrounds: bool = Field(
+        default=False, description="the Left key at its empty prompt moves the conversation to the background"
+    )
+    linked_thread: bool = Field(
+        default=False,
+        description="with `remote_id`: the link is a thread of the agent's own shared server (messages go there, "
+        "archiving closes only the pane), not Remote Control",
+    )
     resume: bool = Field(
         default=False,
         description="an archived session that can be started again with its conversation (POST /resume); when it "

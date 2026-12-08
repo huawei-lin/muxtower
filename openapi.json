@@ -216,6 +216,12 @@
             "title": "Archive Ends",
             "type": "boolean"
           },
+          "bang_commands": {
+            "default": false,
+            "description": "its prompt runs a line starting with ! as a shell command",
+            "title": "Bang Commands",
+            "type": "boolean"
+          },
           "continue_terminal": {
             "default": false,
             "description": "a Remote Control session only (the Claude app's, claude.ai's) that can be continued in a muxtower terminal on its machine (POST /continue); when not now, `Session.continue_blocked` says why",
@@ -225,6 +231,12 @@
           "conversation": {
             "description": "structured conversation items exist (GET /conversation)",
             "title": "Conversation",
+            "type": "boolean"
+          },
+          "holds_dialog_input": {
+            "default": false,
+            "description": "a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`)",
+            "title": "Holds Dialog Input",
             "type": "boolean"
           },
           "images": {
@@ -240,6 +252,18 @@
             },
             "title": "Keys",
             "type": "array"
+          },
+          "left_backgrounds": {
+            "default": false,
+            "description": "the Left key at its empty prompt moves the conversation to the background",
+            "title": "Left Backgrounds",
+            "type": "boolean"
+          },
+          "linked_thread": {
+            "default": false,
+            "description": "with `remote_id`: the link is a thread of the agent's own shared server (messages go there, archiving closes only the pane), not Remote Control",
+            "title": "Linked Thread",
+            "type": "boolean"
           },
           "place": {
             "default": false,

@@ -94,7 +94,7 @@ from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import SessionSourcePort
 from muxtower.sessions.repository import SqliteSessionRepository
 from muxtower.sessions.service import SessionConfig, SessionService
-from muxtower.sessions.titles import ClaudeTitles
+from muxtower.sessions.titles import Titles
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turns import TurnWatcher
 from muxtower.sessions.watches import SessionWatches
@@ -278,7 +278,7 @@ def create_app(
     sessions.default_folder = lambda: settings.sessions.folder()
     directory.writing = Writing(writes, lambda sid: r.name if (r := sessions.repo.get(sid)) else None).of
     team_tasks = TaskService(teams, directory, SqliteTaskRepository(db))
-    titles = directory.titles = ClaudeTitles(directory)
+    titles = directory.titles = Titles(directory)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

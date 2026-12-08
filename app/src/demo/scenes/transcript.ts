@@ -43,8 +43,15 @@ function codexLines(turn: ToolTurn): Line[] {
   return codexDid(turn.result[0] ?? `Edited ${turn.on}`)
 }
 
+/** How each agent's terminal draws a turn. */
+const SCREENS = {
+  claude: { said, answered, ran: (turn: ToolTurn) => ran(`${CLAUDE_TITLE[turn.tool] ?? turn.tool}(${turn.on})`, ...turn.result) },
+  codex: { said: codexSaid, answered: codexAnswered, ran: codexLines },
+}
+
 /** The screen lines and conversation items of `turns`, numbered from `seq`; `next` is the seq after them. */
-export function transcript(agent: 'claude' | 'codex', turns: Turn[], seq = 1) {
+export function transcript(agent: keyof typeof SCREENS, turns: Turn[], seq = 1) {
+  const draws = SCREENS[agent]
   const history: Line[] = []
   const items: ConversationItem[] = []
   // A reply, and the tools before it, come a moment after the prompt they answer (as a real one is stamped).
@@ -53,16 +60,24 @@ export function transcript(agent: 'claude' | 'codex', turns: Turn[], seq = 1) {
   for (const turn of turns) {
     const n = seq + items.length
     if ('you' in turn) {
-      history.push(...(agent === 'codex' ? codexSaid(turn.you) : said(turn.you)))
+      history.push(...draws.said(turn.you))
       asked = turn.minutesAgo
       items.push(prompt(n, { text: turn.you, at: turn.minutesAgo === undefined ? null : ago(turn.minutesAgo) }))
     } else if ('says' in turn) {
-      history.push(...(agent === 'codex' ? codexAnswered(turn.says) : answered(turn.says)))
+      history.push(...draws.answered(turn.says))
       items.push(reply(n, { text: turn.says, at: after(40), media: turn.media ?? [] }))
     } else {
-      const title = `${CLAUDE_TITLE[turn.tool] ?? turn.tool}(${turn.on})`
-      history.push(...(agent === 'codex' ? codexLines(turn) : ran(title, ...turn.result)))
-      items.push(tool(n, { tool_name: turn.tool, text: turn.on, description: turn.description ?? null, status: 'done', at: after(10), media: turn.media ?? [] }))
+      history.push(...draws.ran(turn))
+      items.push(
+        tool(n, {
+          tool_name: turn.tool,
+          text: turn.on,
+          description: turn.description ?? null,
+          status: 'done',
+          at: after(10),
+          media: turn.media ?? [],
+        }),
+      )
     }
   }
   return { history, items, next: seq + items.length }

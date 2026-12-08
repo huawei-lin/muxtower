@@ -35,11 +35,8 @@ def harness(s: Session) -> str:
 
 def reached(s: Session, hub: str) -> str:
     daemon = f"muxtower on {s.node or hub}"
-    also = (
-        (", also in Codex's shared app-server" if s.runtime == "codex" else ", also Remote Control")
-        if s.remote_id
-        else ""
-    )
+    shared = f", also in {HARNESSES.get(s.runtime, s.runtime)}'s shared app-server"
+    also = (shared if s.capabilities.linked_thread else ", also Remote Control") if s.remote_id else ""
     if s.source is SessionSource.LAUNCHED:
         return f"{daemon}: started in tmux{also}"
     if s.source is SessionSource.ADOPTED:

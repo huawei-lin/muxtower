@@ -1931,6 +1931,12 @@ export interface components {
              */
             archive_ends: boolean;
             /**
+             * Bang Commands
+             * @description its prompt runs a line starting with ! as a shell command
+             * @default false
+             */
+            bang_commands: boolean;
+            /**
              * Continue Terminal
              * @description a Remote Control session only (the Claude app's, claude.ai's) that can be continued in a muxtower terminal on its machine (POST /continue); when not now, `Session.continue_blocked` says why
              * @default false
@@ -1942,6 +1948,12 @@ export interface components {
              */
             conversation: boolean;
             /**
+             * Holds Dialog Input
+             * @description a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`)
+             * @default false
+             */
+            holds_dialog_input: boolean;
+            /**
              * Images
              * @description a message to it may carry images (SendInput.images)
              * @default false
@@ -1952,6 +1964,18 @@ export interface components {
              * @description tmux key names input accepts; empty = any
              */
             keys: string[];
+            /**
+             * Left Backgrounds
+             * @description the Left key at its empty prompt moves the conversation to the background
+             * @default false
+             */
+            left_backgrounds: boolean;
+            /**
+             * Linked Thread
+             * @description with `remote_id`: the link is a thread of the agent's own shared server (messages go there, archiving closes only the pane), not Remote Control
+             * @default false
+             */
+            linked_thread: boolean;
             /**
              * Place
              * @description where it runs can be set by the owner or detected from its log (/placement)
