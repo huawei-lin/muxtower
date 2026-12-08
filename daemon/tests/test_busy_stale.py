@@ -72,3 +72,39 @@ def test_the_box_is_known_only_for_a_runtime_that_names_one() -> None:
     assert RUNTIMES["codex"].classify(screens.CODEX_INTERRUPTED).box is True
     assert RUNTIMES["codex"].classify(screens.CODEX_ERROR).box is True
     assert RUNTIMES["opencode"].classify("> ").box is None
+
+
+HIDDEN = CLAUDE.config.busy_stale_hidden
+
+
+def test_without_the_box_a_working_hook_still_ends_after_a_far_longer_wait() -> None:
+    """The transcript view may hide work: it keeps "working" past busy_stale_seconds, not for hours."""
+    assert HIDDEN > 5 * STALE
+    hook = HookState(AgentState.BUSY, at=0)
+    view = shown(screens.TRANSCRIPT_VIEW, 1)
+    assert merge(hook, view, now=1 + HIDDEN - 1, busy_stale=STALE, busy_stale_hidden=HIDDEN).state == AgentState.BUSY
+    assert merge(hook, view, now=1 + HIDDEN + 1, busy_stale=STALE, busy_stale_hidden=HIDDEN).state == AgentState.IDLE
+
+
+def test_codex_gone_to_a_shell_is_not_working_forever() -> None:
+    codex = RUNTIMES["codex"]
+    text = (  # it exited (or crashed) under an adopted pane's shell, which stays
+        "› Write an essay.\n• An essay begins here\n\n"
+        "Token usage: total=1,204 input=980 output=224\n"
+        "To continue this session, run codex resume 0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b\n"
+        "user@build-box:~/projects/web$ "
+    )
+    found = codex.classify(text)
+    assert (found.rule, found.box) == (None, False)
+    c = codex.config
+    hook = HookState(AgentState.BUSY, at=0)
+    screen = ScreenState(found, text, 1)
+    waits = {"busy_stale": c.busy_stale_seconds, "busy_stale_hidden": c.busy_stale_hidden}
+    assert merge(hook, screen, now=1 + c.busy_stale_seconds + 1, **waits).state == AgentState.BUSY
+    after = merge(hook, screen, now=1 + c.busy_stale_hidden + 1, **waits)
+    assert (after.state, after.source) == (AgentState.IDLE, StateSource.SCREEN)
+
+
+def test_the_hidden_wait_defaults_to_ten_times_the_box_s() -> None:
+    config = RUNTIMES["codex"].config.model_copy(update={"busy_stale_hidden_seconds": None})
+    assert config.busy_stale_hidden == 10 * config.busy_stale_seconds

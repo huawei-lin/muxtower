@@ -239,6 +239,15 @@ class RuntimeConfig(BaseModel):
     # (`prompt`, where it names one), for this many seconds (0: always). For an agent whose hooks do not report
     # every way a turn ends (Codex has no failure event; Claude Code's Stop does not come after an interrupt).
     busy_stale_seconds: float = Field(default=0.0, ge=0)
+    # The same while the box does not show (a view of its own that may hide work, a layout `prompt` misses, the
+    # agent gone to a shell): longer, so a stuck "working" ends all the same. Unset: 10 × busy_stale_seconds.
+    busy_stale_hidden_seconds: float | None = Field(default=None, ge=0)
+
+    @property
+    def busy_stale_hidden(self) -> float:
+        hidden = self.busy_stale_hidden_seconds
+        return 10 * self.busy_stale_seconds if hidden is None else hidden
+
     hold_dialog_input: StrictBool = True
     rules: list[RuleConfig] = Field(default_factory=list)
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation

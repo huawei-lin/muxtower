@@ -119,8 +119,10 @@ class SessionService:
 
     def _merge(self, record: SessionRecord, live: LiveSession) -> Effective:
         runtime = self.runtime_of(record)
-        stale = runtime.config.busy_stale_seconds if runtime else 0.0
-        return merge(live.hook, live.screen, time.monotonic(), stale)
+        if runtime is None:
+            return merge(live.hook, live.screen, time.monotonic())
+        c = runtime.config
+        return merge(live.hook, live.screen, time.monotonic(), c.busy_stale_seconds, c.busy_stale_hidden)
 
     def view(self, record: SessionRecord) -> Session:
         return session_view(self, record)

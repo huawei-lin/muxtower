@@ -31,6 +31,8 @@ panel_rule = '^─{8,}\s*$'
 # hook is believed until the box has shown with no spinner and no "esc to interrupt" for this long. Both show
 # through the whole turn (tool runs, subagents, compaction, API retries); the margin is for a redraw between.
 busy_stale_seconds = 60
+# Without the box (its transcript view, ctrl+o, hides work; or it is gone to a shell): far longer, but not forever.
+busy_stale_hidden_seconds = 600
 
 [[rules]]
 # Both /login and first start replace the composer with a framed field under this cue.

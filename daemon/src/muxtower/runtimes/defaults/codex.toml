@@ -17,6 +17,8 @@ enter_delay = 0.15
 # Codex's hooks have no event for a turn that fails (a model the account cannot use, a dropped stream),
 # so a "working" hook is not believed once the screen has shown nothing at work for this long.
 busy_stale_seconds = 20
+# Without its composer on screen (a view of its own, or it is gone to a shell): far longer, but not forever.
+busy_stale_hidden_seconds = 600
 auto_approve_states = ["needs_permission", "needs_trust"]
 
 resume = ["resume"]

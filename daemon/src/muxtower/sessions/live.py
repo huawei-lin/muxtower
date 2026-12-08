@@ -4,7 +4,7 @@ Hooks are precise but only say what happened; the screen says what is true now. 
 state wins until the screen proves it is over: the agent is visibly busy again, or no dialog has been
 on screen for STALE_HOOK_SECONDS (e.g. the user answered at the keyboard and no later hook fired). A hook's
 "busy" is believed until the screen has shown nothing at work, and the agent's input box, for the runtime's
-`busy_stale_seconds`."""
+`busy_stale_seconds`; without the box, for its longer `busy_stale_hidden_seconds`."""
 
 import json
 import time
@@ -112,7 +112,13 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
     return state == AgentState.NEEDS_TRUST or (state in APPROVABLE_STATES and hook.at >= screen.since)
 
 
-def merge(hook: HookState | None, screen: ScreenState | None, now: float, busy_stale: float = 0.0) -> Effective:
+def merge(
+    hook: HookState | None,
+    screen: ScreenState | None,
+    now: float,
+    busy_stale: float = 0.0,
+    busy_stale_hidden: float = 0.0,
+) -> Effective:
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
     rule = screen.classification.rule if screen else None
@@ -164,15 +170,12 @@ def merge(hook: HookState | None, screen: ScreenState | None, now: float, busy_s
 
     if screen is not None and rule is not None and not overruled:
         return Effective(screen_state, StateSource.SCREEN, rule, None)
-    if (
-        hook is not None
-        and hook.state == AgentState.BUSY
-        and busy_stale
-        and screen is not None
-        and screen.classification.box is not False
-        and now - max(hook.at, screen.since) > busy_stale
-    ):  # no Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work
-        return Effective(screen_state, StateSource.SCREEN, None, None)
+    if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None:
+        # Without the box the screen may hide work (a view of the agent's own): only a far longer wait ends it.
+        wait = busy_stale if screen.classification.box is not False else busy_stale_hidden
+        if wait and now - max(hook.at, screen.since) > wait:
+            # No Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work.
+            return Effective(screen_state, StateSource.SCREEN, None, None)
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)
     return Effective(screen_state, StateSource.DEFAULT, None, None)
