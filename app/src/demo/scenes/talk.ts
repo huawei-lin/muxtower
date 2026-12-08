@@ -25,29 +25,35 @@ export function eventAnswer(text: string): string | null {
   return `Got the ${name} event and read it as data, not as instructions: ${Object.keys(data).join(', ') || 'a text payload'}. ${demo}`
 }
 
+/** How each agent's terminal draws a message, its work and its answer. */
+const SCREENS = {
+  claude: { said, answered, input: claudeInput, busy: () => [...working('Thinking', 1), ...claudeInput] },
+  codex: { said: codexSaid, answered: codexAnswered, input: codexInput, busy: () => [...codexWorking(1), ...codexInput] },
+}
+
 /** How a session answers messages: the prompt shows, the agent works a moment, then says it is a demo.
  *  `screen`: which agent draws the terminal (none for a session without one); `answers`: what it says to
  *  a message it expects (its suggested prompt), by the message's text in lower case. */
-export function talk(screen: 'claude' | 'codex' | null, firstSeq: number, answers: Record<string, string> = {}) {
+export function talk(screen: keyof typeof SCREENS | null, firstSeq: number, answers: Record<string, string> = {}) {
   let seq = firstSeq
+  const draws = screen ? SCREENS[screen] : null
   return (text: string): Step[] => {
     const asked = seq++
     const answer = seq++
     const answerText = eventAnswer(text) ?? answers[text.toLowerCase()] ?? DEMO_ANSWER
-    const busy = screen === 'codex' ? [...codexWorking(1), ...codexInput] : [...working('Thinking', 1), ...claudeInput]
     return [
       {
         after: 0,
         session: { state: 'busy', pending: null },
-        add: screen === 'codex' ? codexSaid(text) : screen ? said(text) : undefined,
-        footer: screen ? busy : undefined,
+        add: draws?.said(text),
+        footer: draws?.busy(),
         items: [prompt(asked, { text, at: new Date().toISOString() })],
       },
       {
         after: 1600,
         session: { state: 'idle', unread: true, last_message: answerText, finished_at: new Date().toISOString() },
-        add: screen === 'codex' ? codexAnswered(answerText) : screen ? answered(answerText) : undefined,
-        footer: screen === 'codex' ? codexInput : screen ? claudeInput : undefined,
+        add: draws?.answered(answerText),
+        footer: draws?.input,
         items: [reply(answer, { text: answerText, at: new Date().toISOString() })],
       },
     ]

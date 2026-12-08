@@ -55,6 +55,10 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             terminate=record.source == SessionSource.LAUNCHED,
             archive=True,
             images=True,  # saved here and pasted in as their paths
+            holds_dialog_input=bool(runtime and runtime.has_dialogs and runtime.config.hold_dialog_input),
+            bang_commands=bool(runtime and runtime.config.bang_commands),
+            left_backgrounds=bool(runtime and runtime.config.left_backgrounds),
+            linked_thread=bool(runtime and runtime.config.linked_thread),
         ),  # fmt: skip
         state=eff.state,
         state_source=eff.source,

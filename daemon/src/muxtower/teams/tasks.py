@@ -46,7 +46,7 @@ def _by_remote_control(session: Session) -> bool:
     """Its messages go structured (Remote Control with no pane, a Codex shared thread): they cannot land in a
     prompt. A Claude Code pane also on Remote Control is typed into, like any pane."""
     return session.source is SessionSource.REMOTE_CONTROL or (
-        session.remote_id is not None and session.runtime != "claude-code"
+        session.remote_id is not None and session.capabilities.linked_thread
     )
 
 

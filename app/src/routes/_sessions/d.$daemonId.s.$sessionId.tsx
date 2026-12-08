@@ -25,6 +25,7 @@ import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
 import { SessionHeader } from '@/features/sessions/components/session-header'
+import { AGENTS } from '@/features/sessions/model/facets'
 import { InterruptedState } from '@/features/sessions/components/interrupted'
 import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
 import { useSessionViews, type SessionView as View } from '@/features/sessions/store'
@@ -151,7 +152,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // What was sent and is not in the conversation yet, shown at its end.
   // Working (or stopped on a prompt mid-turn): what is sent waits in the agent's queue.
   const active = session.state !== 'idle' && session.state !== 'error' && session.state !== 'unknown'
-  const atPrompt = session.runtime === 'claude-code' && DIALOG_STATES.has(session.state)
+  const dialogShown = DIALOG_STATES.has(session.state)
+  const atPrompt = !!session.capabilities.holds_dialog_input && dialogShown
   const textDialog =
     session.pending?.takes_text && session.matched_rule ? { rule: session.matched_rule, login: !!session.pending.login } : undefined
   const outgoing = useOutgoing(daemonId, session.id, hasConversation ? conversation.data : undefined, active, atPrompt)
@@ -194,14 +196,14 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // Control, headless) nor for Codex, which has no such shell.
   const runAsCommand = useMemo<CodeAction | null>(
     () =>
-      writable && screen && session.runtime === 'claude-code'
+      writable && screen && session.capabilities.bang_commands
         ? {
             label: 'Put in the message box as a ! command',
             icon: SquareTerminal,
             onAction: (code) => fill(draftKey(daemonId, session.id), `!${code}`),
           }
         : null,
-    [writable, screen, session.runtime, session.id, daemonId, fill],
+    [writable, screen, session.capabilities.bang_commands, session.id, daemonId, fill],
   )
   const send = useSendInput(daemonId, session.id)
   // A reply the agent offered (its next step), sent like one typed: shown on its way; if it fails, said so
@@ -220,8 +222,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // not: wherever its prompt shows (not a dialog of its own), the pad's ← asks first (the line may be
   // empty; the screen cannot tell reliably).
   const guardKey = (key: string) =>
-    key === 'Left' && session.runtime === 'claude-code' && !DIALOG_STATES.has(session.state)
-      ? 'On an empty prompt, ← moves this conversation to the background in Claude Code. Tap again to send.'
+    key === 'Left' && session.capabilities.left_backgrounds && !dialogShown
+      ? `On an empty prompt, ← moves this conversation to the background in ${AGENTS[session.runtime] ?? 'its agent'}. Tap again to send.`
       : null
   const termItems = view === 'terminal' && !!screen
   // The header (and the message box) show at once; the views, the costly part (a terminal's lines, a
@@ -400,7 +402,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               key={textDialog?.rule}
               textDialog={textDialog}
               track={textDialog ? undefined : outgoing.track} // a code typed into a dialog is never shown as a message
-              suggestion={session.runtime === 'claude-code' && !DIALOG_STATES.has(session.state) ? session.suggestion : null}
+              suggestion={dialogShown ? null : session.suggestion}
               keySends={!liveOn || !liveBusyNow} // Live busy with speech: ⌘↵ sends that; idle: it takes the suggestion
               extra={
                 dictation.available ? (

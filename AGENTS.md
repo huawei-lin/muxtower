@@ -36,6 +36,7 @@ The machine you work on may run the real hub (port 8731) and other projects' ser
 
 ## Rules for every change
 
+- Behaviour that differs by runtime comes from the runtime TOML or a registry, never from comparing its name (`scripts/check-runtime-names.py`).
 - A bad entry in an optional feature's config disables that entry, logged; it never stops the daemon.
 - This repo is generic, public-facing software. No personal names, hostnames, domains, IPs, tokens, or references to any predecessor project in code, docs, tests, fixtures, or commit messages. Examples use `example.com`, `app.example`, `127.0.0.1`.
 - English only, in UI strings and docs.

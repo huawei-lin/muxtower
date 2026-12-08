@@ -70,6 +70,7 @@ def test_codex_sessions_are_told_apart_by_how_muxtower_reaches_them() -> None:
     assert reached(shared, "hub") == "muxtower on hub: in Codex's shared app-server"
     assert harness(shared) == "Codex (VS Code)"
     pane = codex(SessionSource.ADOPTED, "codex_cli", remote_id="t1")
+    pane.capabilities = caps.model_copy(update={"linked_thread": True})  # what its runtime spec says
     assert reached(pane, "hub") == "muxtower on hub: found in tmux, also in Codex's shared app-server"
 
 

@@ -174,3 +174,19 @@ def test_a_broken_pattern_leaves_out_its_file_only(tmp_path: Path) -> None:
     (tmp_path / "bad.toml").write_text('name = "bad"\nbinary = "bad"\nprompt = "(("\n')
     runtimes = load_runtimes(tmp_path)
     assert "bad" not in runtimes and "claude-code" in runtimes
+
+
+def test_older_runtime_override_inherits_new_runtime_behaviour(tmp_path: Path) -> None:
+    (tmp_path / "override.toml").write_text('name = "claude-code"\nbinary = "claude"\nbang_commands = false\n')
+    runtime = load_runtimes(tmp_path)["claude-code"]
+    assert not runtime.config.bang_commands
+    assert runtime.config.left_backgrounds
+    assert runtime.config.lookup_continued_transcript
+
+
+def test_shipped_runtimes_say_what_differs_between_them() -> None:
+    """What the app and the daemon once told by a runtime's name, as each shipped spec says it."""
+    shipped = load_runtimes(None)
+    fields = ("bang_commands", "left_backgrounds", "linked_thread", "lookup_continued_transcript", "hold_dialog_input")
+    said = {name: tuple(getattr(shipped[name].config, f) for f in fields) for name in ("claude-code", "codex")}
+    assert said == {"claude-code": (True, True, False, True, True), "codex": (False, False, True, False, False)}

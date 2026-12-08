@@ -239,6 +239,17 @@ class RuntimeConfig(BaseModel):
     # (0: always). For an agent whose hooks do not report every way a turn ends (Codex has no failure event).
     busy_stale_seconds: float = Field(default=0.0, ge=0)
     hold_dialog_input: StrictBool = True
+    # Its prompt runs a line that starts with `!` as a shell command (Claude Code): the app offers to put code in so.
+    bang_commands: StrictBool = False
+    # ← at its empty prompt moves the conversation to the background (Claude Code 2.1.322+): the app asks first.
+    left_backgrounds: StrictBool = False
+    # A pane of it also linked to a thread (`Session.remote_id`) is a thread of the agent's own shared server
+    # (Codex): messages go to that thread whole, and archiving closes only the pane. Otherwise the link is
+    # Remote Control, which would hand an owner's message over as another session's: the pane is typed into.
+    linked_thread: StrictBool = False
+    # Where its conversation went on is looked up from its transcripts (Claude Code moves to a new file on
+    # /clear, /compact or a resume), and the lookups kept (`recovery/resumable.py`).
+    lookup_continued_transcript: StrictBool = False
     rules: list[RuleConfig] = Field(default_factory=list)
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation
     # (followed by its id), and which options take a value, to tell them from a first prompt (never resent).
@@ -618,7 +629,14 @@ class Runtime:
         return [Step(key=move)] * abs(target - menu.cursor) + [Step(key=self.config.approve.confirm_key)]
 
 
-def _load_dir(directory: Path | resources.abc.Traversable, source: str) -> dict[str, Runtime]:
+# Fields added after users could copy a shipped file to override it: an older copy leaves them out and keeps
+# the shipped value (behaviour that once came from the runtime's name).
+NEWER_FIELDS = ("bang_commands", "left_backgrounds", "linked_thread", "lookup_continued_transcript")
+
+
+def _load_dir(
+    directory: Path | resources.abc.Traversable, source: str, shipped: dict[str, Runtime] | None = None
+) -> dict[str, Runtime]:
     found: dict[str, Runtime] = {}
     if not directory.is_dir():
         return found
@@ -644,6 +662,11 @@ def _load_dir(directory: Path | resources.abc.Traversable, source: str) -> dict[
                     kept.append(parsed)
                 data["rules"] = kept
             config = RuntimeConfig.model_validate(data)
+            default = shipped.get(config.name) if shipped else None
+            if default is not None:
+                for field in NEWER_FIELDS:
+                    if field not in config.model_fields_set:
+                        setattr(config, field, getattr(default.config, field))
             found[config.name] = Runtime(config, f"{source}:{entry.name}")
         except ValueError as exc:
             # A broken user file must not take the daemon down; log and keep the shipped default.
@@ -654,7 +677,7 @@ def _load_dir(directory: Path | resources.abc.Traversable, source: str) -> dict[
 def load_runtimes(user_dir: Path | None) -> dict[str, Runtime]:
     runtimes = _load_dir(resources.files("muxtower.runtimes") / "defaults", "builtin")
     if user_dir is not None:
-        runtimes.update(_load_dir(user_dir, "user"))
+        runtimes.update(_load_dir(user_dir, "user", runtimes))
     return runtimes
 
 

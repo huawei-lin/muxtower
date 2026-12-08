@@ -38,6 +38,8 @@ class Accounts:
         self._claude_spec = claude_spec if claude_spec.account_home_env else builtin_spec("claude-code")
         self._claude = CachedLabel(claude_config or claude_metadata(home, self.env, claude_spec), claude.read_label)
         self._codex = codex.label(codex_home(home, self.env, specs.get("codex")))
+        # Login adapters this class reads itself (an API key counts, a configured home is honoured), by name.
+        self._own_labels: dict[str, Callable[[], str | None]] = {"claude-code": self.claude, "codex": self.codex}
 
     def claude_launch_env(self) -> dict[str, str | None]:
         variable = self._claude_spec.account_home_env
@@ -63,11 +65,24 @@ class Accounts:
         return self._codex()
 
     def __call__(self, session: Session) -> str | None:
-        if session.runtime == "codex" or session.source in (SessionSource.CODEX, SessionSource.CODEX_SHARED):
+        if session.source in (SessionSource.CODEX, SessionSource.CODEX_SHARED):
             return self.codex()
-        if session.runtime.startswith("claude") or session.source == SessionSource.REMOTE_CONTROL:
+        if session.source == SessionSource.REMOTE_CONTROL:
             return self.claude()
-        spec = self.specs.get(session.runtime)
+        spec = self.specs.get(session.runtime) or _shipped(session.runtime)
+        if spec and spec.login_check and (reader := self._own_labels.get(spec.login_check)):
+            return reader()
         if spec and spec.login_check and (root := default_root(spec, self.home, self.env)) is not None:
             return self._readers(spec.login_check, root)()
+        return None
+
+
+@lru_cache(maxsize=16)
+def _shipped(name: str) -> RuntimeConfig | None:
+    """A shipped runtime's spec, when none was given (Remote Control's accounts, tests)."""
+    if not name.replace("-", "").isalnum():
+        return None
+    try:
+        return builtin_spec(name)
+    except (OSError, ValueError):
         return None

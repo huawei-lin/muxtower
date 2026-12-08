@@ -12,6 +12,9 @@ login_check = "claude-code"
 default_state = "idle"
 auto_approve_states = ["needs_permission", "needs_trust"]
 resume = ["--resume"]
+lookup_continued_transcript = true
+bang_commands = true
+left_backgrounds = true
 option_values = [
   "--model", "--fallback-model", "--permission-mode", "--settings", "--setting-sources", "--mcp-config",
   "--append-system-prompt", "--append-system-prompt-file", "--system-prompt", "--system-prompt-file",

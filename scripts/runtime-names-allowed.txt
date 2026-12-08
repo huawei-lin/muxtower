@@ -1,0 +1,6 @@
+# Repository-relative path, stripped source line, reason (tab-separated).
+app/src/features/sessions/components/session-dialogs.tsx	if (session.source === 'codex' || session.source === 'codex_shared') return `This archives the thread in Codex, which ends it. ${kept}`	Tests session source enums to describe which service archives the thread.
+app/src/features/sessions/model/facets.ts	if (session.source === 'codex') return 'Headless'	Tests the session source enum, whose headless wire value shares a runtime name.
+daemon/src/muxtower/agents/codex/processes.py	return os.path.basename(argv[0]) == "codex" and not {"app-server", "exec", "mcp-server"} & set(argv[1:3])	Identifies the executable in a process argv for the Codex process adapter.
+daemon/src/muxtower/builders.py	elif cfg.provider == "codex":	Selects the independently configured summary provider, whose wire values share runtime names.
+daemon/src/muxtower/builders.py	if cfg.provider == "claude-code":	Selects the independently configured summary provider, whose wire values share runtime names.

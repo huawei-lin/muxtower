@@ -70,12 +70,11 @@ export interface DialogProps {
 function archiveEffect(session: Session): string {
   const kept = 'Its conversation stays readable under Archived.'
   if (session.interrupted_at) return `Nothing of it runs since the restart: it moves to Archived. ${kept}`
-  const codex = session.runtime === 'codex'
-  // a Codex pane that is also a thread of Codex's shared app-server keeps its thread: only the pane closes
-  if (session.tmux_pane && session.remote_id && !codex)
+  // a pane that is also a thread of its agent's shared server (Codex's) keeps its thread: only the pane closes
+  if (session.tmux_pane && session.remote_id && !session.capabilities.linked_thread)
     return `This ends the agent, closes its tmux pane and archives it on Remote Control. ${kept}`
   if (session.tmux_pane) return `This ends the agent and closes its tmux pane. ${kept}`
-  if (codex) return `This archives the thread in Codex, which ends it. ${kept}`
+  if (session.source === 'codex' || session.source === 'codex_shared') return `This archives the thread in Codex, which ends it. ${kept}`
   return `This archives it on Remote Control, which ends the agent. ${kept}`
 }
 

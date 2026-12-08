@@ -11,6 +11,8 @@ contract-check: contract
 check:
 	python3 scripts/check-private.py
 	python3 scripts/check-agent-homes.py
+	python3 scripts/check-runtime-names.py
+	python3 scripts/check-runtime-names.py --self-test
 	cd daemon && poetry run ruff check . && poetry run ruff format --check . && poetry run mypy src && poetry run pytest -q
 	cd app && npm run lint && npm run typecheck && npm test
 	cd glasses && npm run lint && npm run typecheck && npm test

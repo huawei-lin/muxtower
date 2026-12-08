@@ -66,6 +66,10 @@ class Resumability:
             return readers.transcript(home, agent) if readers else None
         return self.processes.transcript_for(agent) if self.processes else None
 
+    def _looks_up_continuations(self, view: Session) -> bool:
+        runtime = self.sessions.runtimes.get(view.runtime)
+        return bool(runtime and runtime.config.lookup_continued_transcript)
+
     def agent_of(self, record: ArchiveRecord, view: Session, formers: dict[str, str] | None = None) -> str | None:
         """The agent's own id of an archived session's conversation: as kept, else its transcript's name,
         else from what a Remote Control session of it left; then where it went on (`continued-in`)."""
@@ -76,13 +80,13 @@ class Resumability:
             for remote_id in filter(None, [record.remote_id, *remote_ids]):
                 if agent := self.processes.agent_for_remote(remote_id):
                     break
-        if agent and view.runtime == "claude-code" and self.processes is not None:
+        if agent and self._looks_up_continuations(view) and self.processes is not None:
             latest = self._transcript(record, agent)
             agent = agent_id_of(latest) or agent if latest else agent
         return agent
 
     def _transcript_gone(self, record: ArchiveRecord, view: Session, agent: str) -> bool:
-        if view.account_id is not None or (view.runtime == "claude-code" and self.processes is not None):
+        if view.account_id is not None or (self._looks_up_continuations(view) and self.processes is not None):
             return self._transcript(record, agent) is None
         return bool(record.transcript) and not os.path.exists(record.transcript or "")
 
@@ -139,7 +143,7 @@ class Resumability:
     ) -> ResumeBlock | None:
         """Why its conversation cannot be found here, if it cannot: kept per `resumable_all`. Only Claude
         Code's lookups are kept (the others' are one file's existence: asked each time)."""
-        if view.runtime != "claude-code":
+        if not self._looks_up_continuations(view):
             return self._find(record, view, current, formers)
         stamp, now = current(), time.monotonic()
         with self._found_lock:

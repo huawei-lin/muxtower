@@ -420,9 +420,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if body.attachments and source is not None:
             raise Conflict(PICTURES_ONLY)
         remote = self.source_of(session.remote_id) if session.remote_id else None
-        if source is None and remote is not None and body.text is not None and session.runtime != "claude-code":
-            # A Codex pane that is also a shared app-server thread: the message goes to the thread, whole
-            # (its files' paths ahead of the words).
+        if source is None and remote is not None and body.text is not None and session.capabilities.linked_thread:
+            # A pane that is also a thread of its agent's shared server (Codex's app-server): the message goes
+            # to the thread, whole (its files' paths ahead of the words).
             files = self.terminal.attachments.paths(session_id, body.attachments)
             text = "".join(as_pasted(path) for path in files) + body.text
             remote.send_text(session.remote_id or "", text, body.images)

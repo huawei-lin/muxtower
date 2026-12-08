@@ -4,6 +4,7 @@
 # Override by copying this file to ~/.config/muxtower/runtimes/codex.toml.
 name = "codex"
 hold_dialog_input = false # the composer sends to Codex as usual
+linked_thread = true # a pane also in its shared app-server: messages go to that thread
 binary = "codex"
 hooks = "codex"
 account_home_env = "CODEX_HOME"
