@@ -58,7 +58,11 @@ export function useChipSwitch(
     const query = { ...toQuery(target, group), chip: chipMembers(next || undefined, groups) ?? undefined }
     const landing = beside ? chipLanding(entries, query, useChipMemory.getState().last[next], projectOrder) : null
     if (landing)
-      void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: landing.daemon.id, sessionId: landing.session.id }, search: target })
+      void navigate({
+        to: '/d/$daemonId/s/$sessionId',
+        params: { daemonId: landing.daemon.id, sessionId: landing.session.id },
+        search: target,
+      })
     else void navigate({ to: '/', search: target })
   }
 

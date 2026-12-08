@@ -11,7 +11,11 @@ const BY_NAME: Record<string, { url: string; type: string }> = {
   'upgrade-flow.webm': { url: upgradeFlow, type: 'video/webm' },
 }
 
-const NOT_SHOWN = () => new Response(JSON.stringify({ detail: 'the conversation shows no such image or video' }), { status: 404, headers: { 'content-type': 'application/json' } })
+const NOT_SHOWN = () =>
+  new Response(JSON.stringify({ detail: 'the conversation shows no such image or video' }), {
+    status: 404,
+    headers: { 'content-type': 'application/json' },
+  })
 const lastPart = (path: string) => path.split('/').pop() ?? path
 
 async function serve(name: string): Promise<Response> {

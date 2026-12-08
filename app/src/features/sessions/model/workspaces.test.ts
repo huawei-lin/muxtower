@@ -35,7 +35,11 @@ const entries = [
 
 describe('a folder holding repositories is a workspace', () => {
   it('its loose sessions are Other; a folder without repositories keeps its name; a set project stays', () => {
-    const project = (id: string) => chipProjectOf(entries.find((e) => e.session.id === id)!, belongingsOf(entries))
+    const project = (id: string) =>
+      chipProjectOf(
+        entries.find((e) => e.session.id === id)!,
+        belongingsOf(entries),
+      )
     expect(project('loose')).toBe(OTHER)
     expect(project('notes')).toBe('notes')
     expect(project('set')).toBe('release')

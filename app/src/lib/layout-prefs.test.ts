@@ -120,7 +120,7 @@ describe('the panes when the screen changes (a phone rotated, a Fold opened)', (
 })
 
 describe('the browser full screen', () => {
-  it('follows fullscreenchange, however it was left (Esc is the browser\'s)', () => {
+  it("follows fullscreenchange, however it was left (Esc is the browser's)", () => {
     const { result } = renderHook(() => useFullScreen())
     expect(result.current).toBe(false)
     const element = document.documentElement

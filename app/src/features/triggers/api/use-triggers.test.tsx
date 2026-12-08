@@ -4,7 +4,17 @@ import { addDaemon, wrapper } from '@/test/render'
 import { http, HttpResponse } from 'msw'
 import { DAEMON_URL, server } from '@/test/server'
 import { firing, serveTriggers, START_MODES, TRIGGER } from '../test/daemon'
-import { LOG_SIZE, useStartModes, useCreateTrigger, useDeleteTrigger, useFirings, useRotateSecret, useTestFire, useTriggers, useUpdateTrigger } from './use-triggers'
+import {
+  LOG_SIZE,
+  useStartModes,
+  useCreateTrigger,
+  useDeleteTrigger,
+  useFirings,
+  useRotateSecret,
+  useTestFire,
+  useTriggers,
+  useUpdateTrigger,
+} from './use-triggers'
 
 function hooks() {
   const daemon = addDaemon()
@@ -24,7 +34,10 @@ function hooks() {
 }
 
 it('lists triggers, and the log newest first, at most LOG_SIZE', async () => {
-  serveTriggers([TRIGGER], Array.from({ length: 60 }, (_, i) => firing(60 - i, 'delivered')))
+  serveTriggers(
+    [TRIGGER],
+    Array.from({ length: 60 }, (_, i) => firing(60 - i, 'delivered')),
+  )
   const r = hooks()
   await waitFor(() => expect(r.current.list.data).toEqual([TRIGGER]))
   await waitFor(() => expect(r.current.log.data).toHaveLength(LOG_SIZE))
@@ -54,7 +67,9 @@ it("reads the hub's start modes; a hub from before them has none", async () => {
   const { result } = renderHook(() => useStartModes(daemon.id), { wrapper: wrapper() })
   await waitFor(() => expect(result.current.data).toEqual(START_MODES))
 
-  server.use(http.get(`${DAEMON_URL}/v1/triggers/start-modes`, () => HttpResponse.json({ detail: 'no trigger start-modes' }, { status: 404 })))
+  server.use(
+    http.get(`${DAEMON_URL}/v1/triggers/start-modes`, () => HttpResponse.json({ detail: 'no trigger start-modes' }, { status: 404 })),
+  )
   const older = addDaemon()
   const { result: none } = renderHook(() => useStartModes(older.id), { wrapper: wrapper() })
   await waitFor(() => expect(none.current.data).toEqual([]))

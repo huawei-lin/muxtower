@@ -5,7 +5,17 @@ import { Ring } from '@/components/ui/meter'
 import { usePlanUsage } from '../api/use-plan-usage'
 import { useNow } from '../hooks/use-now'
 import type { PlanAccount } from '@/lib/api/types'
-import { accountName, accountsOf, clockAt, islandSubjects, percentOf, resetsAt, subjectKey, timeLeft, type IslandSubject } from '../model/plan-usage'
+import {
+  accountName,
+  accountsOf,
+  clockAt,
+  islandSubjects,
+  percentOf,
+  resetsAt,
+  subjectKey,
+  timeLeft,
+  type IslandSubject,
+} from '../model/plan-usage'
 import { useIsland, usePlanUsagePrefs } from '../store'
 
 /** The view-transition name the chip and the island share (one of them on the page at a time). */
@@ -64,7 +74,17 @@ export function PlanUsageIsland() {
 
 /** The island grown: the window as a ring with its percent, what it is and when it resets; or that an account
  *  is limited, until when. */
-function SubjectIsland({ subject, accounts, now, onPress }: { subject: IslandSubject; accounts: PlanAccount[]; now: number; onPress: () => void }) {
+function SubjectIsland({
+  subject,
+  accounts,
+  now,
+  onPress,
+}: {
+  subject: IslandSubject
+  accounts: PlanAccount[]
+  now: number
+  onPress: () => void
+}) {
   const name = accountName(subject.account, accounts)
   if (subject.kind === 'limited') {
     const full = (subject.account.windows ?? []).find((w) => (percentOf(w) ?? 0) >= 100)

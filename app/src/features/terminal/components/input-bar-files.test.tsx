@@ -31,7 +31,13 @@ afterEach(() => vi.unstubAllGlobals())
 const box = () => screen.getByRole('textbox', { name: 'Message the agent' })
 const chip = (name: RegExp) => within(screen.getByRole('list', { name: 'Files' })).getByRole('group', { name })
 const made = (name: string, size = 200, type = 'application/pdf') => new File([new Uint8Array(size)], name, { type })
-const attachment = (id: string, name: string): Attachment => ({ id, name, size: 200, media_type: 'application/pdf', path: `/tmp/${id}/${name}` })
+const attachment = (id: string, name: string): Attachment => ({
+  id,
+  name,
+  size: 200,
+  media_type: 'application/pdf',
+  path: `/tmp/${id}/${name}`,
+})
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 async function paste(...files: File[]) {

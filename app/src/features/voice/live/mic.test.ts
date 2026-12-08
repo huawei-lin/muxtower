@@ -129,7 +129,10 @@ describe('while Read aloud speaks', () => {
   it("keeps the microphone open with Live's call path (the phone stays in hands-free mode), and takes it again as it is", async () => {
     const opened: MediaStream[] = []
     const { track, stream: mine } = stream()
-    const hooks = vadStreamOptions(() => true, async () => (opened.push(stream().stream), opened.at(-1)!))
+    const hooks = vadStreamOptions(
+      () => true,
+      async () => (opened.push(stream().stream), opened.at(-1)!),
+    )
     await hooks.pauseStream(mine)
     expect(track.readyState).toBe('live')
     expect(await hooks.resumeStream(mine)).toBe(mine)
@@ -139,7 +142,10 @@ describe('while Read aloud speaks', () => {
   it('without it, lets the microphone go and opens it again after, as before', async () => {
     const opened: MediaStream[] = []
     const { track, stream: mine } = stream()
-    const hooks = vadStreamOptions(() => false, async () => (opened.push(stream().stream), opened.at(-1)!))
+    const hooks = vadStreamOptions(
+      () => false,
+      async () => (opened.push(stream().stream), opened.at(-1)!),
+    )
     await hooks.pauseStream(mine)
     expect(track.readyState).toBe('ended')
     expect(await hooks.resumeStream(mine)).toBe(opened[0])

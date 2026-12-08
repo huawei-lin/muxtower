@@ -23,9 +23,22 @@ it('an entry keeps only the known fields, tags without trigger names, whatever t
     present: [{ tag: 'hub:trigger:deal-watch', at: 3, title: 'Plan the launch' }],
   } as unknown as PushLogRecord
   const entry = pushLogEntry(tampered)
-  expect(Object.keys(entry).sort()).toEqual(
-    ['asked', 'at', 'closed', 'event', 'held', 'keep_one', 'kind', 'origin', 'present', 'ref', 'scope', 'session', 'tag', 'version'],
-  )
+  expect(Object.keys(entry).sort()).toEqual([
+    'asked',
+    'at',
+    'closed',
+    'event',
+    'held',
+    'keep_one',
+    'kind',
+    'origin',
+    'present',
+    'ref',
+    'scope',
+    'session',
+    'tag',
+    'version',
+  ])
   expect(entry.present).toEqual([{ tag: 'hub:trigger', at: 3 }])
   expect(entry.at).toBe('2023-11-14T22:13:20.000Z')
   expect(JSON.stringify(entry)).not.toMatch(/Plan the launch|secret text|deal-watch/)

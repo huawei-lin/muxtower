@@ -47,7 +47,9 @@ describe('windows and accounts', () => {
   })
 
   it('orders the 5 hours, the week, any other length; the per-model ones apart', () => {
-    const a = claude({ windows: [win('weekly_scoped', 61, 10, { model: 'Opus' }), win('other', 5, 10), win('weekly', 68, 10), win('session', 44, 10)] })
+    const a = claude({
+      windows: [win('weekly_scoped', 61, 10, { model: 'Opus' }), win('other', 5, 10), win('weekly', 68, 10), win('session', 44, 10)],
+    })
     expect(mainWindows(a).map((w) => w.kind)).toEqual(['session', 'weekly', 'other'])
     expect(modelWindows(a).map((w) => w.label)).toEqual(['Week, Opus'])
     expect(chipWindows(a).map((w) => w.kind)).toEqual(['session', 'weekly'])
@@ -102,7 +104,11 @@ describe('island subjects', () => {
     const a = claude({ windows: [win('session', 82, 60), win('weekly', 91, 3000)] })
     const limited = codex({ limited_until: minutes(30), windows: [win('session', 100, 30)] })
     const subjects = islandSubjects([a, limited], 80)
-    expect(subjects.map((s) => (s.kind === 'limited' ? 'limited' : `${s.window.kind} ${s.window.percent}`))).toEqual(['limited', 'weekly 91', 'session 82'])
+    expect(subjects.map((s) => (s.kind === 'limited' ? 'limited' : `${s.window.kind} ${s.window.percent}`))).toEqual([
+      'limited',
+      'weekly 91',
+      'session 82',
+    ])
     expect(islandSubjects([claude()], 80)).toEqual([])
   })
 

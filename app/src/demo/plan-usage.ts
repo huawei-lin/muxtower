@@ -7,7 +7,14 @@ import type { World } from './world'
  *  hub's setting (`plan_usage.enabled`, `settings.ts`). */
 const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
 
-const w = (id: string, kind: UsageWindow['kind'], label: string, percent: number | null, inMinutes: number | null, model?: string): UsageWindow => ({
+const w = (
+  id: string,
+  kind: UsageWindow['kind'],
+  label: string,
+  percent: number | null,
+  inMinutes: number | null,
+  model?: string,
+): UsageWindow => ({
   id,
   kind,
   label,

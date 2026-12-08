@@ -11,7 +11,17 @@ const clamp = (value: number) => Math.min(100, Math.max(0, value))
 
 /** How much of something is used, as a bar: `value` 0–100, or null when it is not known (an empty track,
  *  nothing guessed). Not a progress bar: nothing is on its way, it is a reading. */
-export function Meter({ value, tone = 'normal', label, className }: { value: number | null; tone?: MeterTone; label: string; className?: string }) {
+export function Meter({
+  value,
+  tone = 'normal',
+  label,
+  className,
+}: {
+  value: number | null
+  tone?: MeterTone
+  label: string
+  className?: string
+}) {
   return (
     <div
       role="meter"
@@ -28,7 +38,17 @@ export function Meter({ value, tone = 'normal', label, className }: { value: num
 
 /** The same as a ring around what it holds (a figure, an icon): in a pill, where a bar has no room. Its
  *  track takes the colour of the text around it, faintly. */
-export function Ring({ value, tone = 'normal', label, children }: { value: number | null; tone?: MeterTone; label: string; children?: ReactNode }) {
+export function Ring({
+  value,
+  tone = 'normal',
+  label,
+  children,
+}: {
+  value: number | null
+  tone?: MeterTone
+  label: string
+  children?: ReactNode
+}) {
   const r = 15.5
   const length = 2 * Math.PI * r
   return (

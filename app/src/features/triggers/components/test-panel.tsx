@@ -44,7 +44,8 @@ export function TestPanel({ daemonId, trigger }: { daemonId: string; trigger: Tr
       }}
     >
       <p className={ink.hint}>
-        A test goes through its filters, its limits and its action, like a real event{trigger.enabled ? '' : ' (paused: it is logged as paused)'}.
+        A test goes through its filters, its limits and its action, like a real event
+        {trigger.enabled ? '' : ' (paused: it is logged as paused)'}.
       </p>
       <Label>
         Sample payload

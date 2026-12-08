@@ -58,7 +58,7 @@ describe('where a trigger is fired', () => {
     expect(lanBase('http://192.168.1.20:8731/')).toBe('http://192.168.1.20:8731')
     expect(lanBase('http://build-box.local:8731')).toBe('http://build-box.local:8731')
     expect(lanBase('https://muxtower.example.com')).toBe(LAN_PLACEHOLDER)
-    expect(curlExample(LAN_PLACEHOLDER, 'deals', 's3cret')).toContain("X-Muxtower-Trigger-Secret: s3cret")
+    expect(curlExample(LAN_PLACEHOLDER, 'deals', 's3cret')).toContain('X-Muxtower-Trigger-Secret: s3cret')
   })
 })
 

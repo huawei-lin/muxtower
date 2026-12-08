@@ -37,7 +37,12 @@ export function useSetPlanUsageEnabled() {
   return useMutation({
     mutationFn: async (enabled: boolean) => {
       if (!keeper) throw new Error('No daemon to keep the setting')
-      return unwrap(await createDaemonClient(keeper).PATCH('/v1/settings', { params: { query: { node: null } }, body: { values: { [ENABLED_SETTING]: enabled } } }))
+      return unwrap(
+        await createDaemonClient(keeper).PATCH('/v1/settings', {
+          params: { query: { node: null } },
+          body: { values: { [ENABLED_SETTING]: enabled } },
+        }),
+      )
     },
     onMutate: async (enabled) => {
       await client.cancelQueries({ queryKey: key })

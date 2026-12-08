@@ -12,7 +12,9 @@ it('fetches a file by its path as written and an inline image by item and place;
     http.get(`${DAEMON_URL}/v1/sessions/s1/media`, ({ request }) => {
       const path = new URL(request.url).searchParams.get('path')!
       asked.push(path)
-      return path === 'gone.png' ? HttpResponse.json({ detail: 'deleted since' }, { status: 410 }) : new HttpResponse(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } })
+      return path === 'gone.png'
+        ? HttpResponse.json({ detail: 'deleted since' }, { status: 410 })
+        : new HttpResponse(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } })
     }),
     http.get(`${DAEMON_URL}/v1/sessions/s1/items/:seq/media/:index`, ({ params }) => {
       asked.push(`${String(params.seq)}/${String(params.index)}`)

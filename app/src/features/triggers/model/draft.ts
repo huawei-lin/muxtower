@@ -95,7 +95,8 @@ function actionOf(d: Draft): TriggerAction {
 }
 
 const filterOf = (d: Draft): TriggerCondition[] => d.filter.map((c) => ({ ...c, field: c.field.trim() }))
-const dedupeOf = (d: Draft) => (d.dedupe ? { days: whole(d.dedupeDays), field: d.dedupeBy === 'field' ? orNull(d.dedupeField) : null } : null)
+const dedupeOf = (d: Draft) =>
+  d.dedupe ? { days: whole(d.dedupeDays), field: d.dedupeBy === 'field' ? orNull(d.dedupeField) : null } : null
 
 /** A new trigger, enabled. */
 export function specOf(d: Draft): TriggerSpec {

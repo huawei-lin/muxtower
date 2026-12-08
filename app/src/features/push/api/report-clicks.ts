@@ -10,7 +10,11 @@ import { routePattern } from '@/lib/route-pattern'
  */
 const SOURCE = 'push-click'
 
-const window_ = (w: ClickWindow): ClickWindow => ({ path: routePattern(String(w.path)), visibility: String(w.visibility), focused: Boolean(w.focused) })
+const window_ = (w: ClickWindow): ClickWindow => ({
+  path: routePattern(String(w.path)),
+  visibility: String(w.visibility),
+  focused: Boolean(w.focused),
+})
 /** The app's base path (the deployment's, not a secret), or `/` when it does not look like one. */
 const basePath = (base: unknown) => (typeof base === 'string' && /^\/[\w./-]{0,100}$/.test(base) && !base.includes('..') ? base : '/')
 const num = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : null)

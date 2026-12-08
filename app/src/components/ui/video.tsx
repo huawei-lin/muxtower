@@ -66,7 +66,14 @@ export function VideoThumb({
  */
 export function VideoTile({ name, className }: { name: string; className?: string }) {
   return (
-    <span data-video-tile className={cn(box({ ground: 'muted', radius: 'sm' }), 'relative flex flex-col justify-end overflow-hidden px-2.5 py-2 text-left', className)}>
+    <span
+      data-video-tile
+      className={cn(
+        box({ ground: 'muted', radius: 'sm' }),
+        'relative flex flex-col justify-end overflow-hidden px-2.5 py-2 text-left',
+        className,
+      )}
+    >
       <PlayBadge size="md" />
       <span className={cn(text({ size: 'xs', weight: 'medium' }), 'truncate')}>{name}</span>
       <span className={text({ size: 'xs', tone: 'muted' })}>Video</span>

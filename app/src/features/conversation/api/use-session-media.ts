@@ -10,7 +10,9 @@ import { isGone } from './use-shared-file'
 export type MediaTarget = { from: 'file'; path: string } | { from: 'inline'; seq: number; index: number }
 
 export const mediaKey = (daemonId: string, sessionId: string, t: MediaTarget) =>
-  t.from === 'file' ? daemonKey(daemonId, 'media', sessionId, 'file', t.path) : daemonKey(daemonId, 'media', sessionId, 'inline', t.seq, t.index)
+  t.from === 'file'
+    ? daemonKey(daemonId, 'media', sessionId, 'file', t.path)
+    : daemonKey(daemonId, 'media', sessionId, 'inline', t.seq, t.index)
 
 /**
  * Its bytes, fetched with the daemon's token as a blob (an <img> or <video> could not send it), for an object

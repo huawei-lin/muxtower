@@ -54,8 +54,7 @@ const BOX_A = arms(ARMS_A) // U+2500–254F (the last four: double dashes)
 const BOX_B = arms(ARMS_B) // U+2550–256C
 const BOX_C = arms(ARMS_C) // U+2574–257F
 /** Dashes per cell of the dashed lines (U+2504–250B, U+254C–254F). */
-const dashes = (code: number) =>
-  code >= 0x2504 && code <= 0x250b ? (code <= 0x2507 ? 3 : 4) : code >= 0x254c && code <= 0x254f ? 2 : 0
+const dashes = (code: number) => (code >= 0x2504 && code <= 0x250b ? (code <= 0x2507 ? 3 : 4) : code >= 0x254c && code <= 0x254f ? 2 : 0)
 
 const thick = (w: number) => (w === 2 ? HEAVY : LIGHT)
 
@@ -325,8 +324,7 @@ export class Painter {
     for (const b of this.bgs)
       body += `<rect x="${b.from * CELL}" y="${-BLEED}" width="${(b.to - b.from) * CELL}" height="${ROW + 2 * BLEED}" style="fill:${b.color}"/>`
     for (const [color, list] of this.fills) body += `<g style="fill:${color}">${list.join('')}</g>`
-    for (const [color, list] of this.shapes)
-      body += `<g style="fill:${color}" shape-rendering="geometricPrecision">${list.join('')}</g>`
+    for (const [color, list] of this.shapes) body += `<g style="fill:${color}" shape-rendering="geometricPrecision">${list.join('')}</g>`
     for (const [color, list] of this.strokes)
       body += `<g style="fill:none;stroke:${color}" shape-rendering="geometricPrecision">${list.join('')}</g>`
     const width = Math.max(cells, ...this.bgs.map((b) => b.to))

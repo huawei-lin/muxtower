@@ -19,7 +19,13 @@ it('reads whether a session can be continued in a terminal', async () => {
   const { daemon, wrapper } = setup()
   server.use(
     http.get(`${DAEMON_URL}/v1/sessions/cse_a/continue`, () =>
-      HttpResponse.json({ step: 'blocked', reason: 'Its transcript is not on build-box', machine: 'build-box', session_id: null, retry: false }),
+      HttpResponse.json({
+        step: 'blocked',
+        reason: 'Its transcript is not on build-box',
+        machine: 'build-box',
+        session_id: null,
+        retry: false,
+      }),
     ),
   )
   const { result } = renderHook(() => useContinueCheck(daemon.id, 'cse_a', false), { wrapper })

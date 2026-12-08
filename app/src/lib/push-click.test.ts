@@ -10,7 +10,16 @@ interface Fake extends AppWindow {
 }
 
 /** A window on the origin; `answers`: the app in it says it went where it was told. */
-function win(path: string, opts: { focused?: boolean; visible?: boolean; answers?: boolean; focus?: () => Promise<unknown>; navigate?: (url: string) => Promise<unknown> } = {}): Fake {
+function win(
+  path: string,
+  opts: {
+    focused?: boolean
+    visible?: boolean
+    answers?: boolean
+    focus?: () => Promise<unknown>
+    navigate?: (url: string) => Promise<unknown>
+  } = {},
+): Fake {
   const w: Fake = {
     url: new URL(path, BASE).href,
     focused: opts.focused ?? false,

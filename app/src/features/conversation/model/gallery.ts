@@ -27,9 +27,17 @@ export const pathMedia = (path: string): GalleryMedia => ({
 /** A media reference of item `seq` as a gallery item; none for one the daemon sent half of. */
 export function refMedia(seq: number, ref: MediaRef): GalleryMedia | null {
   const kind: MediaKind = ref.kind === 'video' ? 'video' : 'image'
-  if (ref.source === 'file' && ref.path) return { key: `file:${ref.path}`, from: 'file', path: ref.path, kind, name: baseName(ref.path), description: ref.path }
+  if (ref.source === 'file' && ref.path)
+    return { key: `file:${ref.path}`, from: 'file', path: ref.path, kind, name: baseName(ref.path), description: ref.path }
   if (ref.source === 'inline' && typeof ref.index === 'number')
-    return { key: `inline:${seq}:${ref.index}`, from: 'inline', seq, index: ref.index, kind, name: `Image ${ref.index + 1} of a tool's result` }
+    return {
+      key: `inline:${seq}:${ref.index}`,
+      from: 'inline',
+      seq,
+      index: ref.index,
+      kind,
+      name: `Image ${ref.index + 1} of a tool's result`,
+    }
   return null
 }
 

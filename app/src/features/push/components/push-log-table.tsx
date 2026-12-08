@@ -41,7 +41,9 @@ export function PushLogTable() {
                 <td className="pr-2 whitespace-nowrap">{event(r)}</td>
                 <td className="pr-2 whitespace-nowrap">{r.tag ? short(r.tag) : '–'}</td>
                 <td className="pr-2">{list(r.asked)}</td>
-                <td className="pr-2">{r.event === 'show' || r.event === 'clear' ? `${r.present.length}: ${list(r.present.map((n) => n.tag))}` : '–'}</td>
+                <td className="pr-2">
+                  {r.event === 'show' || r.event === 'clear' ? `${r.present.length}: ${list(r.present.map((n) => n.tag))}` : '–'}
+                </td>
                 <td className="pr-2">{list(r.closed)}</td>
                 <td className="pr-2">{list(r.held)}</td>
               </tr>

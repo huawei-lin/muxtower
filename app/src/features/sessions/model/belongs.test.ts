@@ -26,7 +26,12 @@ const git = (repo: string, remote: string | null = null) => ({ repo, worktree: r
 /** Made-up sessions of every shape a place comes from. */
 const entries = [
   // A repository in ~/projects: makes ~/projects a workspace.
-  e('web', { cwd: '/home/me/projects/web', git: git('/home/me/projects/web', 'acme/web'), project: 'acme/web', project_source: 'git remote' }),
+  e('web', {
+    cwd: '/home/me/projects/web',
+    git: git('/home/me/projects/web', 'acme/web'),
+    project: 'acme/web',
+    project_source: 'git remote',
+  }),
   // Started in the workspace, but the hub gives it a project (from git, where its agent went): that project.
   e('lyra-pm', {
     cwd: '/home/me/projects', working_dir: '/home/me/projects/lyra/app/src', project: 'acme/lyra', project_source: 'git remote',
@@ -43,7 +48,14 @@ const entries = [
   // No folder at all.
   e('cloud', { cwd: undefined, source: 'remote_control', on_host: false, machine: undefined }),
   // On a node: a repository, and its own workspace (a folder holding a repository, a loose session in it).
-  e('mac-web', { node: 'mac', machine: 'mac', cwd: '/Users/me/code/web', git: git('/Users/me/code/web', 'acme/web'), project: 'acme/web', project_source: 'git remote' }),
+  e('mac-web', {
+    node: 'mac',
+    machine: 'mac',
+    cwd: '/Users/me/code/web',
+    git: git('/Users/me/code/web', 'acme/web'),
+    project: 'acme/web',
+    project_source: 'git remote',
+  }),
   e('mac-site', { node: 'mac', machine: 'mac', cwd: '/Users/me/Documents/site', git: git('/Users/me/Documents/site') }),
   e('mac-docs', { node: 'mac', machine: 'mac', cwd: '/Users/me/Documents', project: 'Documents', project_source: 'folder' }),
 ]
@@ -72,7 +84,9 @@ describe('one place per session, the same in every view', () => {
   it('the list grouped by project', () => {
     const groups = groupEntries(entries, 'project')
     const placed = Object.fromEntries(
-      groups.flatMap((g) => g.entries.map((x) => [x.session.id, g.kind ? `${g.kind} ${g.label}` : g.label === 'Other' ? 'other' : g.label])),
+      groups.flatMap((g) =>
+        g.entries.map((x) => [x.session.id, g.kind ? `${g.kind} ${g.label}` : g.label === 'Other' ? 'other' : g.label]),
+      ),
     )
     expect(placed).toEqual(EXPECTED)
   })

@@ -39,16 +39,18 @@ export function useFiles(daemonId: string, sessionId: string) {
       const control = new AbortController()
       running.current.set(key, control)
       patch(key, { status: 'uploading', sent: 0, error: undefined, retry: undefined })
-      upload(file, (sent) => patch(key, { sent }), control.signal).then(
-        (attachment) => patch(key, { status: 'ready', sent: file.size, attachment }),
-        (e: unknown) => {
-          if (control.signal.aborted) return // removed: nothing to say
-          const network = !(e instanceof UploadError) || e.kind === 'network'
-          patch(key, { status: 'error', error: network ? 'Upload failed' : e.message, retry: network })
-        },
-      ).finally(() => {
-        if (running.current.get(key) === control) running.current.delete(key)
-      })
+      upload(file, (sent) => patch(key, { sent }), control.signal)
+        .then(
+          (attachment) => patch(key, { status: 'ready', sent: file.size, attachment }),
+          (e: unknown) => {
+            if (control.signal.aborted) return // removed: nothing to say
+            const network = !(e instanceof UploadError) || e.kind === 'network'
+            patch(key, { status: 'error', error: network ? 'Upload failed' : e.message, retry: network })
+          },
+        )
+        .finally(() => {
+          if (running.current.get(key) === control) running.current.delete(key)
+        })
     },
     [upload],
   )
@@ -69,10 +71,13 @@ export function useFiles(daemonId: string, sessionId: string) {
     [start],
   )
 
-  const retry = useCallback((key: string) => {
-    const item = live.current.find((i) => i.key === key)
-    if (item) start(key, item.file)
-  }, [start])
+  const retry = useCallback(
+    (key: string) => {
+      const item = live.current.find((i) => i.key === key)
+      if (item) start(key, item.file)
+    },
+    [start],
+  )
 
   const remove = useCallback((key: string) => {
     running.current.get(key)?.abort()

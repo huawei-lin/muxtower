@@ -106,20 +106,28 @@ export function chipWindows(account: PlanAccount, only = false) {
 
 /** The account nearest a limit: a limited one, else the one with the fullest 5-hour or weekly window. */
 export function nearestAccount(accounts: PlanAccount[], threshold: number) {
-  const rank = (a: PlanAccount) => (accountTone(a, threshold) === 'danger' ? 1000 : 0) + Math.max(-1, ...chipWindows(a).map((w) => percentOf(w) ?? -1))
+  const rank = (a: PlanAccount) =>
+    (accountTone(a, threshold) === 'danger' ? 1000 : 0) + Math.max(-1, ...chipWindows(a).map((w) => percentOf(w) ?? -1))
   return accounts.reduce((a, b) => (rank(b) > rank(a) ? b : a))
 }
 
 /** What the island speaks of: an account that is limited, or a window at or over the threshold. */
-export type IslandSubject = { kind: 'limited'; account: PlanAccount; until: number } | { kind: 'high'; account: PlanAccount; window: UsageWindow }
+export type IslandSubject =
+  { kind: 'limited'; account: PlanAccount; until: number } | { kind: 'high'; account: PlanAccount; window: UsageWindow }
 
 /** Every subject there is now, most pressing first: limited accounts, then windows by how full. A limited
  *  account is said once, as limited, not again for its full window. */
 export function islandSubjects(accounts: PlanAccount[], threshold: number): IslandSubject[] {
-  const limited: IslandSubject[] = accounts.filter(isLimited).map((account) => ({ kind: 'limited', account, until: limitedUntil(account)! }))
+  const limited: IslandSubject[] = accounts
+    .filter(isLimited)
+    .map((account) => ({ kind: 'limited', account, until: limitedUntil(account)! }))
   const high = accounts
     .filter((a) => !isLimited(a))
-    .flatMap((account) => windowsOf(account).filter((w) => (percentOf(w) ?? -1) >= threshold).map((window) => ({ kind: 'high' as const, account, window })))
+    .flatMap((account) =>
+      windowsOf(account)
+        .filter((w) => (percentOf(w) ?? -1) >= threshold)
+        .map((window) => ({ kind: 'high' as const, account, window })),
+    )
     .sort((a, b) => (percentOf(b.window) ?? 0) - (percentOf(a.window) ?? 0))
   return [...limited, ...high]
 }
@@ -129,4 +137,6 @@ export function islandSubjects(accounts: PlanAccount[], threshold: number): Isla
  *  lifted), its key is forgotten and the next crossing grows again. Not by a reset time, which may move
  *  between readings. */
 export const subjectKey = (s: IslandSubject) =>
-  s.kind === 'limited' ? `limited:${s.account.provider}:${s.account.account}:${s.until}` : `high:${s.account.provider}:${s.account.account}:${s.window.id}`
+  s.kind === 'limited'
+    ? `limited:${s.account.provider}:${s.account.account}:${s.until}`
+    : `high:${s.account.provider}:${s.account.account}:${s.window.id}`

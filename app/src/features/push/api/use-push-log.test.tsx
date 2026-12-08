@@ -17,7 +17,12 @@ it('reads the push log kept on this device; the table shows its newest first, by
   await waitFor(() => expect(result.current.data).toEqual([]))
   await logPush(pushRecord('show', { kind: 'done', ref: 'hub-1', session: 's1', tag: 'hub-1:s1', scope: SCOPE, version: '' }))
   await logPush(
-    pushRecord('clear', { kind: 'clear', ref: 'hub-1', scope: SCOPE, version: '' }, { asked: ['hub-1:s1'], present: [{ tag: 'hub-1:s1', at: 1 }], closed: [], held: ['hub-1:s1'] }, true),
+    pushRecord(
+      'clear',
+      { kind: 'clear', ref: 'hub-1', scope: SCOPE, version: '' },
+      { asked: ['hub-1:s1'], present: [{ tag: 'hub-1:s1', at: 1 }], closed: [], held: ['hub-1:s1'] },
+      true,
+    ),
   )
   render(<PushLogTable />, { wrapper })
   const rows = await screen.findAllByRole('row')

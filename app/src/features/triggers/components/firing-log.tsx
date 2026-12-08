@@ -29,7 +29,9 @@ export function FiringLine({ firing }: { firing: Firing }) {
         </time>
       </div>
       {firing.target ? <span className={`${ink.codeSmall} truncate`}>→ {firing.target}</span> : null}
-      {firing.detail ? <span className={`${firing.outcome === 'failed' ? ink.noteDanger : ink.meta} break-words`}>{firing.detail}</span> : null}
+      {firing.detail ? (
+        <span className={`${firing.outcome === 'failed' ? ink.noteDanger : ink.meta} break-words`}>{firing.detail}</span>
+      ) : null}
     </li>
   )
 }

@@ -19,14 +19,34 @@ function show() {
 
 beforeEach(() => {
   // Radix's Switch measures itself; jsdom has no ResizeObserver.
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
   return () => vi.unstubAllGlobals()
 })
 
 const dialog = () => screen.getByRole('dialog')
 
 it('lists each trigger: on or paused, what it does, its limits, its last firing', async () => {
-  serveTriggers([TRIGGER, { ...TRIGGER, id: 'quiet', name: 'quiet', enabled: false, action: { kind: 'notify' }, dedupe: null, rate_per_hour: null, last_fired_at: null, last_outcome: null }])
+  serveTriggers([
+    TRIGGER,
+    {
+      ...TRIGGER,
+      id: 'quiet',
+      name: 'quiet',
+      enabled: false,
+      action: { kind: 'notify' },
+      dedupe: null,
+      rate_per_hour: null,
+      last_fired_at: null,
+      last_outcome: null,
+    },
+  ])
   show()
   const rows = await screen.findAllByRole('listitem')
   expect(within(rows[0]!).getByRole('img', { name: 'On' })).toBeInTheDocument()
@@ -98,7 +118,11 @@ it('edits filters: adds, changes and removes one, and saves the whole of them', 
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]).toEqual([
     'PATCH deals',
-    expect.objectContaining({ filter: [{ field: 'deal.shop', op: 'contains', value: 'acme' }], dedupe: { days: 7, field: null }, rate_per_hour: 3 }),
+    expect.objectContaining({
+      filter: [{ field: 'deal.shop', op: 'contains', value: 'acme' }],
+      dedupe: { days: 7, field: null },
+      rate_per_hour: 3,
+    }),
   ])
 })
 

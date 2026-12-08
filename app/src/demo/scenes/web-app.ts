@@ -27,7 +27,9 @@ const EARLIER = transcript('claude', [
   showing(read('e2e/shots/billing-before.png', 1), { source: 'inline', kind: 'image', index: 0, media_type: 'image/png' }),
   bash('npx playwright test e2e/billing.spec.ts', 'Screenshot the billing page and record an upgrade', '2 passed (6.1s)'),
   showing(
-    says('EU customers now see the gross price with "incl. VAT". All 27 billing tests pass, 4 of them new. The page and an upgrade, as the browser test saw them:'),
+    says(
+      'EU customers now see the gross price with "incl. VAT". All 27 billing tests pass, 4 of them new. The page and an upgrade, as the browser test saw them:',
+    ),
     { source: 'file', kind: 'image', path: 'e2e/shots/billing-vat.png' },
     { source: 'file', kind: 'video', path: 'e2e/shots/upgrade-flow.webm' },
   ),

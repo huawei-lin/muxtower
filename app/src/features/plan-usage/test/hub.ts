@@ -10,7 +10,12 @@ export const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOStr
 
 const LABEL = { session: '5-hour session', weekly: 'Week, all models', other: 'Other' } as const
 
-export function win(kind: UsageWindow['kind'], percent: number | null, inMinutes: number | null, more: Partial<UsageWindow> = {}): UsageWindow {
+export function win(
+  kind: UsageWindow['kind'],
+  percent: number | null,
+  inMinutes: number | null,
+  more: Partial<UsageWindow> = {},
+): UsageWindow {
   const model = more.model ?? null
   return {
     id: kind === 'weekly_scoped' ? `weekly:${model}` : kind,

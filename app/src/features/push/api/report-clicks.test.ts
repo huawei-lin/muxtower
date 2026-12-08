@@ -40,7 +40,11 @@ it('an entry keeps only the known fields, its paths route patterns, whatever the
   } as unknown as PushClickRecord
   const entry = clickEntry(tampered)
   expect(Object.keys(entry).sort()).toEqual(Object.keys(click).sort())
-  expect(entry).toMatchObject({ base: '/', target: '/d/:daemon/s/:session', windows: [{ path: '/d/:daemon/s/:session', visibility: 'visible', focused: true }] })
+  expect(entry).toMatchObject({
+    base: '/',
+    target: '/d/:daemon/s/:session',
+    windows: [{ path: '/d/:daemon/s/:session', visibility: 'visible', focused: true }],
+  })
   expect(JSON.stringify(entry)).not.toMatch(/hub-7f3a|sess-secret-42|Plan the launch|secret text|text/)
 })
 

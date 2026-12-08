@@ -43,7 +43,8 @@ it("a push's record: what it was for, what was there, what closed and what was h
 })
 
 it(`keeps the newest ${RING_SIZE}, under keys that only grow`, async () => {
-  for (let i = 0; i < RING_SIZE + 5; i++) await logPush(pushRecord('dismiss', { tag: `hub-1:s${i}`, scope: SCOPE, version: '' }, undefined, false, i))
+  for (let i = 0; i < RING_SIZE + 5; i++)
+    await logPush(pushRecord('dismiss', { tag: `hub-1:s${i}`, scope: SCOPE, version: '' }, undefined, false, i))
   const kept = await readPushLog()
   expect(kept).toHaveLength(RING_SIZE)
   expect(kept[0]!.record.tag).toBe('hub-1:s5')

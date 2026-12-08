@@ -12,7 +12,11 @@ function Harness({ onPick }: { onPick: (id: string) => void }) {
       label: 'Sessions',
       items: ['alpha', 'beta'].filter((x) => x.includes(query)).map((x) => ({ id: x, label: x, onSelect: () => onPick(x) })),
     },
-    { id: 'c', label: 'Commands', items: [{ id: 'session-only', label: 'Session only', keys: 'Alt+F', onSelect: () => onPick('session-only') }] },
+    {
+      id: 'c',
+      label: 'Commands',
+      items: [{ id: 'session-only', label: 'Session only', keys: 'Alt+F', onSelect: () => onPick('session-only') }],
+    },
   ]
   return (
     <>

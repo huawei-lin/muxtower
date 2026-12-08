@@ -47,7 +47,9 @@ export function DeliverFields({ draft, set, errors, sessions, runtimes }: Props)
         {errors.to ? (
           <span className={ink.noteDanger}>{errors.to}</span>
         ) : draft.to.trim() ? (
-          <span className={ink.meta}>{found.length ? resolvedText(found) : 'No such session or role yet: it gets firings once there is one.'}</span>
+          <span className={ink.meta}>
+            {found.length ? resolvedText(found) : 'No such session or role yet: it gets firings once there is one.'}
+          </span>
         ) : null}
       </Label>
       {unguarded ? <Banner tone="warning">{BYPASS_WARNING}</Banner> : null}
@@ -95,7 +97,12 @@ export function StartFields({ draft, set, errors, sessions, runtimes, machines, 
           <span>
             Role <LabelNote>optional</LabelNote>
           </span>
-          <SuggestInput placeholder="triage" value={draft.role} onValueChange={(role) => set({ role })} suggestions={tally(sessions.map((s) => s.team_role))} />
+          <SuggestInput
+            placeholder="triage"
+            value={draft.role}
+            onValueChange={(role) => set({ role })}
+            suggestions={tally(sessions.map((s) => s.team_role))}
+          />
         </Label>
         <Label>
           <span>

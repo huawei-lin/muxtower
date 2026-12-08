@@ -124,7 +124,9 @@ export const box = cva('', {
     /** Rules between its children (a list of rows). */
     divided: { true: 'divide-y divide-border' },
     /** A bar in the accent down its left edge, over what it holds (the open one of a list). */
-    marked: { true: "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-20 before:w-[3px] before:bg-accent before:content-['']" },
+    marked: {
+      true: "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-20 before:w-[3px] before:bg-accent before:content-['']",
+    },
     /** Quieter: on its way (`half`), or out of reach (`dim`). */
     faded: { half: 'opacity-50', dim: 'opacity-60' },
   },

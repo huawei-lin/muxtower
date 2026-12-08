@@ -52,11 +52,7 @@ it('answers a single choice with one tap, by the label the agent gave', () => {
 it('shows the mockup of the option pointed at, else the first, and none glued onto the labels', () => {
   render(<QuestionForm questions={[highlight]} busy={false} onSubmit={() => {}} />)
   const labels = screen.getAllByRole('button').map((b) => b.textContent)
-  expect(labels).toEqual([
-    'Accent bar + tint (Recommended)A bar and a tint',
-    'Solid accent rowThe whole row in the accent',
-    'Outline card',
-  ])
+  expect(labels).toEqual(['Accent bar + tint (Recommended)A bar and a tint', 'Solid accent rowThe whole row in the accent', 'Outline card'])
   expect(screen.getByLabelText('Preview').textContent).toContain('○ 天气 19h')
   fireEvent.mouseEnter(screen.getByRole('button', { name: /Outline card/ }))
   expect(screen.getByLabelText('Preview').textContent).toBe('╭────╮\n│ 圆角 │\n╰────╯')

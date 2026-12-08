@@ -58,7 +58,22 @@ describe('useNotificationClicks', () => {
     renderHook(() => useNotificationClicks())
     await vi.waitFor(() => expect(posted).toEqual([{ records: [{ id: 'old', stage: 'sw' }], url: undefined }])) // at start
     const at = new Date(Date.now() - 120).toISOString()
-    const click = { id: 'c1', at, stage: 'sw', base: '/', target: '/d/:daemon/s/:session', windows: [], others: [], chosen: 0, message: 'sent', ack: null, ackMs: null, focus: null, fallback: 'none', ms: 3 }
+    const click = {
+      id: 'c1',
+      at,
+      stage: 'sw',
+      base: '/',
+      target: '/d/:daemon/s/:session',
+      windows: [],
+      others: [],
+      chosen: 0,
+      message: 'sent',
+      ack: null,
+      ackMs: null,
+      focus: null,
+      fallback: 'none',
+      ms: 3,
+    }
     container.dispatchEvent(navigate({ type: 'navigate', url: '/d/nas/s/s2', click }, { postMessage: () => {} }))
     expect(posted[1]).toEqual({
       records: [{ ...click, stage: 'app', app: { ms: 120, from: '/' } }],

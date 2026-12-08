@@ -40,7 +40,13 @@ export function TriggerRow({
           </span>
         </span>
       </Button>
-      <Button variant="outline" size="sm" disabled={toggling} onClick={onToggle} aria-label={`${trigger.enabled ? 'Pause' : 'Resume'} ${trigger.name}`}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={toggling}
+        onClick={onToggle}
+        aria-label={`${trigger.enabled ? 'Pause' : 'Resume'} ${trigger.name}`}
+      >
         {trigger.enabled ? 'Pause' : 'Resume'}
       </Button>
     </li>

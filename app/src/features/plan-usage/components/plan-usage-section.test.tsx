@@ -20,7 +20,7 @@ it('lists each account with its key, machines, windows and per-model limits', as
   expect(within(screen.getByRole('region', { name: 'Codex' })).getByText('As of 12 min ago')).toBeInTheDocument()
 })
 
-it("turns it off for every machine, on the hub", async () => {
+it('turns it off for every machine, on the hub', async () => {
   const hub = fakeHub({ enabled: true, accounts: [claude()] })
   section()
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Show plan usage' }))

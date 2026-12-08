@@ -48,7 +48,8 @@ it('says the time a file was shared today, and the day too before that', () => {
   expect(sharedWhen(new Date(2026, 10, 24, 7, 30).toISOString(), now)).toMatch(/Nov 24/)
 })
 
-const withMedia = (seq: number, media: unknown[], images: string[] = []) => ({ seq, kind: 'reply', images, media }) as unknown as ConversationItem
+const withMedia = (seq: number, media: unknown[], images: string[] = []) =>
+  ({ seq, kind: 'reply', images, media }) as unknown as ConversationItem
 
 it("shows an item's media: files by their path as written, a tool's inline images by item and place", () => {
   const item = withMedia(7, [
@@ -66,6 +67,9 @@ it("shows an item's media: files by their path as written, a tool's inline image
 
 it("falls back to an old daemon's images when an item has no media, and lists each file once", () => {
   expect(itemMedia(withMedia(1, [], ['/tmp/a.png'])).map((m) => [m.key, m.from])).toEqual([['/tmp/a.png', 'path']])
-  const twice = [withMedia(1, [{ source: 'file', kind: 'image', path: 'a.png' }]), withMedia(2, [{ source: 'file', kind: 'image', path: 'a.png' }])]
+  const twice = [
+    withMedia(1, [{ source: 'file', kind: 'image', path: 'a.png' }]),
+    withMedia(2, [{ source: 'file', kind: 'image', path: 'a.png' }]),
+  ]
   expect(conversationMedia(twice, NOW).map((m) => m.key)).toEqual(['file:a.png'])
 })

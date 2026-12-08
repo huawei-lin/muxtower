@@ -13,7 +13,11 @@ import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 
 const targetOf = (media: GalleryMedia): MediaTarget | undefined =>
-  media.from === 'file' ? { from: 'file', path: media.path } : media.from === 'inline' ? { from: 'inline', seq: media.seq, index: media.index } : undefined
+  media.from === 'file'
+    ? { from: 'file', path: media.path }
+    : media.from === 'inline'
+      ? { from: 'inline', seq: media.seq, index: media.index }
+      : undefined
 
 /** The gallery keys that once showed on this page: a 404 for one of them later means it is gone, not that it
  *  never was (`mediaProblem`). */
@@ -46,7 +50,15 @@ function useMediaUrl(daemonId: string, sessionId: string, media: GalleryMedia, f
 
 /** A quiet word in place of a picture or video that cannot show (gone, too large), or that its machine is
  *  away, with Retry. */
-function Problem({ problem, onRetry, large = false }: { problem: Exclude<MediaProblem, 'hidden' | 'failed'>; onRetry: () => void; large?: boolean }) {
+function Problem({
+  problem,
+  onRetry,
+  large = false,
+}: {
+  problem: Exclude<MediaProblem, 'hidden' | 'failed'>
+  onRetry: () => void
+  large?: boolean
+}) {
   return (
     <span className={`${large ? '' : look.panel} ${ink.meta} flex flex-col items-center justify-center gap-1 px-3 py-2 text-center`}>
       <span className="flex items-center gap-1.5">
@@ -139,7 +151,13 @@ export function MediaThumb({
   if (problem && problem !== 'failed') return problem === 'hidden' ? null : <Problem problem={problem} onRetry={retry} />
   if (video)
     return (
-      <Button variant="plain" title={media.description} aria-label={`Play ${media.name}`} className={`${look.panel} overflow-hidden`} onClick={() => open?.(media.key)}>
+      <Button
+        variant="plain"
+        title={media.description}
+        aria-label={`Play ${media.name}`}
+        className={`${look.panel} overflow-hidden`}
+        onClick={() => open?.(media.key)}
+      >
         <VideoTile name={media.name} className="aspect-video h-36" />
       </Button>
     )

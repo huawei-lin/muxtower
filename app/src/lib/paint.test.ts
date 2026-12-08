@@ -6,9 +6,7 @@ function rects(code: number, ground = 'black'): number[][] {
   const painter = new Painter()
   painter.glyph(0, code, 'white', ground)
   const svg = painter.svg(1)
-  return [...svg.matchAll(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"/g)].map((m) =>
-    m.slice(1).map(Number),
-  )
+  return [...svg.matchAll(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"/g)].map((m) => m.slice(1).map(Number))
 }
 
 describe('the painted layer', () => {

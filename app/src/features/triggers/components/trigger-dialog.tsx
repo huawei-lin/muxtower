@@ -66,7 +66,9 @@ export function NewTriggerDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         title={made ? `${made.trigger.name} is ready` : 'New trigger'}
-        description={made ? undefined : 'Turns an event from outside (a webhook, a script) into a message, a new session, or a notification.'}
+        description={
+          made ? undefined : 'Turns an event from outside (a webhook, a script) into a message, a new session, or a notification.'
+        }
         className={WIDE}
       >
         {made ? (

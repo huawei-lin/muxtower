@@ -78,7 +78,9 @@ export function TriggerForm({
           spellCheck={false}
           aria-invalid={!!errors.name}
         />
-        <span className={errors.name ? ink.noteDanger : ink.meta}>{errors.name ?? 'Lowercase letters, digits, - and _: what muxtower trigger takes.'}</span>
+        <span className={errors.name ? ink.noteDanger : ink.meta}>
+          {errors.name ?? 'Lowercase letters, digits, - and _: what muxtower trigger takes.'}
+        </span>
       </Label>
       <div className="flex flex-col gap-2">
         <span className={ink.label}>Action</span>
@@ -105,7 +107,12 @@ export function TriggerForm({
               onChange={(dedupeBy) => set({ dedupeBy })}
             />
             {draft.dedupeBy === 'field' ? (
-              <Input aria-label="Dedupe field" placeholder="id" value={draft.dedupeField} onChange={(e) => set({ dedupeField: e.target.value })} />
+              <Input
+                aria-label="Dedupe field"
+                placeholder="id"
+                value={draft.dedupeField}
+                onChange={(e) => set({ dedupeField: e.target.value })}
+              />
             ) : (
               <p className={ink.meta}>The key is ?key= on the URL, or --key on the command line.</p>
             )}
@@ -121,7 +128,9 @@ export function TriggerForm({
               />
               <span className={ink.body}>days</span>
             </label>
-            <span className={errors.dedupe ? ink.noteDanger : ink.meta}>{errors.dedupe ?? 'A firing whose key was seen within these days is dropped.'}</span>
+            <span className={errors.dedupe ? ink.noteDanger : ink.meta}>
+              {errors.dedupe ?? 'A firing whose key was seen within these days is dropped.'}
+            </span>
           </div>
         ) : null}
         <Label>

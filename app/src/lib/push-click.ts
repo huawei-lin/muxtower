@@ -187,7 +187,13 @@ export async function openFromNotification(url: string, all: readonly AppWindow[
   const focusMs = env.focusMs ?? FOCUS_MS
   if (record.ack) {
     record.focus = await bringForward(best, focusMs)
-  } else if (best.navigate && (await best.navigate(url).then(() => true, () => false))) {
+  } else if (
+    best.navigate &&
+    (await best.navigate(url).then(
+      () => true,
+      () => false,
+    ))
+  ) {
     record.fallback = 'navigate'
     record.focus = await bringForward(best, focusMs)
   } else {

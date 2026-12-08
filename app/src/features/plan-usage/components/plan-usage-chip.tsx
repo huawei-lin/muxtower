@@ -52,7 +52,11 @@ export function PlanUsageChip({ density }: { density: 'full' | 'compact' }) {
     <Popover
       title="Plan usage"
       trigger={
-        <Button variant="plain" className={density === 'full' ? 'w-full min-w-0' : 'hidden min-w-0 @min-[3rem]:flex'} aria-label="Plan usage">
+        <Button
+          variant="plain"
+          className={density === 'full' ? 'w-full min-w-0' : 'hidden min-w-0 @min-[3rem]:flex'}
+          aria-label="Plan usage"
+        >
           <Island
             shape="chip"
             tone={worst(accounts.map((a) => accountTone(a, threshold)))}
@@ -62,9 +66,18 @@ export function PlanUsageChip({ density }: { density: 'full' | 'compact' }) {
               density === 'compact' ? (
                 <CompactLine account={shown[0]!} accounts={accounts} now={now} threshold={threshold} />
               ) : (
-                <span className={`grid ${only ? 'grid-cols-[auto_auto]' : 'grid-cols-[auto_auto_auto]'} items-baseline justify-start gap-x-1 gap-y-0.5`}>
+                <span
+                  className={`grid ${only ? 'grid-cols-[auto_auto]' : 'grid-cols-[auto_auto_auto]'} items-baseline justify-start gap-x-1 gap-y-0.5`}
+                >
                   {shown.map((a) => (
-                    <ChipLine key={`${a.provider}:${a.account}`} account={a} accounts={accounts} now={now} threshold={threshold} only={only} />
+                    <ChipLine
+                      key={`${a.provider}:${a.account}`}
+                      account={a}
+                      accounts={accounts}
+                      now={now}
+                      threshold={threshold}
+                      only={only}
+                    />
                   ))}
                 </span>
               )
@@ -87,7 +100,19 @@ export function PlanUsageChip({ density }: { density: 'full' | 'compact' }) {
 
 /** An account's cells in the chip's columns: "Claude · 5h 44% · 2h10m · wk 68% · 2d"; `only`, its fullest
  *  window alone. Limited, it says so and for how long. A reading that is old is quieter. */
-function ChipLine({ account, accounts, now, threshold, only }: { account: PlanAccount; accounts: PlanAccount[]; now: number; threshold: number; only: boolean }) {
+function ChipLine({
+  account,
+  accounts,
+  now,
+  threshold,
+  only,
+}: {
+  account: PlanAccount
+  accounts: PlanAccount[]
+  now: number
+  threshold: number
+  only: boolean
+}) {
   const name = <span className={ink.strong}>{accountName(account, accounts)}</span>
   const until = limitedUntil(account)
   if (until !== null)
@@ -114,10 +139,22 @@ function ChipLine({ account, accounts, now, threshold, only }: { account: PlanAc
  *  Each part comes at the width it needs, the chip's padding and border included: the percent 46 px; with the
  *  window's name 66; with the account's 110; with the time to reset 132 to 154 ("2d" to "2h10m": from 152 a
  *  long one may truncate inside the chip). Limited: "limited · 1h12m" 103, with the name 147. */
-function CompactLine({ account, accounts, now, threshold }: { account: PlanAccount; accounts: PlanAccount[]; now: number; threshold: number }) {
+function CompactLine({
+  account,
+  accounts,
+  now,
+  threshold,
+}: {
+  account: PlanAccount
+  accounts: PlanAccount[]
+  now: number
+  threshold: number
+}) {
   const until = limitedUntil(account)
   const name = (
-    <span className={`${ink.strong} hidden ${until === null ? '@min-[7rem]:inline' : '@min-[9.5rem]:inline'}`}>{accountName(account, accounts)}</span>
+    <span className={`${ink.strong} hidden ${until === null ? '@min-[7rem]:inline' : '@min-[9.5rem]:inline'}`}>
+      {accountName(account, accounts)}
+    </span>
   )
   if (until !== null)
     return (

@@ -53,14 +53,7 @@ describe('timeMarks', () => {
       item('prompt', new Date(t.getTime() + 34 * 60_000)), // 21:48
       item('prompt', local(2026, 12, 1, 9, 12)),
     ]
-    expect(labels(items, now)).toEqual([
-      'day Yesterday · 21:14',
-      undefined,
-      undefined,
-      undefined,
-      'gap 21:48',
-      'day Today · 09:12',
-    ])
+    expect(labels(items, now)).toEqual(['day Yesterday · 21:14', undefined, undefined, undefined, 'gap 21:48', 'day Today · 09:12'])
   })
 
   it('marks a new day across midnight even after a short pause', () => {

@@ -23,7 +23,10 @@ it('sends the bytes as the body, the name percent-encoded, the type as the Conte
         auth: request.headers.get('Authorization'),
         body: await request.text(),
       })
-      return HttpResponse.json({ id: 'a1', name: 'launch plan (draft).txt', size: 12, media_type: 'text/plain', path: '/tmp/a1/x.txt' }, { status: 201 })
+      return HttpResponse.json(
+        { id: 'a1', name: 'launch plan (draft).txt', size: 12, media_type: 'text/plain', path: '/tmp/a1/x.txt' },
+        { status: 201 },
+      )
     }),
   )
   const progress: number[] = []

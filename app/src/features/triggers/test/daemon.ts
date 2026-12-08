@@ -15,8 +15,24 @@ export const firing = (id: number, outcome: Firing['outcome'], more: Partial<Fir
 }) // prettier-ignore
 
 export const SESSIONS = [
-  { id: 'buyer1', name: 'Buyer', team_role: 'buyer', project: 'acme/deals', runtime: 'claude-code', permission_mode: 'bypassPermissions', archived_at: null },
-  { id: 'safe1', name: 'Careful', team_role: 'careful', project: 'acme/deals', runtime: 'claude-code', permission_mode: 'plan', archived_at: null },
+  {
+    id: 'buyer1',
+    name: 'Buyer',
+    team_role: 'buyer',
+    project: 'acme/deals',
+    runtime: 'claude-code',
+    permission_mode: 'bypassPermissions',
+    archived_at: null,
+  },
+  {
+    id: 'safe1',
+    name: 'Careful',
+    team_role: 'careful',
+    project: 'acme/deals',
+    runtime: 'claude-code',
+    permission_mode: 'plan',
+    archived_at: null,
+  },
 ] as unknown as Session[]
 
 /** A hub with `triggers`; what the app sent is recorded, `[method path, body]`. */

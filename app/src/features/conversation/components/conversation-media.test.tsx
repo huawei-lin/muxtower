@@ -33,7 +33,9 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn()
   server.use(
     http.get(`${DAEMON_URL}/v1/sessions/s1/media`, ({ request }) => answer(new URL(request.url).searchParams.get('path') ?? '')),
-    http.get(`${DAEMON_URL}/v1/sessions/s1/items/:seq/media/:index`, ({ params }) => answer(`${String(params.seq)}/${String(params.index)}`)),
+    http.get(`${DAEMON_URL}/v1/sessions/s1/items/:seq/media/:index`, ({ params }) =>
+      answer(`${String(params.seq)}/${String(params.index)}`),
+    ),
     http.get(`${DAEMON_URL}/v1/sessions/s1/image`, ({ request }) => answer(`old:${new URL(request.url).searchParams.get('path') ?? ''}`)),
   )
 })

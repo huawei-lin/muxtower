@@ -1,5 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { forgetVoiceElement, heardSummary, pieces, readAll, sayFound, setCallPlayer, setHubVoice, speak, speakable, stopSpeaking, useSpeech } from './speech'
+import {
+  forgetVoiceElement,
+  heardSummary,
+  pieces,
+  readAll,
+  sayFound,
+  setCallPlayer,
+  setHubVoice,
+  speak,
+  speakable,
+  stopSpeaking,
+  useSpeech,
+} from './speech'
 
 const said: string[] = []
 beforeEach(() => {

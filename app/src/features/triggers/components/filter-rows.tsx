@@ -23,8 +23,19 @@ export function FilterRows({ value, onChange }: { value: TriggerCondition[]; onC
         JSON payload, like deal.price.
       </p>
       {value.map((c, i) => (
-        <div key={i} className="grid grid-cols-[7rem_1fr_auto] gap-1 sm:grid-cols-[1fr_8rem_1fr_auto]" role="group" aria-label={`Filter ${i + 1}`}>
-          <Input aria-label="Field" className="col-span-2 sm:col-span-1" placeholder="field.path" value={c.field} onChange={(e) => set(i, { field: e.target.value })} />
+        <div
+          key={i}
+          className="grid grid-cols-[7rem_1fr_auto] gap-1 sm:grid-cols-[1fr_8rem_1fr_auto]"
+          role="group"
+          aria-label={`Filter ${i + 1}`}
+        >
+          <Input
+            aria-label="Field"
+            className="col-span-2 sm:col-span-1"
+            placeholder="field.path"
+            value={c.field}
+            onChange={(e) => set(i, { field: e.target.value })}
+          />
           <Button
             variant="ghost"
             size="icon"
@@ -51,7 +62,12 @@ export function FilterRows({ value, onChange }: { value: TriggerCondition[]; onC
         </div>
       ))}
       {value.length < MAX_FILTERS ? (
-        <Button variant="ghost" size="sm" className="self-start" onClick={() => onChange([...value, { field: '', op: 'equals', value: '' }])}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          onClick={() => onChange([...value, { field: '', op: 'equals', value: '' }])}
+        >
           <Plus />
           Add a filter
         </Button>
