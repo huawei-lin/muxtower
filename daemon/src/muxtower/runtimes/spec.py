@@ -217,6 +217,14 @@ class RuntimeConfig(BaseModel):
     login_command: Annotated[str | None, SHIPPED] = None
     login_check: Annotated[str | None, SHIPPED] = None
 
+    @field_validator(
+        "rename_command", "login_command", "login_check", "account_home_env", "account_default_folder", mode="before"
+    )
+    @classmethod
+    def empty_is_off(cls, value: object) -> object:
+        """TOML has no null: "" turns off an inherited text field (`Shipped`) in an override copy."""
+        return None if value == "" else value
+
     @model_validator(mode="after")
     def account_support(self) -> "RuntimeConfig":
         if any(

@@ -26,7 +26,7 @@ def _line(name: str) -> str:
     return " ".join(name.split())  # one line: a newline would send it early
 
 
-class ClaudeTitles:
+class Titles:
     def __init__(self, directory: SessionDirectory) -> None:
         self.directory = directory
         self._lock = threading.Lock()
@@ -71,7 +71,7 @@ class ClaudeTitles:
             try:
                 self.directory.send_input(session_id, SendInput(text=f"{command} {name}", enter=True))
             except Exception as exc:  # noqa: BLE001 - tried again on the next change
-                logger.warning("could not rename %s in Claude Code: %s", session_id, exc)
+                logger.warning("could not rename %s on the agent's side: %s", session_id, exc)
                 continue
             self._done(session_id, name)
 
@@ -93,4 +93,4 @@ class ClaudeTitles:
                 try:
                     await asyncio.to_thread(self.flush)
                 except Exception:
-                    logger.exception("could not rename sessions in Claude Code")
+                    logger.exception("could not rename sessions on the agent's side")
