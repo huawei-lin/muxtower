@@ -88,7 +88,17 @@ export function RecoveryDialog({ entries, onClose }: { entries: SessionEntry[]; 
             </section>
           ))}
         </div>
-        {recover.error ? <SessionLaunchError error={recover.error} /> : null}
+        {recover.error ? (
+          <SessionLaunchError
+            error={recover.error}
+            daemonId={ticked.length === 1 ? ticked[0].daemon.id : undefined}
+            node={ticked.length === 1 ? ticked[0].session.node : undefined}
+            failureTarget={(id) => {
+              const entry = ticked.find(({ session }) => session.id === id)
+              return entry && { daemonId: entry.daemon.id, node: entry.session.node }
+            }}
+          />
+        ) : null}
         <div className="flex items-center justify-end gap-2">
           <Link to="/" search={{ view: 'interrupted' }} className={`${ink.link} mr-auto`} onClick={onClose}>
             Show them
@@ -136,7 +146,7 @@ export function InterruptedState({ daemonId, session }: { daemonId: string; sess
           Its machine restarted under it. Started again, it resumes its conversation in {folderOf(session) ?? 'its folder'}, with the
           options it was started with, and waits for you.
         </p>
-        {recover.error ? <SessionLaunchError error={recover.error} /> : null}
+        {recover.error ? <SessionLaunchError error={recover.error} daemonId={daemonId} node={session.node} /> : null}
         <Button className="mt-3" disabled={recover.isPending} onClick={() => recover.mutate([session.id])}>
           <RotateCcw /> Start again
         </Button>

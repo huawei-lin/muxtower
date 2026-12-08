@@ -342,6 +342,7 @@ class Settings(BaseModel):
     # Other tmux servers to scan for agents started outside muxtower ("default" = the user's own tmux).
     adopt_sockets: list[str] = Field(default_factory=lambda: ["default"])
     tick_seconds: float = 1.0
+    account_login_timeout_seconds: float = Field(default=600, gt=0, allow_inf_nan=False)
     # Proxies whose X-Forwarded-For is believed (CIDRs), e.g. a reverse proxy's docker network. Used to
     # find the real client for rate limits; never needed when clients connect directly.
     trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1/32", "::1/128"])
@@ -392,6 +393,7 @@ _ENV_KEYS: dict[str, tuple[str, ...]] = {
     "MUXTOWER_PUSH_CONTACT": ("push_contact",),
     "MUXTOWER_STATE_DIR": ("state_dir",),
     "MUXTOWER_SERVE_UI": ("serve_ui",),
+    "MUXTOWER_ACCOUNT_LOGIN_TIMEOUT_SECONDS": ("account_login_timeout_seconds",),
     "MUXTOWER_TMUX_SOCKET": ("tmux_socket",),
     "MUXTOWER_CORS_ALLOWED_ORIGINS": ("cors", "allowed_origins"),
     "MUXTOWER_PAIRING_MODE": ("pairing", "mode"),

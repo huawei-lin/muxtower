@@ -43,6 +43,7 @@ export function NewSessionDialog({
   const [daemonId, setDaemonId] = useState<string>(preset?.daemonId ?? '')
   const [nodeName, setNodeName] = useState<string | null>(preset?.node ?? null)
   const [role, setRole] = useState('')
+  const [launchDaemonId, setLaunchDaemonId] = useState<string>()
   const current = daemons.find((d) => d.id === daemonId) ?? daemons[0]
   const nodes = (useNodes(current?.id ?? '', open && !!current).data ?? []).filter((n) => n.online)
   const node = nodes.find((n) => n.name === nodeName) ?? null
@@ -104,7 +105,8 @@ export function NewSessionDialog({
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            if ((nodeName && !node) || accountUnavailable) return
+            if (create.isPending || (nodeName && !node) || accountUnavailable) return
+            setLaunchDaemonId(current.id)
             create.mutate(
               {
                 runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
@@ -291,7 +293,7 @@ export function NewSessionDialog({
               }}
             />
           </Label>
-          {create.isError ? <SessionLaunchError error={create.error} /> : null}
+          {create.isError ? <SessionLaunchError error={create.error} daemonId={launchDaemonId} node={create.variables?.node} /> : null}
           <Button type="submit" disabled={create.isPending || accountUnavailable || (!!nodeName && !node)}>
             {create.isPending ? 'Starting…' : 'Start'}
           </Button>

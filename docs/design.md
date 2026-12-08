@@ -234,7 +234,9 @@ commands or refreshing credentials. An email is insufficient evidence of a login
   inherit the daemon's login environment. Leave other Default launches to the CLI.
   Explicit accounts never consult the default login as a fallback.
 
-The owner signs in on the target machine using the configured directory.
+In Daemons › Agent accounts and on a failed launch, **Log in** opens the
+configured account's login terminal. The shell recovery command is also available
+on the target machine.
 
 ```sh
 CLAUDE_CONFIG_DIR="$HOME/.agent-logins/claude-work" claude auth login
@@ -250,6 +252,29 @@ and the concierge use their existing Default login. Only panes in the matching
 Default scope can merge with those session sources. Per-account Remote Control,
 Codex headless and shared app-server integration, plan usage and expiry alerts
 while running are Phase 2.
+
+### Account login from the app
+
+`GET /v1/accounts` runs the local login checks for the configured accounts.
+`POST /v1/accounts/{runtime}/{account}/login` runs the runtime's configured
+command with that account's home variable and its credential overrides unset.
+Concurrent starts for the same account return the same running attempt ID.
+`GET /v1/accounts/{runtime}/{account}/login/{attempt_id}` reads the visible
+terminal with `Cache-Control: no-store`. Posting a single line to its `/input`
+subroute pastes it and presses Enter. The app links to the sign-in URL and
+clears the code field on submission.
+
+Each attempt gets a private tmux server with a one-line history limit. The
+daemon keeps attempts in memory, outside the session registry, and audits
+only the character count of input. It clears scrollback after input and before
+closing the server. Exit, timeout or daemon shutdown closes it. The timeout
+defaults to 600 seconds and is set by `account_login_timeout_seconds`.
+After exit or timeout the daemon runs the local check again and returns the
+result so the app can close the terminal and refresh the account list.
+
+The routes accept `node` to run on a joined machine. They require a paired
+device token and use node link protocol 4 to forward requests. Older nodes
+receive an update-required response and continue to serve their existing APIs.
 
 ### API draft and mixed versions
 

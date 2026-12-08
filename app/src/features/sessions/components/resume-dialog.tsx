@@ -43,7 +43,7 @@ export function ResumeDialog({ daemonId, session, onClose }: { daemonId: string;
               />
             </>
           ) : null}
-          {resume.error ? <SessionLaunchError error={resume.error} /> : null}
+          {resume.error ? <SessionLaunchError error={resume.error} daemonId={daemonId} node={session.node} /> : null}
           <Button type="submit" disabled={resume.isPending || (gone && !folder.trim())}>
             Resume
           </Button>

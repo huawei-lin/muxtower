@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from muxtower.agents.account_login.routes import router as account_login_router
 from muxtower.asr.routes import router as asr_router
 from muxtower.attachments.models import FILENAME_HEADER
 from muxtower.attachments.routes import router as attachments_router
@@ -73,7 +74,8 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
                push_router, hooks_router, nodes_router, teams_router, usage_router, recovery_router,
                settings_router, chips_router, diagnostics_router, playbook_router, search_router,
                listen_router, tts_router, triggers_router, attachments_router, continue_router,
-               inbox_router, shared_router, plan_usage_router, media_router, update_router)  # fmt: skip
+               inbox_router, shared_router, plan_usage_router, media_router, update_router,
+               account_login_router)  # fmt: skip
     for router in routers:
         app.include_router(router)
 

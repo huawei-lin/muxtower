@@ -21,7 +21,7 @@ from muxtower.continuing.ports import Place
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound
 from muxtower.nodes.hub import Node, Nodes
 from muxtower.nodes.link import NodeLink
-from muxtower.nodes.protocol import HELD_INPUT_PROTOCOL
+from muxtower.nodes.protocol import ACCOUNT_LOGIN_PROTOCOL, HELD_INPUT_PROTOCOL
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.models import Capabilities, Conversation, CreateSession, Session, UpdateSession
@@ -125,6 +125,12 @@ class NodeSource(PaneInputSource):
     def call(self, name: str, method: str, params: dict[str, Any], timeout: float = CALL_SECONDS) -> Any:
         link = self.nodes.link_of(name)
         return self._call_link(link, method, params, timeout)
+
+    def account_login(self, name: str, method: str, params: dict[str, Any]) -> Any:
+        link = self.nodes.link_of(name)
+        if link.protocol_version < ACCOUNT_LOGIN_PROTOCOL:
+            raise Conflict(f"Update the node {name} to log in to its accounts.")
+        return self._call_link(link, method, params, CALL_SECONDS)
 
     def _call_link(self, link: NodeLink, method: str, params: dict[str, Any], timeout: float) -> Any:
         loop = self.nodes.loop

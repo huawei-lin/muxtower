@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from muxtower.agents.account_login.service import AccountLogins
 from muxtower.auth.service import TokenService
 from muxtower.continuing.place import look
 from muxtower.errors import Invalid
@@ -52,6 +53,7 @@ class NodeApi:
         audit: AuditLog, processes: ClaudeProcessPort,
     ) -> None:  # fmt: skip
         self.processes = processes
+        self.account_logins: AccountLogins | None = None
         self.usage_now: Callable[[], MachineUsage] | None = None  # set once the usage sampler runs
         self.plans: PlanReader | None = None  # this machine's plans (`subscriptions/`), sent to the hub
         self.recover: Callable[[list[str]], list[Session]] | None = None  # set by the recovery service
@@ -87,7 +89,31 @@ class NodeApi:
         found = (self.directory.checkout or checkout)(folder)
         return None if found.source == "folder" else {"project": found.project, "source": found.source}
 
+    def _account_login(self, logins: AccountLogins, method: str, params: dict[str, Any]) -> Any:
+        if method == "account_logins":
+            return [_json(info) for info in logins.list()]
+        runtime, account = str(params.get("runtime", "")), str(params.get("account", ""))
+        if method == "start_account_login":
+            self.audit.record("hub", "account_login")
+            return _json(logins.start(runtime, account))
+        attempt_id = str(params.get("attempt_id", ""))
+        if method == "account_login_screen":
+            return _json(logins.screen(runtime, account, attempt_id))
+        code = params.get("text")
+        if not isinstance(code, str):
+            raise Invalid("expected a login code")
+        self.audit.record("hub", "account_login_input", detail=f"text chars={len(code)}")
+        logins.send(runtime, account, attempt_id, code)
+        return None
+
     def handle(self, method: str, params: dict[str, Any]) -> Any:
+        if self.account_logins and method in {
+            "account_logins",
+            "start_account_login",
+            "account_login_screen",
+            "account_login_input",
+        }:
+            return self._account_login(self.account_logins, method, params)
         d = self.directory
         sid = str(params.get("session_id", ""))
         if method in MUTATING:

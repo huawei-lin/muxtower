@@ -137,3 +137,41 @@ it('does not send an account selection to an older node', async () => {
   expect(sent[0]).toMatchObject({ node: 'build-box' })
   expect(sent[0]).not.toHaveProperty('account_id')
 })
+
+it('opens the configured account login on the node that refused the launch', async () => {
+  const account: AccountInfo = { id: 'work', runtime: 'claude-code', label: 'Work' }
+  show(
+    (daemonId) => ({ daemonId, node: 'build-box', cwd: '/projects/shop' }),
+    [],
+    [
+      {
+        name: 'build-box',
+        online: true,
+        accounts: [account],
+        runtimes: [{ name: 'claude-code', binary: 'claude', available: true, headless: false, has_hooks: true, default_mode: 'default' }],
+      },
+    ],
+  )
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions`, () =>
+      HttpResponse.json(
+        {
+          detail: 'The login has expired.',
+          code: 'agent_login_expired',
+          login: { account_id: 'work', runtime: 'claude-code', machine: 'worker', login_command: 'claude auth login' },
+        },
+        { status: 409 },
+      ),
+    ),
+    http.post(`${DAEMON_URL}/v1/accounts/claude-code/work/login`, ({ request }) => {
+      expect(new URL(request.url).searchParams.get('node')).toBe('build-box')
+      return HttpResponse.json({ id: 'attempt' })
+    }),
+    http.get(`${DAEMON_URL}/v1/accounts/claude-code/work/login/attempt`, () => HttpResponse.json({ screen: 'Waiting for sign-in' })),
+  )
+  const start = await screen.findByRole('button', { name: 'Start' })
+  await waitFor(() => expect(start).toBeEnabled())
+  fireEvent.click(start)
+  fireEvent.click(await screen.findByRole('button', { name: 'Log in' }))
+  expect(await screen.findByText('Waiting for sign-in')).toBeInTheDocument()
+})
