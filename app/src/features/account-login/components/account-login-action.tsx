@@ -7,7 +7,13 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { ink, look } from '@/components/ui/intents'
 import { TextLink } from '@/components/ui/text-link'
-import { useAccountLoginScreen, useSendAccountLoginCode, useStartAccountLogin, type LoginTarget } from '../api/use-account-login'
+import {
+  MAX_LOGIN_INPUT,
+  useAccountLoginScreen,
+  useSendAccountLoginCode,
+  useStartAccountLogin,
+  type LoginTarget,
+} from '../api/use-account-login'
 
 export function AccountLoginAction({ target, available = true }: { target: LoginTarget; available?: boolean }) {
   const start = useStartAccountLogin(target)
@@ -114,7 +120,7 @@ function LoginCodeForm({ target, attemptId, disabled }: { target: LoginTarget; a
           type="password"
           autoComplete="off"
           required
-          maxLength={4096}
+          maxLength={MAX_LOGIN_INPUT}
           disabled={disabled || pending}
         />
         <Button type="submit" disabled={disabled || pending}>

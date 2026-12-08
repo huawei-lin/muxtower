@@ -21,7 +21,7 @@ from muxtower.continuing.ports import Place
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound
 from muxtower.nodes.hub import Node, Nodes
 from muxtower.nodes.link import NodeLink
-from muxtower.nodes.protocol import ACCOUNT_LOGIN_PROTOCOL, HELD_INPUT_PROTOCOL
+from muxtower.nodes.protocol import supports
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.models import Capabilities, Conversation, CreateSession, Session, UpdateSession
@@ -40,6 +40,13 @@ OFFLINE = Capabilities(screen=False, conversation=False, keys=[], resize=False, 
 
 def hub_id(node: str, session: Session) -> str:
     return session.id if session.source == SessionSource.REMOTE_CONTROL else f"{node}{SEPARATOR}{session.id}"
+
+
+class NodeOutdated(Conflict):
+    """The node's muxtower predates a method the hub asks of it (`protocol.METHOD_SINCE`)."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"Update the node {name}: its muxtower is too old for this.")
 
 
 class NodeSource(PaneInputSource):
@@ -126,13 +133,9 @@ class NodeSource(PaneInputSource):
         link = self.nodes.link_of(name)
         return self._call_link(link, method, params, timeout)
 
-    def account_login(self, name: str, method: str, params: dict[str, Any]) -> Any:
-        link = self.nodes.link_of(name)
-        if link.protocol_version < ACCOUNT_LOGIN_PROTOCOL:
-            raise Conflict(f"Update the node {name} to log in to its accounts.")
-        return self._call_link(link, method, params, CALL_SECONDS)
-
     def _call_link(self, link: NodeLink, method: str, params: dict[str, Any], timeout: float) -> Any:
+        if not supports(link.protocol_version, method):
+            raise NodeOutdated(link.name)
         loop = self.nodes.loop
         if loop is None:
             raise Conflict(f"{link.name} is offline")
@@ -220,7 +223,7 @@ class NodeSource(PaneInputSource):
     def owner_input(self, session_id: str, body: SendInput) -> bool | None:
         node, session = self._require(session_id)
         link = self.nodes.link_of(node.record.name)
-        if link.protocol_version < HELD_INPUT_PROTOCOL:
+        if not supports(link.protocol_version, "owner_input"):
             return None
         return (
             self._call_link(
@@ -238,7 +241,7 @@ class NodeSource(PaneInputSource):
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool | None:
         node, session = self._require(session_id)
         link = self.nodes.link_of(node.record.name)
-        if link.protocol_version < HELD_INPUT_PROTOCOL:
+        if not supports(link.protocol_version, "send_if_no_dialog"):
             return None
         params = {"session_id": session.id, "body": body.model_dump(mode="json")}
         return self._call_link(link, "send_if_no_dialog", params, CALL_SECONDS) is True
@@ -246,7 +249,7 @@ class NodeSource(PaneInputSource):
     def resolve_held_input(self, session_id: str, input_id: str, *, type_now: bool) -> None:
         node, session = self._require(session_id)
         link = self.nodes.link_of(node.record.name)
-        if link.protocol_version < HELD_INPUT_PROTOCOL:
+        if not supports(link.protocol_version, "resolve_held_input"):
             raise NotFound("that held message is no longer waiting")
         params = {"session_id": session.id, "input_id": input_id, "type_now": type_now}
         self._call_link(link, "resolve_held_input", params, CALL_SECONDS)

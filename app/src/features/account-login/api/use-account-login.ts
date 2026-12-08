@@ -10,6 +10,9 @@ export type LoginTarget = {
   account: string
 }
 
+/** `LoginInput.text`'s maxLength in the contract (`openapi.json`; a test holds them equal). */
+export const MAX_LOGIN_INPUT = 4096
+
 const accountsKey = (daemonId: string, node?: string) => daemonKey(daemonId, 'accounts', node)
 
 export function useAccountStatuses(daemonId: string, node: string | undefined, enabled: boolean) {

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -10,8 +11,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.errors import Unavailable
 from muxtower.nodes.link import NodeLink
-from muxtower.nodes.protocol import ACCOUNT_LOGIN_PROTOCOL, METHODS
+from muxtower.nodes.protocol import METHOD_SINCE, METHODS, OLDEST, PROTOCOL, supports
+from muxtower.nodes.source import NodeOutdated
 from muxtower.terminal.ports import PaneRef
 from tests.test_mcp import _rpc
 
@@ -25,6 +28,7 @@ class FakeLoginTerminal:
         self.live: set[PaneRef] = set()
         self.stopped: list[str] = []
         self.sent: list[tuple[PaneRef, str]] = []
+        self.cleared: list[Path] = []
 
     def start(self, socket: str, home: Path, command: str, env: dict[str, str], unset: tuple[str, ...]) -> PaneRef:
         self.started.append((socket, command, env, unset))
@@ -45,6 +49,10 @@ class FakeLoginTerminal:
         self.stopped.append(socket)
         if pane:
             self.live.discard(pane)
+
+    def clear(self, folder: Path) -> None:
+        self.cleared.append(folder)
+        self.live.clear()
 
 
 @pytest.fixture
@@ -203,30 +211,56 @@ def test_account_login_routes_to_the_node_and_gates_older_links(
     link = NodeLink(name, unused, unused)
     monkeypatch.setattr(hub.state.nodes, "link_of", lambda target: link if target == name else pytest.fail(target))
 
-    def call(_link: NodeLink, method: str, params: dict[str, Any], _timeout: float) -> Any:
+    async def call(method: str, params: dict[str, Any], _timeout: float) -> Any:
         assert method in METHODS
-        return node.state.hub.api.handle(method, params)
+        return await asyncio.to_thread(node.state.hub.api.handle, method, params)
 
-    monkeypatch.setattr(hub.state.node_sessions, "_call_link", call)
-    with TestClient(hub) as client:
-        auth = headers(hub)
-        query = {"node": name}
-        link.protocol_version = ACCOUNT_LOGIN_PROTOCOL - 1
-        response = client.post(START, params=query, headers=auth)
-        assert response.status_code == 409
-        assert "Update the node" in response.json()["detail"]
-        assert not terminal.started
+    monkeypatch.setattr(link, "call", call)
+    loop = asyncio.new_event_loop()  # the hub's link loop: the real `_call_link` runs, its version check too
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    monkeypatch.setattr(hub.state.nodes, "loop", loop)
+    try:
+        with TestClient(hub) as client:
+            auth = headers(hub)
+            query = {"node": name}
+            link.protocol_version = METHOD_SINCE["start_account_login"] - 1
+            response = client.post(START, params=query, headers=auth)
+            assert response.status_code == 409
+            assert "Update the node" in response.json()["detail"]
+            assert not terminal.started
 
-        link.protocol_version = ACCOUNT_LOGIN_PROTOCOL
-        assert client.get("/v1/accounts", params=query, headers=auth).json()[0]["status"] == "missing"
-        attempt = client.post(START, params=query, headers=auth).json()["id"]
-        url = f"{START}/{attempt}"
-        assert terminal.started[0][2] == {"CODEX_HOME": str(root)}
-        assert client.get(url, params=query, headers=auth).json()["screen"]
-        assert client.post(f"{url}/input", params=query, headers=auth, json={"text": CODE}).status_code == 204
-        assert terminal.sent[0][1] == CODE
-        assert hub.state.directory.list() == []
+            link.protocol_version = PROTOCOL
+            assert client.get("/v1/accounts", params=query, headers=auth).json()[0]["status"] == "missing"
+            attempt = client.post(START, params=query, headers=auth).json()["id"]
+            url = f"{START}/{attempt}"
+            assert terminal.started[0][2] == {"CODEX_HOME": str(root)}
+            assert client.get(url, params=query, headers=auth).json()["screen"]
+            assert client.post(f"{url}/input", params=query, headers=auth, json={"text": CODE}).status_code == 204
+            assert terminal.sent[0][1] == CODE
+            assert hub.state.directory.list() == []
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(5)
+        loop.close()
     node.state.account_logins.close()
+
+
+def test_an_older_link_is_told_to_update_for_any_newer_method(make_app: Callable[..., FastAPI]) -> None:
+    hub = make_app()
+    source = hub.state.node_sessions
+
+    async def unused(_: Any) -> None:
+        pytest.fail("an older node is never asked")
+
+    link = NodeLink("build-box", unused, unused)
+    assert PROTOCOL == max(METHOD_SINCE.values())
+    for method, since in METHOD_SINCE.items():
+        assert method in METHODS
+        link.protocol_version = since - 1
+        with pytest.raises(NodeOutdated, match="Update the node build-box"):
+            source._call_link(link, method, {}, 1)
+    assert supports(OLDEST, "screen")
 
 
 def test_reap_closes_a_failing_attempt_and_one_whose_account_left_the_config(
@@ -279,3 +313,23 @@ async def test_reap_loop_survives_a_failed_pass(
     finally:
         task.cancel()
     assert len(passes) >= 2
+
+
+def test_login_sockets_live_in_the_daemons_own_folder(
+    setup_login: tuple[FastAPI, FakeLoginTerminal, Path], tmp_path: Path,
+) -> None:  # fmt: skip
+    app, terminal, _ = setup_login
+    logins = app.state.account_logins
+    folder = tmp_path / "state" / "login-sockets"
+    assert logins.sockets == folder
+    logins.sockets = tmp_path / ("long" * 30)
+    with pytest.raises(Unavailable, match="too long"):
+        logins.start("codex", "work")
+    assert not terminal.started
+    logins.sockets = folder
+    with TestClient(app) as client:
+        assert terminal.cleared == [folder]  # what a killed run left
+        client.post(START, headers=headers(app))
+        [(socket, *_)] = terminal.started
+        assert Path(socket).parent == folder
+    assert terminal.cleared == [folder, folder]

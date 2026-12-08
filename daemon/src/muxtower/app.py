@@ -45,6 +45,7 @@ from muxtower.continuing.place import look
 from muxtower.continuing.repository import SqliteJobStore
 from muxtower.continuing.service import Continuer
 from muxtower.diagnostics.service import DiagnosticsService
+from muxtower.errors import Unavailable
 from muxtower.inbox.firing import InboxWork
 from muxtower.inbox.schedule import InboxSchedule
 from muxtower.inbox.service import InboxService
@@ -180,8 +181,9 @@ def create_app(
     ])  # fmt: skip
     assert sessions.accounts is not None
     account_logins = AccountLogins(
-        sessions.accounts, specs, login_terminal or LoginTmux(), settings.account_login_timeout_seconds
-    )
+        sessions.accounts, specs, login_terminal or LoginTmux(), settings.account_login_timeout_seconds,
+        settings.state_dir / "login-sockets",
+    )  # fmt: skip
     account_readers = AccountReaders(sessions.accounts, specs)
     sessions.account_readers = account_readers
     monitor = Monitor(sessions, processes)
@@ -292,6 +294,10 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tasks: list[asyncio.Task[None]] = []
         watchdog = LoopWatchdog()
+        try:
+            await asyncio.to_thread(account_logins.sweep)
+        except Unavailable as exc:  # a login is then refused; the daemon still starts
+            logger.warning("account login folder: %s", exc)
         if run_loops:
             watchdog.start(asyncio.get_running_loop())  # a blocked loop is logged with what blocks it
             loops = {

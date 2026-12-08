@@ -51,7 +51,7 @@ Nodes = Annotated[NodeSource, Depends(_nodes)]
 def accounts(device: CurrentDevice, logins: Logins, nodes: Nodes, node: str | None = None) -> list[AccountLoginInfo]:
     """Show configured accounts and their current local login check."""
     if node is not None:
-        return TypeAdapter(list[AccountLoginInfo]).validate_python(nodes.account_login(node, "account_logins", {}))
+        return TypeAdapter(list[AccountLoginInfo]).validate_python(nodes.call(node, "account_logins", {}))
     return logins.list()
 
 
@@ -64,7 +64,7 @@ def start(
     audit.record(device.name, "account_login")
     if node is not None:
         return LoginAttempt.model_validate(
-            nodes.account_login(node, "start_account_login", {"runtime": runtime, "account": account})
+            nodes.call(node, "start_account_login", {"runtime": runtime, "account": account})
         )
     return logins.start(runtime, account)
 
@@ -77,7 +77,7 @@ def screen(
     """Return the visible terminal or the final login check after cleanup."""
     if node is not None:
         return LoginScreen.model_validate(
-            nodes.account_login(
+            nodes.call(
                 node,
                 "account_login_screen",
                 {"runtime": runtime, "account": account, "attempt_id": attempt_id},
@@ -95,7 +95,7 @@ def send(
     code = body.text.get_secret_value()
     audit.record(device.name, "account_login_input", detail=f"text chars={len(code)}")
     if node is not None:
-        nodes.account_login(
+        nodes.call(
             node,
             "account_login_input",
             {

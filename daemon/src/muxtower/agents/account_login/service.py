@@ -2,14 +2,17 @@
 
 import asyncio
 import logging
+import os
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
+from secrets import token_hex
 from threading import Lock
 from uuid import uuid4
 
 from muxtower.agents.account_launch import AccountLaunch
-from muxtower.agents.account_login.models import AccountLoginInfo, LoginAttempt, LoginScreen
+from muxtower.agents.account_login.models import MAX_LOGIN_INPUT, AccountLoginInfo, LoginAttempt, LoginScreen
 from muxtower.agents.account_login.ports import LoginTerminal
 from muxtower.agents.account_models import AccountBinding
 from muxtower.agents.logins.ports import LoginStatus
@@ -19,25 +22,25 @@ from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.terminal.ports import PaneRef
 
 logger = logging.getLogger("muxtower.account_login")
+SOCKET_PATH_BYTES = 103  # macOS: 104 with its NUL
 
 
 @dataclass
 class Attempt:
     id: str
+    socket: str
     deadline: float
     pane: PaneRef | None = None
     result: LoginScreen | None = None
 
-    @property
-    def socket(self) -> str:
-        return f"mxt-login-{self.id}"
-
 
 class AccountLogins:
     def __init__(
-        self, accounts: AccountLaunch, runtimes: Mapping[str, RuntimeConfig], terminal: LoginTerminal, timeout: float
-    ) -> None:
+        self, accounts: AccountLaunch, runtimes: Mapping[str, RuntimeConfig], terminal: LoginTerminal, timeout: float,
+        sockets: Path,
+    ) -> None:  # fmt: skip
         self.accounts = accounts
+        self.sockets = sockets  # this daemon's own: every socket in it is one of its login servers
         self.runtimes = runtimes
         self.terminal = terminal
         self.timeout = timeout
@@ -110,7 +113,7 @@ class AccountLogins:
             if current is not None:
                 if self._active(current, spec, binding):
                     return LoginAttempt(id=current.id)
-            attempt = Attempt(uuid4().hex, time.monotonic() + self.timeout)
+            attempt = Attempt(uuid4().hex, self._socket(), time.monotonic() + self.timeout)
             assert spec.login_command and spec.account_home_env
             try:
                 attempt.pane = self.terminal.start(
@@ -130,6 +133,17 @@ class AccountLogins:
                     self._previous[account] = current
                 self._attempts[account] = attempt
             return LoginAttempt(id=attempt.id)
+
+    def _socket(self) -> str:
+        # Short, for a Unix socket's path has room for about 104 bytes (macOS), 108 (Linux).
+        path = str(self.sockets / token_hex(6))
+        if len(os.fsencode(path)) > SOCKET_PATH_BYTES:
+            raise Unavailable(f"the state folder's path is too long for a login socket (max {SOCKET_PATH_BYTES} bytes)")
+        return path
+
+    def sweep(self) -> None:
+        """At startup: what an earlier run killed outright (SIGKILL, OOM) left in its folder."""
+        self.terminal.clear(self.sockets)
 
     def _finish(self, attempt: Attempt, status: LoginStatus, timed_out: bool = False) -> None:
         self.terminal.stop(attempt.socket, attempt.pane)
@@ -163,8 +177,8 @@ class AccountLogins:
             return attempt.result
 
     def send(self, runtime: str, account: str, attempt_id: str, code: str) -> None:
-        if not 0 < len(code) <= 4096 or not code.isprintable():
-            raise Invalid("expected a single line of up to 4096 characters")
+        if not 0 < len(code) <= MAX_LOGIN_INPUT or not code.isprintable():
+            raise Invalid(f"expected a single line of up to {MAX_LOGIN_INPUT} characters")
         spec, binding = self._resolve(runtime, account)
         with self._account_lock(account):
             attempt = self._attempt(account, attempt_id)
@@ -224,3 +238,7 @@ class AccountLogins:
         with self._lock:
             self._attempts.clear()
             self._previous.clear()
+        try:
+            self.terminal.clear(self.sockets)  # one a stop above could not end
+        except Unavailable as exc:
+            logger.warning("account login cleanup failed: %s", exc)

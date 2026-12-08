@@ -2283,6 +2283,8 @@
         "properties": {
           "text": {
             "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
             "title": "Text",
             "type": "string",
             "writeOnly": true
