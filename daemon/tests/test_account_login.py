@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -226,3 +227,55 @@ def test_account_login_routes_to_the_node_and_gates_older_links(
         assert terminal.sent[0][1] == CODE
         assert hub.state.directory.list() == []
     node.state.account_logins.close()
+
+
+def test_reap_closes_a_failing_attempt_and_one_whose_account_left_the_config(
+    setup_login: tuple[FastAPI, FakeLoginTerminal, Path], monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    app, terminal, _ = setup_login
+    logins = app.state.account_logins
+    first = logins.start("codex", "work")
+
+    def broken(_: PaneRef) -> bool:
+        raise RuntimeError("pane text: sample-code")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(terminal, "running", broken)
+        logins.reap()
+    assert "sample-code" not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert not terminal.live
+    assert logins.screen("codex", "work", first.id).status == "unreadable"
+
+    second = logins.start("codex", "work")
+    assert second.id != first.id and len(terminal.live) == 1
+    monkeypatch.delitem(logins.accounts.entries, "work")
+    logins.reap()
+    assert not terminal.live
+    assert logins._attempts["work"].result.status == "unreadable"
+    assert terminal.stopped == [socket for socket, *_ in terminal.started]
+
+
+async def test_reap_loop_survives_a_failed_pass(
+    setup_login: tuple[FastAPI, FakeLoginTerminal, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    app, _, _ = setup_login
+    logins = app.state.account_logins
+    passes: list[int] = []
+    done = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def reap() -> None:
+        passes.append(1)
+        if len(passes) == 1:
+            raise RuntimeError("one bad pass")
+        loop.call_soon_threadsafe(done.set)
+
+    monkeypatch.setattr(logins, "reap", reap)
+    task = asyncio.create_task(logins.run_loop())
+    try:
+        await asyncio.wait_for(done.wait(), 5)
+    finally:
+        task.cancel()
+    assert len(passes) >= 2

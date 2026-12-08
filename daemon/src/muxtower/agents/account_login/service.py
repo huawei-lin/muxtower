@@ -43,8 +43,15 @@ class AccountLogins:
         self.timeout = timeout
         self._attempts: dict[str, Attempt] = {}
         self._previous: dict[str, Attempt] = {}
+        # One lock per account spans its tmux calls; `_lock` only guards the dicts, so a slow tmux call
+        # never holds up another account.
+        self._account_locks: dict[str, Lock] = {}
         self._lock = Lock()
         self._closed = False
+
+    def _account_lock(self, account: str) -> Lock:
+        with self._lock:
+            return self._account_locks.setdefault(account, Lock())
 
     def _resolve(self, runtime: str, account: str) -> tuple[RuntimeConfig, AccountBinding]:
         entry = self.accounts.entries.get(account)
@@ -94,17 +101,16 @@ class AccountLogins:
         return result
 
     def start(self, runtime: str, account: str) -> LoginAttempt:
-        with self._lock:
-            if self._closed:
-                raise Unavailable("account login is shutting down")
-            spec, binding = self._resolve(runtime, account)
-            if current := self._attempts.get(account):
+        spec, binding = self._resolve(runtime, account)
+        with self._account_lock(account):
+            with self._lock:
+                if self._closed:
+                    raise Unavailable("account login is shutting down")
+                current = self._attempts.get(account)
+            if current is not None:
                 if self._active(current, spec, binding):
                     return LoginAttempt(id=current.id)
-                # A concurrent viewer can still read the result when someone retries.
-                self._previous[account] = current
             attempt = Attempt(uuid4().hex, time.monotonic() + self.timeout)
-            self._attempts[account] = attempt
             assert spec.login_command and spec.account_home_env
             try:
                 attempt.pane = self.terminal.start(
@@ -115,7 +121,20 @@ class AccountLogins:
                 # A timed-out tmux request may still have started the pane.
                 self.terminal.stop(attempt.socket, None)
                 raise
+            with self._lock:
+                if self._closed:  # shutdown ran while it started: close() could not see it
+                    self.terminal.stop(attempt.socket, attempt.pane)
+                    raise Unavailable("account login is shutting down")
+                if current is not None:
+                    # A concurrent viewer can still read the result when someone retries.
+                    self._previous[account] = current
+                self._attempts[account] = attempt
             return LoginAttempt(id=attempt.id)
+
+    def _finish(self, attempt: Attempt, status: LoginStatus, timed_out: bool = False) -> None:
+        self.terminal.stop(attempt.socket, attempt.pane)
+        attempt.pane = None
+        attempt.result = LoginScreen(status=status, timed_out=timed_out)
 
     def _active(self, attempt: Attempt, spec: RuntimeConfig, binding: AccountBinding) -> bool:
         if attempt.result is not None:
@@ -123,24 +142,21 @@ class AccountLogins:
         expired = time.monotonic() >= attempt.deadline
         if not expired and attempt.pane and self.terminal.running(attempt.pane):
             return True
-        self.terminal.stop(attempt.socket, attempt.pane)
-        attempt.pane = None
-        attempt.result = LoginScreen(status=self._check(spec, binding), timed_out=expired)
+        self._finish(attempt, self._check(spec, binding), expired)
         return False
 
-    def _attempt(self, runtime: str, account: str, attempt_id: str) -> tuple[Attempt, bool]:
-        spec, binding = self._resolve(runtime, account)
-        attempt = self._attempts.get(account)
-        if attempt is None or attempt.id != attempt_id:
-            attempt = self._previous.get(account)
-        if attempt is None or attempt.id != attempt_id:
-            raise NotFound("account login attempt not found")
-        return attempt, self._active(attempt, spec, binding)
+    def _attempt(self, account: str, attempt_id: str) -> Attempt:
+        with self._lock:
+            for attempt in (self._attempts.get(account), self._previous.get(account)):
+                if attempt is not None and attempt.id == attempt_id:
+                    return attempt
+        raise NotFound("account login attempt not found")
 
     def screen(self, runtime: str, account: str, attempt_id: str) -> LoginScreen:
-        with self._lock:
-            attempt, active = self._attempt(runtime, account, attempt_id)
-            if active:
+        spec, binding = self._resolve(runtime, account)
+        with self._account_lock(account):
+            attempt = self._attempt(account, attempt_id)
+            if self._active(attempt, spec, binding):
                 assert attempt.pane
                 return LoginScreen(screen=self.terminal.screen(attempt.pane))
             assert attempt.result
@@ -149,44 +165,62 @@ class AccountLogins:
     def send(self, runtime: str, account: str, attempt_id: str, code: str) -> None:
         if not 0 < len(code) <= 4096 or not code.isprintable():
             raise Invalid("expected a single line of up to 4096 characters")
-        with self._lock:
-            attempt, active = self._attempt(runtime, account, attempt_id)
-            if not active:
+        spec, binding = self._resolve(runtime, account)
+        with self._account_lock(account):
+            attempt = self._attempt(account, attempt_id)
+            if not self._active(attempt, spec, binding):
                 raise Conflict("the login command has ended")
             assert attempt.pane
             self.terminal.send(attempt.pane, code)
 
     def reap(self) -> None:
         with self._lock:
-            for account, attempt in self._attempts.items():
-                if attempt.result is not None:
-                    continue
-                entry = self.accounts.entries[account]
-                try:
-                    try:
-                        spec, binding = self._resolve(entry.runtime, account)
-                    except Conflict:
-                        self.terminal.stop(attempt.socket, attempt.pane)
-                        attempt.pane = None
-                        attempt.result = LoginScreen(status=LoginStatus.UNREADABLE)
-                    else:
-                        self._active(attempt, spec, binding)
-                except Unavailable as exc:
-                    logger.warning("account login cleanup will retry: %s", exc)
+            running = [(account, a) for account, a in self._attempts.items() if a.result is None]
+        for account, attempt in running:
+            # Each attempt on its own: one that fails must not leave the others running past their timeout.
+            with self._account_lock(account):
+                self._reap(account, attempt)
+
+    def _reap(self, account: str, attempt: Attempt) -> None:
+        try:
+            entry = self.accounts.entries.get(account)
+            try:
+                if entry is None:
+                    raise Conflict("the account left the config")
+                spec, binding = self._resolve(entry.runtime, account)
+            except (NotFound, Conflict):
+                self._finish(attempt, LoginStatus.UNREADABLE)
+            else:
+                self._active(attempt, spec, binding)
+        except Unavailable as exc:
+            logger.warning("account login cleanup will retry: %s", exc)
+        except Exception as exc:  # noqa: BLE001 - logged by type only: its text may quote the pane
+            logger.error("account login check failed (%s); its terminal is closed", type(exc).__name__)
+            try:
+                self._finish(attempt, LoginStatus.UNREADABLE)
+            except Exception as again:  # noqa: BLE001
+                logger.error("account login cleanup failed (%s)", type(again).__name__)
 
     async def run_loop(self) -> None:
         while True:
             await asyncio.sleep(1)
-            await asyncio.to_thread(self.reap)
+            try:
+                await asyncio.to_thread(self.reap)
+            except Exception:
+                # The next pass retries: without this loop no timeout or exit is reaped till a restart.
+                logger.exception("account login reaping failed")
 
     def close(self) -> None:
         with self._lock:
             self._closed = True
-            for attempt in self._attempts.values():
+            attempts = list(self._attempts.items())
+        for account, attempt in attempts:
+            with self._account_lock(account):
                 if attempt.result is None:
                     try:
                         self.terminal.stop(attempt.socket, attempt.pane)
                     except Unavailable as exc:
                         logger.warning("account login cleanup failed: %s", exc)
+        with self._lock:
             self._attempts.clear()
             self._previous.clear()

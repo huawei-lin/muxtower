@@ -1,9 +1,10 @@
 """Tmux login terminals live on throwaway servers outside all session scanners."""
 
+import os
 from pathlib import Path
 
 from muxtower.errors import Conflict, Unavailable
-from muxtower.infra.tmux import TmuxCli, TmuxError, literal
+from muxtower.infra.tmux import _ENV, TmuxCli, TmuxError, literal
 from muxtower.terminal.ports import PaneRef
 
 
@@ -12,7 +13,8 @@ class LoginTmux(TmuxCli):
         env_args = [arg for key, value in env.items() for arg in ("-e", literal(f"{key}={value}"))]
         # A daemon launched from an agent's pane can inherit its hook identity.
         unset += ("MUXTOWER_SESSION_ID", "MUXTOWER_HOOK_TOKEN")
-        # A line-oriented login may otherwise echo the pasted code.
+        # Only a line-mode login that respects the tty is kept from echoing the pasted code; one in raw mode
+        # (the claude CLI) echoes it anyway, and the pane is killed right after.
         command_args = [
             "env", *(arg for name in unset for arg in ("-u", name)), "/bin/sh", "-c",
             'stty -echo && exec /bin/sh -c "$1"', "login", command,
@@ -75,3 +77,15 @@ class LoginTmux(TmuxCli):
                 self._run(socket, "kill-server", check=False)
         except TmuxError:
             raise Unavailable("could not clean up the account login terminal") from None
+        # tmux leaves its socket file after kill-server: one per attempt, kept forever.
+        try:
+            socket_path(socket).unlink(missing_ok=True)
+        except OSError:
+            raise Unavailable("could not clean up the account login terminal") from None
+
+
+def socket_path(socket: str) -> Path:
+    """Where tmux puts `-L socket`: $TMUX_TMPDIR (else /tmp), then tmux-<uid>."""
+    if not socket or "/" in socket or socket in (".", ".."):
+        raise ValueError("not a socket name")
+    return Path(_ENV.get("TMUX_TMPDIR") or "/tmp") / f"tmux-{os.getuid()}" / socket  # noqa: S108 - tmux's own default

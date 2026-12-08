@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { Fragment, useState, type FormEvent } from 'react'
 import { QueryState } from '@/components/query-state'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
+import { CopyButton } from '@/components/ui/copy-button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { ink, look } from '@/components/ui/intents'
@@ -67,10 +68,14 @@ function AccountLogin({ target, attemptId, onClose }: { target: LoginTarget; att
 function LoginOutput({ text }: { text: string }) {
   return text.split(/(https:\/\/[^\s<>"']+)/g).map((part, index) => {
     if (index % 2 === 0 || !URL.canParse(part)) return part
+    // A long-press on a long link is awkward on a phone: copying is one tap.
     return (
-      <TextLink key={index} href={part} target="_blank" rel="noreferrer">
-        {part}
-      </TextLink>
+      <Fragment key={index}>
+        <TextLink href={part} target="_blank" rel="noreferrer">
+          {part}
+        </TextLink>{' '}
+        <CopyButton text={part} label="Copy the sign-in link" />
+      </Fragment>
     )
   })
 }

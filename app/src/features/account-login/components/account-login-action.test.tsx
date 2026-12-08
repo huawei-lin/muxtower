@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, it, vi } from 'vitest'
 import type { components } from '@/lib/api/schema'
@@ -57,6 +57,11 @@ it('loads the node account, sends the code, and refreshes status after closing t
   fireEvent.click(await screen.findByRole('button', { name: 'Log in' }))
   expect(await screen.findByRole('dialog', { name: 'Log in to work' })).toBeInTheDocument()
   expect(await screen.findByRole('link', { name: signInUrl })).toHaveAttribute('href', signInUrl)
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  fireEvent.click(screen.getByRole('button', { name: 'Copy the sign-in link' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(signInUrl))
+  expect(outerSubmit).not.toHaveBeenCalled()
   const field = screen.getByLabelText('Login code')
   expect(field).toHaveAttribute('type', 'password')
   fireEvent.change(field, { target: { value: code } })

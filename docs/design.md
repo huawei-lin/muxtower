@@ -261,13 +261,15 @@ command with that account's home variable and its credential overrides unset.
 Concurrent starts for the same account return the same running attempt ID.
 `GET /v1/accounts/{runtime}/{account}/login/{attempt_id}` reads the visible
 terminal with `Cache-Control: no-store`. Posting a single line to its `/input`
-subroute pastes it and presses Enter. The app links to the sign-in URL and
-clears the code field on submission.
+subroute pastes it and presses Enter. The app links to the sign-in URL, with a
+Copy button, and clears the code field on submission.
 
 Each attempt gets a private tmux server with a one-line history limit. The
 daemon keeps attempts in memory, outside the session registry, and audits
 only the character count of input. It clears scrollback after input and before
-closing the server. Exit, timeout or daemon shutdown closes it. The timeout
+closing the server, then removes its socket file. Exit, timeout or daemon shutdown
+closes it; the reaper handles each attempt on its own, and stops one whose
+account left the config or whose check fails. The timeout
 defaults to 600 seconds and is set by `account_login_timeout_seconds`.
 After exit or timeout the daemon runs the local check again and returns the
 result so the app can close the terminal and refresh the account list.

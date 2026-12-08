@@ -1,3 +1,4 @@
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -5,7 +6,8 @@ from uuid import uuid4
 
 import pytest
 
-from muxtower.infra.login_tmux import LoginTmux
+from muxtower.infra.login_tmux import LoginTmux, socket_path
+from muxtower.infra.tmux import _ENV
 from muxtower.terminal.ports import PaneRef
 
 
@@ -40,6 +42,7 @@ def test_login_tmux_keeps_little_history_and_discards_the_code(tmp_path: Path) -
         while str(root) not in tmux.screen(pane) and time.monotonic() < deadline:
             time.sleep(0.02)
         assert str(root) in tmux.screen(pane)
+        assert socket_path(socket).is_socket()  # where stop() looks for it
         history = tmux._run(socket, "display-message", "-p", "-t", pane.pane_id, "#{history_limit} #{history_size}")
         assert history.stdout.strip() == "1 1"
         tmux.commands.clear()
@@ -56,6 +59,29 @@ def test_login_tmux_keeps_little_history_and_discards_the_code(tmp_path: Path) -
             time.sleep(0.02)
         assert not tmux.running(pane)
     finally:
-        tmux.stop(socket, pane)
+        try:
+            tmux.stop(socket, pane)
+        finally:
+            socket_path(socket).unlink(missing_ok=True)  # even when stop() failed
     assert [command[0] for command in tmux.commands[-2:]] == ["clear-history", "kill-server"]
     assert tmux.server_id(socket) is None
+    assert not socket_path(socket).exists()
+
+
+def test_stop_removes_only_its_own_socket_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(_ENV, "TMUX_TMPDIR", str(tmp_path))  # what tmux and stop() both read
+    tmux = LoginTmux()
+    if not tmux.installed():
+        pytest.skip("tmux is not installed")
+    socket = f"mxt-test-login-{uuid4().hex}"
+    folder = tmp_path / f"tmux-{os.getuid()}"
+    folder.mkdir(mode=0o700)
+    neighbour = folder / "mxt-test-login-other"
+    neighbour.touch()
+    (folder / socket).touch()  # what a killed server leaves
+    tmux.stop(socket, None)
+    assert not (folder / socket).exists()
+    assert neighbour.exists()
+    for bad in ("", "..", "a/b"):
+        with pytest.raises(ValueError):
+            socket_path(bad)
