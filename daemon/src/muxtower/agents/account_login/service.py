@@ -23,6 +23,7 @@ from muxtower.terminal.ports import PaneRef
 
 logger = logging.getLogger("muxtower.account_login")
 SOCKET_PATH_BYTES = 103  # macOS: 104 with its NUL
+TOO_LONG = f"the state folder's path is too long for a login socket (max {SOCKET_PATH_BYTES} bytes)"
 
 
 @dataclass
@@ -138,11 +139,13 @@ class AccountLogins:
         # Short, for a Unix socket's path has room for about 104 bytes (macOS), 108 (Linux).
         path = str(self.sockets / token_hex(6))
         if len(os.fsencode(path)) > SOCKET_PATH_BYTES:
-            raise Unavailable(f"the state folder's path is too long for a login socket (max {SOCKET_PATH_BYTES} bytes)")
+            raise Unavailable(TOO_LONG)
         return path
 
     def sweep(self) -> None:
         """At startup: what an earlier run killed outright (SIGKILL, OOM) left in its folder."""
+        if len(os.fsencode(str(self.sockets / ("0" * 12)))) > SOCKET_PATH_BYTES:
+            logger.warning("%s: account login is unavailable till it is shorter", TOO_LONG)  # not at a first login
         self.terminal.clear(self.sockets)
 
     def _finish(self, attempt: Attempt, status: LoginStatus, timed_out: bool = False) -> None:

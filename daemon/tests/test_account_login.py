@@ -333,3 +333,18 @@ def test_login_sockets_live_in_the_daemons_own_folder(
         [(socket, *_)] = terminal.started
         assert Path(socket).parent == folder
     assert terminal.cleared == [folder, folder]
+
+
+def test_startup_warns_when_the_state_folder_is_too_long_for_a_login(
+    setup_login: tuple[FastAPI, FakeLoginTerminal, Path], tmp_path: Path, caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    app, terminal, _ = setup_login
+    logins = app.state.account_logins
+    caplog.set_level(logging.WARNING, logger="muxtower.account_login")
+    logins.sweep()
+    assert "too long" not in caplog.text
+    logins.sockets = tmp_path / ("long" * 30)
+    logins.sweep()
+    [record] = [r for r in caplog.records if "too long" in r.getMessage()]
+    assert record.levelno == logging.WARNING and "max 103 bytes" in record.getMessage()
+    assert terminal.cleared[-1] == logins.sockets  # still clears what it can
