@@ -3,7 +3,8 @@
 Hooks are precise but only say what happened; the screen says what is true now. A hook's attention
 state wins until the screen proves it is over: the agent is visibly busy again, or no dialog has been
 on screen for STALE_HOOK_SECONDS (e.g. the user answered at the keyboard and no later hook fired). A hook's
-"busy" is believed until the screen has shown nothing at work for the runtime's `busy_stale_seconds`."""
+"busy" is believed until the screen has shown nothing at work, and the agent's input box, for the runtime's
+`busy_stale_seconds`."""
 
 import json
 import time
@@ -168,8 +169,9 @@ def merge(hook: HookState | None, screen: ScreenState | None, now: float, busy_s
         and hook.state == AgentState.BUSY
         and busy_stale
         and screen is not None
+        and screen.classification.box is not False
         and now - max(hook.at, screen.since) > busy_stale
-    ):  # no Stop ever came (the turn failed, or the agent died), and the screen has long shown nothing at work
+    ):  # no Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work
         return Effective(screen_state, StateSource.SCREEN, None, None)
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)

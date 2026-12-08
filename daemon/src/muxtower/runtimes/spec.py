@@ -235,8 +235,9 @@ class RuntimeConfig(BaseModel):
     # Seconds between typed text and the Enter that sends it. A TUI that takes quickly typed characters
     # for a paste (Codex) turns an Enter right behind them into a new line instead of sending.
     enter_delay: float = Field(default=0.0, ge=0, le=2)
-    # A hook that says "working" is believed until the screen has shown no sign of work for this many seconds
-    # (0: always). For an agent whose hooks do not report every way a turn ends (Codex has no failure event).
+    # A hook that says "working" is believed until the screen has shown no sign of work, and its input box
+    # (`prompt`, where it names one), for this many seconds (0: always). For an agent whose hooks do not report
+    # every way a turn ends (Codex has no failure event; Claude Code's Stop does not come after an interrupt).
     busy_stale_seconds: float = Field(default=0.0, ge=0)
     hold_dialog_input: StrictBool = True
     rules: list[RuleConfig] = Field(default_factory=list)
@@ -288,6 +289,9 @@ class Classification:
     takes_text: bool = False
     login: bool = False
     deliver_after: bool = False
+    # The input box shows at the bottom (None: the runtime names none). Without it the agent may be in a view
+    # of its own (Claude Code's transcript, ctrl+o) that hides its work: no sign that it stopped.
+    box: bool | None = None
 
     @property
     def options(self) -> list[Option]:
@@ -403,6 +407,7 @@ class Runtime:
         box = self.box_at(lines)
         dialog = self.dialog_lines(lines, box)
         above = lines[:box] if isinstance(box, int) else lines
+        shown = None if self.prompt is None else isinstance(box, int)
         slowest: tuple[str, float] | None = None
         for rule, pattern in self.rules:
             if rule.replaces_prompt and box is not None:
@@ -446,9 +451,10 @@ class Runtime:
                         rule.kind,
                         sender,
                         deliver_after=rule.deliver_after,
+                        box=shown,
                     )
-                return Classification(rule.state, rule.name, menu, slowest)
-        return Classification(self.config.default_state, None, None, slowest)
+                return Classification(rule.state, rule.name, menu, slowest, box=shown)
+        return Classification(self.config.default_state, None, None, slowest, box=shown)
 
     def suggestion_line_of(self, screen: str) -> str | None:
         """The text in the input box's line, when it could be a suggestion (to be checked in colour, by

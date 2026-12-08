@@ -27,6 +27,10 @@ name_options = ["-n", "--name"]
 # above quotes.
 prompt = '^─{8,}[^\n]*\n❯[^\n]*(?:\n[^─\n][^\n]*)*\n─{8,}|^>[^\n]*\n\s*\?\s+for\s+shortcuts'
 panel_rule = '^─{8,}\s*$'
+# No Stop hook comes after an interrupt (Esc, ctrl+c) or a turn a dialog ended (/login, then Esc): a "working"
+# hook is believed until the box has shown with no spinner and no "esc to interrupt" for this long. Both show
+# through the whole turn (tool runs, subagents, compaction, API retries); the margin is for a redraw between.
+busy_stale_seconds = 60
 
 [[rules]]
 # Both /login and first start replace the composer with a framed field under this cue.

@@ -809,3 +809,88 @@ client_id=example
 
  Esc to go back
 """
+
+
+# A turn at work whose spinner says little for a long while (layouts as Claude Code 2.1.336 draws them, text made
+# up): the spinner line and the status bar's "esc to interrupt" stay through all of them.
+BASH_SILENT = f"""\
+● Bash(make e2e)
+  ⎿  Running…
+
+✶ Ruminating… (14m 12s · ↓ 1.2k tokens)
+
+{RULE}
+❯ 
+{RULE}
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt
+"""
+SUBAGENT = f"""\
+● Task(Find the flaky test)
+  ⎿  Bash(git log --oneline -50)
+     +12 more tool uses (ctrl+o to expand)
+
+✢ Herding… (6m 3s · ↑ 8.1k tokens)
+{RULE}
+❯ 
+{RULE}
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents · esc to interrupt
+"""
+COMPACTING = f"""\
+● The upload handler now streams.
+
+✻ Compacting conversation… (1m 40s · ↓ 3.4k tokens)
+{RULE}
+❯ 
+{RULE}
+  ⏸ manual mode on · esc to interrupt
+"""
+API_RETRY = f"""\
+● Reading the upload handler.
+
+✳ Pondering… (4m 51s · ↓ 12 tokens)
+  ⎿  API Error (529 Overloaded) · Retrying in 38 seconds… (attempt 7/10)
+{RULE}
+❯ 
+{RULE}
+  ⏸ manual mode on · esc to interrupt
+"""
+# Writing a reply: no spinner line, only the status bar's hint says it works.
+REPLYING = f"""\
+● The upload handler reads the file in pieces, and each
+
+{RULE}
+❯ 
+{RULE}
+  ⏸ manual mode on · esc to interrupt
+"""
+# Its own transcript view (ctrl+o) at work: neither the box nor any sign of work.
+TRANSCRIPT_VIEW = """\
+● Bash(make e2e)
+  ⎿  Running…
+
+  Showing detailed transcript · ctrl+o to toggle
+"""
+# A turn the owner stopped (Esc): Claude Code sends no Stop hook after it.
+INTERRUPTED = f"""\
+❯ Fix the upload handler
+  ⎿  Interrupted · What should Claude do instead?
+
+{RULE}
+❯ 
+{RULE}
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"""
+# /login opened during a turn that failed to sign in, then Esc: back at the box, and no Stop either.
+LOGIN_ESCAPED = f"""\
+❯ What does this screenshot show?
+  ⎿  [Image #1]
+  ⎿  Please run /login · API Error: 401
+
+❯ /login
+  ⎿  Login interrupted
+
+{RULE}
+❯ 
+{RULE}
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"""
