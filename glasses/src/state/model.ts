@@ -117,8 +117,7 @@ export const findSession = (state: AppState, id: string) => state.sessions.find(
  *  machine restarted under it), or not at all (archived or hidden by the owner). */
 export type Listing = Session['listing'] | 'interrupted'
 
-export const listingOf = (session: Session): Listing =>
-  session.interrupted_at ? 'interrupted' : (session.listing ?? unsaid(session))
+export const listingOf = (session: Session): Listing => (session.interrupted_at ? 'interrupted' : (session.listing ?? unsaid(session)))
 
 /** For a hub older than 0.1.249, the first to send `listing`. */
 const unsaid = (session: Session) => (session.archived_at ? 'archived' : session.hidden ? 'hidden' : 'listed')
@@ -141,12 +140,10 @@ export const groupOf = (session: Session, hubName: string) =>
 export const groupLabel = (group: string) => (group === INTERRUPTED ? 'Interrupted' : `@${group}`)
 
 /** The owner's assistant session, if the hub runs one: pinned on Home, and the target of voice outside a session. */
-export const conciergeOf = (state: AppState) =>
-  state.sessions.find((s) => s.role === 'concierge' && listingOf(s) === 'listed')
+export const conciergeOf = (state: AppState) => state.sessions.find((s) => s.role === 'concierge' && listingOf(s) === 'listed')
 
 /** Shown sessions other than the assistant (it has its own row and is not counted in any group). */
 export const workers = (state: AppState) => state.sessions.filter((s) => s.role !== 'concierge' && isShown(s))
 
 /** Sessions waiting on the owner: shown ones only (an interrupted session waits on nobody). */
-export const needsYou = (sessions: Session[]) =>
-  sessions.filter((s) => s.needs_attention && listingOf(s) === 'listed')
+export const needsYou = (sessions: Session[]) => sessions.filter((s) => s.needs_attention && listingOf(s) === 'listed')

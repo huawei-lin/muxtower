@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/write-config.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --react-plugin -D react/rules-of-hooks src scripts && node scripts/check-limits.mjs",
+    "lint": "oxlint --react-plugin -D react/rules-of-hooks src scripts && prettier --check src && node scripts/check-limits.mjs",
     "test": "vitest run",
     "gen:api": "openapi-typescript ../openapi.json -o src/hub/schema.d.ts",
     "pack": "npm run build && node scripts/pack.mjs"
@@ -26,6 +26,7 @@
     "jsdom": "^30.1.3",
     "openapi-typescript": "^7.13.0",
     "oxlint": "^1.88.0",
+    "prettier": "3.9.10",
     "typescript": "~6.0.2",
     "vite": "^8.3.4",
     "vitest": "^5.0.5"

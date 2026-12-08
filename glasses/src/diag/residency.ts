@@ -80,7 +80,7 @@ export class Residency {
     // Not every host has head motion (the simulator does not): the log says whether it is on.
     this.imu = await this.port.startImu().catch(() => false)
     const nav = navigator as Navigator & { getBattery?: () => Promise<BatteryManager> }
-    this.battery = await nav.getBattery?.().catch(() => null) ?? null
+    this.battery = (await nav.getBattery?.().catch(() => null)) ?? null
     document.addEventListener('visibilitychange', () => this.probe.count('vis_changes'))
     document.addEventListener('freeze', () => this.probe.count('freezes'))
     document.addEventListener('resume', () => this.probe.count('resumes'))

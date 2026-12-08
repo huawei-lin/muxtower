@@ -2,7 +2,20 @@
 import { columns } from '@/display/text'
 import type { Session } from '@/hub/types'
 import type { Screen } from '@/display/screen'
-import { INTERRUPTED, back, conciergeOf, findSession, groupLabel, groupOf, needsYou, push, withCursor, workers, type AppState, type Outcome } from '@/state/model'
+import {
+  INTERRUPTED,
+  back,
+  conciergeOf,
+  findSession,
+  groupLabel,
+  groupOf,
+  needsYou,
+  push,
+  withCursor,
+  workers,
+  type AppState,
+  type Outcome,
+} from '@/state/model'
 import type { Action } from '@/input/gestures'
 import { age, stateLabel } from './format'
 import { ROW_WIDTH, arrange, draw, move, resolveCursor, type Row } from './list'
@@ -29,14 +42,16 @@ export function homeRows(state: AppState, now: number): Row[] {
     rows.push({ id: `s:${concierge.id}`, text: columns([`${mark}${concierge.name}`, '', status], [NAME_PX, MACHINE_PX], ROW_WIDTH) })
   }
   const waiting = needsYou(workers(state)).sort((a, b) => waitingSince(a) - waitingSince(b))
-  rows.push(...waiting.map((s) => ({
-    id: `s:${s.id}`,
-    text: columns(
-      [`! ${s.name}`, groupLabel(groupOf(s, state.hubName)), `${stateLabel(s.state)} ${age(s.updated_at, now)}`],
-      [NAME_PX, MACHINE_PX],
-      ROW_WIDTH,
-    ),
-  })))
+  rows.push(
+    ...waiting.map((s) => ({
+      id: `s:${s.id}`,
+      text: columns(
+        [`! ${s.name}`, groupLabel(groupOf(s, state.hubName)), `${stateLabel(s.state)} ${age(s.updated_at, now)}`],
+        [NAME_PX, MACHINE_PX],
+        ROW_WIDTH,
+      ),
+    })),
+  )
   if (waiting.length) rows.push({ id: 'divider', text: '─────', selectable: false })
   for (const group of groupNames(state)) {
     const members = workers(state).filter((s) => groupOf(s, state.hubName) === group)

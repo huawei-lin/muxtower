@@ -13,10 +13,7 @@ const STATE_PX = 150
 export function groupRows(state: AppState, group: string, now: number): Row[] {
   return workers(state)
     .filter((s) => groupOf(s, state.hubName) === group)
-    .sort(
-      (a, b) =>
-        Number(b.needs_attention) - Number(a.needs_attention) || Date.parse(b.updated_at) - Date.parse(a.updated_at),
-    )
+    .sort((a, b) => Number(b.needs_attention) - Number(a.needs_attention) || Date.parse(b.updated_at) - Date.parse(a.updated_at))
     .map((s) => ({
       id: s.id,
       text: columns(

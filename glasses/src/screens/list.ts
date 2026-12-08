@@ -45,7 +45,10 @@ export function resolveCursor(rows: Row[], cursor: string | undefined): string |
 /** The selectable row `delta` steps away; stops at the ends. */
 export function move(rows: Row[], cursor: string | undefined, delta: number): string | undefined {
   const choices = selectable(rows)
-  const at = Math.max(0, choices.findIndex((r) => r.id === cursor))
+  const at = Math.max(
+    0,
+    choices.findIndex((r) => r.id === cursor),
+  )
   return choices[Math.min(choices.length - 1, Math.max(0, at + delta))]?.id
 }
 
@@ -57,7 +60,10 @@ export interface ListWindow {
 
 export function draw(arranged: Arranged, cursor: string | undefined, height = BODY_LINES): ListWindow {
   const { rows, fresh } = arranged
-  const at = Math.max(0, rows.findIndex((r) => r.id === cursor))
+  const at = Math.max(
+    0,
+    rows.findIndex((r) => r.id === cursor),
+  )
   const pages = Math.max(1, Math.ceil(rows.length / height))
   const page = Math.floor(at / height)
   const lines = rows.slice(page * height, (page + 1) * height).map((row) => {

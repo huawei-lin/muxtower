@@ -17,8 +17,7 @@ const QUESTIONS = [
   { question: 'Which extras?', multi_select: true, options: [{ label: 'Auth' }, { label: 'Search' }, { label: 'Cache' }] },
 ]
 
-const opened = (s: Session): AppState =>
-  appState([s], { nav: { ...initialNav(), stack: [{ screen: 'session' as const, id: s.id }] } })
+const opened = (s: Session): AppState => appState([s], { nav: { ...initialNav(), stack: [{ screen: 'session' as const, id: s.id }] } })
 
 const tap = (state: AppState, action: 'select' | 'down' | 'up' = 'select') => {
   const out = sessionAct(state, 'a', action)

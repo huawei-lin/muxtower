@@ -23,11 +23,7 @@ function parse<T>(raw: string | null): Partial<T> {
 }
 
 export async function loadSaved(port: GlassesPort): Promise<Saved> {
-  const [token, nav, gestures] = await Promise.all([
-    port.getItem(KEYS.token),
-    port.getItem(KEYS.nav),
-    port.getItem(KEYS.gestures),
-  ])
+  const [token, nav, gestures] = await Promise.all([port.getItem(KEYS.token), port.getItem(KEYS.nav), port.getItem(KEYS.gestures)])
   const savedNav = parse<Pick<Nav, 'cursors' | 'lastOpened'>>(nav)
   return {
     token: token || null,

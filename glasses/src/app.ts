@@ -149,8 +149,7 @@ export class GlassesApp {
     const is = conciergeOf({ ...state, sessions })
     const place = current(state.nav)
     const away = place.screen !== 'session' || place.id !== is?.id
-    if (was && is && away && is.state !== 'busy' && is.last_message !== was.last_message)
-      this.notify(`◆ ${is.name} replied`)
+    if (was && is && away && is.state !== 'busy' && is.last_message !== was.last_message) this.notify(`◆ ${is.name} replied`)
   }
 
   private notify(notice: string | null) {

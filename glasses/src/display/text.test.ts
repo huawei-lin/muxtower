@@ -43,7 +43,12 @@ it('starts every column at its stop within 2 px, Chinese names too', () => {
 it('wraps Latin at spaces and Chinese anywhere', () => {
   const latin = wrap('the quick brown fox jumps over the lazy dog '.repeat(4), 200)
   expect(latin.every((l) => width(l) <= 200 && !l.startsWith(' '))).toBe(true)
-  expect(latin.join(' ').split(' ').every((word) => word.length > 0)).toBe(true)
+  expect(
+    latin
+      .join(' ')
+      .split(' ')
+      .every((word) => word.length > 0),
+  ).toBe(true)
   const chinese = wrap('这是一个很长的中文句子，用来测试换行是否在任意两个汉字之间发生，而且不会超过宽度。', 200)
   expect(chinese.length).toBeGreaterThan(1)
   expect(chinese.every((l) => width(l) <= 200)).toBe(true)

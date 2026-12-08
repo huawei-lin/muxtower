@@ -19,19 +19,15 @@ export interface Choice {
 }
 
 /** Which questions a draft belongs to: their wording and options. */
-export const askedOf = (questions: PendingQuestion[]) =>
-  JSON.stringify(questions.map((q) => [q.question, q.options.map((o) => o.label)]))
+export const askedOf = (questions: PendingQuestion[]) => JSON.stringify(questions.map((q) => [q.question, q.options.map((o) => o.label)]))
 
 /** The session's questions, while it is waiting on them. */
-export const questionsOf = (session: Session): PendingQuestion[] =>
-  session.needs_attention ? (session.pending?.questions ?? []) : []
+export const questionsOf = (session: Session): PendingQuestion[] => (session.needs_attention ? (session.pending?.questions ?? []) : [])
 
 /** The draft for these questions, or a fresh one (another session's, or older questions', is dropped). */
 export function draftFor(session: Session, draft: Draft | null): Draft {
   const asked = askedOf(questionsOf(session))
-  return draft && draft.session === session.id && draft.asked === asked
-    ? draft
-    : { session: session.id, asked, picked: [], ticked: [] }
+  return draft && draft.session === session.id && draft.asked === asked ? draft : { session: session.id, asked, picked: [], ticked: [] }
 }
 
 const optionKey = (index: number) => `q:${index}`

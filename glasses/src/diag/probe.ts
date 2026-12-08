@@ -50,8 +50,22 @@ export type Entry = {
   buffered: number
 }
 
-type Counter = 'vis_changes' | 'freezes' | 'resumes' | 'drops' | 'reconnects' | 'imu' | 'audio' | 'audio_bytes'
-  | 'draws_ok' | 'draws_failed' | 'covered' | 'uncovered' | 'exits' | 'device_changes' | 'mic_restarts'
+type Counter =
+  | 'vis_changes'
+  | 'freezes'
+  | 'resumes'
+  | 'drops'
+  | 'reconnects'
+  | 'imu'
+  | 'audio'
+  | 'audio_bytes'
+  | 'draws_ok'
+  | 'draws_failed'
+  | 'covered'
+  | 'uncovered'
+  | 'exits'
+  | 'device_changes'
+  | 'mic_restarts'
 
 const zero = (): Record<Counter, number> => ({
   vis_changes: 0, freezes: 0, resumes: 0, drops: 0, reconnects: 0, imu: 0, audio: 0, audio_bytes: 0,

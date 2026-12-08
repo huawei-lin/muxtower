@@ -17,10 +17,7 @@ export const PREVIEW_INPUTS = {
   'double tap': () => sys(3),
 } satisfies Record<string, () => EvenHubEvent>
 
-export function createPreview(
-  screen: HTMLElement,
-  menuBox: HTMLElement,
-): { port: GlassesPort; emit: (event: EvenHubEvent) => void } {
+export function createPreview(screen: HTMLElement, menuBox: HTMLElement): { port: GlassesPort; emit: (event: EvenHubEvent) => void } {
   const listeners = new Set<Listener>()
   const emit = (event: EvenHubEvent) => listeners.forEach((l) => l(event))
   const keys: Record<string, () => EvenHubEvent> = {

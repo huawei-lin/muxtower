@@ -36,7 +36,12 @@ export function mountPanel(root: HTMLElement, preview: boolean): Panel {
   const linkValue = el('dd')
   const hubValue = el('dd')
   const sessionsValue = el('dd')
-  const status = el('section', { className: 'card' }, el('h1', {}, 'muxtower for G2'), el('dl', {}, el('dt', {}, 'Hub'), hubValue, el('dt', {}, 'Link'), linkValue, el('dt', {}, 'Sessions'), sessionsValue))
+  const status = el(
+    'section',
+    { className: 'card' },
+    el('h1', {}, 'muxtower for G2'),
+    el('dl', {}, el('dt', {}, 'Hub'), hubValue, el('dt', {}, 'Link'), linkValue, el('dt', {}, 'Sessions'), sessionsValue),
+  )
 
   const code = el('input', { placeholder: 'ABCD-EFGH', autocomplete: 'off', ariaLabel: 'Pairing code', maxLength: 16 })
   const name = el('input', { value: DEVICE_NAME, autocomplete: 'off', ariaLabel: 'Device name', maxLength: 60, className: 'name' })
@@ -46,13 +51,22 @@ export function mountPanel(root: HTMLElement, preview: boolean): Panel {
     'form',
     { className: 'card' },
     el('p', {}, 'Pair these glasses with the hub'),
-    el('p', { className: 'muted' }, 'Get a code with `muxtower pair` on the hub, or from "Add another device" in the web app (the code under the QR).'),
+    el(
+      'p',
+      { className: 'muted' },
+      'Get a code with `muxtower pair` on the hub, or from "Add another device" in the web app (the code under the QR).',
+    ),
     el('div', { className: 'row' }, code, pairButton),
     el('label', { className: 'muted' }, 'Name on the hub ', name),
     pairError,
   )
   const unpairButton = el('button', { type: 'button' }, 'Forget this pairing')
-  const paired = el('section', { className: 'card' }, el('p', { className: 'muted' }, 'Paired. Revoke the device from the web app to cut it off for good.'), el('div', { className: 'row' }, unpairButton))
+  const paired = el(
+    'section',
+    { className: 'card' },
+    el('p', { className: 'muted' }, 'Paired. Revoke the device from the web app to cut it off for good.'),
+    el('div', { className: 'row' }, unpairButton),
+  )
 
   const screen = el('pre', { className: 'glasses', ariaLabel: 'What the glasses show' })
   const controls = el('div', { className: 'row' })
@@ -76,7 +90,9 @@ export function mountPanel(root: HTMLElement, preview: boolean): Panel {
       const update = () => {
         const state = store.getState()
         linkValue.textContent = LINK[state.link]
-        sessionsValue.textContent = state.loaded ? `${state.sessions.filter(isShown).length} (${needsYou(state.sessions).length} need you)` : '—'
+        sessionsValue.textContent = state.loaded
+          ? `${state.sessions.filter(isShown).length} (${needsYou(state.sessions).length} need you)`
+          : '—'
         const unpaired = state.link === 'unpaired' || state.link === 'rejected'
         pairForm.hidden = !unpaired
         paired.hidden = unpaired
