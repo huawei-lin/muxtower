@@ -58,3 +58,20 @@ def test_idle_because_a_working_hook_went_stale_is_no_finished_turn() -> None:
     later = [(100.0, AgentState.BUSY, StateSource.HOOK), (120.0, AgentState.IDLE, StateSource.HOOK)]
     later.append((120.0 + SETTLE_SECONDS, AgentState.IDLE, StateSource.HOOK))
     assert [t for t, state, source in later if watcher.observe([at(state, source=source)], t)] == [120 + SETTLE_SECONDS]
+
+
+def test_a_turn_that_ended_with_no_reply_is_no_finished_turn() -> None:
+    """Remote Control's log ended the turn with nothing said to the owner's message: no unread mark, no "finished"
+    push; the app shows that message with Retry (`unanswered`)."""
+    from muxtower.sessions.models import UnansweredPrompt
+
+    watcher = TurnWatcher()
+    remote = StateSource.REMOTE
+    unanswered = at(AgentState.IDLE, source=remote).model_copy(update={"unanswered": UnansweredPrompt(text="hi")})
+    assert watcher.observe([at(AgentState.BUSY)], 0) == []
+    for t in (20.0, 20 + SETTLE_SECONDS, 60.0):
+        assert watcher.observe([unanswered], t) == []
+    # One that ended with a reply is announced as ever, wherever the end was read.
+    watcher.observe([at(AgentState.BUSY)], 100)
+    watcher.observe([at(AgentState.IDLE, source=remote)], 120)
+    assert watcher.observe([at(AgentState.IDLE, source=remote)], 120 + SETTLE_SECONDS) == ["s1"]

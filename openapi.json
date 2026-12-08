@@ -4735,6 +4735,17 @@
             "description": "tmux server: \"default\" or a -L socket name",
             "title": "Tmux Socket"
           },
+          "unanswered": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnansweredPrompt"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its last turn ended with no reply to the owner's last message: that message"
+          },
           "unread": {
             "default": false,
             "description": "finished a turn (or has news) since the owner last looked, or marked unread",
@@ -6350,6 +6361,32 @@
           }
         },
         "title": "TurnSummary",
+        "type": "object"
+      },
+      "UnansweredPrompt": {
+        "description": "The owner's last message, whose turn ended with no reply (Remote Control's log): sent again by Retry.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "UnansweredPrompt",
         "type": "object"
       },
       "UpdateNotice": {
