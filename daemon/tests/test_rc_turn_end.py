@@ -34,7 +34,8 @@ def result(seq: int, error: bool = False) -> RawEvent:
 def ended(*events: RawEvent) -> TurnEnd | None:
     builder = ConversationBuilder()
     builder.feed(list(events))
-    return turn_end(builder.items)
+    assert builder.turn_end == turn_end(builder.items, builder._images)
+    return builder.turn_end
 
 
 def said(seq: int, text: str = "It shows a login form.") -> RawEvent:
@@ -52,6 +53,31 @@ def test_a_turn_that_ended_with_no_reply_to_the_message_is_unanswered() -> None:
     assert ended(user(1, ASKED), result(2)) == NO_REPLY  # the owner's case: nothing at all, then a done result
     assert ended(user(1, ASKED), ran(2), tool_result(3, "tu_1"), result(4, error=True)) == NO_REPLY  # failed, no text
     assert ended(user(1, ASKED, source="worker"), result(2, error=True)) == NO_REPLY  # typed in its terminal
+
+
+def test_an_unanswered_message_says_how_many_pictures_retry_leaves_out() -> None:
+    image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+    content = [image, image, {"type": "text", "text": ASKED}]
+    sent = RawEvent(1, None, "client", {"type": "user", "uuid": "u1", "message": {"role": "user", "content": content}})
+    found = ended(sent, result(2))
+    assert found is not None and found.unanswered == UnansweredPrompt(text=ASKED, images=2)
+    assert ended(user(1, ASKED), result(2)) == TurnEnd(UnansweredPrompt(text=ASKED, images=0))
+
+
+def test_how_the_turn_ended_is_read_again_only_after_new_events(monkeypatch: Any) -> None:
+    import muxtower.claude_conversation as conversation
+
+    reads: list[int] = []
+    real = conversation.turn_end
+    monkeypatch.setattr(conversation, "turn_end", lambda items, images: reads.append(len(items)) or real(items, images))
+    builder = ConversationBuilder()
+    builder.feed([user(1, ASKED), result(2)])
+    for _ in range(3):
+        assert builder.turn_end == NO_REPLY
+    builder.feed([user(1, ASKED)])  # a duplicate: nothing new
+    assert builder.turn_end == NO_REPLY and len(reads) == 1
+    builder.feed([said(3)])
+    assert builder.turn_end is None and len(reads) == 2
 
 
 def test_a_turn_that_answered_or_did_its_work_ended_as_any() -> None:

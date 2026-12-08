@@ -6378,6 +6378,12 @@
             ],
             "title": "At"
           },
+          "images": {
+            "default": 0,
+            "description": "pictures sent with it, which Retry does not send again",
+            "title": "Images",
+            "type": "integer"
+          },
           "text": {
             "title": "Text",
             "type": "string"

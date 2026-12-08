@@ -8,6 +8,7 @@ gives way: a screen at work is believed over the log, which lags its polls. A tu
 to that message (nothing at all, or an error with no text) is `unanswered`: shown with Retry, never announced as
 finished."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from muxtower.runtimes.models import AgentState
@@ -32,8 +33,9 @@ class TurnEnd:
     unanswered: UnansweredPrompt | None = None
 
 
-def turn_end(items: dict[int, ConversationItem]) -> TurnEnd | None:
-    """None while a turn may be under way: no turn end yet, a message after the last one, or work since."""
+def turn_end(items: dict[int, ConversationItem], images: Mapping[int, int] | None = None) -> TurnEnd | None:
+    """None while a turn may be under way: no turn end yet, a message after the last one, or work since. `images`:
+    how many pictures each prompt (by seq) was sent with, which Retry cannot send again."""
     ordered = [items[s] for s in sorted(items)]
     last = next((i for i in reversed(range(len(ordered))) if ordered[i].kind == Kind.RESULT), None)
     if last is None or any(i.kind == Kind.PROMPT or i.kind in WORK for i in ordered[last + 1 :]):
@@ -50,7 +52,7 @@ def turn_end(items: dict[int, ConversationItem]) -> TurnEnd | None:
     if replied or (worked and not failed):
         return TurnEnd()
     asked = ordered[prompt]
-    return TurnEnd(UnansweredPrompt(text=asked.text or "", at=asked.at))
+    return TurnEnd(UnansweredPrompt(text=asked.text or "", at=asked.at, images=(images or {}).get(asked.seq, 0)))
 
 
 def after_turn_end(session: Session, end: TurnEnd | None) -> Session:

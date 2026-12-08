@@ -22,7 +22,7 @@ from muxtower.errors import LoginExpired, NotFound, Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.sessions.endable import CLOUD
 from muxtower.sessions.models import Conversation, ConversationItem, Session
-from muxtower.sessions.turn_end import TurnEnd, turn_end
+from muxtower.sessions.turn_end import TurnEnd
 from muxtower.sources.remote_control import lineage
 from muxtower.sources.remote_control.actions import EVENTS_PER_PAGE, RcActions
 from muxtower.sources.remote_control.lineage import Lineage
@@ -101,7 +101,7 @@ class RemoteControlSource(RcActions):
     def turn_end(self, session_id: str) -> TurnEnd | None:
         with self._lock:
             found = self.sessions.get(session_id)
-            return turn_end(found.builder.items) if found is not None else None
+            return found.builder.turn_end if found is not None else None
 
     def conversation(self, session_id: str, after: int, limit: int) -> Conversation:
         with self._lock:

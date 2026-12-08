@@ -4688,6 +4688,12 @@ export interface components {
         UnansweredPrompt: {
             /** At */
             at?: string | null;
+            /**
+             * Images
+             * @description pictures sent with it, which Retry does not send again
+             * @default 0
+             */
+            images: number;
             /** Text */
             text: string;
         };

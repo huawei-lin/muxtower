@@ -159,6 +159,7 @@ class UnansweredPrompt(BaseModel):
 
     text: str
     at: datetime | None = None
+    images: int = Field(default=0, description="pictures sent with it, which Retry does not send again")
 
 
 class Session(BaseModel):

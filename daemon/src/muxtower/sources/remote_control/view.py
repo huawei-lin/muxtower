@@ -10,7 +10,6 @@ from muxtower.runtimes.models import ATTENTION_STATES, AgentState, Option
 from muxtower.sessions.endable import CLOUD, ends_when_archived
 from muxtower.sessions.models import Capabilities, PendingAction, Session, StateSource, TurnSummary
 from muxtower.sessions.ports import SessionSource
-from muxtower.sessions.turn_end import turn_end
 from muxtower.sources.remote_control.folder import WorkingFolder
 from muxtower.sources.remote_control.lineage import Lineage
 
@@ -144,7 +143,7 @@ def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
         needs_attention=state in ATTENTION_STATES,
         pending=pending,
         last_message=rc.builder.last_reply,
-        unanswered=end.unanswered if (end := turn_end(rc.builder.items)) else None,
+        unanswered=end.unanswered if (end := rc.builder.turn_end) else None,
         auto_approve=False,
         can_auto_approve=False,
         created_at=_when(raw.get("created_at")),
