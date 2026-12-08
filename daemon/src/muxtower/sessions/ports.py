@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from muxtower.sessions.claude_processes import ClaudeProcess
     from muxtower.sessions.models import Conversation, Session
     from muxtower.sessions.naming import AgentName
+    from muxtower.sessions.turn_end import TurnEnd
 
 
 class SessionSource(StrEnum):
@@ -183,6 +184,13 @@ class PaneInputSource(Protocol):
 
     def accept_suggestion(self, session_id: str, text: str) -> None: ...
     def send_now(self, session_id: str) -> None: ...
+
+
+@runtime_checkable
+class TurnEndSource(Protocol):
+    """A source whose log records turn ends (Remote Control's `result`): how a session's last turn ended."""
+
+    def turn_end(self, session_id: str) -> TurnEnd | None: ...
 
 
 @runtime_checkable

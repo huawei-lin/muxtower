@@ -4110,6 +4110,8 @@ export interface components {
              * @description tmux server: "default" or a -L socket name
              */
             tmux_socket?: string | null;
+            /** @description its last turn ended with no reply to the owner's last message: that message */
+            unanswered?: components["schemas"]["UnansweredPrompt"] | null;
             /**
              * Unread
              * @description finished a turn (or has news) since the owner last looked, or marked unread
@@ -4821,6 +4823,22 @@ export interface components {
              * @description e.g. completed, working, blocked
              */
             status?: string | null;
+        };
+        /**
+         * UnansweredPrompt
+         * @description The owner's last message, whose turn ended with no reply (Remote Control's log): sent again by Retry.
+         */
+        UnansweredPrompt: {
+            /** At */
+            at?: string | null;
+            /**
+             * Images
+             * @description pictures sent with it, which Retry does not send again
+             * @default 0
+             */
+            images: number;
+            /** Text */
+            text: string;
         };
         /** UpdateNotice */
         UpdateNotice: {

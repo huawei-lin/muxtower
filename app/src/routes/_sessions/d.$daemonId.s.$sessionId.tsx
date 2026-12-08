@@ -26,6 +26,7 @@ import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
 import { SessionHeader } from '@/features/sessions/components/session-header'
 import { AGENTS } from '@/features/sessions/model/facets'
+import { UnansweredNotice } from '@/features/sessions/components/unanswered'
 import { InterruptedState } from '@/features/sessions/components/interrupted'
 import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
 import { useSessionViews, type SessionView as View } from '@/features/sessions/store'
@@ -391,6 +392,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
             {dictation.available ? (
               <LiveBar daemonId={daemonId} sessionId={session.id} reply={session.last_message} name={session.name} />
             ) : null}
+            <UnansweredNotice session={session} onRetry={writable ? reply : undefined} />
             {dictionaryWord !== null ? (
               <DictionaryQuickAdd daemonId={daemonId} word={dictionaryWord} onClose={() => setDictionaryWord(null)} />
             ) : null}

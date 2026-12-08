@@ -12,3 +12,4 @@ CONVERSATIONS: tuple[type[ports.ConversationLookup], ...] = (ClaudeProcesses, Ag
 PANE_INPUT: tuple[type[ports.PaneInputSource], ...] = (NodeSource,)
 INLINE_MEDIA: tuple[type[ports.InlineMediaSource], ...] = (RemoteControlSource,)
 RETITLING: tuple[type[ports.RetitlingSource], ...] = (RemoteControlSource,)
+TURN_ENDS: tuple[type[ports.TurnEndSource], ...] = (RemoteControlSource,)

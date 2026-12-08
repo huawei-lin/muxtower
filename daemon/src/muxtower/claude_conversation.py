@@ -17,6 +17,7 @@ from muxtower.claude_next_step import WRAP_UP_TOOLS, next_step
 from muxtower.claude_taken_in import Repeated, TakenIn, Waiting
 from muxtower.sessions.inline import Finding, inline_images
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
+from muxtower.sessions.turn_end import TurnEnd, turn_end
 from muxtower.shared.items import as_shared, output_text
 
 
@@ -114,6 +115,8 @@ class ConversationBuilder(Finding):
     _requests: dict[str, PendingRequest] = field(default_factory=dict)  # unresolved prompts
     _next_steps: list[int] = field(default_factory=list)  # next_step items nobody has answered yet
     _taken_in: TakenIn = field(default_factory=TakenIn)  # which controllers' messages went in
+    _images: dict[int, int] = field(default_factory=dict)  # prompt item seq -> pictures sent with it
+    _turn_end: tuple[int, TurnEnd | None] | None = None  # (latest_event_seq it was read at, what it said)
 
     def _went_in(self, taken: list[Waiting]) -> list[ConversationItem]:
         """These prompts went in: no longer pending."""
@@ -124,6 +127,13 @@ class ConversationBuilder(Finding):
     def pending(self) -> PendingRequest | None:
         """The newest prompt nobody has answered yet."""
         return max(self._requests.values(), key=lambda r: r.item_seq, default=None)
+
+    @property
+    def turn_end(self) -> TurnEnd | None:
+        """How the last turn ended (`turn_end`), read again only after new events: asked at every listing."""
+        if self._turn_end is None or self._turn_end[0] != self.latest_event_seq:
+            self._turn_end = (self.latest_event_seq, turn_end(self.items, self._images))
+        return self._turn_end[1]
 
     @property
     def last_reply(self) -> str | None:
@@ -154,6 +164,7 @@ class ConversationBuilder(Finding):
                 touched[item.seq] = item
         for seq in sorted(self.items)[:-MAX_ITEMS]:
             del self.items[seq]
+            self._images.pop(seq, None)
         return [touched[s] for s in sorted(touched)]
 
     def _set_status(self, item_seq: int, status: ItemStatus) -> ConversationItem | None:
@@ -199,6 +210,8 @@ class ConversationBuilder(Finding):
                 status = ItemStatus.PENDING if held else None
                 prompt = ConversationItem(seq=base, at=at, kind=ConversationItemKind.PROMPT, text=text, status=status)
                 out.append(prompt)
+                if pictures := sum(1 for b in _blocks(payload) if b.get("type") == "image"):
+                    self._images[base] = pictures
                 if held:
                     self._taken_in.sent(str(uuid), base, text, at)
                 out += [i for s in self._next_steps if (i := self._set_status(s, ItemStatus.ANSWERED))]

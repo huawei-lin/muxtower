@@ -143,6 +143,7 @@ def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
         needs_attention=state in ATTENTION_STATES,
         pending=pending,
         last_message=rc.builder.last_reply,
+        unanswered=end.unanswered if (end := rc.builder.turn_end) else None,
         auto_approve=False,
         can_auto_approve=False,
         created_at=_when(raw.get("created_at")),

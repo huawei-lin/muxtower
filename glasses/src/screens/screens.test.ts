@@ -75,6 +75,12 @@ it('the assistant is pinned first and kept out of the waiting list and the group
   expect(homeRows(state, NOW).find((r) => r.id === 'g:box')?.text).toContain('1 · 1 needs you')
 })
 
+it('says a turn ended without answering the owner, and where to retry', () => {
+  const asked = session('a', { unanswered: { text: 'What does this screenshot show?', images: 0 } })
+  expect(layout(asked).lines.join(' ')).toContain('No reply: the agent ended the turn without answering.')
+  expect(layout(session('b')).lines.join(' ')).not.toContain('No reply')
+})
+
 it('directs the owner to the app for a held message that needs a decision', () => {
   const held = session('a', { held_inputs: [{ id: 'h1', delivery: 'owner' }] })
   expect(layout(held).lines.join(' ')).toContain('A held message is waiting for you in the app.')

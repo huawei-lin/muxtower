@@ -65,6 +65,8 @@ export function layout(session: Session, draft: Draft | null = null): Layout {
   if (session.held_inputs?.some((input) => input.delivery === 'owner'))
     lines.push(...wrap('A held message is waiting for you in the app.', TEXT_WIDTH), '')
   if (session.login_input_notice_id) lines.push(...wrap('A message held during a login was not sent', TEXT_WIDTH), '')
+  // Its last turn ended with no reply to the owner's message (an error, or nothing at all): Retry is in the app.
+  if (session.unanswered) lines.push(...wrap('No reply: the agent ended the turn without answering. Retry in the app.', TEXT_WIDTH), '')
   // Under the question, what led to it. Summary first: what the agent needs (its platform's turn summary),
   // then the hub's short version of the reply (or the platform's one-liner); the full reply follows for
   // whoever pages on.

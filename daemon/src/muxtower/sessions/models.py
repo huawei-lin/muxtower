@@ -168,6 +168,14 @@ class HeldInputView(BaseModel):
     delivery: HeldInputDelivery
 
 
+class UnansweredPrompt(BaseModel):
+    """The owner's last message, whose turn ended with no reply (Remote Control's log): sent again by Retry."""
+
+    text: str
+    at: datetime | None = None
+    images: int = Field(default=0, description="pictures sent with it, which Retry does not send again")
+
+
 class Session(BaseModel):
     id: str
     name: str
@@ -211,6 +219,9 @@ class Session(BaseModel):
     held_inputs: list[HeldInputView] = Field(default_factory=list, description="the owner's messages held for a dialog")
 
     login_input_notice_id: str | None = Field(default=None, description="identifies a login discard notice")
+    unanswered: UnansweredPrompt | None = Field(
+        default=None, description="its last turn ended with no reply to the owner's last message: that message"
+    )
     role: SessionRole | None = None
     remote_id: str | None = Field(
         default=None,
