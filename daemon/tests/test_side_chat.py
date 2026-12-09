@@ -46,7 +46,7 @@ class FakeRunner:
 
 def test_shipped_runtimes_configure_side_chat(tmp_path: Path) -> None:
     runtimes = load_runtimes(tmp_path / "none")
-    for name in ("claude-code", "codex"):
+    for name in ("claude-code", "codex", "antigravity"):
         cfg = runtimes[name].config
         assert cfg.side_chat is not None, f"{name} should define [side_chat]"
         assert cfg.side_chat.args
@@ -306,3 +306,24 @@ def test_side_chat_remote_dispatch_and_outdated_fallback(tmp_path: Path, tmux: F
     svc.directory.get = lambda sid: offline_session if sid == session.id else orig_get(sid)  # type: ignore[method-assign]
     with pytest.raises(Conflict, match="offline"):
         svc.ask(session.id, AskSideChat(question="Still there?"))
+
+
+@pytest.mark.parametrize("runtime_name", ["claude-code", "codex", "antigravity"])
+def test_side_chat_supported_across_all_runtimes(tmp_path: Path, tmux: FakeTmux, runtime_name: str) -> None:
+    runner = FakeRunner(reply=f"Reply from {runtime_name}")
+    app, client, auth = _make_side_chat_app(tmp_path, tmux, runner)
+    session = app.state.sessions.create(
+        CreateSession(runtime=runtime_name, cwd=str(tmp_path), name=f"{runtime_name} work")
+    )
+    detail = client.get(f"/v1/sessions/{session.id}", headers=auth)
+    assert detail.status_code == 200
+    assert detail.json()["capabilities"]["side_chat"] is True
+
+    resp = client.post(
+        f"/v1/sessions/{session.id}/side-chat",
+        headers=auth,
+        json={"question": "Explain", "quote": "idempotency"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["assistant_message"]["content"] == f"Reply from {runtime_name}"
+    assert runner.calls[-1][0] == runtime_name

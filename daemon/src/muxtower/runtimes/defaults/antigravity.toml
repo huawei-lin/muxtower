@@ -129,6 +129,18 @@ send = [{ key = "Escape" }]
 # While working (under Antigravity's default queuedMessages = "queue"), Enter queues and Alt+m steers.
 steer = [{ key = "M-m" }]
 
+# Out-of-band side chat (`side_chat/`): single-turn print mode without slash-command expansion.
+[side_chat]
+args = [
+  "--disable-slash-commands",
+  "--output-format", "text",
+  "--print-timeout", "120s",
+  "-p={prompt}",
+]
+input = "arg"
+output = "stdout"
+timeout_seconds = 120
+
 # Permission modes a session can be started in, least to most permissive (`--mode` or bypass).
 # Without one, Antigravity CLI's own settings.json decides.
 [[permission_modes]]

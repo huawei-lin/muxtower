@@ -5,6 +5,7 @@ import type { Session } from '@/lib/api/types'
 const BY_RUNTIME: Record<string, Partial<Session['capabilities']>> = {
   'claude-code': { bang_commands: true, holds_dialog_input: true, left_backgrounds: true, side_chat: true },
   codex: { linked_thread: true, side_chat: true },
+  antigravity: { side_chat: true },
 }
 
 /** A whole session, every field as a daemon lists it (typed: a field the API adds must be given here): a Claude
