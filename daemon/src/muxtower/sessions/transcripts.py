@@ -56,6 +56,12 @@ class TranscriptFormat(Protocol):
 ANTIGRAVITY_TRANSCRIPTS = frozenset({"transcript.jsonl", "transcript_full.jsonl"})
 
 
+def is_item_transcript(path: str) -> bool:
+    """Transcript formats parsed whole into ConversationItems (Codex rollouts, Antigravity transcripts)."""
+    name = os.path.basename(path)
+    return name.startswith("rollout-") or name in ANTIGRAVITY_TRANSCRIPTS
+
+
 def builder_for(path: str) -> TranscriptFormat:
     """Codex's rollout files and Antigravity transcripts by name, Claude Code's transcripts otherwise."""
     name = os.path.basename(path)
@@ -185,7 +191,7 @@ class Transcripts:
         """The items from `seq` on, read from the transcript where they are (a search led there, further
         back than the latest kept): Claude Code's seq says its line, so only a few lines before it and
         `limit` after are read; another kind of transcript is read on from its start."""
-        if os.path.basename(path).startswith("rollout-") or os.path.basename(path) in ANTIGRAVITY_TRANSCRIPTS:
+        if is_item_transcript(path):
             builder = builder_for(path)
             with open(path, "rb") as f:
                 builder.feed_lines(f.read().splitlines())

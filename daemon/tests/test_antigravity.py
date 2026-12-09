@@ -1,8 +1,11 @@
 """Antigravity CLI hooks, relay, transcript reader, and screen classification tests."""
 
+import asyncio
 import io
 import json
+import sqlite3
 import stat
+import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -12,8 +15,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.agents.antigravity import AntigravityTranscript
-from muxtower.hooks import relay
+from muxtower.agents.antigravity import AntigravityTranscript, last_reply_in
+from muxtower.agents.antigravity_processes import AntigravityProcesses
+from muxtower.approval.auto import AutoApprover
+from muxtower.hooks import mcp_bridge, relay
 from muxtower.hooks.antigravity import (
     FLAT_EVENTS,
     HOOK_KEY,
@@ -21,14 +26,19 @@ from muxtower.hooks.antigravity import (
     MATCHER_EVENTS,
     AntigravityHooks,
     ensure_global_hooks,
+    ensure_global_mcp,
 )
-from muxtower.hooks.ports import HookLaunch
+from muxtower.hooks.mcp_bridge import MCP_URL_ENV
+from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import load_runtimes
-from muxtower.sessions.interrupted import agent_id_of
+from muxtower.search.index import SearchIndex
+from muxtower.search.indexer import Indexer, Target
+from muxtower.sessions.interrupted import agent_id_of, launch_options
 from muxtower.sessions.models import ConversationItemKind
 from muxtower.sessions.transcripts import builder_for
 from muxtower.writes.tracker import written_paths
+from tests import screens
 from tests.fakes import FakeTmux
 
 
@@ -315,6 +325,67 @@ def test_antigravity_screen_rules() -> None:
     assert perm_res.menu is not None
     assert rt.choose_option(AgentState.NEEDS_PERMISSION, perm_res.menu.options) == "1"
 
+    file_edit = rt.classify(screens.ANTIGRAVITY_FILE_EDIT)
+    assert file_edit.state == AgentState.NEEDS_PERMISSION
+    assert file_edit.detail == "Accept this file edit?"
+    assert file_edit.menu is not None
+    assert [(o.key, o.label) for o in file_edit.options] == [
+        ("1", "Yes, accept this change"),
+        ("2", "No, reject this change"),
+    ]
+    assert rt.choose_option(AgentState.NEEDS_PERMISSION, file_edit.options) == "1"
+    assert [s.key for s in rt.select_steps(file_edit.menu, "1")] == ["Enter"]
+
+    # Cursor on option 2 still classifies and navigates back up to option 1.
+    second_selected = screens.ANTIGRAVITY_FILE_EDIT.replace(
+        "> 1. Yes, accept this change\n  2. No, reject this change",
+        "  1. Yes, accept this change\n> 2. No, reject this change",
+    )
+    second_res = rt.classify(second_selected)
+    assert second_res.state == AgentState.NEEDS_PERMISSION and second_res.menu is not None
+    assert second_res.menu.cursor == 1
+    assert [s.key for s in rt.select_steps(second_res.menu, "1")] == ["Up", "Enter"]
+
+    # Numbered MCP tool call & shell command prompts with "tab Amend" / "esc to cancel" footers.
+    mcp_tool = "\n".join(
+        [
+            "muxtower/list_sessions",
+            "",
+            "Allow calling this tool?",
+            "> 1. Yes, allow tool call",
+            "  2. Yes, and always allow tool 'muxtower/list_sessions' in this conversation",
+            "  3. No, deny tool call",
+            "",
+            "  ↑/↓ Navigate · tab Amend",
+            "esc to cancel",
+        ]
+    )
+    mcp_res = rt.classify(mcp_tool)
+    assert mcp_res.state == AgentState.NEEDS_PERMISSION and mcp_res.detail == "Allow calling this tool?"
+    assert len(mcp_res.options) == 3 and rt.choose_option(AgentState.NEEDS_PERMISSION, mcp_res.options) == "1"
+
+    run_cmd_choices_only = "\n".join(
+        [
+            "> 1. Yes, run command",
+            "  2. No, cancel",
+            "",
+            "  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command",
+            "esc to cancel",
+        ]
+    )
+    cmd_res = rt.classify(run_cmd_choices_only)
+    assert cmd_res.state == AgentState.NEEDS_PERMISSION
+    assert rt.choose_option(AgentState.NEEDS_PERMISSION, cmd_res.options) == "1"
+
+    # Long wrapped watch event quoting "Allow calling this tool?" must not trigger needs_permission.
+    rule = "─" * 120
+    for screen in (
+        f"{rule}\n> {screens.WATCH_EVENT_WRAPPED}\n{rule}\n? for shortcuts\n",
+        f"Summary\n{rule}\n> {screens.WATCH_EVENT_WRAPPED}\n{rule}\n> \n{rule}\n? for shortcuts\n",
+        f"{rule}\n> {screens.WATCH_EVENT_WRAPPED}\n",
+    ):
+        assert rt.classify(screen).state == AgentState.IDLE
+
     working = "\n".join(
         [
             "Thinking… (esc to cancel)",
@@ -336,3 +407,268 @@ def test_antigravity_screen_rules() -> None:
         ]
     )
     assert rt.classify(idle).state == AgentState.IDLE
+
+
+def test_hook_transcript_survives_restart_and_stop_extracts_last_reply(
+    app: FastAPI,
+    client: TestClient,
+    auth: dict[str, str],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    res = client.post(
+        "/v1/sessions",
+        json={"runtime": "antigravity", "cwd": str(tmp_path), "prompt": "Say hi"},
+        headers=auth,
+    )
+    assert res.status_code == 201, res.text
+    session_id = res.json()["id"]
+    pane = next(iter(tmux.panes.values()))
+    # Initial prompt uses `-i` rather than `--` (agy rejects positional prompts).
+    assert pane.argv[-2:] == ["-i", "Say hi"]
+    assert pane.env[MCP_URL_ENV].endswith("/v1/mcp")
+    assert pane.env[MCP_TOKEN_ENV].startswith(f"session.{session_id}.")
+
+    transcript = (
+        tmp_path
+        / ".gemini"
+        / "antigravity-cli"
+        / "brain"
+        / "ec33ebf9-0cba-4100-8142-c61503f6c587"
+        / ".system_generated"
+        / "logs"
+        / "transcript_full.jsonl"
+    )
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>Hi</USER_REQUEST>"}
+                ),
+                json.dumps({"type": "PLANNER_RESPONSE", "content": "Hello from Antigravity!"}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    target = json.loads((app.state.sessions.hook_files / f"{session_id}.antigravity.json").read_text())
+    headers = {"Authorization": f"Bearer {target['token']}", "X-Muxtower-Session": session_id}
+    r_stop = client.post(
+        "/v1/hooks/antigravity",
+        headers=headers,
+        json={
+            "hookEventName": "Stop",
+            "conversationId": "ec33ebf9-0cba-4100-8142-c61503f6c587",
+            "rootConversationId": "ec33ebf9-0cba-4100-8142-c61503f6c587",
+            "transcriptPath": str(transcript),
+            "terminationReason": "NO_TOOL_CALL",
+            "fullyIdle": True,
+        },
+    )
+    assert r_stop.status_code == 200
+    assert app.state.directory.get(session_id).last_message == "Hello from Antigravity!"
+
+    # Simulate daemon restart: drop in-memory live state, reload from SQLite, and tick monitor.
+    app.state.sessions.live.clear()
+    reloaded = app.state.sessions.live_of(session_id)
+    assert reloaded.hook_transcript == str(transcript)
+    assert reloaded.last_message == "Hello from Antigravity!"
+    app.state.monitor.tick()
+    view = app.state.directory.get(session_id)
+    assert view.capabilities.conversation is True
+    assert view.last_message == "Hello from Antigravity!"
+
+
+def test_antigravity_launch_options_drop_initial_prompt() -> None:
+    rt = load_runtimes(None)["antigravity"]
+    assert launch_options(["--mode", "auto", "-i", "first prompt"], rt.config) == ["--mode", "auto"]
+    assert launch_options(["--mode", "plan", "--resume", "abc"], rt.config) == ["--mode", "plan"]
+    assert launch_options(["--model", "gemini", "--", "positional"], rt.config) == ["--model", "gemini"]
+
+
+def test_ensure_global_mcp_preserves_servers_and_handles_empty_file(tmp_path: Path) -> None:
+    mcp_file = tmp_path / "mcp_config.json"
+    mcp_file.write_text("", encoding="utf-8")  # agy initializes an empty 0-byte file
+    assert ensure_global_mcp(mcp_file) == mcp_file
+    data = json.loads(mcp_file.read_text(encoding="utf-8"))
+    assert MCP_SERVER in data["mcpServers"]
+    assert data["mcpServers"][MCP_SERVER]["disabled"] is False
+    assert "mcp_bridge.py" in data["mcpServers"][MCP_SERVER]["args"][-1]
+
+    # Preserves other user-configured servers.
+    mcp_file.write_text(json.dumps({"mcpServers": {"custom": {"url": "https://example.com/mcp"}}}), encoding="utf-8")
+    assert ensure_global_mcp(mcp_file) == mcp_file
+    merged = json.loads(mcp_file.read_text(encoding="utf-8"))
+    assert merged["mcpServers"]["custom"] == {"url": "https://example.com/mcp"}
+    assert MCP_SERVER in merged["mcpServers"]
+
+    # Leaves malformed non-empty JSON untouched.
+    mcp_file.write_text("{not valid json", encoding="utf-8")
+    assert ensure_global_mcp(mcp_file) is None
+    assert mcp_file.read_text(encoding="utf-8") == "{not valid json"
+
+
+def test_mcp_bridge_inactive_and_active_forwarding() -> None:
+    # Inactive mode (outside muxtower): responds cleanly with empty tools and -32601 for discovery.
+    discover_raw = mcp_bridge.handle_line(b'{"jsonrpc":"2.0","id":1,"method":"server/discover"}', None, None) or ""
+    discover = json.loads(discover_raw)
+    assert discover["error"]["code"] == -32601
+    init = json.loads(mcp_bridge.handle_line(b'{"jsonrpc":"2.0","id":2,"method":"initialize"}', None, None) or "")
+    assert init["result"]["serverInfo"]["name"] == "muxtower"
+    listed = json.loads(mcp_bridge.handle_line(b'{"jsonrpc":"2.0","id":3,"method":"tools/list"}', None, None) or "")
+    assert listed["result"] == {"tools": []}
+    assert mcp_bridge.handle_line(b'{"jsonrpc":"2.0","method":"notifications/initialized"}', None, None) is None
+
+    # Active mode: forwards JSON-RPC with bearer auth and drops 202 notifications.
+    seen: list[tuple[str, str, bytes]] = []
+
+    class FakeMcp(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append((self.path, self.headers.get("Authorization", ""), body))
+            msg = json.loads(body)
+            if "id" not in msg:
+                self.send_response(202)
+                self.end_headers()
+                return
+            reply = json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"tools": [{"name": "my_team"}]}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(reply)))
+            self.end_headers()
+            self.wfile.write(reply)
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), FakeMcp)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/v1/mcp"
+        # Run as real isolated `-I -S` subprocess to guarantee stdlib-only startup.
+        cmd, args = mcp_bridge.bridge_command()
+        env = {"PATH": "", MCP_URL_ENV: url, MCP_TOKEN_ENV: "session.s1.tok"}
+        stdin_data = "\n".join(
+            [
+                '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+                '{"jsonrpc":"2.0","id":7,"method":"tools/list"}',
+                "",
+            ]
+        )
+        proc = subprocess.run(  # noqa: S603 - isolated Python bridge script
+            [cmd, *args], input=stdin_data, capture_output=True, text=True, env=env, check=True
+        )
+        out_lines = [line for line in proc.stdout.splitlines() if line.strip()]
+        assert len(out_lines) == 1
+        assert json.loads(out_lines[0])["result"]["tools"] == [{"name": "my_team"}]
+        assert seen[0][0] == "/v1/mcp"
+        assert seen[0][1] == "Bearer session.s1.tok"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_antigravity_processes_and_search_indexer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    conv_id = "8e0cbcbb-95f0-4855-acfb-d46c3b318b84"
+    home = tmp_path / ".gemini" / "antigravity-cli"
+    lock = home / "presence" / f"{conv_id}.lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_text("", encoding="utf-8")
+
+    transcript = home / "brain" / conv_id / ".system_generated" / "logs" / "transcript_full.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "USER_INPUT",
+                        "source": "USER_EXPLICIT",
+                        "content": "<USER_REQUEST>Explain quantum entanglement</USER_REQUEST>",
+                    }
+                ),
+                json.dumps({"type": "PLANNER_RESPONSE", "content": "Entanglement links photon polarizations."}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    db_path = home / "conversation_summaries.db"
+    with sqlite3.connect(db_path) as db:
+        db.execute("CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, title text)")
+        db.execute("INSERT INTO conversation_summaries VALUES (?, ?)", (conv_id, "Quantum Notes"))
+
+    monkeypatch.setattr("muxtower.agents.antigravity_processes.family", lambda pid, *_: [pid])
+    monkeypatch.setattr("muxtower.agents.antigravity_processes.open_files", lambda pids, *_: [str(lock)])
+
+    procs = AntigravityProcesses(antigravity_home=home)
+    assert procs.transcript(42) == str(transcript)
+    assert procs.transcript_for(conv_id) == str(transcript)
+    assert procs.name(42) == "Quantum Notes"
+    assert procs.remote_id(42) is None
+    assert last_reply_in(str(transcript)) == "Entanglement links photon polarizations."
+
+    # Search indexer indexes Antigravity transcripts (not just Claude/Codex).
+    index = SearchIndex(tmp_path / "search.db")
+    indexer = Indexer(index, directory=None, archive=None, enabled=lambda: True)
+    added, _ = indexer._file(Target(f"file:{transcript}", "s1", path=str(transcript)), None, 1_000_000)
+    assert added == 2
+    hits = index.search("entanglement", limit=10)
+    assert any(h.session == "s1" for h in hits)
+
+    # Works even when antigravity_home is reached through a symlink (e.g. /var -> /private/var).
+    link_home = tmp_path / "symlink-home"
+    link_home.symlink_to(home)
+    monkeypatch.setattr("muxtower.agents.antigravity_processes.open_files", lambda pids, *_: [str(lock.resolve())])
+    linked_procs = AntigravityProcesses(antigravity_home=link_home)
+    assert linked_procs.transcript(42) == str(transcript.resolve())
+    assert linked_procs.name(42) == "Quantum Notes"
+
+
+def test_antigravity_file_edit_pops_up_and_auto_approves(
+    app: FastAPI,
+    client: TestClient,
+    auth: dict[str, str],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    res = client.post("/v1/sessions", json={"runtime": "antigravity", "cwd": str(tmp_path)}, headers=auth)
+    assert res.status_code == 201, res.text
+    sid = res.json()["id"]
+    pane = next(iter(tmux.panes.values()))
+    target = json.loads((app.state.sessions.hook_files / f"{sid}.antigravity.json").read_text())
+    hook_headers = {"Authorization": f"Bearer {target['token']}", "X-Muxtower-Session": sid}
+
+    assert (
+        client.post(
+            "/v1/hooks/antigravity",
+            headers=hook_headers,
+            json={"hookEventName": "PreToolUse", "toolCall": {"id": "e1", "name": "edit_file", "args": {}}},
+        ).status_code
+        == 200
+    )
+    pane.screen = screens.ANTIGRAVITY_FILE_EDIT
+    tick = app.state.monitor.tick()
+    assert sid in tick.attention
+    session = client.get(f"/v1/sessions/{sid}", headers=auth).json()
+    assert session["state"] == "needs_permission" and session["needs_attention"]
+    assert session["pending"]["detail"] == "Accept this file edit?"
+    assert session["pending"]["recommended"] == "1"
+    assert [o["label"] for o in session["pending"]["options"]] == [
+        "Yes, accept this change",
+        "No, reject this change",
+    ]
+
+    assert client.patch(f"/v1/sessions/{sid}", json={"auto_approve": True}, headers=auth).status_code == 200
+    pane.sent.clear()
+    approver = AutoApprover(app.state.approvals, app.state.audit)
+    asyncio.run(approver._try(sid))
+    assert pane.sent == [("key", "Enter")]

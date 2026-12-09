@@ -36,12 +36,16 @@ class HookState:
     detail: str | None = None
     last_message: str | None = None
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
+    transcript_path: str | None = None  # where the agent's hooks last said its transcript lives
 
     def dump(self) -> str:
         """JSON for storage; the monotonic time is stored as an age so it survives a restart."""
         age = time.monotonic() - self.at
-        data = {"state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
-                "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions]}  # fmt: skip
+        data = {
+            "state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
+            "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions],
+            "transcript_path": self.transcript_path,
+        }  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
@@ -54,6 +58,7 @@ class HookState:
             detail=data.get("detail"),
             last_message=data.get("last_message"),
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
+            transcript_path=data.get("transcript_path"),
         )
 
 

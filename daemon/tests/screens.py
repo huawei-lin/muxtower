@@ -1,5 +1,7 @@
 """Synthetic Claude Code screens shaped like the real dialogs the default rules target."""
 
+import textwrap
+
 PERMISSION = """\
 ● Bash(rm -rf build/)
 ────────────────────────────────────────────────
@@ -894,3 +896,37 @@ LOGIN_ESCAPED = f"""\
 {RULE}
   ⏵⏵ auto mode on (shift+tab to cycle)
 """
+
+# Antigravity file edit confirmation dialog (numbered choices, diff hint + esc to cancel footer).
+ANTIGRAVITY_FILE_EDIT = """\
+    46 -       tmp = path.with_suffix(".json.tmp")
+    45 +       _write_json_atomic(path, updated)
+    46     except OSError as exc:
+    47       logger.warning("cannot write %s: %s", path, exc)
+    48       return None
+
+  shift+tab to auto-approve file edits
+  Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+  esc to cancel
+"""
+
+# A wrapped multi-line watch event quoting another session's permission prompt (no real dialog).
+WATCH_EVENT_WRAPPED = textwrap.fill(
+    '[muxtower event #24 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1" '
+    'needs the owner · state=needs_permission · asks (data from the session): "Allow calling this tool?" · '
+    'options: 1="Yes, allow tool call", 2="Yes, and always allow tool \'muxtower/send_task\' in this conversation", '
+    '3="Yes, and always allow tool \'muxtower/send_task\' (Persist to settings.json)", 4="No, deny tool call", '
+    "5=\"No, and always deny tool 'muxtower/send_task' in this conversation\", "
+    "6=\"No, and always deny tool 'muxtower/send_task' (Persist to settings.json)\" · new items 10-20 · "
+    'read_session(session_id="build-box~0123456789ab", after=9) | '
+    '[muxtower event #25 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1"',
+    width=118,
+    initial_indent="> ",
+    subsequent_indent="  ",
+    break_long_words=False,
+    break_on_hyphens=False,
+)[2:]

@@ -29,12 +29,14 @@ def launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
     """The options among `args` (with the values they take), without a prompt or an earlier resume."""
     kept: list[str] = []
     takes_value = set(config.option_values)
-    resume = set(config.resume)
+    drop_with_value = set(config.resume) | {p for p in config.prompt_args if p != "--"}
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in resume or any(arg.startswith(f"{r}=") for r in resume if r.startswith("-")):
-            i += 1 if "=" in arg else 2  # an earlier resume: it is resumed by its id now
+        if arg == "--":
+            break  # positional prompt follows `--`: never sent again
+        if arg in drop_with_value or any(arg.startswith(f"{r}=") for r in drop_with_value if r.startswith("-")):
+            i += 1 if "=" in arg else 2  # an earlier resume or initial prompt: never sent again
             continue
         if not arg.startswith("-"):
             i += 1  # a prompt (or a subcommand): not sent again
