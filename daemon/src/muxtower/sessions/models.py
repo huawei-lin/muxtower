@@ -486,6 +486,9 @@ class ConversationItem(BaseModel):
     at: datetime | None = None
     kind: ConversationItemKind
     text: str | None = None
+    thinking: str | None = Field(
+        default=None, description="the agent's reasoning or thought process for this step, collapsed by default"
+    )
     tool_name: str | None = None
     description: str | None = Field(
         default=None, description="a tool call's own one-line account of itself, when the agent gave one"
