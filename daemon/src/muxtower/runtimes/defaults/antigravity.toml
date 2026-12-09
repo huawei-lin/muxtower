@@ -5,6 +5,7 @@
 name = "antigravity"
 binary = "agy"
 hooks = "antigravity"
+plan = "antigravity"
 default_state = "idle"
 auto_approve_states = ["needs_permission", "needs_trust"]
 resume = ["--resume"]
@@ -121,6 +122,10 @@ needs_answer = []
 
 [deny]
 send = [{ key = "Escape" }]
+
+[busy_input]
+# While working (under Antigravity's default queuedMessages = "queue"), Enter queues and Alt+m steers.
+steer = [{ key = "M-m" }]
 
 # Permission modes a session can be started in, least to most permissive (`--mode` or bypass).
 # Without one, Antigravity CLI's own settings.json decides.

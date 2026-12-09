@@ -44,6 +44,7 @@ it('lists Antigravity accounts alongside Claude and Codex', async () => {
       {
         provider: 'antigravity',
         account: 'abcd1234',
+        default: true,
         plan: null,
         observed_at: minutes(-1),
         limited_until: null,
