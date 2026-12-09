@@ -20,7 +20,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react'
-import { ROW_GAP as GAP, rowsAround } from './row-anchor'
+import { pruneMeasured, ROW_GAP as GAP, rowsAround } from './row-anchor'
 import { useScrollFollow } from './use-scroll-follow'
 
 /** Rows drawn beyond the visible ones, each way: a short scroll or a find in page near the view lands on
@@ -134,6 +134,10 @@ export function VirtualRows({
   // The rows measured once at least, by key (the virtualiser keeps a size only where it differs from the
   // guess, so its sizes cannot say this).
   const measuredKeys = useRef(new Set<string>())
+  // Kept to the rows there are, once they are far outnumbered (after the commit, off the way to the paint).
+  useEffect(() => {
+    measuredKeys.current = pruneMeasured(measuredKeys.current, count, keyOf)
+  }, [count, keyOf])
   // What the virtualiser's writes add since it was last told the position (see `useScrollFollow`).
   const extra = useRef(0)
   const virtualizer = useVirtualizer({

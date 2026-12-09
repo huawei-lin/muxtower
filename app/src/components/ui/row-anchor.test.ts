@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { distanceFromEnd, rowsAround, unreportedMove } from './row-anchor'
+import { distanceFromEnd, pruneMeasured, rowsAround, unreportedMove } from './row-anchor'
 
 describe('unreportedMove', () => {
   it('is nothing before the virtualiser knows a position, or where it knows it', () => {
@@ -55,5 +55,18 @@ describe('rowsAround', () => {
     const [first, last] = rowsAround({ index: 200, count: 400, sizeOf, view: 600 })
     expect(first).toBe(199)
     expect(last).toBe(200 + Math.ceil(600 / 32))
+  })
+})
+
+describe('pruneMeasured', () => {
+  const keyOf = (i: number) => `k${i}`
+  it('keeps the set while it is at most twice the rows', () => {
+    const measured = new Set(['k0', 'k1', 'gone0', 'gone1'])
+    expect(pruneMeasured(measured, 2, keyOf)).toBe(measured)
+  })
+
+  it('past that, keeps only the current rows that were measured', () => {
+    const measured = new Set(['k0', 'k2', 'gone0', 'gone1', 'gone2'])
+    expect([...pruneMeasured(measured, 2, keyOf)]).toEqual(['k0'])
   })
 })

@@ -63,3 +63,17 @@ export function rowsAround({
   for (let room = view; last < count - 1 && room > 0;) room -= sizeOf(++last) + gap
   return [Math.max(0, first - overscan), Math.min(count - 1, last + overscan)]
 }
+
+/**
+ * The keys measured, kept to the list's: once they number more than twice its rows (rows gone since, an
+ * open session's history moving on), only those of its current rows. Otherwise the same set.
+ */
+export function pruneMeasured(measured: Set<string>, count: number, keyOf: (index: number) => string): Set<string> {
+  if (measured.size <= 2 * count) return measured
+  const kept = new Set<string>()
+  for (let i = 0; i < count; i++) {
+    const key = keyOf(i)
+    if (measured.has(key)) kept.add(key)
+  }
+  return kept
+}
