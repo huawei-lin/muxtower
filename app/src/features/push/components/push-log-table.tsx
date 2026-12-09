@@ -2,6 +2,9 @@ import { ink, look } from '@/components/ui/intents'
 import type { PushLogRecord } from '@/lib/push-log'
 import { usePushLog } from '../api/use-push-log'
 
+/** Where the log is on the Daemons page: `/daemons#push-log` opens Diagnostics and lands on it. */
+export const PUSH_LOG_ANCHOR = 'push-log'
+
 const SHOWN = 40 // the newest; the daemon has them all (`push-clear` diagnostics)
 
 /** A tag as `<first 4 of the daemon id>:<session>`: short, and a daemon id that changed still shows. */

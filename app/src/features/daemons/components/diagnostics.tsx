@@ -1,9 +1,20 @@
-import type { ReactNode } from 'react'
+import { useLocation } from '@tanstack/react-router'
+import { TriangleAlert } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { alertText } from '@/lib/daemons/usage'
 import { WEB_LIMITS } from '@/lib/diagnostics'
 import { inputText, webAlerts } from '@/lib/diagnostics-alerts'
 import { useWebUsage } from '@/lib/use-web-usage'
+import { Disclosure } from '@/components/ui/disclosure'
 import { ink } from '@/components/ui/intents'
+import { useDaemonsPagePrefs } from '../store'
+
+/** The section's anchor: `/daemons#diagnostics` opens it and lands on it. */
+export const DIAGNOSTICS_ANCHOR = 'diagnostics'
+/** How often the page's usage is read: open, to watch it move; folded, only for the warning beside the
+ *  heading, as often as the mark by the app's name reads it. */
+const OPEN_EVERY_MS = 2000
+const FOLDED_EVERY_MS = 5000
 
 const known = (value: number | null, unit: string) => (value === null ? 'unknown here' : `${value}${unit}`)
 const times = (growth: number | null) => (growth === null ? '' : `, ${growth}× since the page settled`)
@@ -20,9 +31,28 @@ const age = (ms: number) => {
  *  how fast it answers keys and taps (the slow ones: what and where), how much its main thread is blocked,
  *  and its size (elements, the JS heap where the browser tells) against when it had settled. What is over a
  *  limit is said here first; only the severe reaches the mark by the app's name (`WebUsageMark`). Other
- *  features add their own below (`extra`: the push log). */
-export function Diagnostics({ extra }: { extra?: ReactNode }) {
-  const web = useWebUsage(2000)
+ *  features add their own below (`extra`: the push log, at `#<extraAnchor>`).
+ *
+ *  Folded by default, remembered per device (`useDaemonsPagePrefs`). Folded, what is over a limit still
+ *  shows beside the heading in one line, so a problem is never hidden behind the fold; the section is not
+ *  opened for it, as a slow minute must not undo the owner's choice. A link to `#diagnostics` or to
+ *  `#<extraAnchor>` opens it and scrolls there. */
+export function Diagnostics({ extra, extraAnchor }: { extra?: ReactNode; extraAnchor?: string }) {
+  const open = useDaemonsPagePrefs((s) => s.diagnosticsOpen)
+  const setOpen = useDaemonsPagePrefs((s) => s.setDiagnosticsOpen)
+  const hash = useLocation({ select: (l) => l.hash })
+  const [jump, setJump] = useState<string | null>(null)
+  // Opened by a link: at once (no fold played), then to its target once it is drawn.
+  useEffect(() => {
+    if (hash !== DIAGNOSTICS_ANCHOR && hash !== extraAnchor) return
+    setOpen(true)
+    setJump(hash)
+  }, [hash, extraAnchor, setOpen])
+  useEffect(() => {
+    if (!jump) return
+    document.getElementById(jump)?.scrollIntoView?.({ block: 'start' })
+  }, [jump])
+  const web = useWebUsage(open ? OPEN_EVERY_MS : FOLDED_EVERY_MS)
   const alerts = webAlerts(web)
   const rows: [string, string][] = [
     ['Live updates', `${web.framesPerMinute} frame${web.framesPerMinute === 1 ? '' : 's'}, ${web.kbPerMinute} KB in the last minute`],
@@ -70,9 +100,28 @@ export function Diagnostics({ extra }: { extra?: ReactNode }) {
           : web.renderer.name,
     ],
   ]
+  const summary =
+    !open && alerts.length ? (
+      <p className={`${ink.noteWarning} flex min-w-0 items-center gap-1`}>
+        <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
+        <span className="truncate">
+          {alertText(alerts[0])}
+          {alerts.length > 1 ? ` (and ${alerts.length - 1} more)` : ''}
+        </span>
+      </p>
+    ) : null
   return (
-    <section className="flex flex-col gap-2" aria-label="Diagnostics">
-      <h2 className={ink.label}>Diagnostics</h2>
+    <Disclosure
+      id={DIAGNOSTICS_ANCHOR}
+      title="Diagnostics"
+      open={open}
+      onOpenChange={(next) => {
+        setJump(null)
+        setOpen(next)
+      }}
+      still={jump !== null}
+      aside={summary}
+    >
       {alerts.map((a) => (
         <p key={a.metric} className={ink.noteWarning}>
           {alertText(a)}
@@ -86,7 +135,11 @@ export function Diagnostics({ extra }: { extra?: ReactNode }) {
           </div>
         ))}
       </dl>
-      {extra}
-    </section>
+      {extra ? (
+        <div id={extraAnchor} className="scroll-mt-4">
+          {extra}
+        </div>
+      ) : null}
+    </Disclosure>
   )
 }
