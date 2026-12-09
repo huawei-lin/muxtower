@@ -1,6 +1,7 @@
 {
   "important": {
     "0.1.249": "security",
-    "0.1.260": "security"
+    "0.1.260": "security",
+    "0.1.270": "data loss"
   }
 }
