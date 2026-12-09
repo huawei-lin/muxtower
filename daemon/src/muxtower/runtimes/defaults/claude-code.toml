@@ -263,6 +263,20 @@ needs_answer = []
 [deny]
 send = [{ key = "Escape" }]
 
+# Out-of-band side chat (`side_chat/`): read-only, no tools, no session persistence, prompt on stdin.
+[side_chat]
+args = [
+  "-p",
+  "--no-session-persistence",
+  "--setting-sources", "",
+  "--strict-mcp-config",
+  "--tools", "",
+  "--system-prompt", "{instructions}",
+]
+input = "stdin"
+output = "stdout"
+timeout_seconds = 120
+
 # Permission modes a session can be started in, least to most permissive (`--permission-mode`). Without
 # one, Claude Code's own settings decide (`defaultMode` in ~/.claude/settings.json).
 [[permission_modes]]

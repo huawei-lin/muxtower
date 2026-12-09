@@ -57,6 +57,7 @@ export function docs(): Scene {
         holds_dialog_input: false,
         left_backgrounds: false,
         linked_thread: false,
+        side_chat: true,
       },
       state: 'busy',
       state_source: 'screen',

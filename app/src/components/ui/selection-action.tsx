@@ -13,9 +13,9 @@ export interface MoreAction {
   onAction: (text: string) => void
 }
 
-/** Copy, and a button of its own (e.g. Reply), by text selected inside `within` once the selection rests:
- *  under it, since a phone draws its own menu (copy among many, look up) above it. They act on the text
- *  as it was selected, and the selection goes. `more`: a further action, shown only when given. */
+/** Copy, and actions of its own (e.g. Reply, Side chat), by text selected inside `within` once the selection
+ *  rests: under it, since a phone draws its own menu (copy among many, look up) above it. They act on the
+ *  text as it was selected, and the selection goes. `more`: one or more further actions, shown when given. */
 export function SelectionAction({
   within,
   label,
@@ -24,10 +24,10 @@ export function SelectionAction({
   more,
 }: {
   within: RefObject<HTMLElement | null>
-  label: string
-  icon: ComponentType<{ 'aria-hidden'?: boolean }>
-  onAction: (text: string) => void
-  more?: MoreAction | null
+  label?: string
+  icon?: ComponentType<{ 'aria-hidden'?: boolean }>
+  onAction?: (text: string) => void
+  more?: MoreAction | (MoreAction | null | false)[] | null
 }) {
   const [at, setAt] = useState<{ x: number; y: number; text: string } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -89,8 +89,18 @@ export function SelectionAction({
     acting.current = true
     e.preventDefault() // keep the selection (and the keyboard) as they are until it acts
   }
+  const extras = (Array.isArray(more) ? more : [more]).filter((item): item is MoreAction => Boolean(item))
+  const hasPrimary = Boolean(label && Icon && onAction)
+  const act = (handler: (text: string) => void) => {
+    const text = at.text
+    // The selection let go first: cleared after, it would take the caret from where acting put it
+    // (the message box or side chat, focused to reply), as some browsers do.
+    document.getSelection()?.removeAllRanges()
+    handler(text)
+    setAt(null)
+  }
   return (
-    <div className="fixed z-50 flex -translate-x-1/2 gap-2" style={{ left, top }}>
+    <div className="fixed z-50 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-wrap justify-center gap-2" style={{ left, top }}>
       <Button
         size="sm"
         variant="secondary"
@@ -104,38 +114,25 @@ export function SelectionAction({
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
         {copied ? 'Copied' : 'Copy'}
       </Button>
-      <Button
-        size="sm"
-        className="shadow-card"
-        onPointerDown={press}
-        onClick={() => {
-          // The selection let go first: cleared after, it would take the caret from where acting put it
-          // (the message box, focused to reply), as some browsers do.
-          document.getSelection()?.removeAllRanges()
-          onAction(at.text)
-          setAt(null)
-        }}
-      >
-        <Icon aria-hidden />
-        {label}
-      </Button>
-      {more ? (
-        <Button
-          size="sm"
-          variant="secondary"
-          className="shadow-card"
-          onPointerDown={press}
-          onClick={() => {
-            const text = at.text
-            document.getSelection()?.removeAllRanges()
-            more.onAction(text)
-            setAt(null)
-          }}
-        >
-          <more.icon aria-hidden />
-          {more.label}
+      {hasPrimary && Icon && onAction ? (
+        <Button size="sm" className="shadow-card" onPointerDown={press} onClick={() => act(onAction)}>
+          <Icon aria-hidden />
+          {label}
         </Button>
       ) : null}
+      {extras.map((action, index) => (
+        <Button
+          key={action.label}
+          size="sm"
+          variant={!hasPrimary && index === 0 ? 'primary' : 'secondary'}
+          className="shadow-card"
+          onPointerDown={press}
+          onClick={() => act(action.onAction)}
+        >
+          <action.icon aria-hidden />
+          {action.label}
+        </Button>
+      ))}
     </div>
   )
 }

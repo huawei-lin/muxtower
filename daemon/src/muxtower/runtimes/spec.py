@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
@@ -195,6 +195,17 @@ class PermissionMode(BaseModel):
     usual: bool = False  # what the agent does when its own settings say nothing (its place in the order)
 
 
+class SideChatConfig(BaseModel):
+    """How this runtime answers an out-of-band, read-only side question without touching the live session
+    (`side_chat/`): argv after `binary`, how the prompt is passed (`stdin` or `{prompt}` in `args`), and how
+    the reply is read (`stdout` or `{output_file}`). Runs in an empty temp dir with no tools."""
+
+    args: list[str]
+    input: Literal["stdin", "arg"] = "stdin"
+    output: Literal["stdout", "file"] = "stdout"
+    timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0)
+
+
 @dataclass(frozen=True)
 class Shipped:
     """Marks a RuntimeConfig field that an override file leaving it out takes from the shipped file of the
@@ -318,6 +329,8 @@ class RuntimeConfig(BaseModel):
     send_queued: SendQueuedConfig | None = None
     approve: ApproveConfig = Field(default_factory=ApproveConfig)
     deny: DenyConfig = Field(default_factory=DenyConfig)
+    # Out-of-band side chat CLI configuration (`side_chat/`), inherited by user overrides unless set.
+    side_chat: Annotated[SideChatConfig | None, SHIPPED] = None
     # The permission modes it can be started in, least to most permissive (`sessions/launch.py`).
     permission_modes: list[PermissionMode] = Field(default_factory=list)
 
