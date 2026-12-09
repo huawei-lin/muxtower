@@ -12,6 +12,7 @@ from muxtower.errors import Conflict, ConflictResponse, status_of
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.folders import FolderSuggestions
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.login import LoginStart, start_claude_login
 from muxtower.sessions.models import (
@@ -72,6 +73,14 @@ ArchiverDep = Annotated[Archiver, Depends(_archiver)]
 def list_runtimes(_: CurrentDevice, launcher: LauncherDep) -> list[RuntimeInfo]:
     """What can be started here (a node's are in GET /v1/nodes)."""
     return launcher.runtimes()
+
+
+@router.get("/folders")
+async def list_folders(
+    _: CurrentDevice, launcher: LauncherDep, prefix: str = "", node: str | None = None
+) -> FolderSuggestions:
+    """Matching directories on this daemon or one of its online nodes, for New session autocomplete."""
+    return FolderSuggestions(folders=await asyncio.to_thread(launcher.list_folders, prefix, node))
 
 
 @router.get("/sessions")

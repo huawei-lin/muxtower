@@ -216,6 +216,76 @@ describe('SuggestInput', () => {
     fireEvent.click(screen.getByRole('option', { name: /notes/ }))
     expect(onValueChange).toHaveBeenLastCalledWith('~/notes')
   })
+
+  it('a finger picks an option even when the input blurs before release, and never double-fires on click', () => {
+    const onValueChange = vi.fn()
+    const onPick = vi.fn()
+    render(
+      <SuggestInput
+        aria-label="Directory"
+        value=""
+        onValueChange={onValueChange}
+        onPick={onPick}
+        suggestions={[{ value: '~/AgentProject' }, { value: '~/notes' }]}
+      />,
+    )
+    const field = screen.getByRole('combobox', { name: 'Directory' })
+    fireEvent.focus(field)
+    const option = screen.getByRole('option', { name: '~/AgentProject' })
+    fireEvent.pointerDown(option, { pointerType: 'touch', clientX: 20, clientY: 20 })
+    // Mobile Safari can blur the focused input before touch release.
+    fireEvent.blur(field)
+    expect(screen.getByRole('option', { name: '~/AgentProject' })).toBeInTheDocument()
+    fireEvent.pointerUp(option, { pointerType: 'touch', clientX: 22, clientY: 21 })
+    fireEvent.click(option)
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+    expect(onValueChange).toHaveBeenCalledWith('~/AgentProject')
+    expect(onPick).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('a finger scrolling across an option does not pick it, and closes the list if the input already blurred', () => {
+    const onValueChange = vi.fn()
+    render(
+      <SuggestInput
+        aria-label="Directory"
+        value=""
+        onValueChange={onValueChange}
+        suggestions={[{ value: '~/AgentProject' }, { value: '~/notes' }]}
+      />,
+    )
+    const field = screen.getByRole('combobox', { name: 'Directory' })
+    fireEvent.focus(field)
+    const option = screen.getByRole('option', { name: '~/AgentProject' })
+    fireEvent.pointerDown(option, { pointerType: 'touch', clientX: 20, clientY: 20 })
+    fireEvent.blur(field)
+    fireEvent.pointerMove(option, { pointerType: 'touch', clientX: 20, clientY: 50 })
+    fireEvent.pointerUp(option, { pointerType: 'touch', clientX: 20, clientY: 50 })
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('clicking an already-focused combobox re-opens its suggestions after picking one', () => {
+    function Controlled() {
+      const [val, setVal] = useState('')
+      return (
+        <SuggestInput
+          aria-label="Directory"
+          value={val}
+          onValueChange={setVal}
+          suggestions={[{ value: '~/AgentProject' }, { value: '~/AgentProject/muxtower' }]}
+        />
+      )
+    }
+    render(<Controlled />)
+    const field = screen.getByRole('combobox', { name: 'Directory' })
+    fireEvent.focus(field)
+    fireEvent.click(screen.getByRole('option', { name: '~/AgentProject' }))
+    expect(field).toHaveValue('~/AgentProject')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    fireEvent.click(field)
+    expect(screen.getByRole('option', { name: '~/AgentProject/muxtower' })).toBeInTheDocument()
+  })
 })
 
 describe('SuggestInput floating', () => {
