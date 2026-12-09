@@ -130,13 +130,80 @@ def test_a_pane_is_ours_only_by_its_marks(make_app: Callable[..., FastAPI], tmux
     assert sorted(r.pane_id for r in asked) == sorted([bare.info.pane_id, wrong.info.pane_id])  # once each
 
 
+@pytest.mark.parametrize("command", [VERSION, "claude"])
 def test_a_pane_carrying_a_session_that_runs_elsewhere_is_left_alone(
-    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, command: str
 ) -> None:
     app = make_app()
-    session_id, pane = _start(app, tmux, tmp_path, "Plan the launch")
-    copy = tmux.add_pane(SOCKET, pane.info.session_name, VERSION)
+    session_id, pane = _start(app, tmux, tmp_path, "Plan the launch", command)
+    copy = tmux.add_pane(SOCKET, pane.info.session_name, command)
     copy.env, copy.argv = dict(pane.env), list(pane.argv)  # a second window of its tmux session
     app.state.monitor.tick()
     app.state.monitor.tick()
     assert [r.pane for r in app.state.sessions.repo.list()] == [PaneRef(SOCKET, pane.info.pane_id)]
+
+
+def test_reconcile_skips_pane_while_launch_is_in_flight(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    orig_server_id = tmux.server_id
+    ticked = False
+
+    def server_id_during_launch(socket: str) -> str | None:
+        nonlocal ticked
+        # Simulate Monitor.reconcile() running between tmux.new_session() and repo.upsert().
+        if not ticked and tmux.panes:
+            ticked = True
+            for pane in tmux.panes.values():
+                pane.info = replace(pane.info, command="claude")
+            app.state.monitor.tick()
+            assert app.state.sessions.repo.list() == []
+        return orig_server_id(socket)
+
+    tmux.server_id = server_id_during_launch  # type: ignore[method-assign]
+    made = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="Plan the launch"))
+    assert ticked
+    app.state.monitor.tick()
+    records = app.state.sessions.repo.list()
+    assert [(r.id, r.source, r.name) for r in records] == [(made.id, SessionSource.LAUNCHED, "Plan the launch")]
+
+
+def test_reconcile_does_not_adopt_when_launch_upserts_before_restore(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    session_id, pane = _start(app, tmux, tmp_path, "Plan the launch", "claude")
+    record = app.state.sessions.repo.get(session_id)
+    assert record is not None
+
+    # Simulate reconcile()'s `known` snapshot missing `record`, then `launch()` upserting it before `_restore()`.
+    orig_list = app.state.sessions.repo.list
+    calls = 0
+
+    def racy_list() -> list[object]:
+        nonlocal calls
+        calls += 1
+        return [] if calls <= 2 else orig_list()
+
+    app.state.sessions.repo.list = racy_list  # type: ignore[method-assign]
+    app.state.monitor.reconcile()
+    app.state.sessions.repo.list = orig_list  # type: ignore[method-assign]
+
+    records = app.state.sessions.repo.list()
+    assert [(r.id, r.source) for r in records] == [(session_id, SessionSource.LAUNCHED)]
+
+
+def test_reconcile_forgets_duplicate_adopted_session_on_launched_pane(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    session_id, pane = _start(app, tmux, tmp_path, "Plan the launch", "claude")
+    duplicate = app.state.monitor._adopted_record(pane.info, "claude-code")
+    app.state.sessions.repo.upsert(duplicate)
+    assert len(app.state.sessions.repo.list()) == 2
+
+    app.state.monitor.tick()
+    records = app.state.sessions.repo.list()
+    assert [(r.id, r.source) for r in records] == [(session_id, SessionSource.LAUNCHED)]
+    assert (SOCKET, pane.info.pane_id) in tmux.panes
