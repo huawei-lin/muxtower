@@ -74,6 +74,21 @@ export function DragHandle({ className, label, ...props }: ComponentProps<'butto
 /** A click this soon after a drop is the drop's own (a finger let go on the row), not a tap on it. */
 const DROP_CLICK_MS = 400
 
+/** Swallows the click a drop of row `id` ends with (a finger let go on it), for `DROP_CLICK_MS` after the drop;
+ *  before any drop, none (not since the page started: a page younger than the window would lose its first click). */
+export function useDropClick(id: string | number): (e: MouseEvent) => void {
+  const dropped = useRef(Number.NEGATIVE_INFINITY)
+  useDndMonitor({
+    onDragEnd: ({ active }) => void (active.id === id && (dropped.current = performance.now())),
+    onDragCancel: ({ active }) => void (active.id === id && (dropped.current = performance.now())),
+  })
+  return (e) => {
+    if (performance.now() - dropped.current > DROP_CLICK_MS) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+}
+
 /** What a row of a sortable list is moved by: its node, where it is now, its ⋮⋮ handle (a mouse, the keyboard),
  *  and what the whole row takes (`hold`: a finger held still on it picks it up; the click a drop ends with is
  *  swallowed; a held finger opens no browser menu). */
@@ -97,11 +112,7 @@ export function useSortableRow(id: string | number): SortableRow {
     id,
     transition: still ? null : undefined,
   })
-  const dropped = useRef(0)
-  useDndMonitor({
-    onDragEnd: ({ active }) => void (active.id === id && (dropped.current = performance.now())),
-    onDragCancel: ({ active }) => void (active.id === id && (dropped.current = performance.now())),
-  })
+  const swallowDropClick = useDropClick(id)
   return {
     ref: setNodeRef,
     style: { transform: DndCSS.Translate.toString(transform), transition: still ? undefined : transition },
@@ -111,11 +122,7 @@ export function useSortableRow(id: string | number): SortableRow {
       onContextMenu: (e) => {
         if (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'touch') e.preventDefault()
       },
-      onClickCapture: (e) => {
-        if (performance.now() - dropped.current > DROP_CLICK_MS) return
-        e.preventDefault()
-        e.stopPropagation()
-      },
+      onClickCapture: swallowDropClick,
     },
     dragging: isDragging,
   }
