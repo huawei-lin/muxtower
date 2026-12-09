@@ -2,6 +2,7 @@
 // only where it is seen (`VirtualRows`): what the reader does with it still works as with every row in the
 // page. On the demo's made-up hub.
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { ROW_GAP } from '../src/components/ui/row-anchor'
 import { DEMO } from './demo'
 
 const LAST = 400
@@ -32,15 +33,15 @@ async function measuredPosition(log: Locator) {
   let read!: { seq: string; top: number }
   await expect
     .poll(async () => {
-      const position = await log.evaluate(async (el) => {
+      const position = await log.evaluate(async (el, gap) => {
         const sample = () => {
           const { top, bottom } = el.getBoundingClientRect()
           const rows = [...el.querySelectorAll<HTMLElement>('[data-index]')]
           const rects = rows.map((row) => row.getBoundingClientRect())
           if (!rects.length || rects[0]!.top > top || rects.at(-1)!.bottom < bottom) return
-          // VirtualRows positions each row after the rounded measured height and its 12 px gap.
+          // VirtualRows positions each row after the rounded measured height and its gap.
           // While the estimates are still in use, adjacent rows can overlap or leave a larger gap.
-          if (rects.some((rect, i) => i > 0 && rect.top - rects[i - 1]!.top !== Math.round(rects[i - 1]!.height) + 12)) return
+          if (rects.some((rect, i) => i > 0 && rect.top - rects[i - 1]!.top !== Math.round(rects[i - 1]!.height) + gap)) return
           const row = [...el.querySelectorAll<HTMLElement>('[data-seq]')].find((row) => {
             const y = row.getBoundingClientRect().top
             return y >= top && y < bottom
@@ -54,7 +55,7 @@ async function measuredPosition(log: Locator) {
         const after = sample()
         if (after?.seq === before.seq && after.top === before.top && after.offset === before.offset)
           return { seq: after.seq, top: Math.round(after.top) }
-      })
+      }, ROW_GAP)
       if (!position) return false
       read = position
       return true
@@ -88,7 +89,9 @@ test('follows new messages at its end; scrolled up, says so, and New messages ta
   await box.fill('One more thing: the FAQ link.')
   await box.press('Enter')
   await expect(log.locator(`[data-seq="${LAST + 1}"]`)).toHaveText(/One more thing: the FAQ link\./)
-  await expect(log.locator(`[data-seq="${LAST + 2}"]`)).toBeInViewport()
+  // The demo's desktop-app session answers 4.6 s after the message shows (held for Deliver 3 s, then 1.6 s of
+  // work): the default 5 s leaves a loaded machine no time to deliver it.
+  await expect(log.locator(`[data-seq="${LAST + 2}"]`)).toBeInViewport({ timeout: 15_000 })
   await expect.poll(() => fromEnd(log)).toBeLessThanOrEqual(1)
   await expect(newMessages(page)).toHaveCount(0)
 
@@ -190,9 +193,9 @@ test("a message's time shows on a click, in the gap above it, on none of its tex
   await row.click({ position: { x: 4, y: 4 } })
   await expect(card).toBeVisible()
   const [r, c] = [(await row.boundingBox())!, (await card.boundingBox())!]
-  // Between the rows: its bottom at the message's top, its top no higher than the 12 px gap above.
+  // Between the rows: its bottom at the message's top, its top no higher than the gap above.
   expect(c.y + c.height).toBeLessThanOrEqual(r.y + 0.5)
-  expect(c.y).toBeGreaterThanOrEqual(r.y - 12 - 0.5)
+  expect(c.y).toBeGreaterThanOrEqual(r.y - ROW_GAP - 0.5)
   await row.click({ position: { x: 4, y: 4 } })
   await expect(card).toHaveCount(0)
   // The day separators are drawn with their rows, and open in place to the whole time.
@@ -211,9 +214,31 @@ test('a search leads to an early message: drawn, in view and outlined', async ({
   await page.getByRole('combobox').fill('Brazil price round')
   const hit = page.getByRole('option', { name: /Brazil price round/ }).first()
   await expect(hit).toBeVisible({ timeout: 10_000 })
+  // Each frame from the click on, in the page (a round trip each would outlast the outline on a loaded
+  // machine): where the message is on screen, and whether it is outlined as it lands.
+  await page.evaluate(() => {
+    const seen = { tops: [] as number[], outlined: false }
+    Object.assign(window, { found: seen })
+    const frame = () => {
+      const row = [...document.querySelectorAll<HTMLElement>('[role="log"] [data-seq]')].find((r) =>
+        r.textContent?.includes('Why does the Brazil price round differently?'),
+      )
+      const box = row?.getBoundingClientRect()
+      if (row && box && box.bottom > 0 && box.top < innerHeight) {
+        if (!seen.tops.length) seen.outlined = !!row.querySelector('[class*="ring-accent"]')
+        seen.tops.push(Math.round(box.top))
+      }
+      if (seen.tops.length < 20) requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  })
   await hit.click()
   const found = log.locator('[data-seq]').filter({ hasText: 'Why does the Brazil price round differently?' }).first()
   await expect(found).toBeInViewport()
   expect(Number(await found.getAttribute('data-seq'))).toBeLessThan(LAST)
-  await expect(found.locator('[class*="ring-accent"]')).toHaveCount(1) // outlined for a moment
+  const seen = () => page.evaluate(() => (window as unknown as { found: { tops: number[]; outlined: boolean } }).found)
+  await expect.poll(async () => (await seen()).tops.length).toBe(20)
+  const { tops, outlined } = await seen()
+  expect(outlined).toBe(true) // outlined for a moment
+  expect(new Set(tops).size).toBe(1) // landed once: never moved
 })

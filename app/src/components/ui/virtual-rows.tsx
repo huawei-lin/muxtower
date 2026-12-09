@@ -19,20 +19,23 @@ import {
   type Ref,
   type RefObject,
 } from 'react'
+import { ROW_GAP as GAP, rowsAround } from './row-anchor'
 import { useScrollFollow } from './use-scroll-follow'
 
-/** The space between rows (and above the first, below the last): 12 px, as `gap-3`/`p-3`. */
-const GAP = 12
 /** Rows drawn beyond the visible ones, each way: a short scroll or a find in page near the view lands on
  *  drawn rows. Only one at first: the list shows sooner, and the rest come once the page is idle. */
 const OVERSCAN = 8
 const OVERSCAN_FIRST = 1
+/** Times a jump's rows may grow (their measured sizes leaving part of the view unmeasured) before it is
+ *  written anyway. */
+const JUMP_ROUNDS = 4
 /** A list this short is drawn whole: everything in the page, as without a virtualiser. */
 export const WHOLE_UNDER = 40
 
 /** What a list's owner can ask of it. */
 export interface VirtualRowsHandle {
-  /** Brings a row into view (drawn first if it was not). */
+  /** Brings a row into view: once it and the rows it lands among are drawn and measured (off screen, at
+   *  first), written once at their real sizes. */
   scrollToIndex: (index: number, align?: 'start' | 'center' | 'end') => void
   followEnd: (beforeScroll?: () => void) => boolean
   scrollToEnd: () => void
@@ -44,7 +47,8 @@ export interface VirtualRowsHandle {
  * pictures loading) take their real place, and a row changing height above the view, or at the end while
  * the view is there (`anchorTo: 'end'`), moves nothing on screen. Rows a selection covers stay drawn while it
  * lasts (copying, the selection's handles and `useHoldSelection` need them), and so do `keep`. Under
- * `WHOLE_UNDER` rows everything is drawn. `atEnd`: shown from its end at first (a conversation); `follow`:
+ * `WHOLE_UNDER` rows everything is drawn. A jump by code (`scrollToIndex`) waits until the rows it lands among
+ * are measured, so nothing moves once it is there. `atEnd`: shown from its end at first (a conversation); `follow`:
  * kept there while it says so. Rows are placed in the list's own box, which takes the scroller's whole
  * width: the scroller gives the side padding.
  */
@@ -77,22 +81,26 @@ export function VirtualRows({
   handle?: Ref<VirtualRowsHandle>
 }) {
   const selected = useSelectedRows(scroller)
-  const { pinned, stopFollowing, followEnd, scrollToEnd, readerMoved, recordPosition } = useScrollFollow(scroller, {
+  const { pinned, stopFollowing, followEnd, scrollToEnd, unreported, acknowledge } = useScrollFollow(scroller, {
     atEnd,
     endSlack,
     follow,
     onReachEnd,
   })
+  // A jump by code waiting for its rows to be measured (drawn meanwhile), or landed and keeping them drawn
+  // for the frame its scroll is reported in.
+  const [jump, setJump] = useState<Jump | null>(null)
   const rangeExtractor = useCallback(
     (range: Range) => {
       if (range.count < WHOLE_UNDER) return Array.from({ length: range.count }, (_, i) => i)
       const shown = new Set(defaultRangeExtractor(range))
       if (selected) for (let i = selected[0]; i <= Math.min(selected[1], range.count - 1); i++) shown.add(i)
       for (const i of keep ?? []) if (i >= 0 && i < range.count) shown.add(i)
+      if (jump) for (let i = jump.rows[0]; i <= Math.min(jump.rows[1], range.count - 1); i++) shown.add(i)
       if (range.count && pinned() && follow?.()) shown.add(range.count - 1) // followed: never dropped as rows measure
       return [...shown].sort((a, b) => a - b)
     },
-    [selected, keep, follow, pinned],
+    [selected, keep, follow, pinned, jump],
   )
 
   // Start at the end before the virtualiser reads the scroller and chooses its first rows.
@@ -115,7 +123,8 @@ export function VirtualRows({
   }, [followEnd])
 
   const settled = useIdle()
-  const unreported = useRef(0)
+  // What the virtualiser's writes add since it was last told the position (see `useScrollFollow`).
+  const extra = useRef(0)
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
@@ -134,7 +143,11 @@ export function VirtualRows({
       }),
     observeElementOffset: (instance, cb) =>
       observeElementOffset(instance, (offset, scrolling) => {
-        unreported.current = 0
+        // Every report, not only a scroll event's: after scrolling stops, the position is read from the
+        // scroller with no event. The reader's move is the virtualiser's own from now on, not to be added
+        // again to its next write.
+        if (instance.scrollElement) acknowledge(instance.scrollElement, 'told')
+        extra.current = 0
         cb(offset, scrolling)
       }),
     scrollToFn: (offset, options, instance) => {
@@ -142,9 +155,9 @@ export function VirtualRows({
       if (!el) return
       // The virtualiser's target includes its corrections since the last reported offset, but
       // it cannot include any intervening reader scroll the browser has yet to report.
-      unreported.current += readerMoved(el)
-      elementScroll(offset + unreported.current, options, instance)
-      recordPosition(el)
+      extra.current += unreported(el)
+      elementScroll(offset + extra.current, options, instance)
+      acknowledge(el, 'wrote')
     },
     measureElement: sizedRow,
     initialRect: { width: 0, height: screenHeight() },
@@ -155,22 +168,76 @@ export function VirtualRows({
     if (scroller.current) followEnd(scroller.current, 'layout')
   })
 
+  // A jump: the rows it lands among, from their sizes as now known; written once all are measured.
+  const jumpRows = useCallback(
+    (index: number) =>
+      rowsAround({
+        index,
+        count,
+        sizeOf: (i) => virtualizer.itemSizeCache.get(keyOf(i)) ?? estimate(i),
+        view: scroller.current?.clientHeight || screenHeight(),
+        overscan: settled ? OVERSCAN : OVERSCAN_FIRST,
+      }),
+    [virtualizer, scroller, count, keyOf, estimate, settled],
+  )
+  const measured = useCallback(
+    ([first, last]: [number, number]) => {
+      // Without a resize observer (a test's document), rows drawn while scrolling are never measured.
+      if (typeof ResizeObserver === 'undefined') return true
+      for (let i = first; i <= last; i++) if (!virtualizer.itemSizeCache.has(keyOf(i))) return false
+      return true
+    },
+    [virtualizer, keyOf],
+  )
+  const land = useCallback(
+    (index: number, align: Align) => {
+      // An absolute target: nothing the reader did before it is to be added.
+      if (scroller.current) acknowledge(scroller.current, 'told')
+      extra.current = 0
+      virtualizer.scrollToIndex(index, { align })
+    },
+    [virtualizer, scroller, acknowledge],
+  )
+  // Rows drawn for a jump are measured as they mount (or by the resize observer, while scrolling): once all
+  // are, it is written; measured taller or shorter, the view it lands in may reach rows not drawn yet. After
+  // every render: a measurement changes none of its inputs, only the virtualiser's sizes. It sets state only
+  // when the jump moves on, at most `JUMP_ROUNDS` times and once to land.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (!jump || jump.landed) return
+    const index = Math.min(jump.index, count - 1)
+    if (index < 0) return setJump(null)
+    const rows = jumpRows(index)
+    const wider: [number, number] = [Math.min(rows[0], jump.rows[0]), Math.max(rows[1], jump.rows[1])]
+    if (measured(wider) || jump.rounds >= JUMP_ROUNDS) {
+      land(index, jump.align)
+      setJump({ ...jump, landed: true })
+    } else if (wider[0] !== jump.rows[0] || wider[1] !== jump.rows[1]) setJump({ ...jump, rows: wider, rounds: jump.rounds + 1 })
+  })
+  // Landed: its scroll is reported before the next frame; then only the rows around the view stay drawn.
+  useEffect(() => {
+    if (!jump?.landed) return
+    const frame = requestAnimationFrame(() => setJump(null))
+    return () => cancelAnimationFrame(frame)
+  }, [jump])
+
   useImperativeHandle(
     handle,
     () => ({
       scrollToIndex: (index, align = 'center') => {
-        const el = scroller.current
-        if (el) recordPosition(el)
-        unreported.current = 0
         stopFollowing()
-        virtualizer.scrollToIndex(index, { align })
+        if (index < 0 || index >= count) return
+        const rows = jumpRows(index)
+        if (count < WHOLE_UNDER || measured(rows)) land(index, align)
+        else setJump({ index, align, rows, rounds: 0, landed: false })
       },
       followEnd: (beforeScroll) => scroller.current !== null && followEnd(scroller.current, 'content', beforeScroll),
       scrollToEnd: () => {
+        setJump(null)
         if (scroller.current) scrollToEnd(scroller.current)
       },
     }),
-    [virtualizer, scroller, stopFollowing, recordPosition, followEnd, scrollToEnd],
+    [scroller, stopFollowing, followEnd, scrollToEnd, count, jumpRows, measured, land],
   )
 
   return (
@@ -188,6 +255,18 @@ export function VirtualRows({
       ))}
     </div>
   )
+}
+
+type Align = 'start' | 'center' | 'end'
+interface Jump {
+  index: number
+  align: Align
+  /** The rows drawn for it, first and last. */
+  rows: [number, number]
+  /** Times `rows` grew. */
+  rounds: number
+  /** Written: kept drawn until its scroll is reported. */
+  landed: boolean
 }
 
 /** False until the page is first idle after mounting (or a moment has passed). */

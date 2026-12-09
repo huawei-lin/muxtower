@@ -162,6 +162,57 @@ it('keeps the visible row in place when two estimated rows above it measure befo
   }
 })
 
+it('adds a scroll the virtualiser was told of with no scroll event (after scrolling stopped) to no later write', () => {
+  vi.useFakeTimers()
+  const observed = new Map<Element, (entries: ResizeObserverEntry[]) => void>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private readonly callback: ResizeObserverCallback
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+      }
+      observe(el: Element) {
+        observed.set(el, (entries) => this.callback(entries, this as unknown as ResizeObserver))
+      }
+      unobserve(el: Element) {
+        observed.delete(el)
+      }
+      disconnect() {}
+    },
+  )
+  try {
+    const { rerender } = render(<FollowingList count={500} />)
+    rerender(<FollowingList count={500} />)
+    const el = screen.getByTestId('scroller')
+    const fromEnd = () => el.scrollHeight - el.clientHeight - el.scrollTop
+    act(() => el.dispatchEvent(new Event('scroll')))
+    expect(fromEnd()).toBe(0)
+    // The reader scrolls 10 px up; before its scroll event, the end of scrolling is reported, read from the
+    // scroller.
+    el.scrollTop -= 10
+    act(() => void vi.advanceTimersByTime(200))
+    // A row above the view is measured taller: the view is corrected by that, and only that.
+    const row = el.querySelector<HTMLElement>('[data-index]')!
+    const size = [{ blockSize: 90, inlineSize: 400 }]
+    act(() =>
+      observed.get(row)!([
+        {
+          target: row,
+          borderBoxSize: size,
+          contentBoxSize: size,
+          devicePixelContentBoxSize: size,
+          contentRect: new DOMRect(0, 0, 400, 90),
+        },
+      ]),
+    )
+    expect(fromEnd()).toBe(10)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})
+
 it('keeps the visible row in place when an append drops the first row before the scroll event', () => {
   const { rerender } = render(<FollowingList count={400} rowHeight={300} />)
   rerender(<FollowingList count={400} rowHeight={300} />)

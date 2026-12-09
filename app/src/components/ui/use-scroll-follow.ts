@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
+import { distanceFromEnd as distanceAfter, PINNED_SLACK, unreportedMove, type Place } from './row-anchor'
 
-const PINNED_SLACK = 1
-
-const endOffset = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight)
+const placeOf = (el: HTMLElement): Place => ({ top: el.scrollTop, end: Math.max(0, el.scrollHeight - el.clientHeight) })
 
 /** Owns end-following and tracks the reader's position between scroll events. The scroller's scrollTop
- *  is written here, by the virtualiser through scrollToFn, or by useHoldSelection while text is selected. */
+ *  is written here (to its end), by the virtualiser through scrollToFn, or by useHoldSelection while text
+ *  is selected.
+ *
+ *  Two positions are kept. `known`: the last one the virtualiser was told (any report of its own, a scroll
+ *  event's or the one after scrolling stops) or wrote; whatever moved the scroller since (the reader, before
+ *  their scroll event; a write to the end here) is added to its next write (`unreported`), so a correction
+ *  never takes the scroller back to where the virtualiser last knew it. `seen`: the last one looked at,
+ *  which says how far from the end the reader is. */
 export function useScrollFollow(
   scroller: RefObject<HTMLElement | null>,
   {
@@ -21,35 +27,40 @@ export function useScrollFollow(
   },
 ) {
   const distanceFromEnd = useRef(atEnd ? 0 : Infinity)
-  const position = useRef<{ top: number; end: number } | null>(null)
+  const known = useRef<Place | null>(null)
+  const seen = useRef<Place | null>(null)
 
-  // A resize or growing content can move the end while scrollTop stays put. A reader can move
-  // scrollTop before the browser delivers its scroll event. Compare to the last acknowledged
-  // position or our own write, allowing for the browser clamping to a shorter scroll range.
-  const readerMoved = useCallback((el: HTMLElement) => {
-    const top = el.scrollTop
-    const previous = position.current
-    if (!previous || top === previous.top) return 0
-    const end = endOffset(el)
-    // Content can grow in the commit that first samples the scroll. The reader could only
-    // scroll against the previous end until then.
-    const gap = Math.max(0, end - top)
-    distanceFromEnd.current = Math.min(gap, Math.abs(previous.end - top))
-    if (gap <= PINNED_SLACK && top < previous.top) {
-      position.current = { top, end }
-      return 0
-    }
-    return top - previous.top
+  /** Looks at the scroller: if it moved since last seen, how far from the end the reader is now. */
+  const look = useCallback((el: HTMLElement) => {
+    const now = placeOf(el)
+    if (seen.current !== null && now.top !== seen.current.top) distanceFromEnd.current = distanceAfter(seen.current, now)
+    seen.current = now
   }, [])
 
-  const recordPosition = useCallback((el: HTMLElement) => {
-    position.current = { top: el.scrollTop, end: endOffset(el) }
-  }, [])
+  /** What the virtualiser's next write must add: how far the scroller moved without its knowing. */
+  const unreported = useCallback(
+    (el: HTMLElement) => {
+      look(el)
+      return unreportedMove(known.current, placeOf(el))
+    },
+    [look],
+  )
 
+  /** The virtualiser knows where the scroller is now: it was told (a move that may be the reader's), or it
+   *  wrote it (no move of the reader's). */
+  const acknowledge = useCallback(
+    (el: HTMLElement, how: 'told' | 'wrote') => {
+      if (how === 'told') look(el)
+      known.current = seen.current = placeOf(el)
+    },
+    [look],
+  )
+
+  /** To the end; the virtualiser is not told (its next write adds the move). */
   const scrollToEnd = useCallback((el: HTMLElement) => {
-    const end = endOffset(el)
+    const end = Math.max(0, el.scrollHeight - el.clientHeight)
     if (end - el.scrollTop > PINNED_SLACK) el.scrollTop = end
-    position.current = { top: el.scrollTop, end }
+    seen.current = placeOf(el)
     distanceFromEnd.current = 0
   }, [])
 
@@ -60,17 +71,14 @@ export function useScrollFollow(
   const nearEnd = useCallback((gap: number) => gap <= PINNED_SLACK || gap < endSlack, [endSlack])
   const followEnd = useCallback(
     (el: HTMLElement, reason: 'layout' | 'content', beforeScroll?: () => void) => {
-      const moved = readerMoved(el)
+      look(el)
       const shouldFollow = reason === 'content' ? nearEnd(distanceFromEnd.current) : pinned()
-      if (!shouldFollow || !follow?.()) {
-        if (!moved) recordPosition(el)
-        return false
-      }
+      if (!shouldFollow || !follow?.()) return false
       beforeScroll?.()
       scrollToEnd(el)
       return true
     },
-    [readerMoved, follow, recordPosition, scrollToEnd, nearEnd, pinned],
+    [look, follow, scrollToEnd, nearEnd, pinned],
   )
 
   // Capture before the virtualiser can render for the scroll.
@@ -78,15 +86,14 @@ export function useScrollFollow(
     const el = scroller.current
     if (!el) return
     const scrolled = () => {
-      readerMoved(el)
-      recordPosition(el)
-      const gap = endOffset(el) - el.scrollTop
+      look(el)
+      const gap = Math.max(0, el.scrollHeight - el.clientHeight) - el.scrollTop
       if (distanceFromEnd.current === Infinity) distanceFromEnd.current = gap
       if (nearEnd(gap)) onReachEnd?.()
     }
     el.addEventListener('scroll', scrolled, { capture: true, passive: true })
     return () => el.removeEventListener('scroll', scrolled, { capture: true })
-  }, [scroller, onReachEnd, readerMoved, recordPosition, nearEnd])
+  }, [scroller, onReachEnd, look, nearEnd])
 
-  return { pinned, stopFollowing, followEnd, scrollToEnd, readerMoved, recordPosition }
+  return { pinned, stopFollowing, followEnd, scrollToEnd, unreported, acknowledge }
 }

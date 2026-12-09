@@ -1,7 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { ROW_GAP as GAP } from './row-anchor'
 
-/** The space between a conversation's rows (`VirtualRows`' gap): the time fits in it, on no text. */
-const GAP = 12
 /** What a tap is meant for when it lands on it, not the message's time. */
 const OWN_TAP = 'a, button, input, textarea, select, summary, img, video, [role="button"], [role="link"]'
 
