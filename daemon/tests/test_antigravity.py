@@ -435,17 +435,49 @@ def test_antigravity_screen_rules() -> None:
 
     working = "\n".join(
         [
-            "Thinking… (esc to cancel)",
             "────────────────────────────────────────",
             "> ",
             "────────────────────────────────────────",
-            "? for shortcuts",
+            "esc to cancel                                     Gemini 4 Neon · high",
         ]
     )
     assert rt.classify(working).state == AgentState.BUSY
 
     # Capitalized "Esc to cancel" (e.g. side-question thinking indicator) also classifies as busy.
     assert rt.classify("Thinking... (Enter/Esc to cancel)\n").state == AgentState.BUSY
+
+    # A finished reply mentioning "esc to cancel" or quoting a Braille spinner above "? for shortcuts" stays idle.
+    done_quoting_esc = "\n".join(
+        [
+            "  Updated the status bar rule so esc to cancel and Esc to interrupt work cleanly.",
+            "────────────────────────────────────────",
+            "> ",
+            "────────────────────────────────────────",
+            "? for shortcuts                                   Gemini 4 Neon · high",
+        ]
+    )
+    assert rt.classify(done_quoting_esc).state == AgentState.IDLE
+
+    done_quoting_spinner = "\n".join(
+        [
+            "⣯  Generating...",
+            "────────────────────────────────────────",
+            "> ",
+            "────────────────────────────────────────",
+            "? for shortcuts                                   Gemini 4 Neon · high",
+        ]
+    )
+    assert rt.classify(done_quoting_spinner).state == AgentState.IDLE
+
+    draft_quoting_esc = "\n".join(
+        [
+            "────────────────────────────────────────",
+            "> esc to cancel",
+            "────────────────────────────────────────",
+            "? for shortcuts",
+        ]
+    )
+    assert rt.classify(draft_quoting_esc).state == AgentState.IDLE
 
     # Queued follow-up replaces the "esc to cancel" footer; the Braille spinner above the box keeps it busy.
     queued = rt.classify(screens.ANTIGRAVITY_QUEUED_BUSY)
@@ -830,4 +862,22 @@ def test_antigravity_stop_with_fully_idle_false_stays_busy_until_fully_idle(
         == 200
     )
     assert live.hook is not None and live.hook.state == AgentState.IDLE and live.hook.background is False
+    assert app.state.directory.get(sid).state == AgentState.IDLE
+
+    # A late subagent hook arriving after the root session is already IDLE must not flip it back to BUSY.
+    assert (
+        client.post(
+            "/v1/hooks/antigravity",
+            headers=headers,
+            json={
+                "hookEventName": "Stop",
+                "conversationId": sub_id,
+                "rootConversationId": root_id,
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": True,
+            },
+        ).status_code
+        == 200
+    )
+    assert live.hook is not None and live.hook.state == AgentState.IDLE
     assert app.state.directory.get(sid).state == AgentState.IDLE
