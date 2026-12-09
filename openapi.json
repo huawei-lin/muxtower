@@ -829,6 +829,18 @@
             ],
             "title": "Text"
           },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the agent's reasoning or thought process for this step, collapsed by default",
+            "title": "Thinking"
+          },
           "tool_name": {
             "anyOf": [
               {

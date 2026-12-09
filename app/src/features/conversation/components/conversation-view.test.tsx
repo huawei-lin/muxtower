@@ -102,3 +102,53 @@ it('says a message held for a dialog goes in when the session is back at its pro
   )
   expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull() // the hub types it in anyway
 })
+
+it('hides thinking by default on replies and tools, and expands it as Markdown', () => {
+  const items = [
+    { seq: 1, kind: 'tool' as const, tool_name: 'Bash', text: 'pytest', thinking: 'Run tests first.', status: 'done' as const },
+    { seq: 2, kind: 'reply' as const, text: 'Here is the result.', thinking: 'Consider **option A** first.' },
+  ]
+  render(<ConversationView items={items} />)
+  expect(screen.queryByText('Run tests first.')).toBeNull()
+  expect(screen.queryByText('option A')).toBeNull()
+  const toggle = screen.getByRole('button', { name: 'Thought' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('option A').tagName).toBe('STRONG')
+  expect(screen.getByText('Here is the result.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Ran pytest/ }))
+  expect(screen.getByText('Run tests first.')).toBeInTheDocument()
+})
+
+it('shows active work expanded while busy and folds intermediate steps once the final reply arrives', () => {
+  const prompt = { seq: 1, kind: 'prompt' as const, text: 'Explain the model' }
+  const note = { seq: 2, kind: 'reply' as const, text: 'Checking the source files first.\nDetails here.' }
+  const runningTool = {
+    seq: 3,
+    kind: 'tool' as const,
+    tool_name: 'Read',
+    text: '/repo/model.py',
+    thinking: 'Inspect the potential head.',
+    status: 'running' as const,
+  }
+  const doneTool = { ...runningTool, status: 'done' as const }
+  const finalReply = { seq: 4, kind: 'reply' as const, text: 'Final summary ready.' }
+
+  // While working: both the progress note and active tool run (with its thinking) are visible.
+  const { rerender } = render(<ConversationView items={[prompt, note, runningTool]} working />)
+  expect(screen.getByText(/Details here\./)).toBeInTheDocument()
+  expect(screen.getByText('Inspect the potential head.')).toBeInTheDocument()
+  expect(screen.getByText('/repo/model.py')).toBeInTheDocument()
+
+  // Once the final reply arrives: intermediate note and tool run collapse into ONE quiet summary row above the final reply.
+  rerender(<ConversationView items={[prompt, note, doneTool, finalReply]} working={false} />)
+  expect(screen.getByText('Final summary ready.')).toBeInTheDocument()
+  expect(screen.queryByText(/Details here\./)).toBeNull()
+  expect(screen.queryByText('Inspect the potential head.')).toBeNull()
+  expect(screen.queryByText('/repo/model.py')).toBeNull()
+
+  // Clicking the single collapsed summary row expands the intermediate steps inside.
+  fireEvent.click(screen.getByRole('button', { name: /Read model\.py, 1 update/ }))
+  expect(screen.getByText(/Details here\./)).toBeInTheDocument()
+})

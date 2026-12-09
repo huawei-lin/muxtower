@@ -1,12 +1,15 @@
 import type { ConversationItem } from '@/lib/api/types'
 
-/** What the conversation shows: items, runs of tool calls folded into one line, and the next step the
- *  agent offers (Claude desktop's box: replies to pick), last, while nobody has answered it. */
-export type Row =
+/** A row produced directly by `conversationRows`: an item, a tool run, or a pending next step. */
+export type BaseRow =
   { kind: 'item'; item: ConversationItem } | { kind: 'tools'; items: ConversationItem[] } | { kind: 'next'; item: ConversationItem }
 
-export function conversationRows(items: ConversationItem[]): Row[] {
-  const out: Row[] = []
+/** What the conversation shows: `BaseRow`s plus multi-step intermediate work collapsed into one group
+ *  once a turn's final reply arrives (`collapseIntermediateSteps`). */
+export type Row = BaseRow | { kind: 'steps'; rows: BaseRow[] }
+
+export function conversationRows(items: ConversationItem[]): BaseRow[] {
+  const out: BaseRow[] = []
   let next: ConversationItem | undefined
   for (const item of items) {
     const last = out[out.length - 1]
@@ -99,4 +102,105 @@ export function toolRunSummary(tools: ConversationItem[]): { text: string; faile
   }
   const text = [...counts.values()].map(({ activity, n }) => activity.many(n)).join(', ')
   return { text: text.charAt(0).toUpperCase() + text.slice(1), failed, running }
+}
+
+/** One-line preview of an intermediate progress reply when folded after the final reply arrives. */
+export const replyPreview = (text: string | null | undefined, max = 72) => firstLine(text, max) || 'Intermediate update'
+
+/** Indexes in `rows` of mid-turn progress replies (followed by a tool run and a later reply before the next
+ *  prompt). Shown live while the agent works, then folded once the turn's final reply arrives. */
+export function intermediateReplies(rows: Row[]): Set<number> {
+  const out = new Set<number>()
+  let turnStart = 0
+  const markTurn = (end: number) => {
+    let lastReply = -1
+    for (let i = end - 1; i >= turnStart; i--) {
+      const row = rows[i]!
+      if (row.kind === 'item' && row.item.kind === 'reply') {
+        lastReply = i
+        break
+      }
+    }
+    if (lastReply <= turnStart) return
+    let sawTools = false
+    for (let i = lastReply - 1; i >= turnStart; i--) {
+      const row = rows[i]!
+      if (row.kind === 'tools') sawTools = true
+      else if (sawTools && row.kind === 'item' && row.item.kind === 'reply') out.add(i)
+    }
+  }
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!
+    if (row.kind === 'item' && row.item.kind === 'prompt') {
+      markTurn(i)
+      turnStart = i + 1
+    }
+  }
+  markTurn(rows.length)
+  return out
+}
+
+/** Collapses contiguous runs of 2+ intermediate rows (tool runs + mid-turn progress updates before a turn's
+ *  final reply) into one `{ kind: 'steps', rows }` group so completed turns show a single quiet summary
+ *  line above the final result instead of a stack of separate folded rows. */
+export function collapseIntermediateSteps(rows: BaseRow[]): Row[] {
+  const intermediate = intermediateReplies(rows)
+  const out: Row[] = []
+  let turnStart = 0
+
+  const flushTurn = (end: number) => {
+    let lastReply = -1
+    for (let i = end - 1; i >= turnStart; i--) {
+      const row = rows[i]!
+      if (row.kind === 'item' && row.item.kind === 'reply') {
+        lastReply = i
+        break
+      }
+    }
+    if (lastReply <= turnStart) {
+      for (let i = turnStart; i < end; i++) out.push(rows[i]!)
+      return
+    }
+    let i = turnStart
+    while (i < lastReply) {
+      const row = rows[i]!
+      const isStep = row.kind === 'tools' || intermediate.has(i)
+      if (!isStep) {
+        out.push(row)
+        i++
+        continue
+      }
+      let j = i
+      let hasTools = false
+      while (j < lastReply && (rows[j]!.kind === 'tools' || intermediate.has(j))) {
+        if (rows[j]!.kind === 'tools') hasTools = true
+        j++
+      }
+      if (hasTools && j - i >= 2) out.push({ kind: 'steps', rows: rows.slice(i, j) })
+      else for (let k = i; k < j; k++) out.push(rows[k]!)
+      i = j
+    }
+    for (let k = lastReply; k < end; k++) out.push(rows[k]!)
+  }
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!
+    if (row.kind === 'item' && row.item.kind === 'prompt') {
+      flushTurn(i)
+      out.push(row)
+      turnStart = i + 1
+    }
+  }
+  flushTurn(rows.length)
+  return out
+}
+
+/** One-line summary for a collapsed group of intermediate tool runs and progress updates. */
+export function stepsSummary(rows: Row[]): { text: string; failed: number; running: boolean } {
+  const tools = rows.flatMap((r) => (r.kind === 'tools' ? r.items : []))
+  const updates = rows.filter((r) => r.kind === 'item' && r.item.kind === 'reply').length
+  if (!tools.length) return { text: `${updates} ${updates === 1 ? 'update' : 'updates'}`, failed: 0, running: false }
+  const summary = toolRunSummary(tools)
+  const suffix = updates ? `, ${updates} ${updates === 1 ? 'update' : 'updates'}` : ''
+  return { ...summary, text: `${summary.text}${suffix}` }
 }

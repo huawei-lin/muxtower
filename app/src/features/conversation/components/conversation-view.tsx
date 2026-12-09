@@ -5,9 +5,9 @@ import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { conversationMedia } from '../model/gallery'
 import { conversationEntries, entryKey, estimateEntry } from '../model/entries'
-import { conversationRows, type Row } from '../model/rows'
+import { collapseIntermediateSteps, conversationRows, intermediateReplies, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
-import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
+import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt, WorkSteps } from './conversation-items'
 import { NextStepCard } from './next-step-card'
 import { ink, look } from '@/components/ui/intents'
 import { Banner } from '@/components/ui/banner'
@@ -33,8 +33,12 @@ function byItems<T>(cache: WeakMap<ConversationItem[], T>, items: ConversationIt
   return made
 }
 
-/** Whether a row shows the item `seq` (a tool run: any of its calls). */
-const rowHas = (row: Row, seq: number) => (row.kind === 'tools' ? row.items.some((t) => t.seq === seq) : row.item.seq === seq)
+/** Whether a row shows the item `seq` (a tool run or collapsed step group: any of its items). */
+function rowHas(row: Row, seq: number): boolean {
+  if (row.kind === 'tools') return row.items.some((t) => t.seq === seq)
+  if (row.kind === 'steps') return row.rows.some((r) => rowHas(r, seq))
+  return row.item.seq === seq
+}
 
 /** The conversation as readable text: prompts, replies, folded tool runs, prompts to answer, then what
  *  was sent and is not in it yet (`pending`), or else the next step the agent offers (`onReply` sends a
@@ -53,6 +57,7 @@ export function ConversationView({
   waiting = 'Not taken in yet',
   onSendAgain,
   queued,
+  working = false,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -72,12 +77,15 @@ export function ConversationView({
   onSendAgain?: (text: string) => void
   /** What the queued messages offer, under the last of them: they go in together. */
   queued?: QueuedOffer
+  /** Whether the agent is actively working on the latest turn (expands the trailing tool run live). */
+  working?: boolean
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
   const [focused, setFocused] = useState<number | undefined>(undefined)
   const [behind, setBehind] = useState(false)
-  const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
+  const shown = useMemo(() => byItems(rowsOf, items, (all) => collapseIntermediateSteps(conversationRows(all))), [items])
+  const intermediate = useMemo(() => intermediateReplies(shown), [shown])
   // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
   const today = useToday()
   const marks = useMemo(() => {
@@ -145,11 +153,27 @@ export function ConversationView({
       )
     const { row, mark } = entry
     const key = entryKey(entry)
+    const rowIndex = shown.indexOf(row)
+    const activeTools = row.kind === 'tools' && working && rowIndex === shown.length - 1
     return (
       <div className="flex flex-col gap-3">
         {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
-        {row.kind === 'tools' ? (
-          <ToolRun tools={row.items} source={source} opened={opened.current.has(key)} onToggle={(open) => toggle(key, open)} />
+        {row.kind === 'steps' ? (
+          <WorkSteps
+            rows={row.rows}
+            source={source}
+            focusedSeq={focused}
+            opened={opened.current.has(key)}
+            onToggle={(open) => toggle(key, open)}
+          />
+        ) : row.kind === 'tools' ? (
+          <ToolRun
+            tools={row.items}
+            source={source}
+            active={activeTools}
+            opened={opened.current.has(key)}
+            onToggle={(open) => toggle(key, open)}
+          />
         ) : row.kind === 'next' ? (
           <NextStepCard item={row.item} onReply={onReply} />
         ) : (
@@ -165,6 +189,7 @@ export function ConversationView({
                 item={row.item}
                 source={source}
                 focused={row.item.seq === focused}
+                intermediate={intermediate.has(rowIndex)}
                 opened={opened.current.has(key)}
                 onToggle={(open) => toggle(key, open)}
               />
