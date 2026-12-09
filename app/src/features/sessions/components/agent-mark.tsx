@@ -1,9 +1,14 @@
-import { Asterisk, Bot, Braces, Hexagon, type LucideIcon } from 'lucide-react'
+import { Asterisk, Bot, Braces, Hexagon, Sparkles, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
 
 /** One shape per agent, never a color: in this app color says what a session needs (its state), and
  *  an agent's color beside a state's would read as one. */
-const ICONS: Record<string, LucideIcon> = { 'Claude Code': Asterisk, Codex: Hexagon, opencode: Braces }
+const ICONS: Record<string, LucideIcon> = {
+  'Claude Code': Asterisk,
+  Codex: Hexagon,
+  Antigravity: Sparkles,
+  opencode: Braces,
+}
 
 /** The icon of an agent label (`agentOf`). */
 export const agentIcon = (agent: string): LucideIcon => ICONS[agent] ?? Bot

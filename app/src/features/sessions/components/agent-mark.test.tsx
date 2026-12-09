@@ -16,5 +16,8 @@ it('names the agent, unless its name is written beside it', () => {
 
 it('gives each agent its own shape, and an agent it does not know a generic one', () => {
   expect(agentIcon('Codex')).not.toBe(agentIcon('Claude Code'))
+  expect(agentIcon('Antigravity')).not.toBe(agentIcon('Claude Code'))
+  expect(agentIcon('Antigravity')).not.toBe(agentIcon('Codex'))
+  expect(agentIcon('Antigravity')).not.toBe(agentIcon('something else'))
   expect(agentIcon('aider')).toBe(agentIcon('something else'))
 })

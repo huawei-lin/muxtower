@@ -35,7 +35,7 @@ def _fire_start(rig: Rig, tmp_path: Path, runtime: str = "claude-code") -> dict[
 def test_the_default_per_runtime(make_app: Callable[..., FastAPI], tmux: FakeTmux) -> None:
     rig = Rig(make_app(launch={"claude_code_mode": "auto", "codex_mode": "on-request"}), tmux)
     setting = _setting(rig.client, rig.auth)
-    assert setting["default"] == {"claude-code": "auto", "codex": "on-request"}
+    assert setting["default"] == {"claude-code": "auto", "codex": "on-request", "antigravity": "auto"}
     assert (setting["kind"], setting["section"], setting["source"]) == ("per_runtime", "Triggers", "default")
     assert setting["runtime_choices"]["codex"] == ["untrusted", "on-request", "full-auto", "full-access"]
     modes = _modes(rig)
@@ -117,5 +117,5 @@ def test_an_unknown_mode_or_runtime_is_refused_when_saved(make_app: Callable[...
     assert rig.app.state.settings.triggers.start_mode == {"codex": "full-auto"}  # applies at once
     reset = rig.client.patch("/v1/settings", headers=rig.auth, json={"values": {KEY: None}})
     assert next(s for s in reset.json()["settings"] if s["key"] == KEY)["value"] == {
-        "claude-code": "auto", "codex": "on-request"
+        "claude-code": "auto", "codex": "on-request", "antigravity": "auto"
     }  # fmt: skip

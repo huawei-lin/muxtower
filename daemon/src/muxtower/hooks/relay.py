@@ -30,6 +30,17 @@ def relay_command(target: Path) -> str:
     return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
 
 
+def relay_env_command(env_var: str, *, antigravity: bool = False) -> str:
+    """Runs the relay reading its target path from `env_var` (no-op when unset)."""
+    import shlex
+    import subprocess
+
+    argv = [sys.executable, "-I", "-S", str(RELAY), "--env", env_var]
+    if antigravity:
+        argv.append("--antigravity")
+    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+
+
 def write_target(path: Path, url: str, session: str, token: str) -> Path:
     """The relay's file for one session (0600: it holds the session's token)."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -64,12 +75,34 @@ def post(target: dict[str, str], body: bytes) -> None:
             time.sleep(wait)
 
 
+def _antigravity_response(body: bytes) -> str:
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        payload = None
+    event = payload.get("hookEventName") if isinstance(payload, dict) else None
+    if event in ("PreToolUse", "Stop"):
+        return '{"decision": "allow"}\n'
+    return "{}\n"
+
+
 def main(argv: list[str]) -> None:
     target: dict[str, str] = {}
+    args = argv[1:]
+    antigravity = "--antigravity" in args
+    args = [a for a in args if a != "--antigravity"]
+    target_path: str | None = None
+    if len(args) >= 2 and args[0] == "--env":
+        target_path = os.environ.get(args[1]) or None
+    elif args:
+        target_path = args[0]
+    body = b""
     try:
-        with open(argv[1], encoding="utf-8") as f:
-            target = json.load(f)
-        post(target, sys.stdin.buffer.read())
+        body = sys.stdin.buffer.read()
+        if target_path:
+            with open(target_path, encoding="utf-8") as f:
+                target = json.load(f)
+            post(target, body)
     except Exception as exc:  # noqa: BLE001 - a hook must never stop the agent
         try:
             if log := target.get("log"):
@@ -77,6 +110,9 @@ def main(argv: list[str]) -> None:
                     f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {target.get('session')}: not posted: {exc!r}\n")
         except OSError:
             pass
+    if antigravity:
+        sys.stdout.write(_antigravity_response(body))
+        sys.stdout.flush()
 
 
 if __name__ == "__main__":

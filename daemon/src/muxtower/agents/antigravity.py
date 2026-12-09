@@ -1,0 +1,124 @@
+"""An Antigravity CLI session's conversation, read from its transcript file.
+
+Antigravity writes every step of a conversation to
+`~/.gemini/antigravity-cli/brain/<conversationId>/.system_generated/logs/transcript_full.jsonl`
+(and compact `transcript.jsonl`), one JSON object per line with `type` (`USER_INPUT`,
+`PLANNER_RESPONSE`, `GENERIC`), `content`, `tool_calls`, and `created_at`."""
+
+import json
+from datetime import datetime
+from typing import Any
+
+from muxtower.agent_text import describe_tool_input
+from muxtower.claude_conversation import SLOTS
+from muxtower.sessions.inline import Finding
+from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
+
+MAX_ITEMS = 2000
+
+
+def _at(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+
+
+def _extract_user_request(text: str) -> str:
+    start_tag = "<USER_REQUEST>"
+    end_tag = "</USER_REQUEST>"
+    start = text.find(start_tag)
+    if start != -1:
+        end = text.find(end_tag, start + len(start_tag))
+        if end != -1:
+            return text[start + len(start_tag) : end].strip()
+    return text.strip()
+
+
+def _decode_args(raw: Any) -> dict[str, Any]:
+    """Antigravity records tool call arguments as JSON-encoded strings; unwrap them for display."""
+    if not isinstance(raw, dict):
+        return {}
+    decoded: dict[str, Any] = {}
+    for key, value in raw.items():
+        if isinstance(value, str):
+            try:
+                decoded[key] = json.loads(value)
+            except ValueError:
+                decoded[key] = value
+        else:
+            decoded[key] = value
+    return decoded
+
+
+class AntigravityTranscript(Finding):
+    """Antigravity transcript lines -> conversation items, in the order written."""
+
+    def __init__(self) -> None:
+        self.items: dict[int, ConversationItem] = {}
+        self._seq = 0
+
+    @property
+    def last_reply(self) -> str | None:
+        for seq in sorted(self.items, reverse=True):
+            if self.items[seq].kind == ConversationItemKind.REPLY:
+                return self.items[seq].text
+        return None
+
+    def after(self, seq: int, limit: int) -> list[ConversationItem]:
+        newer = [self.items[s] for s in sorted(self.items) if s > seq]
+        return newer[-limit:] if seq == 0 else newer[:limit]
+
+    def feed_lines(self, lines: list[bytes]) -> list[ConversationItem]:
+        touched: dict[int, ConversationItem] = {}
+        for line in lines:
+            self._seq += 1
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(record, dict):
+                continue
+            for offset, item in enumerate(self._apply(record), 1):
+                seq = self._seq * SLOTS + offset
+                placed = item.model_copy(update={"seq": seq})
+                self.items[seq] = placed
+                touched[seq] = placed
+        for seq in sorted(self.items)[:-MAX_ITEMS]:
+            del self.items[seq]
+        return [touched[s] for s in sorted(touched)]
+
+    def _apply(self, record: dict[str, Any]) -> list[ConversationItem]:
+        kind = record.get("type")
+        at = _at(record.get("created_at"))
+        if kind == "USER_INPUT" and record.get("source") == "USER_EXPLICIT":
+            raw = record.get("content")
+            if isinstance(raw, str) and (text := _extract_user_request(raw)):
+                return [ConversationItem(seq=0, at=at, kind=ConversationItemKind.PROMPT, text=text)]
+            return []
+        if kind != "PLANNER_RESPONSE":
+            return []
+        emitted: list[ConversationItem] = []
+        raw_content = record.get("content")
+        if isinstance(raw_content, str) and (text := raw_content.strip()):
+            emitted.append(ConversationItem(seq=0, at=at, kind=ConversationItemKind.REPLY, text=text))
+        tool_calls = record.get("tool_calls")
+        if isinstance(tool_calls, list):
+            for call in tool_calls:
+                if not isinstance(call, dict):
+                    continue
+                name = call.get("name")
+                if not isinstance(name, str) or not name:
+                    continue
+                what = describe_tool_input(_decode_args(call.get("args")))
+                emitted.append(
+                    ConversationItem(
+                        seq=0,
+                        at=at,
+                        kind=ConversationItemKind.TOOL,
+                        tool_name=name,
+                        text=what,
+                        status=ItemStatus.DONE,
+                    )
+                )
+        return emitted

@@ -1,0 +1,137 @@
+# Antigravity CLI (the `agy` TUI). Sessions muxtower starts report through Antigravity's command hooks
+# (hooks/antigravity.py); these screen rules handle permission/trust dialogs (which have no dedicated
+# hook event yet), adopted panes, and cross-checks. Rules are tried in order, first match wins.
+# Override by copying this file to ~/.config/muxtower/runtimes/antigravity.toml.
+name = "antigravity"
+binary = "agy"
+hooks = "antigravity"
+default_state = "idle"
+auto_approve_states = ["needs_permission", "needs_trust"]
+resume = ["--resume"]
+option_values = [
+  "--add-dir", "--agent", "--conversation", "--effort", "--input-format", "--json-schema",
+  "--log-file", "--mode", "--model", "--output-format", "--print-timeout", "--project",
+  "-r", "--resume", "--settings",
+]
+# Its input box between two full-width rules (`> ` inside horizontal borders). While it shows, a dialog
+# can only be the panel framed right above it, not words quoted in the conversation above.
+prompt = '^─{8,}[^\n]*\n>[^\n]*(?:\n[^─\n][^\n]*)*\n─{8,}'
+panel_rule = '^─{8,}\s*$'
+busy_stale_seconds = 60
+busy_stale_hidden_seconds = 600
+
+[[rules]]
+# Remote SSH OAuth flow: pasting the browser authorization code.
+name = "login-code"
+state = "needs_answer"
+takes_text = true
+login = true
+replaces_prompt = true
+last_lines = 15
+pattern = '[Pp]aste\s+the\s+authorization\s+code\s+below:|Enter\s+the\s+authorization\s+code:'
+
+[[rules]]
+# First launch when not signed in: choose Google OAuth or Google Cloud project.
+name = "first-start-sign-in"
+state = "needs_answer"
+pattern = 'Welcome\s+to\s+the\s+Antigravity\s+CLI\.\s+You\s+are\s+currently\s+not\s+signed\s+in\.|Select\s+login\s+method:.*↑/↓\s+Navigate\s*·\s*enter\s+Select'
+last_lines = 30
+
+[[rules]]
+# First-run onboarding wizard: color scheme picker or Terms of Service consent.
+name = "onboarding"
+state = "needs_answer"
+pattern = '(?:Choose\s+your\s+color\s+scheme:|Terms\s+of\s+Service\s+&\s+Data\s+Use).*↑/↓\s+Navigate'
+last_lines = 35
+
+[[rules]]
+# Workspace trust prompt when opening an untrusted project folder.
+name = "workspace-trust"
+state = "needs_trust"
+pattern = 'Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?'
+last_lines = 20
+
+[[rules]]
+# Tool / command / file / network permission confirmation dialogs.
+name = "tool-permission"
+state = "needs_permission"
+pattern = '(?:Allow\s+(?:access\s+to\s+this\s+(?:file|URL)|creation\s+of\s+this\s+file|calling\s+this\s+tool|administrator\s+elevation|all\s+network\s+access|agent\s+to\s+access\s+files)|Run\s+this\s+command\?)'
+last_lines = 25
+
+[[rules]]
+# Fallback matcher for permission choice lists.
+name = "tool-permission-choices"
+state = "needs_permission"
+pattern = '(?m)^[ \t]*[>❯]?[ \t]*Yes,\s*(?:allow\s+(?:tool\s+call|access|creation)|accept\s+this\s+change|and\s+always\s+allow)'
+last_lines = 15
+
+[[rules]]
+# Plan review approval prompt.
+name = "plan-review"
+state = "plan_review"
+pattern = '(?m)^[ \t]*[>❯]?[ \t]*Approve\s+plan\b'
+last_lines = 15
+
+[[rules]]
+# Interactive selection menus (ask_question and other prompts with navigation footer).
+name = "question"
+state = "needs_answer"
+pattern = '↑/↓\s+Navigate\s*·\s*enter\s+(?:Confirm|Select|Submit)'
+last_lines = 6
+
+[[rules]]
+# Active generation / tool execution indicator near the bottom of the screen.
+name = "working"
+state = "busy"
+pattern = 'esc\s+to\s+(?:cancel|interrupt)'
+last_lines = 40
+
+[context]
+detail = [
+  '(?m)^[ \t]*Run\s+this\s+command\?[^\n]*\n(?:[^\n]*\n){0,8}?[ \t]*([^\n]+)',
+  '(?m)^[ \t]*(Allow\s+(?:access|creation|calling)[^\n]+)',
+]
+
+[menu]
+cursor = ">"
+other_cursors = ["❯"]
+
+[approve]
+default = ['^Yes\b']
+
+[approve.prefer]
+needs_permission = [
+  '^Yes,\s*(?:allow\s+(?:tool\s+call|access|creation)|accept\s+this\s+change)\b',
+  '^Yes,\s*(?:run|proceed)\b',
+  '^Yes\b',
+]
+needs_trust = ['^Yes,\s*I\s+trust\s+this\s+folder\b', '^Yes\b']
+plan_review = ['^Approve\b', '^Yes\b']
+needs_answer = []
+
+[deny]
+send = [{ key = "Escape" }]
+
+# Permission modes a session can be started in, least to most permissive (`--mode` or bypass).
+# Without one, Antigravity CLI's own settings.json decides.
+[[permission_modes]]
+id = "plan"
+label = "Plan first"
+args = ["--mode", "plan"]
+
+[[permission_modes]]
+id = "accept-edits"
+label = "Accept edits"
+args = ["--mode", "accept-edits"]
+
+[[permission_modes]]
+id = "auto"
+label = "Auto"
+args = ["--mode", "auto"]
+usual = true
+
+[[permission_modes]]
+id = "bypass"
+label = "Bypass permissions"
+args = ["--dangerously-skip-permissions"]
+dangerous = true

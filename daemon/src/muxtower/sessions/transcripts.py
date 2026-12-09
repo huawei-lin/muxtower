@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from muxtower.agents.antigravity import AntigravityTranscript
 from muxtower.agents.codex.rollout import RolloutBuilder
 from muxtower.claude_conversation import SLOTS, ConversationBuilder, RawEvent
 from muxtower.errors import NotFound
@@ -52,9 +53,17 @@ class TranscriptFormat(Protocol):
     def after(self, seq: int, limit: int) -> list[ConversationItem]: ...
 
 
+ANTIGRAVITY_TRANSCRIPTS = frozenset({"transcript.jsonl", "transcript_full.jsonl"})
+
+
 def builder_for(path: str) -> TranscriptFormat:
-    """Codex's rollout files by their name, Claude Code's transcripts otherwise."""
-    return RolloutBuilder() if os.path.basename(path).startswith("rollout-") else ClaudeTranscript()
+    """Codex's rollout files and Antigravity transcripts by name, Claude Code's transcripts otherwise."""
+    name = os.path.basename(path)
+    if name.startswith("rollout-"):
+        return RolloutBuilder()
+    if name in ANTIGRAVITY_TRANSCRIPTS:
+        return AntigravityTranscript()
+    return ClaudeTranscript()
 
 
 @dataclass
@@ -176,7 +185,7 @@ class Transcripts:
         """The items from `seq` on, read from the transcript where they are (a search led there, further
         back than the latest kept): Claude Code's seq says its line, so only a few lines before it and
         `limit` after are read; another kind of transcript is read on from its start."""
-        if os.path.basename(path).startswith("rollout-"):
+        if os.path.basename(path).startswith("rollout-") or os.path.basename(path) in ANTIGRAVITY_TRANSCRIPTS:
             builder = builder_for(path)
             with open(path, "rb") as f:
                 builder.feed_lines(f.read().splitlines())
@@ -217,9 +226,16 @@ class Transcripts:
     def inline(self, path: str, seq: int, index: int) -> str:
         """Blocking: the base64 of the `index`th image in the result of the tool call `seq` (`sessions/inline.py`),
         read again from the transcript: from that call's line on, until its result. NotFound when there is none."""
-        rollout = os.path.basename(path).startswith("rollout-")
+        name = os.path.basename(path)
+        rollout = name.startswith("rollout-")
         line = seq if rollout else seq // SLOTS
-        builder = RolloutBuilder() if rollout else ClaudeTranscript()
+        builder = (
+            RolloutBuilder()
+            if rollout
+            else AntigravityTranscript()
+            if name in ANTIGRAVITY_TRANSCRIPTS
+            else ClaudeTranscript()
+        )
         builder._seq, builder.inline_for = line - 1, seq
         batch: list[bytes] = []
         try:

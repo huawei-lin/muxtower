@@ -210,7 +210,12 @@ export function sourceOf(session: Session): string {
 
 /** The agents muxtower ships runtimes for, by runtime name, in the order they are listed. A runtime the
  *  owner defined goes by its own name, after these. */
-export const AGENTS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'opencode' }
+export const AGENTS: Record<string, string> = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+  opencode: 'opencode',
+}
 const AGENT_ORDER = Object.values(AGENTS)
 
 /** The agent a runtime runs, as people call it. */
