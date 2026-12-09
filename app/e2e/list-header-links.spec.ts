@@ -48,9 +48,10 @@ test('phone 390: Inbox and Daemons in the list header, touch-sized, the Inbox co
   const open = await sidebarInboxCount(page)
   expect(open).toBeGreaterThan(0) // the demo has open items
   await expect(inbox(page)).toHaveAccessibleName(`Inbox, ${open} open`)
-  await expect(inbox(page).locator('[data-component="attention badge"]')).toHaveText(String(open))
+  await expect(inbox(page).locator('[data-component="corner mark"]')).toHaveText(String(open))
+  await expect(inbox(page).locator('[data-component="corner mark"]')).toHaveAttribute('data-tone', 'neutral') // a tally, not an alert
   await expect(daemons(page)).toHaveAccessibleName('Daemons') // the demo's daemons are well: no dot
-  await expect(daemons(page).locator('[data-component="attention badge"]')).toHaveCount(0)
+  await expect(daemons(page).locator('[data-component="corner mark"]')).toHaveCount(0)
 })
 
 test('phone 390: the links go to the Inbox and the Daemons page', async ({ browser }) => {

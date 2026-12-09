@@ -1,6 +1,6 @@
 // The session header on its grid (components/ui/header-grid.tsx), on the demo's made-up hub: the lead zone
 // (only the panel-left, ruled for the header's full height) while the layout hides the list, none while it
-// shows; one left edge for the title's two lines; the attention badge on the button's corner; a phone's
+// shows; one left edge for the title's two lines; the corner mark on the button's corner; a phone's
 // header with a back chevron, the state first in the meta line and nothing wider than the screen; a strip
 // under the header on the same grid.
 import { expect, test, type Browser, type Page } from '@playwright/test'
@@ -29,7 +29,7 @@ test('desktop 1280, session only: the panel-left alone in a ruled lead zone, the
   const toggle = zone(page).getByRole('button', { name: /^Show sessions/ })
   await expect(toggle).toBeVisible()
   // The count on the button's top-right corner, ringed: its own, not the title's.
-  const badge = toggle.locator('[data-component="attention badge"]')
+  const badge = toggle.locator('[data-component="corner mark"]')
   const name = await toggle.getAttribute('aria-label')
   const needs = /\((\d+) needs? you\)/.exec(name ?? '')?.[1]
   if (needs) {

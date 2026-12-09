@@ -85,7 +85,8 @@ export function CornerMark({
     return (
       <span
         aria-hidden
-        data-component="attention badge"
+        data-component="corner mark"
+        data-tone={tone}
         className={cn(
           'absolute top-0 right-0 min-w-4.5 rounded-full px-1 text-center text-xs leading-4.5 font-semibold text-bg tabular-nums ring-2 ring-bg',
           CORNER[tone],
@@ -98,7 +99,8 @@ export function CornerMark({
     return (
       <span
         aria-hidden
-        data-component="attention badge"
+        data-component="corner mark"
+        data-tone={tone}
         className={cn('absolute top-1 right-1 size-2.5 rounded-full ring-2 ring-bg', CORNER[tone])}
       />
     )

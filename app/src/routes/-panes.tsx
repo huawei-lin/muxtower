@@ -131,7 +131,7 @@ export function HeaderLinks() {
       <HeaderLink
         link={<Link to="/daemons" />}
         icon={<Server />}
-        label={look ? 'Daemons, one wants a look' : 'Daemons'}
+        label={look ? `Daemons (${look})` : 'Daemons'}
         alert={Boolean(look)}
         size={size}
       />

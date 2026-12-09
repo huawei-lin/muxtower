@@ -46,7 +46,7 @@ async function at(path: string, ui: ReactNode) {
 
 const inbox = () => screen.getByRole('link', { name: /^Inbox/ })
 const daemons = () => screen.getByRole('link', { name: /^Daemons/ })
-const mark = (el: HTMLElement) => el.querySelector('[data-component="attention badge"]')
+const mark = (el: HTMLElement) => el.querySelector('[data-component="corner mark"]')
 
 it('links to the Inbox and the Daemons page, marked while on it', async () => {
   await at('/inbox', <HeaderLinks />)
@@ -63,7 +63,7 @@ it('the Inbox carries its open count, as the sidebar does; none at 0', async () 
   expect(inbox()).toHaveAccessibleName('Inbox, 3 open')
   expect(mark(inbox())).toHaveTextContent('3')
   expect(inbox()).toHaveAttribute('data-badge', 'count')
-  expect(mark(inbox())!.className).toMatch(/bg-fg-muted/) // a tally, quiet as in the sidebar: not the attention tone
+  expect(mark(inbox())).toHaveAttribute('data-tone', 'neutral') // a tally, quiet as in the sidebar: not the attention tone
 })
 
 it('no badge on the Inbox with nothing open, no dot on Daemons while all is well', async () => {
@@ -78,10 +78,11 @@ it('no badge on the Inbox with nothing open, no dot on Daemons while all is well
 it('Daemons has a dot when a daemon wants a look', async () => {
   state.look = 'build-box is unreachable'
   await at('/', <HeaderLinks />)
-  expect(daemons()).toHaveAccessibleName('Daemons, one wants a look')
+  expect(daemons()).toHaveAccessibleName('Daemons (build-box is unreachable)') // the reason, as the sidebar's Daemons entry gives it
+  expect(daemons()).toHaveAttribute('title', 'Daemons (build-box is unreachable)')
   expect(daemons()).toHaveAttribute('data-badge', 'dot')
   expect(mark(daemons())).toHaveTextContent('')
-  expect(mark(daemons())!.className).toMatch(/bg-state-permission/)
+  expect(mark(daemons())).toHaveAttribute('data-tone', 'attention')
 })
 
 it('touch-sized where the main pointer is a finger', async () => {

@@ -1,7 +1,9 @@
 import { Slottable } from '@radix-ui/react-slot'
+import { cn } from '@/lib/cn'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import { Button, ICON_BUTTON_SIZE, type ControlSize } from './button'
 import { CornerMark } from './indicators'
+import { navActive } from './nav'
 
 /** An icon link in a pane's header, drawn as its icon buttons are: the page it goes to (`link`: the router's
  *  `Link`, given no children), marked while that page is open (`data-status="active"`, which the router sets
@@ -32,7 +34,7 @@ export function HeaderLink({
       aria-label={label}
       title={label}
       data-badge={count > 0 ? 'count' : alert ? 'dot' : undefined}
-      className="relative data-[status=active]:bg-surface-muted data-[status=active]:text-fg"
+      className={cn('relative', navActive)}
     >
       <Slottable>{link}</Slottable>
       {icon}

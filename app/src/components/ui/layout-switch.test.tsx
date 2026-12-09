@@ -43,7 +43,7 @@ it('the panel-left carries a count, else a dot, else nothing', () => {
 
 it('the count is a number badge on the button, ringed in the header ground; past 99, "99+"', () => {
   const { rerender } = render(<ShowPanesButton label="Show sessions (3 need you)" count={3} onClick={() => {}} />)
-  const badge = () => screen.getByRole('button').querySelector('[data-component="attention badge"]')!
+  const badge = () => screen.getByRole('button').querySelector('[data-component="corner mark"]')!
   expect(badge()).toHaveTextContent('3')
   expect(badge().className).toMatch(/ring-2/)
   expect(badge().className).toMatch(/ring-bg/)
