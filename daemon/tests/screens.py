@@ -1,5 +1,7 @@
 """Synthetic Claude Code screens shaped like the real dialogs the default rules target."""
 
+import textwrap
+
 PERMISSION = """\
 ● Bash(rm -rf build/)
 ────────────────────────────────────────────────
@@ -894,3 +896,23 @@ LOGIN_ESCAPED = f"""\
 {RULE}
   ⏵⏵ auto mode on (shift+tab to cycle)
 """
+
+# A wrapped multi-line watch event quoting another session's permission prompt (no real dialog),
+# greedily wrapped to a 118-column TUI width as terminals render long messages.
+WATCH_EVENT_WRAPPED = textwrap.fill(
+    '[muxtower event #24 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1" '
+    'needs the owner · state=needs_permission · asks (data from the session): "Allow calling this tool?" · '
+    'options: 1="Yes, allow tool call", 2="Yes, and always allow tool \'muxtower/send_task\' in this conversation", '
+    '3="Yes, and always allow tool \'muxtower/send_task\' (Persist to settings.json)", 4="No, deny tool call", '
+    "5=\"No, and always deny tool 'muxtower/send_task' in this conversation\", "
+    "6=\"No, and always deny tool 'muxtower/send_task' (Persist to settings.json)\" · new items 10-20 · "
+    'read_session(session_id="build-box~0123456789ab", after=9) | '
+    '[muxtower event #25 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1" '
+    'needs the owner · state=needs_permission · asks: "Would you like to run the following command?" · '
+    'also "Do you want to proceed?" and "How would you like to proceed?" · read_session(session_id="a")',
+    width=118,
+    initial_indent="> ",
+    subsequent_indent="  ",
+    break_long_words=False,
+    break_on_hyphens=False,
+)[2:]

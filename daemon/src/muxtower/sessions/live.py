@@ -26,6 +26,10 @@ from muxtower.sessions.naming import AgentName
 
 STALE_HOOK_SECONDS = 10.0
 ERROR_GRACE_SECONDS = 5.0  # a hook this long after the screen showed an error says the agent went on
+# A BUSY hook briefly overrules an on-screen dialog (redraw lag right after approval); if the dialog is
+# still sitting on screen past this with no newer hook, believe the screen (handles parallel tool calls,
+# subagent hooks, and runtimes without a PermissionRequest hook).
+BUSY_DIALOG_GRACE_SECONDS = 2.0
 
 
 @dataclass
@@ -94,22 +98,28 @@ class LiveSession:
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
-def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
+def _hook_knows_better(hook: HookState | None, screen: ScreenState, now: float) -> bool:
     """A dialog (or an error) the screen rules see, when the agent's hooks say otherwise: words a dialog
     uses, quoted on the screen (a reply, a diff), are no dialog. Hooks report the agent's own prompts
-    (permission, question, plan), so a hook that said "working" or "done" since that screen showed wins;
+    (permission, question, plan), so an idle hook since that screen showed wins, and a busy hook wins
+    briefly (redraw lag after approval) but yields once the dialog remains on screen past
+    BUSY_DIALOG_GRACE_SECONDS (parallel tool calls, subagents, or runtimes without PermissionRequest);
     trust dialogs show only at startup, before any hook, so once one came the screen's trust is not
     believed; and an error stands with the Stop that came with it, not against a hook well after it. A dialog
     the rules know only as one (`DIALOG`: a tip, /config, "Resume this conversation?") is no tool call: the
-    agent shows it while idle, hooks never report it, and only one saying it went to work since ends it."""
+    agent shows it while idle, hooks never report it, and only a recent busy hook ends it."""
     if hook is None or hook.state in ATTENTION_STATES:
         return False
     state = screen.classification.state
     if screen.classification.kind == DIALOG:
-        return hook.state == AgentState.BUSY and hook.at >= screen.since
+        return hook.state == AgentState.BUSY and hook.at >= screen.since and now - hook.at < BUSY_DIALOG_GRACE_SECONDS
     if state == AgentState.ERROR:  # an error the agent went on from: its Stop comes with it, a later hook after
         return hook.at - screen.since > ERROR_GRACE_SECONDS
-    return state == AgentState.NEEDS_TRUST or (state in APPROVABLE_STATES and hook.at >= screen.since)
+    if state == AgentState.NEEDS_TRUST:
+        return True
+    if state in APPROVABLE_STATES and hook.at >= screen.since:
+        return now - hook.at < BUSY_DIALOG_GRACE_SECONDS if hook.state == AgentState.BUSY else True
+    return False
 
 
 def merge(
@@ -159,7 +169,7 @@ def merge(
             )
             return Effective(hook.state, StateSource.HOOK, rule, pending)
 
-    overruled = screen is not None and _hook_knows_better(hook, screen)
+    overruled = screen is not None and _hook_knows_better(hook, screen, now)
     if screen is not None and screen_state in ATTENTION_STATES and not overruled:
         assert screen is not None
         c = screen.classification

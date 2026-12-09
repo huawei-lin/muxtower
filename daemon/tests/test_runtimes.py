@@ -282,3 +282,54 @@ pattern = "^Your answer:"
     assert len(rt.rules) == 1
     assert rt.classify("Your answer:").takes_text
     assert caplog.text.count("ignoring invalid rule") == 2
+
+
+def test_wrapped_watch_event_never_becomes_permission_or_menu_for_any_agent() -> None:
+    """Across Claude Code and Codex: a long wrapped watch event quoting another session's permission
+    prompt must never trigger needs_permission or turn wrapped prose lines into option buttons, whether
+    it sits in a tall input box, below a markdown rule above the box, or on a screen without a box."""
+    runtimes = load_runtimes(None)
+    rule = "─" * 120
+
+    cases = [
+        (
+            "claude-code",
+            "❯ ",
+            f"{rule}\n❯ {screens.WATCH_EVENT_WRAPPED}\n{rule}\n  ? for shortcuts\n",
+            f"● Summary\n{rule}\n❯ {screens.WATCH_EVENT_WRAPPED}\n{rule}\n❯ \n{rule}\n  ? for shortcuts\n",
+        ),
+        (
+            "codex",
+            "› ",
+            f"• Done.\n\n› {screens.WATCH_EVENT_WRAPPED}\n\n  gpt-5.5 default · ~/projects/web\n",
+            f"• Done.\n\n› {screens.WATCH_EVENT_WRAPPED}\n\n"
+            "› Ask Codex to do anything\n\n  gpt-5.5 default · ~/projects/web\n",
+        ),
+    ]
+    for name, prefix, in_tall_box, above_box in cases:
+        rt = runtimes[name]
+        for label, screen in (("tall-box", in_tall_box), ("above-box", above_box)):
+            res = rt.classify(screen)
+            assert res.state == AgentState.IDLE, f"{name} ({label}) misclassified as {res.state} ({res.rule})"
+            assert res.options == [], f"{name} ({label}) produced bogus options: {res.options}"
+            assert rt.parse_menu(screen) is None, f"{name} ({label}) parsed bogus menu"
+
+        # Even without an input box on screen, a wrapped multi-line user prompt is not an unnumbered menu.
+        bare = f"{rule}\n{prefix}{screens.WATCH_EVENT_WRAPPED}\n"
+        assert rt.parse_menu(bare) is None, f"{name} (bare) parsed wrapped prose as a menu"
+        assert rt.classify(bare).state == AgentState.IDLE, f"{name} (bare) falsely matched a dialog rule"
+
+
+def test_panel_dialog_menu_ignores_multiline_draft_in_input_box() -> None:
+    """When a panel dialog sits above a multi-line draft in the input box, parse_menu reads only the panel."""
+    rt = claude()
+    sep = "─" * 48
+    screen = screens.AUTO_MODE_TIP.replace(
+        f"{sep}\n❯\n{sep}",
+        f"{sep}\n❯ first line of draft\n  second line of draft\n{sep}",
+    )
+    res = rt.classify(screen)
+    assert res.state == AgentState.NEEDS_ANSWER
+    assert [o.label for o in res.options] == ["Yes", "Not now", "Don't show again"]
+    menu = rt.parse_menu(screen)
+    assert menu is not None and [o.label for o in menu.options] == ["Yes", "Not now", "Don't show again"]

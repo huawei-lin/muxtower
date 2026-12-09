@@ -353,6 +353,9 @@ class Classification:
 
 
 _NUMBERED = re.compile(r"^(\d+)\.\s+(.*)$")
+_CHOICE_OPENER = re.compile(
+    r"^(?:\[.\]|[◯◉☐☒☑✔⚠▸]|(?:Yes|No|Allow|Deny|Accept|Reject|Approve|Cancel|Continue|Skip|Run|Use|Deliver|Keep|Switch)\b)"
+)
 _BOX_TOP = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭]─")
 _BOX_BOTTOM = re.compile(r"(?:^|(?<!\s)\s{2,})[└╰]─")
 _BOX_EDGE = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭│└╰├]")
@@ -475,8 +478,8 @@ class Runtime:
             if slowest is None or took > slowest[1]:
                 slowest = (rule.name, took)
             if found:
-                menu = self.parse_menu(screen) if rule.state != AgentState.BUSY and not rule.takes_text else None
                 if rule.state in APPROVABLE_STATES and dialog is not None:
+                    menu = self._parse_menu_lines(dialog) if not rule.takes_text else None
                     if rule.takes_text or rule.login:
                         # A text field can echo credentials. Its contents are never dialog detail.
                         return Classification(
@@ -507,7 +510,7 @@ class Runtime:
                         deliver_after=rule.deliver_after,
                         box_missing=missing,
                     )
-                return Classification(rule.state, rule.name, menu, slowest, box_missing=missing)
+                return Classification(rule.state, rule.name, None, slowest, box_missing=missing)
         return Classification(self.config.default_state, None, None, slowest, box_missing=missing)
 
     def suggestion_line_of(self, screen: str) -> str | None:
@@ -584,8 +587,14 @@ class Runtime:
         return tool, None
 
     def parse_menu(self, screen: str) -> Menu | None:
-        """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input."""
-        lines = left_of_preview(screen.splitlines()[-self.config.menu.search_last_lines :])
+        """The lowest block of 2+ choices around a cursor line in the dialog area. A lone cursor line or
+        multi-line input box is not a menu."""
+        lines = screen.rstrip().splitlines()
+        dialog = self.dialog_lines(lines, self.box_at(lines))
+        return self._parse_menu_lines(dialog) if dialog is not None else None
+
+    def _parse_menu_lines(self, dialog: list[str]) -> Menu | None:
+        lines = left_of_preview(dialog[-self.config.menu.search_last_lines :])
         for cursor in (self.config.menu.cursor, *self.config.menu.other_cursors):
             for at in range(len(lines) - 1, -1, -1):
                 if lines[at].lstrip().startswith(cursor):
@@ -638,6 +647,12 @@ class Runtime:
         # menu spaced by blank lines the deeper lines are each choice's description.
         outside = [len(line.rstrip()) for j, line in enumerate(lines) if not first <= j <= last]
         width = max(outside, default=0)
+        wrap_width = width
+        if not numbered_menu:
+            block_lengths = [len(lines[j].rstrip()) for j in range(first, last + 1)]
+            peak = max(block_lengths, default=0)
+            if peak >= 75 and sum(length >= peak - 15 for length in block_lengths) >= 2:
+                wrap_width = min(width, peak) if width >= 40 else peak
         labels: list[str] = []
         cursor_index = 0
         for i in range(first, last + 1):
@@ -649,6 +664,28 @@ class Runtime:
                 one_token = " " not in previous.strip()
                 cut = one_token and abs(len(previous.rstrip()) - width) <= 1
                 labels[-1] += " · " + text if spaced and labels[-1].count(" · ") == 0 else ("" if cut else " ") + text
+                continue
+            # A multi-line wrapped user prompt (`> line 1\n  line 2...`) aligns every wrapped line at
+            # `column`, looking like an unnumbered list; merge lines that clearly word-wrapped off `previous`.
+            prev_len = len(lines[i - 1].rstrip()) if labels else 0
+            if (
+                not numbered_menu
+                and labels
+                and i != at
+                and not _CHOICE_OPENER.match(text)
+                and (
+                    (
+                        wrap_width >= 40
+                        and prev_len >= wrap_width // 2
+                        and prev_len + 1 + len(text.split(None, 1)[0]) > wrap_width
+                    )
+                    or (prev_len >= 60 and text[:1].islower())
+                )
+            ):
+                previous = lines[i - 1]
+                one_token = " " not in previous.strip()
+                cut = one_token and wrap_width > 0 and abs(prev_len - wrap_width) <= 1
+                labels[-1] += ("" if cut else " ") + text
                 continue
             if i == at:
                 cursor_index = len(labels)

@@ -1,6 +1,13 @@
 from muxtower.runtimes.models import AgentState, Option
 from muxtower.runtimes.spec import Classification, Menu
-from muxtower.sessions.live import ERROR_GRACE_SECONDS, STALE_HOOK_SECONDS, HookState, ScreenState, merge
+from muxtower.sessions.live import (
+    BUSY_DIALOG_GRACE_SECONDS,
+    ERROR_GRACE_SECONDS,
+    STALE_HOOK_SECONDS,
+    HookState,
+    ScreenState,
+    merge,
+)
 from muxtower.sessions.models import StateSource
 
 
@@ -68,3 +75,20 @@ def test_a_hook_since_the_screen_showed_a_dialog_s_words_wins() -> None:
     assert merge(HookState(AgentState.IDLE, at=11), error, now=12).state == AgentState.ERROR
     assert merge(HookState(AgentState.IDLE, at=9), error, now=12).state == AgentState.ERROR
     assert merge(HookState(AgentState.IDLE, at=10 + ERROR_GRACE_SECONDS + 1), error, now=30).state == AgentState.IDLE
+
+
+def test_dialog_still_on_screen_past_busy_grace_surfaces_after_parallel_hook() -> None:
+    """A BUSY hook (e.g. parallel tool PostToolUse, subagent, or relay lag) only overrules an on-screen
+    dialog briefly; if the dialog is still sitting there past BUSY_DIALOG_GRACE_SECONDS, believe the screen."""
+    dialog = screen(
+        AgentState.NEEDS_PERMISSION,
+        10,
+        options=[Option(key="1", label="Yes, allow tool call"), Option(key="2", label="No, deny tool call")],
+    )
+    busy = HookState(AgentState.BUSY, at=10.5)
+    assert merge(busy, dialog, now=11.0).state == AgentState.BUSY
+    eff = merge(busy, dialog, now=10.5 + BUSY_DIALOG_GRACE_SECONDS + 0.1)
+    assert eff.state == AgentState.NEEDS_PERMISSION and eff.source == StateSource.SCREEN
+    assert eff.pending is not None and len(eff.pending.options) == 2
+    # An IDLE (Stop) hook still overrules a quoted dialog permanently.
+    assert merge(HookState(AgentState.IDLE, at=10.5), dialog, now=100.0).state == AgentState.IDLE
