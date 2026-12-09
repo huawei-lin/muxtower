@@ -1,8 +1,25 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { layoutsFor, migrateLayout, shownLayout, useLayoutPrefs, useFullScreen, useLayoutShortcut, type Layout } from './layout-prefs'
+import {
+  LIST_WIDTH_MAX,
+  LIST_WIDTH_MIN,
+  SIDEBAR_WIDTH_MAX,
+  SIDEBAR_WIDTH_MIN,
+  clampPaneWidth,
+  layoutsFor,
+  listDrawerWidthCss,
+  listWidthCss,
+  migrateLayout,
+  shownLayout,
+  sidebarDrawerWidthCss,
+  sidebarWidthCss,
+  useFullScreen,
+  useLayoutPrefs,
+  useLayoutShortcut,
+  type Layout,
+} from './layout-prefs'
 
-afterEach(() => useLayoutPrefs.setState({ layout: 'full', previous: 'full' }))
+afterEach(() => useLayoutPrefs.setState({ layout: 'full', previous: 'full', sidebarWidth: null, listWidth: null }))
 
 const press = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, ...init }))
 
@@ -25,10 +42,49 @@ describe('the saved layout', () => {
   it('loads from version 1 in localStorage, and drops a layout it does not know', async () => {
     localStorage.setItem('muxtower.layout', JSON.stringify({ state: { sidebar: false, list: false }, version: 1 }))
     await useLayoutPrefs.persist.rehydrate()
-    expect(useLayoutPrefs.getState()).toMatchObject({ layout: 'session', previous: 'full' })
+    expect(useLayoutPrefs.getState()).toMatchObject({ layout: 'session', previous: 'full', sidebarWidth: null, listWidth: null })
     localStorage.setItem('muxtower.layout', JSON.stringify({ state: { layout: 'wide', previous: 3 }, version: 2 }))
     await useLayoutPrefs.persist.rehydrate()
-    expect(useLayoutPrefs.getState()).toMatchObject({ layout: 'full', previous: 'full' })
+    expect(useLayoutPrefs.getState()).toMatchObject({ layout: 'full', previous: 'full', sidebarWidth: null, listWidth: null })
+    localStorage.clear()
+  })
+
+  it('clamps, persists, resets, and validates saved sidebar and list widths', async () => {
+    expect(clampPaneWidth(100, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)).toBe(SIDEBAR_WIDTH_MIN)
+    expect(clampPaneWidth(999, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)).toBe(SIDEBAR_WIDTH_MAX)
+    expect(clampPaneWidth(275.6, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)).toBe(276)
+    expect(sidebarWidthCss(300)).toContain('300px')
+    expect(sidebarDrawerWidthCss(300)).toContain('88vw')
+    expect(listWidthCss(400)).toContain('400px')
+    expect(listDrawerWidthCss(400)).toContain('92vw')
+
+    useLayoutPrefs.getState().setSidebarWidth(999)
+    expect(useLayoutPrefs.getState().sidebarWidth).toBe(SIDEBAR_WIDTH_MAX)
+    useLayoutPrefs.getState().setSidebarWidth(50)
+    expect(useLayoutPrefs.getState().sidebarWidth).toBe(SIDEBAR_WIDTH_MIN)
+    useLayoutPrefs.getState().setSidebarWidth(null)
+    expect(useLayoutPrefs.getState().sidebarWidth).toBeNull()
+
+    useLayoutPrefs.getState().setListWidth(999)
+    expect(useLayoutPrefs.getState().listWidth).toBe(LIST_WIDTH_MAX)
+    useLayoutPrefs.getState().setListWidth(50)
+    expect(useLayoutPrefs.getState().listWidth).toBe(LIST_WIDTH_MIN)
+    useLayoutPrefs.getState().setListWidth(null)
+    expect(useLayoutPrefs.getState().listWidth).toBeNull()
+
+    localStorage.setItem(
+      'muxtower.layout',
+      JSON.stringify({ state: { layout: 'full', previous: 'full', sidebarWidth: 310, listWidth: 420 }, version: 2 }),
+    )
+    await useLayoutPrefs.persist.rehydrate()
+    expect(useLayoutPrefs.getState()).toMatchObject({ sidebarWidth: 310, listWidth: 420 })
+
+    localStorage.setItem(
+      'muxtower.layout',
+      JSON.stringify({ state: { layout: 'full', previous: 'full', sidebarWidth: 'wide', listWidth: Number.NaN }, version: 2 }),
+    )
+    await useLayoutPrefs.persist.rehydrate()
+    expect(useLayoutPrefs.getState()).toMatchObject({ sidebarWidth: null, listWidth: null })
     localStorage.clear()
   })
 })

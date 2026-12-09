@@ -66,6 +66,55 @@ it('a drag moves the drawer and the page together, with the finger', () => {
   expect(content.style.transform).toBe('translateX(288px)')
 })
 
+it('a resizable push drawer shifts the pushed page in lockstep while dragged', () => {
+  panelWidth()
+  const onCommit = vi.fn()
+  function ResizablePage() {
+    const content = useRef<HTMLDivElement>(null)
+    const [width, setWidth] = useState<number | null>(null)
+    return (
+      <>
+        <Drawer
+          drawer
+          open
+          onOpenChange={() => {}}
+          label="Navigation"
+          push={content}
+          resize={{
+            value: width,
+            min: 180,
+            max: 420,
+            widthCss: (w) => `${w}px`,
+            onCommit: (w) => {
+              onCommit(w)
+              setWidth(w)
+            },
+            onReset: () => setWidth(null),
+          }}
+        >
+          <nav>sidebar</nav>
+        </Drawer>
+        <div ref={content} data-testid="content" style={{ width: '390px' }}>
+          the list
+        </div>
+      </>
+    )
+  }
+  render(<ResizablePage />)
+  const panel = screen.getByRole('dialog', { name: 'Navigation' })
+  panel.getBoundingClientRect = () =>
+    ({ x: 0, y: 0, top: 0, left: 0, right: 288, bottom: 800, width: 288, height: 800, toJSON: () => ({}) }) as DOMRect
+  const content = screen.getByTestId('content')
+  const handle = screen.getByRole('separator', { name: 'Resize navigation' })
+
+  fireEvent.pointerDown(handle, { pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: 288 })
+  fireEvent.pointerMove(window, { pointerId: 1, pointerType: 'touch', clientX: 340 })
+  expect(panel.style.width).toBe('340px')
+  expect(content.style.transform).toBe('translateX(340px)')
+  fireEvent.pointerUp(window, { pointerId: 1, pointerType: 'touch', clientX: 340 })
+  expect(onCommit).toHaveBeenCalledWith(340)
+})
+
 it('with reduced motion it shows and hides, without sliding', () => {
   panelWidth()
   vi.stubGlobal('matchMedia', (query: string) => ({
