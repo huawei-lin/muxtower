@@ -375,3 +375,34 @@ def test_parse_menu_merges_column_zero_wrapped_numbered_options() -> None:
     # A short final choice followed directly by a column-0 footer must not absorb the footer.
     short_menu = claude().parse_menu(f"{sep}\n❯ 1. Yes\n  2. No\nesc to cancel\n")
     assert short_menu is not None and [o.label for o in short_menu.options] == ["Yes", "No"]
+
+
+def test_past_user_message_above_permission_dialog_never_masquerades_as_input_box() -> None:
+    """With `tmux capture-pane -J`, blank lines hold trailing spaces: a past framed user prompt above a
+    permission dialog's top divider must never match `prompt` as an input box and hide the dialog."""
+    claude_rt = claude()
+    rule = "─" * 60
+    claude_screen = (
+        f"{rule}   \n"
+        "❯ clean the build dir\n"
+        "          \n"
+        "● Bash(rm -rf build/)\n"
+        "          \n"
+        f"{rule}\n"
+        " Bash command\n"
+        "   rm -rf build/\n"
+        "\n"
+        " Do you want to proceed?\n"
+        " ❯ 1. Yes\n"
+        "   2. Yes, allow rm commands during this session\n"
+        "   3. No, and tell Claude what to do differently (esc)\n"
+    )
+    res = claude_rt.classify(claude_screen)
+    assert res.state == AgentState.NEEDS_PERMISSION
+    assert [o.key for o in res.options] == ["1", "2", "3"]
+
+    codex_rt = load_runtimes(None)["codex"]
+    codex_screen = "› run the tests\n          \n• Planning...\n          \n" + screens.CODEX_COMMAND
+    codex_res = codex_rt.classify(codex_screen)
+    assert codex_res.state == AgentState.NEEDS_PERMISSION
+    assert [o.key for o in codex_res.options] == ["1", "2", "3"]

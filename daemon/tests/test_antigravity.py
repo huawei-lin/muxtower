@@ -382,6 +382,52 @@ def test_antigravity_screen_rules() -> None:
     assert cmd_res.state == AgentState.NEEDS_PERMISSION
     assert rt.choose_option(AgentState.NEEDS_PERMISSION, cmd_res.options) == "1"
 
+    # Past user message with a top divider + `-J` space-padded blank lines right above a Command
+    # permission dialog's divider must NOT falsely match `prompt` as an input box and hide the dialog.
+    rule60 = "─" * 60
+    rule120 = "─" * 120
+    past_msg_above_cmd = "\n".join(
+        [
+            f"{rule60}          ",
+            "> Run the check",
+            "              ",
+            "○ Thought for 11.0s (checking repo status...)",
+            "● Ran 3 commands (+2) (ctrl+o to expand)",
+            "              ",
+            "Command",
+            rule120,
+            "              ",
+            "Requesting permission for:",
+            "   chmod 600 ~/.gemini/config/mcp_config.json",
+            "",
+            "Run this command?",
+            "> 1. Yes, run command",
+            "  2. Yes, and always allow in this conversation for commands that start with 'chmod 600'",
+            "  3. Yes, and always allow for commands that start with 'chmod 600' (Persist to settings.json)",
+            "  4. No, cancel",
+            "",
+            "  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command",
+            "esc to cancel                                                                       Gemini · high",
+        ]
+    )
+    past_res = rt.classify(past_msg_above_cmd)
+    assert past_res.state == AgentState.NEEDS_PERMISSION and past_res.rule == "tool-permission"
+    assert len(past_res.options) == 4 and rt.choose_option(AgentState.NEEDS_PERMISSION, past_res.options) == "1"
+
+    # Real input box with a running background task strip below it STILL matches `box_at`.
+    bg_box = "\n".join(
+        [
+            rule120,
+            ">",
+            rule120,
+            "  ● [12:00:00] pytest -q running",
+            rule120,
+            "esc to cancel                                              Gemini · high · 1 task(s) · /tasks",
+        ]
+    )
+    bg_res = rt.classify(bg_box)
+    assert bg_res.state == AgentState.BUSY and not bg_res.box_missing
+
     # Long wrapped watch event quoting "Allow calling this tool?" must not trigger needs_permission.
     rule = "─" * 120
     for screen in (
