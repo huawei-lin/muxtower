@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SideChatMessage } from '@/lib/api/types'
+import { useLayoutPrefs } from '@/lib/layout-prefs'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { useSideChatStore } from '../store'
@@ -13,6 +14,7 @@ const SESSION_KEY = 'd1/sess-1'
 
 function resetStore() {
   useSideChatStore.setState({ openByKey: {}, quoteByKey: {}, draftByKey: {}, focusTick: 0 })
+  useLayoutPrefs.setState({ sideChatWidth: null })
 }
 
 beforeEach(() => {
@@ -140,5 +142,37 @@ describe('SideChatPanel and SideChatButton', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await screen.findByText('Recovered reply.')
+  })
+
+  it('resizes side chat by dragging its left edge and resets on double-click', async () => {
+    const daemon = addDaemon()
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/${SESSION_ID}/side-chat`, () => HttpResponse.json({ session_id: SESSION_ID, messages: [] })),
+    )
+
+    useSideChatStore.getState().open(SESSION_KEY)
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <SideChatPanel daemonId={daemon.id} sessionId={SESSION_ID} sessionKey={SESSION_KEY} enabled />
+      </Wrapper>,
+    )
+
+    const panel = await screen.findByRole('dialog', { name: 'Side chat' })
+    panel.getBoundingClientRect = () =>
+      ({ x: 640, y: 0, top: 0, left: 640, right: 1024, bottom: 800, width: 384, height: 800, toJSON: () => ({}) }) as DOMRect
+    const handle = screen.getByRole('separator', { name: 'Resize side chat' })
+
+    // Dragging leftward widens the right-side panel.
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 640 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 540 })
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 540 })
+    expect(useLayoutPrefs.getState().sideChatWidth).toBe(484)
+    expect(panel.style.width).toContain('484px')
+
+    // Double-click resets back to the responsive default width.
+    fireEvent.doubleClick(handle)
+    expect(useLayoutPrefs.getState().sideChatWidth).toBeNull()
+    expect(panel.style.width).toBe('')
   })
 })

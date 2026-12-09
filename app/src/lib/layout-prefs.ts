@@ -27,6 +27,8 @@ export const SIDEBAR_WIDTH_MIN = 180
 export const SIDEBAR_WIDTH_MAX = 420
 export const LIST_WIDTH_MIN = 240
 export const LIST_WIDTH_MAX = 560
+export const SIDE_CHAT_WIDTH_MIN = 240
+export const SIDE_CHAT_WIDTH_MAX = 720
 export const MAIN_MIN_WIDTH = 320
 
 /** Clamps a pane width to `[min, max]`, rounded to whole CSS pixels. */
@@ -51,6 +53,14 @@ export const listWidthCss = (width: number) =>
 export const listDrawerWidthCss = (width: number) =>
   `clamp(${LIST_WIDTH_MIN}px, ${width}px, max(${LIST_WIDTH_MIN}px, min(${LIST_WIDTH_MAX}px, 92vw)))`
 
+/** CSS width for the docked side chat panel when customised; always leaves MAIN_MIN_WIDTH for the session pane. */
+export const sideChatWidthCss = (width: number) =>
+  `clamp(${SIDE_CHAT_WIDTH_MIN}px, ${width}px, max(${SIDE_CHAT_WIDTH_MIN}px, min(${SIDE_CHAT_WIDTH_MAX}px, calc(100% - ${MAIN_MIN_WIDTH}px))))`
+
+/** CSS width for the overlay side chat panel when customised; caps at 96vw on phones and tablets. */
+export const sideChatOverlayWidthCss = (width: number) =>
+  `clamp(${SIDE_CHAT_WIDTH_MIN}px, ${width}px, max(${SIDE_CHAT_WIDTH_MIN}px, min(${SIDE_CHAT_WIDTH_MAX}px, 96vw)))`
+
 interface LayoutPrefs {
   layout: Layout
   /** Where Alt+F goes back to from `session`: the layout before it. */
@@ -59,11 +69,14 @@ interface LayoutPrefs {
   sidebarWidth: number | null
   /** Docked session list width in px, or `null` for the responsive default. */
   listWidth: number | null
+  /** Side chat panel width in px, or `null` for the responsive default. */
+  sideChatWidth: number | null
   setLayout: (layout: Layout) => void
   /** Alt+F: the session only, or back to the layout before it. */
   toggleSessionOnly: () => void
   setSidebarWidth: (width: number | null) => void
   setListWidth: (width: number | null) => void
+  setSideChatWidth: (width: number | null) => void
 }
 
 const isLayout = (v: unknown): v is Layout => typeof v === 'string' && (LAYOUTS as readonly string[]).includes(v)
@@ -87,6 +100,7 @@ export const useLayoutPrefs = create<LayoutPrefs>()(
       previous: 'full',
       sidebarWidth: null,
       listWidth: null,
+      sideChatWidth: null,
       setLayout: (layout) => set((s) => (s.layout === layout ? s : layout === 'session' ? { layout, previous: s.layout } : { layout })),
       toggleSessionOnly: () =>
         set((s) =>
@@ -95,6 +109,8 @@ export const useLayoutPrefs = create<LayoutPrefs>()(
       setSidebarWidth: (width) =>
         set({ sidebarWidth: width === null ? null : clampPaneWidth(width, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX) }),
       setListWidth: (width) => set({ listWidth: width === null ? null : clampPaneWidth(width, LIST_WIDTH_MIN, LIST_WIDTH_MAX) }),
+      setSideChatWidth: (width) =>
+        set({ sideChatWidth: width === null ? null : clampPaneWidth(width, SIDE_CHAT_WIDTH_MIN, SIDE_CHAT_WIDTH_MAX) }),
     }),
     {
       name: 'muxtower.layout',
@@ -109,6 +125,7 @@ export const useLayoutPrefs = create<LayoutPrefs>()(
           previous: isLayout(out.previous) ? out.previous : 'full',
           sidebarWidth: validPaneWidth(raw.sidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX),
           listWidth: validPaneWidth(raw.listWidth, LIST_WIDTH_MIN, LIST_WIDTH_MAX),
+          sideChatWidth: validPaneWidth(raw.sideChatWidth, SIDE_CHAT_WIDTH_MIN, SIDE_CHAT_WIDTH_MAX),
         }
       },
     },

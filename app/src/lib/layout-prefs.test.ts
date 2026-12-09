@@ -5,12 +5,16 @@ import {
   LIST_WIDTH_MIN,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
+  SIDE_CHAT_WIDTH_MAX,
+  SIDE_CHAT_WIDTH_MIN,
   clampPaneWidth,
   layoutsFor,
   listDrawerWidthCss,
   listWidthCss,
   migrateLayout,
   shownLayout,
+  sideChatOverlayWidthCss,
+  sideChatWidthCss,
   sidebarDrawerWidthCss,
   sidebarWidthCss,
   useFullScreen,
@@ -19,7 +23,7 @@ import {
   type Layout,
 } from './layout-prefs'
 
-afterEach(() => useLayoutPrefs.setState({ layout: 'full', previous: 'full', sidebarWidth: null, listWidth: null }))
+afterEach(() => useLayoutPrefs.setState({ layout: 'full', previous: 'full', sidebarWidth: null, listWidth: null, sideChatWidth: null }))
 
 const press = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, ...init }))
 
@@ -57,6 +61,8 @@ describe('the saved layout', () => {
     expect(sidebarDrawerWidthCss(300)).toContain('88vw')
     expect(listWidthCss(400)).toContain('400px')
     expect(listDrawerWidthCss(400)).toContain('92vw')
+    expect(sideChatWidthCss(480)).toContain('480px')
+    expect(sideChatOverlayWidthCss(480)).toContain('96vw')
 
     useLayoutPrefs.getState().setSidebarWidth(999)
     expect(useLayoutPrefs.getState().sidebarWidth).toBe(SIDEBAR_WIDTH_MAX)
@@ -72,19 +78,29 @@ describe('the saved layout', () => {
     useLayoutPrefs.getState().setListWidth(null)
     expect(useLayoutPrefs.getState().listWidth).toBeNull()
 
-    localStorage.setItem(
-      'muxtower.layout',
-      JSON.stringify({ state: { layout: 'full', previous: 'full', sidebarWidth: 310, listWidth: 420 }, version: 2 }),
-    )
-    await useLayoutPrefs.persist.rehydrate()
-    expect(useLayoutPrefs.getState()).toMatchObject({ sidebarWidth: 310, listWidth: 420 })
+    useLayoutPrefs.getState().setSideChatWidth(999)
+    expect(useLayoutPrefs.getState().sideChatWidth).toBe(SIDE_CHAT_WIDTH_MAX)
+    useLayoutPrefs.getState().setSideChatWidth(50)
+    expect(useLayoutPrefs.getState().sideChatWidth).toBe(SIDE_CHAT_WIDTH_MIN)
+    useLayoutPrefs.getState().setSideChatWidth(null)
+    expect(useLayoutPrefs.getState().sideChatWidth).toBeNull()
 
     localStorage.setItem(
       'muxtower.layout',
-      JSON.stringify({ state: { layout: 'full', previous: 'full', sidebarWidth: 'wide', listWidth: Number.NaN }, version: 2 }),
+      JSON.stringify({ state: { layout: 'full', previous: 'full', sidebarWidth: 310, listWidth: 420, sideChatWidth: 500 }, version: 2 }),
     )
     await useLayoutPrefs.persist.rehydrate()
-    expect(useLayoutPrefs.getState()).toMatchObject({ sidebarWidth: null, listWidth: null })
+    expect(useLayoutPrefs.getState()).toMatchObject({ sidebarWidth: 310, listWidth: 420, sideChatWidth: 500 })
+
+    localStorage.setItem(
+      'muxtower.layout',
+      JSON.stringify({
+        state: { layout: 'full', previous: 'full', sidebarWidth: 'wide', listWidth: Number.NaN, sideChatWidth: 'big' },
+        version: 2,
+      }),
+    )
+    await useLayoutPrefs.persist.rehydrate()
+    expect(useLayoutPrefs.getState()).toMatchObject({ sidebarWidth: null, listWidth: null, sideChatWidth: null })
     localStorage.clear()
   })
 })

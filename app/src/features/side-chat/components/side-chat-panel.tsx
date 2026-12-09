@@ -5,6 +5,14 @@ import { Button } from '@/components/ui/button'
 import { PaneBody, PaneHeader } from '@/components/ui/pane'
 import { SidePanel } from '@/components/ui/side-panel'
 import type { AskSideChat } from '@/lib/api/types'
+import {
+  MAIN_MIN_WIDTH,
+  SIDE_CHAT_WIDTH_MAX,
+  SIDE_CHAT_WIDTH_MIN,
+  sideChatOverlayWidthCss,
+  sideChatWidthCss,
+  useLayoutPrefs,
+} from '@/lib/layout-prefs'
 import { SIDEBAR_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useAskSideChat, useClearSideChat, useSideChat } from '../api/use-side-chat'
 import { useSideChatStore } from '../store'
@@ -30,6 +38,8 @@ export function SideChatPanel({
   const close = useSideChatStore((s) => s.close)
   const setQuote = useSideChatStore((s) => s.setQuote)
   const setDraft = useSideChatStore((s) => s.setDraft)
+  const sideChatWidth = useLayoutPrefs((s) => s.sideChatWidth)
+  const setSideChatWidth = useLayoutPrefs((s) => s.setSideChatWidth)
   const docked = useMediaQuery(SIDEBAR_QUERY)
 
   const thread = useSideChat(daemonId, sessionId, enabled && open)
@@ -53,7 +63,27 @@ export function SideChatPanel({
   const error = ask.error?.message ?? clear.error?.message ?? thread.error?.message ?? null
 
   return (
-    <SidePanel open={enabled && open} docked={docked} onOpenChange={(next) => !next && close(sessionKey)} label="Side chat">
+    <SidePanel
+      open={enabled && open}
+      docked={docked}
+      onOpenChange={(next) => !next && close(sessionKey)}
+      label="Side chat"
+      resize={{
+        value: sideChatWidth,
+        min: SIDE_CHAT_WIDTH_MIN,
+        max: SIDE_CHAT_WIDTH_MAX,
+        dockedCss: sideChatWidthCss,
+        overlayCss: sideChatOverlayWidthCss,
+        dockedMaxWidth: (panel) =>
+          Math.min(
+            SIDE_CHAT_WIDTH_MAX,
+            Math.floor((panel.parentElement?.getBoundingClientRect().width ?? window.innerWidth) - MAIN_MIN_WIDTH),
+          ),
+        overlayMaxWidth: () => Math.min(SIDE_CHAT_WIDTH_MAX, Math.floor(window.innerWidth * 0.96)),
+        onCommit: setSideChatWidth,
+        onReset: () => setSideChatWidth(null),
+      }}
+    >
       <PaneHeader
         title="Side chat"
         subtitle="Ask alongside · no tools"
