@@ -46,6 +46,10 @@ export function useDaemonStreams() {
         onAuth: (method) => {
           if (daemon.streamAuth !== method) useDaemonsStore.getState().update(daemon.id, { streamAuth: method })
         },
+        // No longer subscribed: a conversation refused is not sent again.
+        onUnsubscribe: (message) => {
+          if (message.topic === 'conversation' && message.session_id) settled(`${daemon.id}/${message.session_id}`)
+        },
         onFrame: (frame) => {
           if (frame.type === 'sessions') queryClient.setQueryData(daemonKey(daemon.id, 'sessions'), frame.sessions)
           else if (frame.type === 'screen') {

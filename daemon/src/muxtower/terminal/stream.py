@@ -27,6 +27,9 @@ LATEST = 100  # the items a conversation subscription starts with
 # A conversation that cannot be read yet (just after a restart: the session not known, its node not linked
 # again) is tried again whenever the session list changes, and at the latest after each of these waits.
 RETRY_SECONDS = (1.0, 2.0, 4.0, 8.0, 15.0)
+# Never read again sooner than this after the last read: a busy hub publishes its session list most ticks,
+# and a node's conversation that is unavailable is asked of the node each time.
+RETRY_FLOOR_SECONDS = 1.0
 QUERY_TOKEN = "access_token"  # noqa: S105 - a parameter name, not a secret
 router = APIRouter(prefix="/v1", tags=["stream"])
 
@@ -257,14 +260,19 @@ class _Connection:
     async def retry(self, session_id: str, changed: asyncio.Queue[tuple[str, Any]]) -> None:
         """A conversation subscribed to that could not be read: read again when the session list changes
         (the session found, its node linked again) or after the next of `RETRY_SECONDS` (the last repeats),
-        until it can be; then its latest items are sent. Stops when unsubscribed or the connection closes."""
-        bus = self.app.state.bus
+        never sooner than `RETRY_FLOOR_SECONDS` after the last read, until it can be; then its latest items are
+        sent. Stops when unsubscribed or the connection closes."""
+        bus, loop = self.app.state.bus, asyncio.get_running_loop()
+        last = loop.time()  # the first read was just now
         try:
             for attempt in itertools.count():
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(changed.get(), RETRY_SECONDS[min(attempt, len(RETRY_SECONDS) - 1)])
+                if (soon := RETRY_FLOOR_SECONDS - (loop.time() - last)) > 0:
+                    await asyncio.sleep(soon)
                 while not changed.empty():  # one read for a burst of changes
                     changed.get_nowait()
+                last = loop.time()
                 try:
                     await self.send_latest(session_id)
                 except (NotFound, Unavailable):

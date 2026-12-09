@@ -13,6 +13,8 @@ interface Handlers {
   onRejected?: () => void
   onStatus: (status: StreamStatus) => void
   onAuth: (method: StreamAuth) => void
+  /** A subscription dropped: its last holder let go of it. */
+  onUnsubscribe?: (message: StreamSubscribe) => void
 }
 
 const ORDER: StreamAuth[] = ['cookie', 'subprotocol', 'query']
@@ -115,6 +117,7 @@ export class DaemonStream {
       if (!sub || --sub.refs > 0) return
       this.subs.delete(key)
       this.send({ ...message, type: 'unsubscribe' })
+      this.handlers.onUnsubscribe?.(message)
     }
   }
 

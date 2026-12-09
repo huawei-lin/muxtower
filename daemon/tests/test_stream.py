@@ -135,6 +135,7 @@ def test_a_pending_conversation_is_tried_again_at_bounded_waits_and_forgotten_on
     directory = _NotYet(app.state.directory)
     monkeypatch.setattr(app.state, "directory", directory)
     monkeypatch.setattr(stream, "RETRY_SECONDS", (0.01, 0.02))  # the last wait repeats: never longer
+    monkeypatch.setattr(stream, "RETRY_FLOOR_SECONDS", 0.0)
     before = _pending_waits(app)
     with client.websocket_connect(f"/v1/stream?access_token={_token(auth)}") as ws:
         ws.send_json({"type": "subscribe", "topic": "conversation", "session_id": "later"})
@@ -161,6 +162,29 @@ def test_a_pending_conversation_is_tried_again_at_bounded_waits_and_forgotten_on
     reads = directory.reads
     time.sleep(0.1)
     assert directory.reads == reads
+
+
+def test_a_pending_conversation_is_read_at_most_once_a_floor_however_often_the_list_changes(
+    app: FastAPI, client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A busy hub publishes its session list most ticks: each change does not cost a read (a node's).
+    directory = _NotYet(app.state.directory)
+    monkeypatch.setattr(app.state, "directory", directory)
+    monkeypatch.setattr(stream, "RETRY_SECONDS", (30.0,))
+    monkeypatch.setattr(stream, "RETRY_FLOOR_SECONDS", 0.25)
+    with client.websocket_connect(f"/v1/stream?access_token={_token(auth)}") as ws:
+        ws.send_json({"type": "subscribe", "topic": "conversation", "session_id": "later"})
+        assert ws.receive_json()["type"] == "error"
+        start = time.monotonic()
+        while time.monotonic() - start < 0.6:
+            ws.portal.call(lambda: app.state.bus.publish("sessions", None))
+            time.sleep(0.01)
+        elapsed = time.monotonic() - start
+        # The subscribe's own read, then one per floor at most (and at least one: the list did change).
+        assert 2 <= directory.reads <= 2 + int(elapsed / 0.25)
+        directory.known = True
+        ws.portal.call(lambda: app.state.bus.publish("sessions", None))
+        assert ws.receive_json()["type"] == "conversation"
 
 
 def test_an_unknown_conversation_still_gets_its_items(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:

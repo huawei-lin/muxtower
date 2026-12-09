@@ -6,7 +6,11 @@ import { daemonKey, queryClient } from '@/lib/query'
 import type { StreamStatus } from './stream-status'
 import type { ServerFrame, StreamSubscribe } from './types'
 
-type Handlers = { onStatus: (status: StreamStatus) => void; onFrame: (frame: ServerFrame) => void }
+type Handlers = {
+  onStatus: (status: StreamStatus) => void
+  onFrame: (frame: ServerFrame) => void
+  onUnsubscribe: (message: StreamSubscribe) => void
+}
 const made: (Handlers & { resubscribed: StreamSubscribe[] })[] = []
 vi.mock('./stream', () => ({
   DaemonStream: class {
@@ -70,6 +74,29 @@ it('subscribes again, waiting longer each time, to a conversation the daemon cou
     act(() => stream.onFrame({ type: 'conversation', session_id: 's1', items: [] })) // read at last: no more
     await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS.at(-1)!)
     expect(stream.resubscribed).toHaveLength(2)
+    unmount()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('forgets a refused conversation once it is no longer subscribed: not sent again', async () => {
+  vi.useFakeTimers()
+  try {
+    const { useDaemonStreams, RESUBSCRIBE_MS } = await import('./streams')
+    useDaemonsStore.setState({ daemons: [] })
+    useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' })
+    const { unmount } = renderHook(() => useDaemonStreams())
+    const stream = made.at(-1)!
+    const message = { type: 'subscribe', topic: 'conversation', session_id: 's2', history: 0 } as const
+    act(() => stream.onFrame({ type: 'error', message: 'no such session', topic: 'conversation', session_id: 's2' }))
+    act(() => stream.onUnsubscribe(message)) // the session was left
+    await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS.at(-1)!)
+    expect(stream.resubscribed).toEqual([])
+    // Refused again later (subscribed anew): from the first wait, not a longer one.
+    act(() => stream.onFrame({ type: 'error', message: 'no such session', topic: 'conversation', session_id: 's2' }))
+    await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS[0]!)
+    expect(stream.resubscribed).toEqual([message])
     unmount()
   } finally {
     vi.useRealTimers()

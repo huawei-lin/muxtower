@@ -68,8 +68,8 @@ describe('stream reconnects', () => {
     vi.unstubAllGlobals()
   })
 
-  async function connected() {
-    const stream = new DaemonStream(daemon, { ...noop, onStatus: (s) => statuses.push(s) })
+  async function connected(handlers: Partial<ConstructorParameters<typeof DaemonStream>[1]> = {}) {
+    const stream = new DaemonStream(daemon, { ...noop, onStatus: (s) => statuses.push(s), ...handlers })
     stream.start()
     await vi.waitFor(() => expect(FakeSocket.made).toHaveLength(1))
     FakeSocket.made[0].open()
@@ -134,6 +134,19 @@ describe('stream reconnects', () => {
     expect(sent(FakeSocket.made[1]).map((m) => m.session_id)).toEqual(['b', 'b'])
     stream.resubscribe(a) // no longer held: nothing
     expect(sent(FakeSocket.made[1])).toHaveLength(2)
+    stream.stop()
+  })
+
+  it('says a subscription dropped only when its last holder lets go of it', async () => {
+    const dropped: string[] = []
+    const stream = await connected({ onUnsubscribe: (m) => dropped.push(`${m.topic}:${m.session_id}`) })
+    const a = { type: 'subscribe', topic: 'conversation', session_id: 'a', history: 0 } as const
+    const first = stream.subscribe(a)
+    const second = stream.subscribe(a)
+    first()
+    expect(dropped).toEqual([])
+    second()
+    expect(dropped).toEqual(['conversation:a'])
     stream.stop()
   })
 })
