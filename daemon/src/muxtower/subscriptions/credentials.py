@@ -8,13 +8,14 @@ expires, the plan, and Codex's account id. Names and addresses in those files ar
 import base64
 import json
 import os
+import shutil
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from muxtower.agents.home import claude_home, codex_home
-from muxtower.subscriptions.ports import ClaudeLogin, CodexLogin, NoPlan, Secret
+from muxtower.subscriptions.ports import AntigravityLogin, ClaudeLogin, CodexLogin, NoPlan, Secret
 
 
 class Unreadable(Exception):
@@ -79,3 +80,13 @@ class CliLogins:
         plan = _text(auth.get("chatgpt_plan_type")) if isinstance(auth, dict) else None
         expires_at = datetime.fromtimestamp(exp, UTC) if isinstance(exp, int | float) and exp > 0 else None
         return CodexLogin(Secret(token), expires_at, account, plan, _text(tokens.get("refresh_token")) is not None)
+
+    def antigravity(self, root: Path | None = None) -> AntigravityLogin | None:
+        path = self.env.get("PATH")
+        if not path:
+            return None
+        binary = shutil.which("agy", path=path)
+        folder = root or (self.home / ".gemini" / "antigravity-cli")
+        if not binary or not folder.is_dir():
+            return None
+        return AntigravityLogin(binary=binary, account_id="default")

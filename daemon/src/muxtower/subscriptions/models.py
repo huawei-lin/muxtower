@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 class Provider(StrEnum):
     CLAUDE = "claude"
     CODEX = "codex"
+    ANTIGRAVITY = "antigravity"
 
 
 class WindowKind(StrEnum):

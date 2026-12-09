@@ -29,7 +29,9 @@ export function PlanUsageSection() {
       <h2 id="plan-usage-title" className={ink.label}>
         Plan usage
       </h2>
-      <p className={ink.hint}>The Claude and Codex subscriptions your machines' CLIs are signed into, checked every 5 minutes.</p>
+      <p className={ink.hint}>
+        The Claude, Codex, and Antigravity subscriptions your machines' CLIs are signed into, checked every 5 minutes.
+      </p>
       {data.enabled && accounts.length ? (
         <ul className={`${look.list} flex flex-col`}>
           {accounts.map((a) => (
@@ -39,7 +41,7 @@ export function PlanUsageSection() {
           ))}
         </ul>
       ) : data.enabled && !others.length && !logins.length ? (
-        <p className={ink.meta}>No machine has reported a signed-in Claude or Codex yet.</p>
+        <p className={ink.meta}>No machine has reported a signed-in Claude, Codex, or Antigravity yet.</p>
       ) : null}
       <OtherAccounts id="plan-usage-others" accounts={others} logins={logins} now={now} threshold={threshold} full />
       <label className={`${ink.body} flex items-start gap-2`}>
