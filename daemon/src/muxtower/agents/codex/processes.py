@@ -24,7 +24,17 @@ from pathlib import Path
 
 from muxtower.agents.codex.metadata import rollout_parent
 from muxtower.agents.home import within
-from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
+from muxtower.infra.procfs import (
+    Children,
+    all_commands,
+    argv_of,
+    cwd_of,
+    family,
+    open_files,
+    process_alive,
+    start_ticks,
+    started_at,
+)
 from muxtower.sessions.claude_processes import ClaudeProcess
 
 SEARCH_DEPTH = 3
@@ -62,6 +72,7 @@ class CodexProcesses:
         self.proc = proc
         self.shared = shared  # the threads of the shared app-server can be driven from here (`SharedCodexSource`)
         self._found: dict[int, tuple[float, tuple[str, str] | None]] = {}  # pane pid -> (when, thread)
+        self._rollouts: dict[int, tuple[float, str | None, str | None]] = {}  # pane pid -> (when, rollout, ticks)
         self._seen: tuple[float, dict[int, list[str]], set[Path]] = (-SHARED_TTL_SECONDS, {}, set())
 
     def _session_file(self, path: str) -> Path | None:
@@ -78,9 +89,27 @@ class CodexProcesses:
             return None
 
     def _rollout(self, pane_pid: int) -> str | None:
-        """The rollout file the pane's Codex holds open, if it runs one."""
+        """The rollout file the pane's Codex holds open, if it runs one (cached per pane pid)."""
+        if not (self.home / "sessions").is_dir():
+            return None
+        now = time.monotonic()
+        if len(self._rollouts) > 512:
+            for gone in [p for p, (at, _, _) in self._rollouts.items() if now - at > FORGET_SECONDS]:
+                del self._rollouts[gone]
+        ticks = start_ticks(pane_pid, self.proc)
+        cached = self._rollouts.get(pane_pid)
+        if cached is not None:
+            at, rollout, cached_ticks = cached
+            ttl = FOUND_TTL_SECONDS if rollout else SHARED_TTL_SECONDS
+            if (
+                now - at < ttl
+                and cached_ticks == ticks
+                and process_alive(pane_pid, self.proc)
+                and (rollout is None or os.path.isfile(rollout))
+            ):
+                return rollout
         pids = list(family(pane_pid, Children(self.proc), SEARCH_DEPTH))
-        return next(
+        found = next(
             (
                 f
                 for f in open_files(pids, self.proc)
@@ -91,6 +120,9 @@ class CodexProcesses:
             ),
             None,
         )
+        if process_alive(pane_pid, self.proc):
+            self._rollouts[pane_pid] = (now, found, ticks)
+        return found
 
     def _query(self, sql: str, args: tuple[object, ...]) -> list[tuple[object, ...]]:
         database = self.home / STATE_DB
@@ -138,6 +170,8 @@ class CodexProcesses:
         return found
 
     def _lookup(self, pane_pid: int, screen: str) -> tuple[str, str] | None:
+        if not (self.home / STATE_DB).is_file():
+            return None
         pid = self._tui(pane_pid)
         if pid is None:
             return None

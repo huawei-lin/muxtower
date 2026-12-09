@@ -33,6 +33,7 @@ BUDGET_BYTES = 20 * 1024 * 1024  # read a tick (4 MB/s); a quarter while a sessi
 ITEM_SOURCES_A_TICK = 3  # conversations fetched whole a tick (Remote Control's ask its API)
 SWEEP_TICKS = 12  # sources no session has any more: dropped this often
 ROLLOUT_MAX = 32 * 1024 * 1024  # a Codex rollout read again whole up to this size
+WHOLE_REINDEX_SECONDS = 60.0  # minimum gap between whole-file rebuilds of the same item transcript
 ITEMS_LIMIT = 400
 STORED = "stored"  # the stamp of a conversation read from its agent's store: an ended one, which does not change
 DUTY = 0.1  # at most this share of the time spent indexing (`pause_after`)
@@ -64,6 +65,7 @@ class Indexer:
     def __init__(
         self, index: SearchIndex, directory: Any, archive: Any, enabled: Callable[[], bool],
         budget: int = BUDGET_BYTES, tick: float = TICK_SECONDS,
+        whole_reindex: float = WHOLE_REINDEX_SECONDS,
     ) -> None:  # fmt: skip
         self.index = index
         self.directory = directory
@@ -71,8 +73,11 @@ class Indexer:
         self.enabled = enabled
         self.budget = budget
         self.tick_seconds = tick
+        self.whole_reindex_seconds = whole_reindex
         self._ticks = 0
         self._stop = threading.Event()
+        self._reindexed: dict[str, float] = {}  # source key -> monotonic time of last whole-file rebuild
+        self._deferred = False  # set during a tick when a changed item transcript was rate-limited
         self.read_bytes = 0  # since start: for the numbers it reports
         self.rows = 0
         self.caught_up = False  # the last round found nothing left to read
@@ -129,6 +134,7 @@ class Indexer:
         targets, busy = self.targets()
         budget = self.budget // 4 if busy else self.budget
         added, fetched = 0, 0
+        self._deferred = False
         known = {s.key: s for s in self.index.sources()}
         for t in targets:
             if t.path:
@@ -148,8 +154,10 @@ class Indexer:
             gone = [k for k in known if k not in keep]
             if gone:
                 self.index.forget(gone)
+            for k in [k for k in self._reindexed if k not in keep]:
+                del self._reindexed[k]
         self.rows += added
-        self.caught_up = added == 0 and budget > 0 and fetched == 0
+        self.caught_up = added == 0 and budget > 0 and fetched == 0 and not self._deferred
         return added
 
     def _file(self, t: Target, was: Source | None, limit: int) -> tuple[int, int]:
@@ -165,8 +173,8 @@ class Indexer:
         stamp = f"{st.st_size}:{st.st_mtime_ns}"
         if was and was.stamp == stamp and was.session == t.session:
             return 0, 0
-        if not kind_of(t.transcript_format, t.path).by_line:  # read whole: its lines are not Claude Code's
-            return self._rollout(t, stamp, st.st_size), st.st_size
+        if not kind.by_line:  # read whole: its lines are not Claude Code's
+            return self._rollout(t, stamp, st.st_size)
         offset, line = (was.offset, was.line) if was and was.offset <= st.st_size else (0, 0)
         replace = was is not None and (was.offset > st.st_size)  # rewritten: from the start
         lines: list[bytes] = []
@@ -197,17 +205,24 @@ class Indexer:
             return 0
         return self.index.add(Source(t.key, t.session, 0, 0, STORED), item_rows(items), replace=True)
 
-    def _rollout(self, t: Target, stamp: str, size: int) -> int:
+    def _rollout(self, t: Target, stamp: str, size: int) -> tuple[int, int]:
         if size > ROLLOUT_MAX:
-            return 0
+            return 0, 0
+        now = time.monotonic()
+        last = self._reindexed.get(t.key)
+        if last is not None and now - last < self.whole_reindex_seconds:
+            self._deferred = True
+            return 0, 0
         try:
             with open(t.path or "", "rb") as f:
                 builder = kind_of(t.transcript_format, t.path or "").builder()
                 items = builder.feed_lines(f.read().splitlines())
         except OSError:
-            return 0
+            return 0, 0
         self.read_bytes += size
-        return self.index.add(Source(t.key, t.session, size, 0, stamp), item_rows(items), replace=True)
+        added = self.index.add(Source(t.key, t.session, size, 0, stamp), item_rows(items), replace=True)
+        self._reindexed[t.key] = now
+        return added, size
 
     def _items(self, t: Target) -> int:
         try:

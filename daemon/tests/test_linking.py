@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
 from muxtower.config import load_settings
+from muxtower.sessions import claude_processes
 from muxtower.sessions.claude_processes import ClaudeProcess, ClaudeProcesses
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.naming import AgentName
@@ -475,3 +476,66 @@ def test_a_message_to_a_tmux_claude_also_on_remote_control_is_typed_into_its_pan
     client.post(url, headers=auth, json={"text": "go on", "enter": True})
     assert pane.sent[-2:] == [("text", "go on"), ("key", "Enter")]
     assert [c for c in port.calls if c[0] == "message"] == []
+
+
+def _fake_stat(pid: int, parent: int, ticks: int) -> str:
+    # /proc/<pid>/stat: fields 3..22 after "(comm) " -> ticks is at index 19 after ") ".
+    rest = ["S", str(parent)] + ["0"] * 17 + [str(ticks)]
+    return f"{pid} (agent) " + " ".join(rest)
+
+
+def test_claude_processes_caches_tree_until_sessions_dir_or_pid_changes(tmp_path: Path, monkeypatch: object) -> None:
+    proc = tmp_path / "proc"
+    for pid, parent, ticks in [(100, 1, 1111), (200, 100, 2222), (300, 1, 3333)]:
+        (proc / str(pid) / "task" / str(pid)).mkdir(parents=True)
+        (proc / str(pid) / "stat").write_text(_fake_stat(pid, parent, ticks))
+        (proc / str(pid) / "task" / str(pid) / "children").write_text("200" if pid == 100 else "")
+
+    scans = 0
+    real_family = claude_processes.family
+
+    def counted_family(*args: object, **kwargs: object) -> object:
+        nonlocal scans
+        scans += 1
+        return real_family(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(claude_processes, "family", counted_family)  # type: ignore[attr-defined]
+
+    # Missing sessions/ directory skips /proc traversal completely.
+    procs = ClaudeProcesses(tmp_path / "claude", proc=proc)
+    assert procs.remote_id(100) is None
+    assert procs.name(300) is None
+    assert scans == 0
+
+    sessions = tmp_path / "claude" / "sessions"
+    sessions.mkdir(parents=True)
+    (sessions / "200.json").write_text(json.dumps({"pid": 200, "name": "First", "bridgeSessionId": "session_A"}))
+
+    # First lookup scans once; subsequent remote_id/name/transcript calls hit cache with zero extra scans.
+    assert procs.remote_id(100) == "cse_A"
+    assert procs.name(100) == "First"
+    assert procs.remote_id(100) == "cse_A"
+    assert scans == 1
+
+    # Negative cache for non-Claude pane 300 also avoids repeated traversals.
+    assert procs.remote_id(300) is None
+    assert procs.name(300) is None
+    assert scans == 2
+
+    # In-place update to 200.json is seen immediately without re-traversing /proc.
+    (sessions / "200.json").write_text(json.dumps({"pid": 200, "name": "Renamed", "bridgeSessionId": "session_B"}))
+    assert procs.name(100) == "Renamed"
+    assert procs.remote_id(100) == "cse_B"
+    assert scans == 2
+
+    # PID reuse (start ticks changed) invalidates cache and triggers a rescan.
+    (proc / "100" / "stat").write_text(_fake_stat(100, 1, 9999))
+    assert procs.name(100) == "Renamed"
+    assert scans == 3
+
+    # Creating a new session file changes sessions/ mtime -> triggers rescan for pane 300.
+    (sessions / "300.json").write_text(json.dumps({"pid": 300, "name": "New"}))
+    st = sessions.stat()
+    os.utime(sessions, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000))
+    assert procs.name(300) == "New"
+    assert scans == 4
