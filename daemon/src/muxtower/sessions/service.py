@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
+import threading
 import time
 import uuid
 from collections.abc import Callable, Sequence
@@ -86,6 +87,13 @@ class SessionService:
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
         self.default_folder: Callable[[], str] = lambda: os.path.expanduser("~")
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
+        self._launching_lock = threading.Lock()
+        self._launching: set[str] = set()  # tmux_session names (`mxt-...`) between new_session and repo.upsert
+
+    def is_launching(self, tmux_session: str) -> bool:
+        """Whether `launch()` is currently creating `tmux_session` and has not yet persisted its record."""
+        with self._launching_lock:
+            return tmux_session in self._launching
 
     # --- views ---------------------------------------------------------------------------------
 
@@ -260,27 +268,33 @@ class SessionService:
         if binding is not None:
             argv = AccountLaunch.apply(runtime.config, binding, env, argv)
         tmux_session = f"mxt-{session_id[:8]}"
-        pane = self.tmux.new_session(self.config.socket, tmux_session, cwd, argv, env, DEFAULT_COLS, DEFAULT_ROWS)
-        record = SessionRecord(
-            id=session_id,
-            name=again.name if again else name or os.path.basename(cwd.rstrip("/")) or cwd,
-            runtime=runtime.name,
-            cwd=cwd,
-            source=SessionSource.LAUNCHED,
-            pane=pane,
-            tmux_session=tmux_session,
-            hook_token_hash=_hash(hook_token),
-            auto_approve=again.auto_approve if again else False,
-            created_at=again.created_at if again else datetime.now(UTC),
-            named=again.named if again else False,  # a name given at launch is no rename (`naming.py`)
-            named_at=again.named_at if again else (datetime.now(UTC) if name else None),
-            launch_args=again.launch_args if again else launch_options(list(args), runtime.config),
-            agent_id=again.agent_id if again else resume,
-            account=binding,
-            launch_home=str(home.root) if home else None,
-            server_id=self.tmux.server_id(self.config.socket),
-        )
-        self.repo.upsert(record)
+        with self._launching_lock:
+            self._launching.add(tmux_session)
+        try:
+            pane = self.tmux.new_session(self.config.socket, tmux_session, cwd, argv, env, DEFAULT_COLS, DEFAULT_ROWS)
+            record = SessionRecord(
+                id=session_id,
+                name=again.name if again else name or os.path.basename(cwd.rstrip("/")) or cwd,
+                runtime=runtime.name,
+                cwd=cwd,
+                source=SessionSource.LAUNCHED,
+                pane=pane,
+                tmux_session=tmux_session,
+                hook_token_hash=_hash(hook_token),
+                auto_approve=again.auto_approve if again else False,
+                created_at=again.created_at if again else datetime.now(UTC),
+                named=again.named if again else False,  # a name given at launch is no rename (`naming.py`)
+                named_at=again.named_at if again else (datetime.now(UTC) if name else None),
+                launch_args=again.launch_args if again else launch_options(list(args), runtime.config),
+                agent_id=again.agent_id if again else resume,
+                account=binding,
+                launch_home=str(home.root) if home else None,
+                server_id=self.tmux.server_id(self.config.socket),
+            )
+            self.repo.upsert(record)
+        finally:
+            with self._launching_lock:
+                self._launching.discard(tmux_session)
         if (said := self.tmux.started(pane)) is not None:
             if again is not None and again.interrupted_at:
                 self.repo.upsert(again)
