@@ -33,11 +33,22 @@ const age = (ms: number) => {
  *  limit is said here first; only the severe reaches the mark by the app's name (`WebUsageMark`). Other
  *  features add their own below (`extra`: the push log, at `#<extraAnchor>`).
  *
- *  Folded by default, remembered per device (`useDaemonsPagePrefs`). Folded, what is over a limit still
- *  shows beside the heading in one line, so a problem is never hidden behind the fold; the section is not
+ *  Open, it says first in plain words whether all is well (or what is over a limit); the numbers behind it
+ *  are under Details, folded. Folded by default, remembered per device (`useDaemonsPagePrefs`). Folded, what
+ *  is over a limit (and what `extra` says is wrong, `extraAlerts`) still shows beside the heading in one line, so a problem is never hidden behind the fold; the section is not
  *  opened for it, as a slow minute must not undo the owner's choice. A link to `#diagnostics` or to
  *  `#<extraAnchor>` opens it and scrolls there. */
-export function Diagnostics({ extra, extraAnchor }: { extra?: ReactNode; extraAnchor?: string }) {
+export function Diagnostics({
+  extra,
+  extraAnchor,
+  extraAlerts = [],
+}: {
+  extra?: ReactNode
+  extraAnchor?: string
+  /** What is wrong in `extra`, in a line each, said beside the heading while folded. */
+  extraAlerts?: string[]
+}) {
+  const [details, setDetails] = useState(false)
   const open = useDaemonsPagePrefs((s) => s.diagnosticsOpen)
   const setOpen = useDaemonsPagePrefs((s) => s.setDiagnosticsOpen)
   const hash = useLocation({ select: (l) => l.hash })
@@ -100,13 +111,14 @@ export function Diagnostics({ extra, extraAnchor }: { extra?: ReactNode; extraAn
           : web.renderer.name,
     ],
   ]
+  const wrong = [...alerts.map(alertText), ...extraAlerts]
   const summary =
-    !open && alerts.length ? (
+    !open && wrong.length ? (
       <p className={`${ink.noteWarning} flex min-w-0 items-center gap-1`}>
         <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
         <span className="truncate">
-          {alertText(alerts[0])}
-          {alerts.length > 1 ? ` (and ${alerts.length - 1} more)` : ''}
+          {wrong[0]}
+          {wrong.length > 1 ? ` (and ${wrong.length - 1} more)` : ''}
         </span>
       </p>
     ) : null
@@ -122,19 +134,25 @@ export function Diagnostics({ extra, extraAnchor }: { extra?: ReactNode; extraAn
       still={jump !== null}
       aside={summary}
     >
-      {alerts.map((a) => (
-        <p key={a.metric} className={ink.noteWarning}>
-          {alertText(a)}
-        </p>
-      ))}
-      <dl className={`${ink.body} grid grid-cols-[auto_1fr] gap-x-4 gap-y-1`}>
-        {rows.map(([name, value]) => (
-          <div key={name} className="contents">
-            <dt className={ink.quiet}>{name}</dt>
-            <dd className={ink.count}>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      {alerts.length ? (
+        alerts.map((a) => (
+          <p key={a.metric} className={ink.noteWarning}>
+            {alertText(a)}
+          </p>
+        ))
+      ) : (
+        <p className={ink.body}>This app runs smoothly on this device: nothing is over a limit.</p>
+      )}
+      <Disclosure id="diagnostics-details" title="Details" label="Diagnostics details" level={3} open={details} onOpenChange={setDetails}>
+        <dl className={`${ink.body} grid grid-cols-[auto_1fr] gap-x-4 gap-y-1`}>
+          {rows.map(([name, value]) => (
+            <div key={name} className="contents">
+              <dt className={ink.quiet}>{name}</dt>
+              <dd className={ink.count}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </Disclosure>
       {extra ? (
         <div id={extraAnchor} className="scroll-mt-4">
           {extra}

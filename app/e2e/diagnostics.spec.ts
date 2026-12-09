@@ -16,17 +16,17 @@ async function open(browser: Browser, hash: string) {
 test('folded by default; Enter and Space toggle it from the keyboard, and it is kept', async ({ browser }) => {
   const { page, toggle } = await open(browser, '#/daemons')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByText('Live updates')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Diagnostics details' })).toHaveCount(0)
   await toggle.focus()
   await page.keyboard.press('Enter')
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByText('Live updates')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Diagnostics details' })).toBeVisible()
   // Kept on this device (the demo drops what it kept at its next visit, so read it rather than reload).
   const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('muxtower.daemons-page') ?? '{}').state?.diagnosticsOpen)
   await expect.poll(kept).toBe(true)
   await page.keyboard.press('Space')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByText('Live updates')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Diagnostics details' })).toHaveCount(0)
   await expect.poll(kept).toBe(false)
 })
 

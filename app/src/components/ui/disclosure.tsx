@@ -19,6 +19,8 @@ export function Disclosure({
   onOpenChange,
   still,
   aside,
+  level = 2,
+  label,
   children,
 }: {
   id: string
@@ -28,25 +30,31 @@ export function Disclosure({
   /** This change, at once (no fold played): opened by a link, to scroll to what is inside. */
   still?: boolean
   aside?: ReactNode
+  /** The heading's level: 2 for a page's section, 3 for one inside it (its Details). */
+  level?: 2 | 3
+  /** Its name where `title` alone is not unique on the page ("Details"): said instead of it. */
+  label?: string
   children: ReactNode
 }) {
+  const Heading = level === 2 ? 'h2' : 'h3'
   const titleId = `${id}-title`
   const bodyId = `${id}-body`
   return (
     <section id={id} aria-labelledby={titleId} className="flex scroll-mt-4 flex-col">
       <div className="flex min-w-0 items-center gap-2">
-        <h2 id={titleId} className={cn(textRole.label, 'shrink-0')}>
+        <Heading id={titleId} className={cn(level === 2 ? textRole.label : textRole.meta, 'shrink-0')}>
           <Button
             variant="plain"
             aria-expanded={open}
             aria-controls={bodyId}
+            aria-label={label}
             onClick={() => onOpenChange(!open)}
             className="flex items-center gap-1.5 py-1 text-left pointer-coarse:min-h-10"
           >
             {title}
             <Chevron vertical quiet open={open} className="size-4" />
           </Button>
-        </h2>
+        </Heading>
         {aside}
       </div>
       <div id={bodyId}>

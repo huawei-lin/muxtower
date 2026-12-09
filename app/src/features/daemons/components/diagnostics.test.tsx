@@ -31,8 +31,19 @@ it('is folded by default, its heading a toggle that controls it', async () => {
 
   fireEvent.click(toggle)
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByText('Live updates')).toBeInTheDocument()
   expect(screen.getByText('the push log')).toBeInTheDocument()
+})
+
+it('says first in plain words whether all is well; the numbers are under Details, folded', async () => {
+  fireEvent.click(await renderAt())
+  expect(screen.getByText(/runs smoothly on this device/)).toBeInTheDocument()
+  const details = screen.getByRole('button', { name: 'Diagnostics details' })
+  expect(details).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText('Live updates')).toBeNull()
+  fireEvent.click(details)
+  expect(details).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('Live updates')).toBeInTheDocument()
+  expect(screen.getByText('JS heap')).toBeInTheDocument()
 })
 
 it('is a native button, focusable (Enter and Space: e2e/diagnostics.spec.ts)', async () => {
@@ -53,7 +64,7 @@ it('remembers open or folded on this device', async () => {
 it('opens as it was left', async () => {
   useDaemonsPagePrefs.setState({ diagnosticsOpen: true })
   expect(await renderAt()).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByText('Live updates')).toBeInTheDocument()
+  expect(screen.getByText('the push log')).toBeInTheDocument()
 })
 
 it('says what is over a limit beside the heading while folded, and in full once open', async () => {
@@ -65,6 +76,19 @@ it('says what is over a limit beside the heading while folded, and in full once 
   // Once open, said among the rest, no longer beside the heading.
   expect(headingRow).toHaveTextContent(/^Diagnostics$/)
   expect(screen.getAllByText(/browser lost GPU acceleration/).length).toBeGreaterThan(0)
+  expect(screen.queryByText(/runs smoothly/)).toBeNull()
+})
+
+it('says beside the heading what the section below says is wrong (the push log)', async () => {
+  const root = createRootRoute({
+    component: () => <Diagnostics extra={<p>log</p>} extraAlerts={['2 notifications could not be cleared']} />,
+  })
+  const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ['/daemons'] }) })
+  await act(async () => {
+    render(<RouterProvider router={router} />)
+  })
+  const headingRow = screen.getByRole('heading', { name: 'Diagnostics' }).parentElement!
+  expect(headingRow).toHaveTextContent(/^Diagnostics2 notifications could not be cleared$/)
 })
 
 it('shows nothing beside the heading while all is well', async () => {

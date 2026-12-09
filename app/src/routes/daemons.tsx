@@ -8,7 +8,8 @@ import { usePanes } from '@/lib/layout-prefs'
 import { PanesLead } from './-panes'
 import { DaemonCard } from '@/features/daemons/components/daemon-card'
 import { Diagnostics } from '@/features/daemons/components/diagnostics'
-import { PUSH_LOG_ANCHOR, PushLogTable } from '@/features/push/components/push-log-table'
+import { PUSH_LOG_ANCHOR, PushLog } from '@/features/push/components/push-log'
+import { usePushClearAlert } from '@/features/push/api/use-push-log'
 import { VoiceCommandsSettings } from '@/features/voice/components/voice-commands-settings'
 import { LiveAudioSettings } from '@/features/voice/components/live-audio-settings'
 import { ListSettings } from '@/features/sessions/components/list-settings'
@@ -28,6 +29,7 @@ function DaemonsPage() {
   const paired = usePairedDaemons()
   const [adding, setAdding] = useState<{ url?: string } | null>(null)
   const { sidebarAlone } = usePanes(false)
+  const pushAlert = usePushClearAlert()
 
   return (
     <Pane className="flex-1" aria-label="Daemons">
@@ -69,7 +71,7 @@ function DaemonsPage() {
             </EmptyState>
           )}
           <InstallApp />
-          <Diagnostics extra={<PushLogTable />} extraAnchor={PUSH_LOG_ANCHOR} />
+          <Diagnostics extra={<PushLog />} extraAnchor={PUSH_LOG_ANCHOR} extraAlerts={pushAlert ? [pushAlert] : []} />
           <ListSettings />
           <VoiceCommandsSettings />
           <LiveAudioSettings />
