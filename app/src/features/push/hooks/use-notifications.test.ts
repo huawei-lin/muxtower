@@ -1,7 +1,9 @@
+import 'fake-indexeddb/auto'
 import type { Session } from '@/lib/api/types'
 import { renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useCloseSettledNotifications, useNotificationClicks, settledIn } from './use-notifications'
+import { noteTags } from '@/lib/shown-tags'
+import { useCloseSettledNotifications, useNotificationClicks, settledIn, settledTags } from './use-notifications'
 
 const push = vi.fn()
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ history: { push } }) }))
@@ -13,10 +15,24 @@ vi.mock('../api/report-clicks', async (actual) => ({
 }))
 vi.mock('@/lib/push-click-store', () => ({ takePushClicks: async () => kept.records.splice(0) }))
 
-/** This browser as one that can push, its service workers showing `shown`. */
+/** This browser as one that can push, its service worker's registration listing `shown`. A notification
+ *  shown under a tag replaces the one there (`showNotification`); what is closed is said to `close`. */
 function browser(shown: { tag: string; at: number; close: () => void }[]) {
   const container = new EventTarget() as ServiceWorkerContainer
-  const registration = { getNotifications: async () => shown.map((n) => ({ ...n, data: { at: n.at } })) }
+  const list = shown.map((n) => ({ tag: n.tag, data: { at: n.at } as unknown, close: n.close }))
+  const registration = {
+    scope: 'https://app.example/push/nas/',
+    getNotifications: async (filter?: { tag?: string }) =>
+      list
+        .filter((n) => !filter?.tag || n.tag === filter.tag)
+        .map((n) => ({ ...n, close: () => (list.splice(list.indexOf(n), 1), n.close()) })),
+    showNotification: async (_title: string, options: NotificationOptions) => {
+      const at = list.findIndex((n) => n.tag === options.tag)
+      const close = at >= 0 ? list[at]!.close : () => undefined
+      if (at >= 0) list.splice(at, 1)
+      list.push({ tag: options.tag!, data: options.data as unknown, close })
+    },
+  }
   container.getRegistrations = async () => [registration as unknown as ServiceWorkerRegistration]
   vi.stubGlobal('isSecureContext', true)
   vi.stubGlobal('PushManager', class {})
@@ -110,6 +126,32 @@ describe('useCloseSettledNotifications', () => {
     dispatchEvent(new PageTransitionEvent('pageshow'))
     await waitFor(() => expect(closed).toEqual(['nas:a']))
     vi.restoreAllMocks()
+  })
+})
+
+describe('the app closes what Chromium forgot', () => {
+  it('a tag this device showed and never closed, no longer listed, is cleared when its session is settled', async () => {
+    const closed: string[] = []
+    browser([{ tag: 'nas:listed', at: 100, close: () => closed.push('nas:listed') }])
+    await noteTags('https://app.example/push/nas/', ['nas:orphan', 'nas:waiting'], true, 100)
+    await noteTags('https://app.example/push/other/', ['nas:elsewhere'], true, 100)
+    const settled = (_d: string, session: string) => session !== 'waiting'
+    renderHook(() => useCloseSettledNotifications(settled, 'v2'))
+    // The orphan was shown again under its tag (nothing was listed to close), then closed: gone from the list.
+    await waitFor(() => expect(closed).toEqual(['nas:listed']))
+    const registration = (await navigator.serviceWorker.getRegistrations())[0]!
+    await waitFor(async () => expect((await registration.getNotifications()).map((n) => n.tag)).toEqual([]))
+  })
+
+  it('picks the settled, and any quiet notice the worker left', () => {
+    const listed = [
+      { tag: 'nas:a', data: { at: 100 }, close: () => undefined },
+      { tag: 'nas:quiet', data: { at: 100, quiet: true }, close: () => undefined },
+      { tag: 'nas:b', data: { at: 300 }, close: () => undefined },
+    ]
+    const ledger = [{ scope: 's', tag: 'nas:orphan', at: 50, shown: true }]
+    const settled = (_d: string, _s: string, since: number) => since <= 200
+    expect(settledTags(listed, ledger, settled)).toEqual(['nas:orphan', 'nas:a', 'nas:quiet'])
   })
 })
 

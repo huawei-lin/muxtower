@@ -14,8 +14,8 @@ const time = (at: number) => new Date(at).toLocaleTimeString([], { hour12: false
 const event = (r: PushLogRecord) => (r.event === 'show' && r.kind ? `show ${r.kind}` : r.event)
 
 /** What this device's service worker did with pushes and notifications lately (`lib/push-log.ts`): what it
- *  showed, what a push asked it to close, what was on screen then, what it closed and what it held back to
- *  leave one. Ids and times only. Nothing while it has none. */
+ *  showed, what a push (or the app) asked it to close, what was on screen then, what it showed the quiet
+ *  notice under to replace it, what it closed and what it held back to leave one. Ids and times only. Nothing while it has none. */
 export function PushLogTable() {
   const { data } = usePushLog()
   const rows = (data ?? []).slice(-SHOWN).reverse()
@@ -27,7 +27,7 @@ export function PushLogTable() {
         <table className={look.logTable} aria-label="Notifications shown and closed on this device">
           <thead>
             <tr>
-              {['Time', 'Event', 'Tag', 'Asked to close', 'Shown before', 'Closed', 'Held back'].map((h) => (
+              {['Time', 'Event', 'Tag', 'Asked to close', 'Shown before', 'Replaced', 'Closed', 'Held back'].map((h) => (
                 <th key={h} scope="col" className={`${ink.meta} pr-2 whitespace-nowrap`}>
                   {h}
                 </th>
@@ -42,8 +42,11 @@ export function PushLogTable() {
                 <td className="pr-2 whitespace-nowrap">{r.tag ? short(r.tag) : '–'}</td>
                 <td className="pr-2">{list(r.asked)}</td>
                 <td className="pr-2">
-                  {r.event === 'show' || r.event === 'clear' ? `${r.present.length}: ${list(r.present.map((n) => n.tag))}` : '–'}
+                  {r.event === 'show' || r.event === 'clear' || r.event === 'sweep'
+                    ? `${r.present.length}: ${list(r.present.map((n) => n.tag))}`
+                    : '–'}
                 </td>
+                <td className="pr-2">{list(r.replaced ?? [])}</td>
                 <td className="pr-2">{list(r.closed)}</td>
                 <td className="pr-2">{list(r.held)}</td>
               </tr>

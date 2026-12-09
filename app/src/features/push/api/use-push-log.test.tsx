@@ -20,7 +20,7 @@ it('reads the push log kept on this device; the table shows its newest first, by
     pushRecord(
       'clear',
       { kind: 'clear', ref: 'hub-1', scope: SCOPE, version: '' },
-      { asked: ['hub-1:s1'], present: [{ tag: 'hub-1:s1', at: 1 }], closed: [], held: ['hub-1:s1'] },
+      { asked: ['hub-1:s1'], present: [{ tag: 'hub-1:s1', at: 1 }], replaced: ['hub-1:s1'], closed: [], held: ['hub-1:s1'] },
       true,
     ),
   )

@@ -12,8 +12,9 @@ export const RING_SIZE = 200
 const MAX_TAGS = 30 // per list: a device shows a few notifications per daemon
 
 /** `show`: a push shown (it may also have closed settled ones); `clear`: a push that only closes;
- *  `tap`: a notification tapped; `dismiss`: one swiped away (or closed by the system). */
-export type PushLogEvent = 'show' | 'clear' | 'tap' | 'dismiss'
+ *  `sweep`: the app, open, closing what it knows is settled; `tap`: a notification tapped; `dismiss`: one
+ *  swiped away (or closed by the system). */
+export type PushLogEvent = 'show' | 'clear' | 'sweep' | 'tap' | 'dismiss'
 
 export interface PushLogRecord {
   at: number // epoch ms
@@ -31,9 +32,11 @@ export interface PushLogRecord {
   session: string | null
   /** The tag shown, tapped or dismissed. */
   tag: string | null
-  /** What closing found and did (`closeSessions`); empty for a tap or a dismiss. */
+  /** What clearing found and did (`clearTags`); empty for a tap or a dismiss. */
   asked: string[]
   present: { tag: string; at: number | null }[]
+  /** Tags the quiet notice was shown under, to replace what the shade had there, before closing it. */
+  replaced: string[]
   closed: string[]
   held: string[]
   /** Whether this close had to leave one on screen (a `clear` push). */
@@ -75,6 +78,7 @@ export function pushRecord(
     tag: fields.tag ? safeTag(fields.tag) : null,
     asked: tags(outcome?.asked ?? []),
     present: (outcome?.present ?? []).slice(0, MAX_TAGS).map((n) => ({ tag: safeTag(n.tag), at: n.at })),
+    replaced: tags(outcome?.replaced ?? []),
     closed: tags(outcome?.closed ?? []),
     held: tags(outcome?.held ?? []),
     keepOne,

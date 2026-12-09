@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from muxtower.infra.bus import EventBus
 from muxtower.notify.models import MAX_PUSH_BYTES, PushPayload, Subscribe, Subscription
@@ -23,6 +23,26 @@ CLEAR_SECONDS = 30.0  # how often settled notifications are taken away, all of a
 NOTIFIED_KEPT = 64  # sessions remembered as notified about, for telling devices when they are settled
 NOTIFIED_SECONDS = 86_400
 CLEAR_LOG_SECONDS = 600.0  # a device's clearing decision is logged when it changes, else this often
+
+NoticeKind = Literal["login", "recovery", "trigger", "inbox", "plan_usage"]
+NOTICES: frozenset[str] = frozenset(get_args(NoticeKind))
+# Whether a notice of the daemon's own is settled: (what it is about, after `kind:`; when it was shown, epoch s).
+NoticeSettled = Callable[[str, float], bool]
+
+
+def notice_key(kind: NoticeKind, trigger: str | None = None, inbox_item: int | None = None) -> str:
+    """The key a notice of the daemon's own is remembered and named under: the tag the app shows it under,
+    after the daemon's ref (`pushTag`), as a session's is its id. An older app closes it by that tag too."""
+    if kind == "inbox" and inbox_item is not None:
+        return f"inbox:{inbox_item}"
+    if kind == "trigger" and trigger:
+        return f"trigger:{trigger}"
+    return kind
+
+
+def _safe(keys: list[str]) -> str:
+    """Keys for a log line: a trigger's without its name (the owner's words)."""
+    return ", ".join("trigger" if k.startswith("trigger:") else k for k in keys) or "none"
 
 
 class PushService:
@@ -46,6 +66,8 @@ class PushService:
         if store is not None:
             self._shown, self._retry = store.load()
         self._clear_logged: dict[str, tuple[str, float]] = {}  # per subscription: what was last logged, when
+        # When each kind of the daemon's own notices is settled (set by the app); a kind without one never is.
+        self.notices: dict[str, NoticeSettled] = {}
 
     def subscribe(self, body: Subscribe, device: str) -> Subscription:
         sub_id = hashlib.sha256(body.endpoint.encode()).hexdigest()[:24]
@@ -100,10 +122,10 @@ class PushService:
         return self._to_all("plan_usage", title[:80], body[:300])
 
     def _to_all(
-        self, kind: Literal["login", "recovery", "trigger", "inbox", "plan_usage"], title: str, body: str,
-        trigger: str | None = None, inbox_item: int | None = None,
+        self, kind: NoticeKind, title: str, body: str, trigger: str | None = None, inbox_item: int | None = None,
     ) -> int:  # fmt: skip
         checked_at = time.time()
+        key = notice_key(kind, trigger, inbox_item)
         told: dict[str, list[str]] = {}
         for sub in self._paired():
             payload = PushPayload(
@@ -116,13 +138,11 @@ class PushService:
                 trigger=trigger,
                 inbox_item=inbox_item,
             )
-            if self._deliver(sub, payload, self._settled(sub.id, checked_at)):
+            if self._deliver(sub, payload, self._settled(sub.id, checked_at, key)):
                 told[sub.id] = payload.settled
-        if any(told.values()):
-            with self._lock:
-                for sub_id, named in told.items():
-                    self._mark_clear_sent(sub_id, named, checked_at)
-                self._save()
+        if told:
+            # Remembered as shown, like a session's, until it settles (`self.notices`) and a push names it.
+            self._sent(told, key, checked_at)
         return len(told)
 
     def notify_login_expired(self) -> int:
@@ -150,7 +170,9 @@ class PushService:
         return [
             sid
             for sid in newest
-            if sid != sending and 0 < checked_at - history[sid] <= NOTIFIED_SECONDS and self._is_settled(sid)
+            if sid != sending
+            and 0 < checked_at - history[sid] <= NOTIFIED_SECONDS
+            and self._is_settled(sid, history[sid])
         ]
 
     def _send(
@@ -170,21 +192,25 @@ class PushService:
                 told[sub.id] = payload.settled
                 logger.info(
                     "pushed %s of %s to %s (%s); settled named: %s", kind, view.id, sub.device or "?", sub.id[:8],
-                    ", ".join(payload.settled) or "none",
+                    _safe(payload.settled),
                 )  # fmt: skip
         if told:
-            with self._lock:
-                # Only where it went: a device this push skipped (it takes no finished turns, or mutes this
-                # session) still shows the settled ones, and its clearing push (`clear_settled`) takes them.
-                for sub_id, named in told.items():
-                    self._mark_clear_sent(sub_id, named, checked_at)
-                    shown = self._shown.setdefault(sub_id, {})
-                    retry = self._retry.get(sub_id, {})
-                    if checked_at >= max(shown.get(view.id, 0), retry.get(view.id, 0)):
-                        shown[view.id] = checked_at
-                        retry.pop(view.id, None)
-                self._save()
+            self._sent(told, view.id, checked_at)
         return len(told)
+
+    def _sent(self, told: dict[str, list[str]], key: str, checked_at: float) -> None:
+        """A push under `key` went to these subscriptions, each told to clear what it names. Only where it
+        went: a device this push skipped (it takes no finished turns, or mutes this session) still shows the
+        settled ones, and its clearing push (`clear_settled`) takes them."""
+        with self._lock:
+            for sub_id, named in told.items():
+                self._mark_clear_sent(sub_id, named, checked_at)
+                shown = self._shown.setdefault(sub_id, {})
+                retry = self._retry.get(sub_id, {})
+                if checked_at >= max(shown.get(key, 0), retry.get(key, 0)):
+                    shown[key] = checked_at
+                    retry.pop(key, None)
+            self._save()
 
     def _deliver(self, sub: StoredSubscription, payload: PushPayload, settled: list[str]) -> bool:
         wire = payload.fit_settled(settled)
@@ -236,11 +262,12 @@ class PushService:
         logger.info("clearing notifications on %s (%s): %s", sub.device or "?", sub.id[:8], decision)
 
     def clear_settled(self) -> int:
-        """Blocking. Takes away, on each device, the notifications of sessions read, answered or gone since,
-        when the device goes on showing another of this daemon's: a push must leave something on screen
-        (Chrome shows a notice of its own when one does not; iOS revokes the subscription), so a device whose
-        every notification is settled keeps them until its next push says so, or the app is opened there.
-        Never to Apple's push service. Returns how many devices were told."""
+        """Blocking. Takes away, on each device, the notifications that no longer matter: of sessions read,
+        answered or gone since, and the daemon's own notices settled since (`self.notices`). A push must leave
+        something on screen (Chrome shows a notice of its own when one does not; iOS revokes the
+        subscription): the device's worker shows a quiet notice under each tag it clears before closing it,
+        and where none of its notifications would stay it leaves one of those, saying they were cleared
+        (`clearTags` in the app). Never to Apple's push service. Returns how many devices were told."""
         told = 0
         for sub in self._paired():
             if APPLE_PUSH in sub.endpoint:
@@ -252,16 +279,12 @@ class PushService:
                 self._log_clear(sub, "none shown")
                 continue
             newest = sorted(shown, key=shown.__getitem__, reverse=True)
-            settled = [sid for sid in newest if self._is_settled(sid)]
-            names = ", ".join(settled)
+            settled = [sid for sid in newest if self._is_settled(sid, shown[sid])]
             # Which ones this daemon believes the device shows, to set against what the device logged
             # (`push-clear` diagnostics): ids only.
-            believed = f"; shown: {', '.join(shown)}"
+            believed = f"; shown: {_safe(list(shown))}"
             if not settled:
                 self._log_clear(sub, f"{len(shown)} shown, none settled{believed}")
-                continue
-            if len(settled) == len(shown):
-                self._log_clear(sub, f"all {len(shown)} shown are settled ({names}): kept until a push or the app")
                 continue
             payload = PushPayload(
                 client_ref=sub.client_ref, daemon_name=self.daemon_name, sent_at=checked_at,
@@ -270,15 +293,24 @@ class PushService:
             if not self._deliver(sub, payload, settled):
                 continue
             told += 1
-            names = ", ".join(payload.settled)
-            self._log_clear(sub, f"sent: {len(payload.settled)} of {len(shown)} shown settled ({names}){believed}")
+            count, names = f"{len(payload.settled)} of {len(shown)}", _safe(payload.settled)
+            every = " (all: one stays, quiet)" if len(payload.settled) == len(shown) else ""
+            self._log_clear(sub, f"sent: {count} shown settled ({names}){every}{believed}")
             with self._lock:
                 self._mark_clear_sent(sub.id, payload.settled, checked_at)
                 self._save()
         return told
 
-    def _is_settled(self, session_id: str) -> bool:
-        view = self.sessions.find(session_id)
+    def _is_settled(self, key: str, shown_at: float) -> bool:
+        kind, _, about = key.partition(":")
+        if kind in NOTICES:
+            check = self.notices.get(kind)
+            try:
+                return check is not None and check(about, shown_at)
+            except Exception:  # noqa: BLE001 - not settled, said once each time
+                logger.exception("could not tell whether the %s notice is settled", kind)
+                return False
+        view = self.sessions.find(key)
         return view is None or not (view.unread or view.needs_attention)
 
     async def _finished(self, session_id: str) -> None:

@@ -38,6 +38,7 @@ export function pushLogEntry(r: PushLogRecord) {
     present: (Array.isArray(r.present) ? r.present : [])
       .slice(0, 30)
       .flatMap((n) => (typeof n?.tag === 'string' ? [{ tag: safeTag(n.tag.slice(0, 120)), at: num(n.at) }] : [])),
+    replaced: tagList(r.replaced),
     closed: tagList(r.closed),
     held: tagList(r.held),
     keep_one: Boolean(r.keepOne),

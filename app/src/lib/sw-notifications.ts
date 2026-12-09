@@ -9,7 +9,8 @@ export interface ShownNotification {
 }
 
 export interface NotificationRegistration {
-  getNotifications: () => Promise<ShownNotification[]>
+  getNotifications: (filter?: { tag?: string }) => Promise<ShownNotification[]>
+  showNotification: (title: string, options?: NotificationOptions) => Promise<void>
 }
 
 /** A session's notification: one per session of a daemon (`ref`), replaced in place by the next. */
@@ -46,15 +47,17 @@ export function pushUrl(base: string, ref: string, data: PushRef): string {
   return base
 }
 
-/** What a close found and did (`lib/push-log.ts` keeps it): tags only. */
+/** What a clear found and did (`lib/push-log.ts` keeps it): tags and times only. */
 export interface CloseOutcome {
-  /** The tags it was asked to close. */
+  /** The tags it was asked to clear. */
   asked: string[]
-  /** The registration's notifications before it closed any: tag and when each came (epoch ms). */
+  /** The registration's notifications before it changed any: tag and when each came (epoch ms). */
   present: { tag: string; at: number | null }[]
+  /** The tags it showed the quiet notice under, replacing what the shade had under each. */
+  replaced: string[]
   /** The tags it closed. */
   closed: string[]
-  /** The tags it was asked to close and found, but kept so one stays on screen (`keepOne`). */
+  /** The tags left showing the quiet notice, so one stays on screen (`keepOne`). */
   held: string[]
 }
 
@@ -64,32 +67,100 @@ export const shownAt = (n: Pick<ShownNotification, 'timestamp' | 'data'>): numbe
   return typeof at === 'number' ? at : typeof n.timestamp === 'number' ? n.timestamp : null
 }
 
+/** A notice the worker left in place of cleared ones (`clearTags`): says only that they were cleared. */
+export const isQuiet = (n: Pick<ShownNotification, 'data'>) => (n.data as { quiet?: unknown } | null | undefined)?.quiet === true
+
+/** The quiet notice's words: true whatever else the device shows. */
+export function quietText(daemonName?: string | null): { title: string; body: string } {
+  const where = daemonName ? ` on ${daemonName}` : ''
+  return { title: 'Notifications cleared', body: `What you saw or answered${where} was taken off this screen.` }
+}
+
+export interface ClearOptions {
+  /** A push that shows nothing must leave one notification of this registration (Chrome counts its rows;
+   *  with none it shows its own "updated in the background"). */
+  keepOne?: boolean
+  /** The daemon's time of the push (epoch s): a notification it sent later is newer news, never cleared. */
+  sentAt?: number
+  /** Tags this device already closed, and never showed since (`lib/shown-tags.ts`): not shown again just to
+   *  close them, unless the registration still lists them. */
+  gone?: ReadonlySet<string>
+  /** The quiet notice shown under each tag before it is closed, and left where one has to stay. */
+  notice: { title: string; body: string; url: string; icon?: string; badge?: string }
+  now?: number
+}
+
 /**
- * Closes the notifications of these sessions of daemon `ref`. `keepOne`: a push that only takes
- * notifications away (`kind: "clear"`) must leave one of them on screen, or Chrome shows a notice of its
- * own ("updated in the background"): if closing would leave none, it closes none, and the next push (or
- * the app, opened) takes them away instead.
+ * Takes away the notifications under these tags, by showing a quiet notice under each tag and closing that.
+ * On Android a notification with a tag is the shade's entry for that origin and tag, so showing one under
+ * the same tag replaces what is there, even one `getNotifications()` does not list (its row was dropped,
+ * after 7 days or a re-registration); and after a browser restart `close()` on a listed one does nothing
+ * until it has been shown again. Closing what was just shown always works.
+ *
+ * `keepOne`: when nothing else of this registration would stay, one replacement stays (the first asked,
+ * the daemon's newest), saying they were cleared; a quiet notice from before counts as staying. A notice
+ * from before is closed once anything else stays.
  */
-export async function closeSessions(
+export async function clearTags(
   registration: NotificationRegistration,
-  ref: string,
-  sessions: readonly string[],
-  keepOne = false,
-  sentAt?: number,
+  asked: readonly string[],
+  options: ClearOptions,
 ): Promise<CloseOutcome> {
-  const asked = sessions.map((id) => sessionTag(ref, id))
-  if (!asked.length) return { asked, present: [], closed: [], held: [] }
-  const tags = new Set(asked)
+  const { keepOne = false, sentAt, gone, notice, now = Date.now() } = options
   const shown = await registration.getNotifications()
   const present = shown.map((n) => ({ tag: n.tag, at: shownAt(n) }))
-  const closing = shown.filter((n) => {
+  const byTag = new Map(shown.map((n) => [n.tag, n]))
+  const newer = (n: ShownNotification) => {
     const shownSentAt = (n.data as { sentAt?: unknown } | null | undefined)?.sentAt
     // Compare times from the same daemon. Either side may predate the timestamp field.
-    return tags.has(n.tag) && (typeof sentAt !== 'number' || typeof shownSentAt !== 'number' || shownSentAt < sentAt)
-  })
-  if (keepOne && closing.length >= shown.length) return { asked, present, closed: [], held: closing.map((n) => n.tag) }
-  for (const n of closing) n.close()
-  return { asked, present, closed: closing.map((n) => n.tag), held: [] }
+    return typeof sentAt === 'number' && typeof shownSentAt === 'number' && shownSentAt >= sentAt
+  }
+  const targets = [
+    ...new Set(
+      asked.filter((tag) => {
+        const n = byTag.get(tag)
+        return n ? !newer(n) : !gone?.has(tag)
+      }),
+    ),
+  ]
+  const clearing = new Set(targets)
+  const staying = shown.filter((n) => !clearing.has(n.tag) && !isQuiet(n))
+  const oldNotices = shown.filter((n) => !clearing.has(n.tag) && isQuiet(n))
+  const outcome: CloseOutcome = { asked: [...asked], present, replaced: [], closed: [], held: [] }
+  // What must stay so that one does: nothing when a real one stays (or this is not a bare clear).
+  const mustKeep = keepOne && !staying.length
+  const keepNotice = mustKeep ? oldNotices[0] : undefined
+  const keepTag = mustKeep && !keepNotice ? targets[0] : undefined
+  // A notice from before goes too, the same way (after a restart only a notification shown again closes).
+  const all = [...targets, ...oldNotices.filter((n) => n !== keepNotice).map((n) => n.tag)]
+  for (const tag of all) {
+    try {
+      await registration.showNotification(notice.title, {
+        body: notice.body,
+        tag,
+        silent: true,
+        renotify: false,
+        requireInteraction: false,
+        timestamp: now,
+        data: { url: notice.url, at: now, sentAt, quiet: true },
+        ...(notice.icon ? { icon: notice.icon } : {}),
+        ...(notice.badge ? { badge: notice.badge } : {}),
+      } as NotificationOptions)
+      outcome.replaced.push(tag)
+    } catch {
+      // Shown under it or not, what the registration lists is closed below all the same.
+    }
+  }
+  for (const tag of all) {
+    if (tag === keepTag) {
+      outcome.held.push(tag) // the notice if it was shown, else what was there, rather than nothing
+      continue
+    }
+    const own = (await registration.getNotifications({ tag })).filter((n) => n.tag === tag)
+    for (const n of own) n.close()
+    if (own.length || outcome.replaced.includes(tag)) outcome.closed.push(tag)
+  }
+  return outcome
 }
 
 /** Whether a notification that replaces one of the same session alerts again: only when the owner is

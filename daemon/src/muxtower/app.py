@@ -72,6 +72,7 @@ from muxtower.nodes.repository import SqliteNodeRepository
 from muxtower.nodes.source import NodeSource
 from muxtower.nodes.store import HubStore
 from muxtower.nodes.update import Updater
+from muxtower.notify import notices
 from muxtower.notify.repository import SqliteShownStore, SqliteSubscriptionRepository
 from muxtower.notify.service import PushService
 from muxtower.notify.webpush_sender import WebPushSender, subject
@@ -406,6 +407,16 @@ def create_app(
     inbox_work.notify = push.notify_inbox
     inbox_work.concierge = lambda: concierge.session_id if concierge is not None else None
     inbox_schedule = InboxSchedule(inbox_work, lambda: hub_store.load() is None)
+
+    # When each of the daemon's own notices is settled, so a push names it for its notification to go.
+    push.notices = {
+        "plan_usage": notices.plan_usage(lambda: any(a.limited_until for a in plan_book.accounts())),
+        "recovery": notices.recovery(lambda: len(recovery.interrupted())),
+        "inbox": notices.inbox(inbox_store.get),
+        "trigger": notices.trigger(triggers.by_name),
+    }
+    if remote_control is not None:
+        push.notices["login"] = notices.login(lambda: remote_control.login_expired)
 
     def inbox_changed() -> None:
         inbox_schedule.wake()

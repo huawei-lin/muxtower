@@ -16,11 +16,12 @@ it('names the daemon a push registration is for, by its scope', () => {
   expect(scopeDaemon('https://app.example/')).toBeNull()
 })
 
-it("a push's record: what it was for, what was there, what closed and what was held, by tag only", () => {
+it("a push's record: what it was for, what was there, what it replaced, closed and held, by tag only", () => {
   const outcome = {
     asked: ['hub-1:a', 'hub-1:trigger:deal-watch'],
     present: [{ tag: 'hub-1:a', at: 5 }],
-    closed: [],
+    replaced: ['hub-1:a', 'hub-1:trigger:deal-watch'],
+    closed: ['hub-1:trigger:deal-watch'],
     held: ['hub-1:a'],
   }
   const record = pushRecord('clear', { kind: 'clear', ref: 'hub-1', scope: SCOPE, version: '0.1.204' }, outcome, true, 1000)
@@ -36,7 +37,8 @@ it("a push's record: what it was for, what was there, what closed and what was h
     tag: null,
     asked: ['hub-1:a', 'hub-1:trigger'],
     present: [{ tag: 'hub-1:a', at: 5 }],
-    closed: [],
+    replaced: ['hub-1:a', 'hub-1:trigger'],
+    closed: ['hub-1:trigger'],
     held: ['hub-1:a'],
     keepOne: true,
   })

@@ -63,7 +63,9 @@ def test_daemon_news_retries_a_clear_the_phone_may_have_held() -> None:
     assert json.loads(sender.sent[-1][1])["settled"] == ["b"]
 
 
-def test_settled_notifications_are_taken_away_only_while_another_stays_on_screen() -> None:
+def test_settled_notifications_are_taken_away_also_when_none_would_stay() -> None:
+    """The device's worker shows a quiet notice under each tag it clears, and leaves one of those where
+    none of its notifications would stay: the daemon need not wait for the next push."""
     sender = FakeSender()
     directory = Directory(asking("a"), session(id="b", unread=True))
     service = PushService(Subscriptions(Subscribe(**SUB)), sender, directory, "hub", lambda _: True)  # type: ignore[arg-type]
@@ -79,9 +81,10 @@ def test_settled_notifications_are_taken_away_only_while_another_stays_on_screen
     assert service.clear_settled() == 0  # said once
 
     directory.now["a"] = session(id="a")  # answered: the last one this device shows
-    assert service.clear_settled() == 0  # a push must leave something on screen: it waits for the next one
+    assert service.clear_settled() == 1
+    assert json.loads(sender.sent[-1][1])["settled"] == ["a"]
     directory.now.pop("a")  # gone
-    assert service.clear_settled() == 0
+    assert service.clear_settled() == 0  # said once
 
 
 def test_a_gone_session_is_settled_and_apple_devices_get_no_clearing_push() -> None:
@@ -304,3 +307,55 @@ def test_connection_error_keeps_pending_clear_and_sends_to_next_subscription(tmp
     endpoint, wire = sender.sent[-1]
     assert endpoint == first.endpoint
     assert json.loads(wire)["settled"] == ["b"]
+
+
+def test_the_daemons_own_notices_are_remembered_and_named_once_settled(caplog) -> None:  # type: ignore[no-untyped-def]
+    """Login, plan usage, recovery, an Inbox item, a trigger: each kept as shown per subscription, under the
+    tag the app shows it by (after the daemon's ref), and named for clearing once its condition says so."""
+    import logging
+
+    sender = FakeSender()
+    directory = Directory(asking("a"))
+    service = PushService(Subscriptions(Subscribe(**SUB)), sender, directory, "hub", lambda _: True)  # type: ignore[arg-type]
+    state = {"login": False, "plan": False, "recovery": False, "inbox": set[str](), "trigger": set[str]()}
+    service.notices = {
+        "login": lambda _about, _at: state["login"],
+        "plan_usage": lambda _about, _at: state["plan"],
+        "recovery": lambda _about, _at: state["recovery"],
+        "inbox": lambda about, _at: about in state["inbox"],  # type: ignore[operator]
+        "trigger": lambda about, _at: about in state["trigger"],  # type: ignore[operator]
+    }
+    assert service.notify_login_expired() == 1
+    assert service.notify_plan("Claude limited until 14:00", "…") == 1
+    assert service.notify_interrupted(2) == 1
+    assert service.notify_inbox("Due: x", "x", 7) == 1
+    assert service.notify_trigger("deal-watch", "news") == 1
+    assert service.notify("a") == 1
+    assert service.clear_settled() == 0  # none settled
+
+    state["login"] = True
+    state["inbox"] = {"7"}
+    state["trigger"] = {"deal-watch"}
+    caplog.set_level(logging.INFO, "muxtower.push")
+    assert service.clear_settled() == 1
+    clear = json.loads(sender.sent[-1][1])
+    assert clear["kind"] == "clear" and sorted(clear["settled"]) == ["inbox:7", "login", "trigger:deal-watch"]
+    assert "deal-watch" not in caplog.text  # the owner's words stay out of the log
+
+    state["plan"] = state["recovery"] = True
+    assert service.notify("a") == 1  # a push of its own names them
+    assert sorted(json.loads(sender.sent[-1][1])["settled"]) == [
+        "inbox:7", "login", "plan_usage", "recovery", "trigger:deal-watch",
+    ]  # fmt: skip
+
+
+def test_a_notice_without_a_condition_or_whose_check_fails_is_never_settled() -> None:
+    sender = FakeSender()
+    service = PushService(Subscriptions(Subscribe(**SUB)), sender, Directory(), "hub", lambda _: True)  # type: ignore[arg-type]
+
+    def broken(_about: str, _at: float) -> bool:
+        raise RuntimeError("database locked")
+
+    service.notices = {"inbox": broken}
+    assert service.notify_login_expired() == 1 and service.notify_inbox("Due: x", "x", 3) == 1
+    assert service.clear_settled() == 0  # "login" is no session gone: it has no condition here

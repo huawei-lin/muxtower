@@ -6,7 +6,8 @@ import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { NOT_THE_APP } from './lib/sw-routes'
-import { alertsAgain, closeSessions, pushTag, pushUrl, type CloseOutcome } from './lib/sw-notifications'
+import { alertsAgain, clearTags, pushTag, pushUrl, quietText, sessionTag, type CloseOutcome } from './lib/sw-notifications'
+import { goneTags, noteTags, readTags } from './lib/shown-tags'
 import { logPush, pushRecord, type PushLogEvent } from './lib/push-log'
 import { appBaseOf, openFromNotification } from './lib/push-click'
 import { savePushClick } from './lib/push-click-store'
@@ -25,6 +26,7 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL(new URL('index.html', 
 
 interface PushPayload {
   client_ref: string
+  daemon_name?: string
   session_id?: string | null // none for news of the daemon itself (its Claude login expired)
   session_name?: string | null
   kind?: 'attention' | 'done' | 'login' | 'recovery' | 'trigger' | 'clear' | 'inbox' | 'plan_usage' // plan_usage: a Claude or Codex plan is limited
@@ -33,7 +35,8 @@ interface PushPayload {
   title: string
   body: string
   sent_at?: number // daemon epoch seconds, shared by notifications and clears
-  settled?: string[] // sessions notified about before, seen or answered since
+  settled?: string[] // notifications to take away, by their tag after `client_ref`: sessions seen or answered
+  // since, and the daemon's notices settled since (`login`, `plan_usage`, `recovery`, `inbox:<id>`, `trigger:<name>`)
 }
 
 /** The app's base path, as this registration's scope gives it. */
@@ -57,16 +60,31 @@ async function log(
   }
 }
 
+/** Takes away the notifications a push names (`settled`), by showing a quiet notice under each tag and closing
+ *  it (`clearTags`), and keeps note of what it showed and closed (`lib/shown-tags.ts`). */
+async function clearSettled(data: PushPayload, keepOne: boolean): Promise<CloseOutcome> {
+  const scope = self.registration.scope
+  const asked = (data.settled ?? []).map((key) => sessionTag(data.client_ref, key))
+  const gone = goneTags(await readTags(scope))
+  const outcome = await clearTags(self.registration, asked, {
+    keepOne,
+    sentAt: data.sent_at,
+    gone,
+    notice: { ...quietText(data.daemon_name), url: appBase(), icon: `${appBase()}icon-192.png`, badge: `${appBase()}badge-96.png` },
+  })
+  await noteTags(scope, outcome.closed, false)
+  await noteTags(scope, outcome.held, true)
+  return outcome
+}
+
 self.addEventListener('push', (event) => {
   const data = event.data?.json() as PushPayload | undefined
   if (!data) return
-  // Only notifications that no longer matter (read, answered or gone elsewhere): the daemon sends this
-  // while the device shows another of its own, and none is closed if that one would be the last.
+  // Only notifications that no longer matter (read, answered or gone elsewhere): what is left on screen
+  // must be one of this registration's, so where nothing else stays one of them stays as a quiet notice.
   if (data.kind === 'clear')
     return event.waitUntil(
-      closeSessions(self.registration, data.client_ref, data.settled ?? [], true, data.sent_at).then((outcome) =>
-        log('clear', { kind: data.kind, ref: data.client_ref }, outcome, true),
-      ),
+      clearSettled(data, true).then((outcome) => log('clear', { kind: data.kind, ref: data.client_ref }, outcome, true)),
     )
   const tag = pushTag(data.client_ref, data)
   const url = pushUrl(appBase(), data.client_ref, data)
@@ -85,14 +103,17 @@ self.addEventListener('push', (event) => {
         icon: `${appBase()}icon-192.png`, // Android draws no SVG here
         badge: `${appBase()}badge-96.png`, // the status bar's monochrome mark; without it, the browser's
       } as NotificationOptions)
-      .then(() => closeSessions(self.registration, data.client_ref, data.settled ?? [], false, data.sent_at))
+      .then(() => noteTags(self.registration.scope, [tag], true))
+      .then(() => clearSettled(data, false))
       .then((outcome) => log('show', { kind: data.kind ?? null, ref: data.client_ref, session: data.session_id ?? null, tag }, outcome)),
   )
 })
 
 // Swiped away (or closed by the system): the daemon still counts it as shown until its session settles.
 self.addEventListener('notificationclose', (event) => {
-  event.waitUntil(log('dismiss', { tag: event.notification.tag }))
+  event.waitUntil(
+    Promise.all([noteTags(self.registration.scope, [event.notification.tag], false), log('dismiss', { tag: event.notification.tag })]),
+  )
 })
 
 self.addEventListener('notificationclick', (event) => {
@@ -108,7 +129,11 @@ self.addEventListener('notificationclick', (event) => {
         openWindow: (to) => self.clients.openWindow(to),
       })
       console.info('[push-click]', JSON.stringify(record))
-      await Promise.all([savePushClick(record), log('tap', { tag: event.notification.tag })])
+      await Promise.all([
+        savePushClick(record),
+        noteTags(self.registration.scope, [event.notification.tag], false),
+        log('tap', { tag: event.notification.tag }),
+      ])
     })(),
   )
 })
