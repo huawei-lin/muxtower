@@ -6,6 +6,7 @@ import logging
 import re
 import time
 import tomllib
+import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
@@ -368,6 +369,16 @@ _NUMBERED = re.compile(r"^(\d+)\.\s+(.*)$")
 _CHOICE_OPENER = re.compile(
     r"^(?:\[.\]|[◯◉☐☒☑✔⚠▸]|(?:Yes|No|Allow|Deny|Accept|Reject|Approve|Cancel|Continue|Skip|Run|Use|Deliver|Keep|Switch)\b)"
 )
+
+
+def _is_wide(ch: str) -> bool:
+    return unicodedata.east_asian_width(ch) in ("W", "F")
+
+
+def _display_width(text: str) -> int:
+    return sum(2 if _is_wide(ch) else 1 for ch in text)
+
+
 _BOX_TOP = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭]─")
 _BOX_BOTTOM = re.compile(r"(?:^|(?<!\s)\s{2,})[└╰]─")
 _BOX_EDGE = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭│└╰├]")
@@ -626,8 +637,10 @@ class Runtime:
             column += len(CHOSEN) + len(rest) - len(rest.lstrip())
 
         numbered_menu = bool(_NUMBERED.match(cursor_line.lstrip()[len(cursor) :].strip()))
+        cursors = (self.config.menu.cursor, *self.config.menu.other_cursors)
+        screen_width = max((_display_width(line.rstrip()) for line in lines), default=0)
 
-        def kind(line: str) -> str | None:
+        def base_kind(line: str) -> str | None:
             """ "choice" (text starts exactly at `column`), "more" (a wrapped label or a choice's description,
             indented deeper), "gap" (a blank line between numbered choices, as Codex spaces them)."""
             head, body = line[:column], line[column:]
@@ -641,17 +654,53 @@ class Runtime:
             # on the line right above its choices, in the same column.
             return "choice" if not numbered_menu or _NUMBERED.match(body.strip()) else None
 
+        def wrap_candidate(line: str) -> bool:
+            """A line soft-wrapped by the terminal to column 0 inside a numbered menu (e.g. a long CJK or
+            prose option wrapped without leading indent)."""
+            stripped = line.strip()
+            return (
+                numbered_menu
+                and bool(stripped)
+                and not line[:1].isspace()
+                and bool(stripped.strip(_FRAME))
+                and not any(stripped.startswith(c) for c in cursors)
+                and not _NUMBERED.match(stripped)
+            )
+
+        def kind_at(idx: int) -> str | None:
+            k = base_kind(lines[idx])
+            if k is not None or not wrap_candidate(lines[idx]):
+                return k
+            # Must follow a numbered choice (or indented description) without an intervening blank line.
+            up = idx - 1
+            while up >= 0 and base_kind(lines[up]) is None and wrap_candidate(lines[up]):
+                up -= 1
+            if up < 0 or base_kind(lines[up]) not in ("choice", "more"):
+                return None
+            # Either bounded below by another numbered choice, or genuinely wrapped off a full-width line.
+            down = idx + 1
+            while down < len(lines) and base_kind(lines[down]) is None and wrap_candidate(lines[down]):
+                down += 1
+            if down < len(lines) and base_kind(lines[down]) == "choice":
+                return "wrap"
+            prev_w = _display_width(lines[idx - 1].rstrip())
+            first_word = lines[idx].strip().split(None, 1)[0]
+            lead_w = 2 if _is_wide(first_word[0]) else _display_width(first_word)
+            if screen_width >= 40 and prev_w >= screen_width // 2 and prev_w + 1 + lead_w > screen_width:
+                return "wrap"
+            return None
+
         first = at
-        while first > 0 and kind(lines[first - 1]) is not None:
+        while first > 0 and kind_at(first - 1) is not None:
             first -= 1
-        while kind(lines[first]) in ("more", "gap"):  # a block cannot start with a continuation
+        while kind_at(first) in ("more", "wrap", "gap"):  # a block cannot start with a continuation
             first += 1
         last = at
-        while last + 1 < len(lines) and kind(lines[last + 1]) is not None:
+        while last + 1 < len(lines) and kind_at(last + 1) is not None:
             last += 1
-        while kind(lines[last]) == "gap":
+        while kind_at(last) == "gap":
             last -= 1
-        spaced = any(kind(lines[i]) == "gap" for i in range(first, last + 1))
+        spaced = any(kind_at(i) == "gap" for i in range(first, last + 1))
 
         # TUIs wrap at spaces and split a word only when it is longer than a whole line (long paths). So a
         # continuation joins without a space only after a full-width line that is one unbroken token. The
@@ -668,10 +717,20 @@ class Runtime:
         labels: list[str] = []
         cursor_index = 0
         for i in range(first, last + 1):
-            if kind(lines[i]) == "gap":
+            k = kind_at(i)
+            if k == "gap":
+                continue
+            if k == "wrap" and labels:
+                text = lines[i].strip()
+                previous = lines[i - 1].rstrip()
+                one_token = " " not in previous.strip()
+                cut = (one_token and abs(_display_width(previous) - screen_width) <= 1) or (
+                    bool(previous) and _is_wide(previous[-1]) and _is_wide(text[0])
+                )
+                labels[-1] += ("" if cut else " ") + text
                 continue
             text = lines[i][column:].strip()
-            if kind(lines[i]) == "more" and labels:
+            if k == "more" and labels:
                 previous = lines[i - 1]
                 one_token = " " not in previous.strip()
                 cut = one_token and abs(len(previous.rstrip()) - width) <= 1

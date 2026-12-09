@@ -336,3 +336,42 @@ def test_panel_dialog_menu_ignores_multiline_draft_in_input_box() -> None:
     assert [o.label for o in res.options] == ["Yes", "Not now", "Don't show again"]
     menu = rt.parse_menu(screen)
     assert menu is not None and [o.label for o in menu.options] == ["Yes", "Not now", "Don't show again"]
+
+
+def test_parse_menu_merges_column_zero_wrapped_numbered_options() -> None:
+    """Long numbered choices that soft-wrap to column 0 (e.g. CJK prose in a TUI without hanging indent)
+    must stay part of the menu and never swallow an unrelated footer below a short option."""
+    sep = "─" * 118
+    # Codex cursor `›` and `>` (other_cursors): wrapped CJK option 1 + trailing blank lines from a tall pane.
+    screen = (
+        f"Question\n{sep}\n\n"
+        "Question 1/4: Side chat 的底层回答方式希望采用哪种？\n\n"
+        "> 1. (Recommended) 独立轻量 AI 对话：后端通过已登录的 Agent CLI（如 claude/codex 等，参考 summaries\n"
+        "模式，不打断也不污染主 session）\n"
+        "  2. 直接给当前 session 的 Agent 发旁路提问（如 /btw，取决于各 Agent 支持情况）\n"
+        "  3. 在当前 session 旁新开一个完整的 muxtower 临时子会话\n"
+        "  4. Write-in...\n\n"
+        "  ↑/↓ Navigate · → Next · enter Select · esc Skip\n"
+        "esc to cancel" + "\n" * 50
+    )
+    codex = load_runtimes(None)["codex"]
+    menu = codex.parse_menu(screen)
+    assert menu is not None and menu.cursor == 0
+    assert [(o.key, o.label) for o in menu.options] == [
+        (
+            "1",
+            "(Recommended) 独立轻量 AI 对话：后端通过已登录的 Agent CLI"
+            "（如 claude/codex 等，参考 summaries 模式，不打断也不污染主 session）",
+        ),
+        ("2", "直接给当前 session 的 Agent 发旁路提问（如 /btw，取决于各 Agent 支持情况）"),
+        ("3", "在当前 session 旁新开一个完整的 muxtower 临时子会话"),
+        ("4", "Write-in..."),
+    ]
+    # Cursor on option 2 still walks up across option 1's column-0 wrapped continuation.
+    screen_opt2 = screen.replace("> 1. ", "  1. ").replace("  2. ", "> 2. ")
+    menu2 = codex.parse_menu(screen_opt2)
+    assert menu2 is not None and menu2.cursor == 1 and len(menu2.options) == 4
+
+    # A short final choice followed directly by a column-0 footer must not absorb the footer.
+    short_menu = claude().parse_menu(f"{sep}\n❯ 1. Yes\n  2. No\nesc to cancel\n")
+    assert short_menu is not None and [o.label for o in short_menu.options] == ["Yes", "No"]

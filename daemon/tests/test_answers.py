@@ -163,3 +163,80 @@ def test_a_question_with_previews_is_answered_by_its_label() -> None:
     dialog = PreviewDialog([PendingQuestion(question="How should it stand out?", header="Highlight", options=options)])
     answer(dialog, [["Outline card"]])
     assert dialog.submitted and dialog.picked == [["Outline card"]]
+
+
+class AutoSubmitDialog:
+    """A multi-question TUI (like Codex / Antigravity) whose long CJK options soft-wrap to column 0 and
+    whose final question submits immediately without a separate "Submit answers" review screen."""
+
+    def __init__(self, questions: list[PendingQuestion]) -> None:
+        self.questions = questions
+        self.tab, self.cursor = 0, 0
+        self.picked: list[list[str]] = [[] for _ in questions]
+        self.submitted = False
+
+    def key(self, step: Step) -> None:
+        if step.key == "Down":
+            self.cursor = min(self.cursor + 1, len(self.questions[self.tab].options))
+        elif step.key == "Up":
+            self.cursor = max(self.cursor - 1, 0)
+        elif step.key == "Enter":
+            q = self.questions[self.tab]
+            if self.cursor < len(q.options):
+                self.picked[self.tab] = [q.options[self.cursor].label]
+                self.tab, self.cursor = self.tab + 1, 0
+                if self.tab == len(self.questions):
+                    self.submitted = True
+
+    def screen(self) -> str:
+        if self.submitted:
+            return "• Working (1s • esc to interrupt)\n\n› Ask Codex to do anything\n"
+        q = self.questions[self.tab]
+        lines = [RULE, f"Question {self.tab + 1}/{len(self.questions)}: {q.question}", ""]
+        for i, o in enumerate(q.options):
+            prefix = f"{'›' if self.cursor == i else ' '} {i + 1}. "
+            # Simulate a CJK option wrapping to column 0 mid-sentence.
+            if len(o.label) > 30:
+                lines.append(prefix + o.label[:30])
+                lines.append(o.label[30:])
+            else:
+                lines.append(prefix + o.label)
+        lines.append(f"  {len(q.options) + 1}. Write-in...")
+        lines.append("")
+        lines.append("  enter to submit answer")
+        return "\n".join(lines)
+
+
+def test_wrapped_cjk_multi_question_dialog_answers_and_auto_submits() -> None:
+    q1 = PendingQuestion(
+        question="Side chat 的底层回答方式希望采用哪种？",
+        options=[
+            QuestionOption(
+                label="(Recommended) 独立轻量 AI 对话：后端通过已登录的 Agent CLI"
+                "（如 claude/codex 等，参考 summaries 模式，不打断也不污染主 session）"
+            ),
+            QuestionOption(label="直接给当前 session 的 Agent 发旁路提问"),
+        ],
+    )
+    q2 = PendingQuestion(
+        question="上下文能力与记录保留策略？",
+        options=[
+            QuestionOption(
+                label="(Recommended) 自动带入当前 session 近期对话作为背景上下文"
+                "（纯文本问答、不执行工具），按 session 保留历史记录并可清空/新开"
+            ),
+            QuestionOption(label="仅发送选中文本与你的问题"),
+        ],
+    )
+    dialog = AutoSubmitDialog([q1, q2])
+
+    def send(steps: list[Step]) -> None:
+        for step in steps:
+            dialog.key(step)
+
+    TerminalAnswers(load_runtimes(None)["codex"], dialog.screen, send, sleep=lambda _: None).run(
+        [q1, q2],
+        [[q1.options[0].label], [q2.options[1].label]],
+    )
+    assert dialog.submitted
+    assert dialog.picked == [[q1.options[0].label], [q2.options[1].label]]
