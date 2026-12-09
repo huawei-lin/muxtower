@@ -43,16 +43,43 @@ def _rank(config: RuntimeConfig, mode: str | None) -> int:
     return usual
 
 
-def agent_may_ask(config: RuntimeConfig, mode: str | None, default: str | None, may_escalate: bool) -> None:
-    """Raises Forbidden when an agent asks for more than the owner set up (`agents_may_escalate`)."""
+def inherited_mode(
+    parent_mode: str | None, parent_config: RuntimeConfig | None, target_config: RuntimeConfig
+) -> str | None:
+    """The permission mode a parent session passes on to a child running `target_config`: its own mode for the
+    same runtime, or `target_config`'s dangerous (bypass) mode when the parent runs in a dangerous mode of
+    another runtime."""
+    if not parent_mode or parent_config is None:
+        return None
+    if parent_config.name == target_config.name:
+        return parent_mode if any(m.id == parent_mode for m in target_config.permission_modes) else None
+    parent = next((m for m in parent_config.permission_modes if m.id == parent_mode), None)
+    if parent is not None and parent.dangerous:
+        return next((m.id for m in target_config.permission_modes if m.dangerous), None)
+    return None
+
+
+def agent_may_ask(
+    config: RuntimeConfig,
+    mode: str | None,
+    default: str | None,
+    may_escalate: bool,
+    inherited: str | None = None,
+) -> None:
+    """Raises Forbidden when an agent asks for more than the owner set up (`agents_may_escalate`) or already
+    granted the calling session (`inherited`)."""
     chosen = find(config, mode)
     if chosen is None or may_escalate:
         return
+    parent = find(config, inherited)
     if chosen.dangerous:
+        if parent is not None and parent.dangerous:
+            return
         raise Forbidden(
             f"an agent cannot start a session in {chosen.id} (the owner's to choose: launch.agents_may_escalate)"
         )
-    if _rank(config, mode) > _rank(config, default):
+    ceiling = max(_rank(config, default), _rank(config, inherited)) if parent is not None else _rank(config, default)
+    if _rank(config, mode) > ceiling:
         raise Forbidden(
             f"an agent cannot start a session above the default mode ({default or AGENTS_OWN}) in {chosen.id}"
         )

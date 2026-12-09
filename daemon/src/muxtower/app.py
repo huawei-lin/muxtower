@@ -397,7 +397,12 @@ def create_app(
         writes.forget(session_id)
         watches.forget(session_id)
 
+    def auto_approve_enabled(session_id: str) -> None:
+        bus.publish(f"auto_approve:{session_id}", None)
+        monitor.sessions_changed()
+
     sessions.gone = gone
+    sessions.auto_approve_enabled = auto_approve_enabled
     # Panes linked to their agent's own server (`[server]`, `sessions/linking.py`); none until a runtime has one.
     linker = sessions.linker = Linker(
         sessions, sessions.tmux, lambda topic: bus.publish(topic, None), monitor.wake, news=bus.publish

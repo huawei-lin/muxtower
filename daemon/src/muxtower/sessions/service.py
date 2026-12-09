@@ -133,6 +133,7 @@ class SessionService:
         self.ended_early: Callable[[SessionRecord], bool] = lambda _: False
         # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
         self.prompt_submitted: Callable[[str], None] = lambda _: None
+        self.auto_approve_enabled: Callable[[str], None] = lambda _: None  # auto-approve turned on (`approval/auto.py`)
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
@@ -435,12 +436,16 @@ class SessionService:
             record.named, record.named_at = True, datetime.now(UTC)
             if self.names:
                 self.names.note(session_id, patch.name, MUXTOWER, record.named_at)
+        enabled_auto_approve = False
         if patch.auto_approve is not None:
             runtime = self.runtime_of(record)
             if patch.auto_approve and not (runtime and runtime.config.auto_approve_states):
                 raise Invalid(f"runtime {record.runtime!r} has no auto-approvable states")
+            enabled_auto_approve = patch.auto_approve and not record.auto_approve
             record.auto_approve = patch.auto_approve
         self.repo.upsert(record)
+        if enabled_auto_approve:
+            self.auto_approve_enabled(session_id)
         return self.view(record)
 
     def terminate(self, session_id: str) -> None:

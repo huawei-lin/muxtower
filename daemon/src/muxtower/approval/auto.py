@@ -44,6 +44,7 @@ class AutoApprover:
     async def run_loop(self, bus: EventBus) -> None:
         queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         bus.subscribe("attention:*", queue)
+        bus.subscribe("auto_approve:*", queue)
         while True:
             topic, _ = await queue.get()
             session_id = topic.split(":", 1)[1]
