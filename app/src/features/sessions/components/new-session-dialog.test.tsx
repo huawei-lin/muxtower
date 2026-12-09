@@ -1,11 +1,14 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { AccountInfo, NodeInfo } from '@/lib/api/types'
+import type { AccountInfo, NodeInfo, RuntimeInfo } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
+import { agentName } from '../model/facets'
+import { useNewSessionRequest } from '../store'
 import { NewSessionDialog, type NewSessionPreset } from './new-session-dialog'
+import { NewSessionHost } from './new-session-host'
 
 beforeEach(() =>
   vi.stubGlobal(
@@ -19,15 +22,18 @@ beforeEach(() =>
 )
 
 /** The dialog open on a daemon whose default folder is ~/projects; what Start sends is collected. */
-function show(preset?: (daemonId: string) => NewSessionPreset, accounts?: AccountInfo[], nodes: Partial<NodeInfo>[] = []) {
+function show(
+  preset?: (daemonId: string) => NewSessionPreset,
+  accounts?: AccountInfo[],
+  nodes: Partial<NodeInfo>[] = [],
+  runtimes: Partial<RuntimeInfo>[] = [{ name: 'claude-code', binary: 'claude', available: true, headless: false }],
+) {
   const sent: Record<string, unknown>[] = []
   server.use(
     http.get(`${DAEMON_URL}/v1/me`, () =>
       HttpResponse.json({ token_name: 'phone', daemon_name: 'box', default_folder: '~/projects', accounts }),
     ),
-    http.get(`${DAEMON_URL}/v1/runtimes`, () =>
-      HttpResponse.json([{ name: 'claude-code', binary: 'claude', available: true, headless: false }]),
-    ),
+    http.get(`${DAEMON_URL}/v1/runtimes`, () => HttpResponse.json(runtimes)),
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json(nodes)),
     http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
     http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
@@ -316,4 +322,132 @@ it('shows a plain error without a create prompt for non-directory paths or creat
   fireEvent.click(await screen.findByRole('button', { name: 'Create directory & start' }))
   expect(await screen.findByText('cannot create directory /root/forbidden: Permission denied')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Create directory & start' })).toBeNull()
+})
+
+it('drops the preset team project when Directory is edited to another folder, and keeps it for subdirectories', async () => {
+  const teams: Record<string, unknown>[] = []
+  server.use(
+    http.put(`${DAEMON_URL}/v1/sessions/new1/team`, async ({ request }) => {
+      teams.push((await request.json()) as Record<string, unknown>)
+      return HttpResponse.json({})
+    }),
+  )
+  const sent = show((daemonId) => ({ daemonId, node: null, cwd: '/home/me/code/shop', project: 'acme/shop' }))
+  const folder = await screen.findByRole('combobox')
+  expect(screen.getByText(/Role in acme\/shop/)).toBeInTheDocument()
+
+  fireEvent.change(folder, { target: { value: '/home/me/code/shop/api' } })
+  expect(screen.getByText(/Role in acme\/shop/)).toBeInTheDocument()
+
+  fireEvent.change(folder, { target: { value: '/home/me/other-repo' } })
+  expect(screen.queryByText(/Role in acme\/shop/)).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ cwd: '/home/me/other-repo' })
+  expect(teams).toHaveLength(0)
+})
+
+it('prefills runtime and account from a scoped preset across runtimes', async () => {
+  const sent = show(
+    (daemonId) => ({ daemonId, node: null, cwd: '', runtime: 'codex', account: 'Work Codex' }),
+    [
+      { id: 'claude-work', runtime: 'claude-code', label: 'Work Claude' },
+      { id: 'codex-work', runtime: 'codex', label: 'Work Codex' },
+    ],
+    [],
+    [
+      { name: 'claude-code', binary: 'claude', available: true, headless: false },
+      { name: 'codex', binary: 'codex', available: true, headless: true },
+      { name: 'antigravity', binary: 'agy', available: true, headless: false },
+    ],
+  )
+  const codexBtn = await screen.findByRole('button', { name: 'Codex' })
+  await waitFor(() => expect(codexBtn).toHaveAttribute('aria-pressed', 'true'))
+  const accountBtn = await screen.findByRole('button', { name: 'Work Codex' })
+  expect(accountBtn).toHaveAttribute('aria-pressed', 'true')
+  // Empty cwd preset does not hijack focus into First message.
+  expect(screen.getByRole('textbox', { name: /First message/ })).not.toHaveFocus()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ runtime: 'codex', account_id: 'codex-work', headless: false })
+})
+
+it('prefills headless from a scoped preset when the runtime supports it', async () => {
+  const sent = show(
+    (daemonId) => ({ daemonId, node: null, cwd: '', runtime: 'codex', headless: true }),
+    [],
+    [],
+    [
+      { name: 'claude-code', binary: 'claude', available: true, headless: false },
+      { name: 'codex', binary: 'codex', available: true, headless: true },
+    ],
+  )
+  const headlessSwitch = await screen.findByRole('switch', { name: 'Headless' })
+  expect(headlessSwitch).toHaveAttribute('aria-checked', 'true')
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ runtime: 'codex', headless: true })
+})
+
+it('prefills a custom or third-party runtime such as antigravity from a preset', async () => {
+  const sent = show(
+    (daemonId) => ({ daemonId, node: null, cwd: '/home/me/code/app', runtime: 'antigravity' }),
+    [],
+    [],
+    [
+      { name: 'claude-code', binary: 'claude', available: true, headless: false },
+      { name: 'antigravity', binary: 'agy', available: true, headless: false },
+    ],
+  )
+  const agyBtn = await screen.findByRole('button', { name: agentName('antigravity') })
+  await waitFor(() => expect(agyBtn).toHaveAttribute('aria-pressed', 'true'))
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ runtime: 'antigravity', cwd: '/home/me/code/app' })
+})
+
+it('resets form fields between launches when opened through NewSessionHost', async () => {
+  const sent: Record<string, unknown>[] = []
+  server.use(
+    http.get(`${DAEMON_URL}/v1/me`, () =>
+      HttpResponse.json({ token_name: 'phone', daemon_name: 'box', home_folder: '/home/me', default_folder: '~/projects' }),
+    ),
+    http.get(`${DAEMON_URL}/v1/runtimes`, () =>
+      HttpResponse.json([{ name: 'claude-code', binary: 'claude', available: true, headless: false }]),
+    ),
+    http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
+    http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
+    http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
+      sent.push((await request.json()) as Record<string, unknown>)
+      return HttpResponse.json({ id: `new${sent.length}`, name: `new${sent.length}` })
+    }),
+  )
+  const daemon = addDaemon()
+  useNewSessionRequest.getState().close()
+  const root = createRootRoute({ component: () => <NewSessionHost /> })
+  const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <RouterProvider router={router} />
+    </Wrapper>,
+  )
+
+  act(() => useNewSessionRequest.getState().start({ daemonId: daemon.id, node: null, cwd: '/home/me/code/shop' }))
+  const nameInput = await screen.findByRole('textbox', { name: /^Name/ })
+  const promptInput = screen.getByRole('textbox', { name: /First message/ })
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('~/code/shop'))
+  fireEvent.change(nameInput, { target: { value: 'first-task' } })
+  fireEvent.change(promptInput, { target: { value: 'Do first task' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+
+  // Opening again for another project gives a fresh form with the new directory and empty inputs.
+  act(() => useNewSessionRequest.getState().start({ daemonId: daemon.id, node: null, cwd: '/home/me/code/api' }))
+  const nextFolder = await screen.findByRole('combobox')
+  await waitFor(() => expect(nextFolder).toHaveValue('~/code/api'))
+  expect(screen.getByRole('textbox', { name: /^Name/ })).toHaveValue('')
+  expect(screen.getByRole('textbox', { name: /First message/ })).toHaveValue('')
 })

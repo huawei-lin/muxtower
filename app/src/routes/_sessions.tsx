@@ -15,7 +15,7 @@ import { ListChips } from '@/features/sessions/components/list-chips'
 import { ListMenu, ScopeChip, SearchField } from '@/features/sessions/components/list-controls'
 import { useSidebarPull } from '@/features/sessions/hooks/use-sidebar-pull'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
-import { NewSessionDialog } from '@/features/sessions/components/new-session-dialog'
+import { presetForQuery } from '@/features/sessions/model/new-here'
 import { SessionList } from '@/features/sessions/components/session-list'
 import { ListSkeleton } from '@/features/sessions/components/list-skeleton'
 import { Loading, Skeleton } from '@/components/ui/skeleton'
@@ -36,9 +36,10 @@ import { useProjectOrder, useSaveProjectOrder } from '@/features/sessions/api/us
 import { byRole, chipMembers } from '@/features/sessions/model/chip-groups'
 import { searchTerms } from '@/features/sessions/model/filter'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
-import { useListMemory, useListPrefs } from '@/features/sessions/store'
+import { useListMemory, useListPrefs, useNewSessionRequest } from '@/features/sessions/store'
 import { cn } from '@/lib/cn'
 import { useUnpairedDaemons } from '@/lib/daemons/store'
+import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { usePanes } from '@/lib/layout-prefs'
 import { ink, look } from '@/components/ui/intents'
 import { HeaderLinks, PanesLead, ShowSidebarOver } from './-panes'
@@ -88,6 +89,10 @@ function SessionsLayout() {
 
   const visible = useMemo(() => filterEntries(entries, query), [entries, query])
   const facets = useMemo(() => facetsOf(entries), [entries])
+  const startNew = useNewSessionRequest((s) => s.start)
+  const scopeDaemonId = visible.find((e) => !isAssistant(e.session))?.daemon.id ?? daemons[0]?.daemon.id ?? ''
+  const scopeNodes = useNodeNames(scopeDaemonId)
+  const scopePreset = useMemo(() => presetForQuery(entries, scopeNodes, query), [entries, scopeNodes, query])
   const selectedKey = open ? entryKey(open.params.daemonId, open.params.sessionId) : undefined
   const chooseChip = useChipSwitch(listRef, {
     search,
@@ -161,13 +166,15 @@ function SessionsLayout() {
                   accounts={facets.accounts.length > 0}
                 />
                 {/* The one place to start a session, on every layout (the sidebar is often hidden). */}
-                <NewSessionDialog
-                  trigger={
-                    <Button variant="ghost" size="icon-sm" aria-label="New session" title="New session">
-                      <Plus />
-                    </Button>
-                  }
-                />
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={scopePreset?.label ?? 'New session'}
+                  title={scopePreset?.label ?? 'New session'}
+                  onClick={() => startNew(scopePreset?.preset ?? { daemonId: '', node: null, cwd: '' })}
+                >
+                  <Plus />
+                </Button>
               </>
             }
           >

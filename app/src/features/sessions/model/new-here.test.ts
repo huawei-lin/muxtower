@@ -1,9 +1,20 @@
 import { shortenHome } from '@/lib/folder-paths'
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
-import { type SessionEntry } from './facets'
+import { OTHER } from './belongs'
+import { NO_ENVIRONMENT, UNKNOWN_ACCOUNT, UNKNOWN_FOLDER, agentName, type SessionEntry } from './facets'
+import { looseIn } from './workspaces'
 import { facetsOf, folderSuggestions } from './counts'
-import { computerOf, presetForDevice, presetForFolder, presetForProject, presetForSession } from './new-here'
+import {
+  computerOf,
+  matchesPresetFolder,
+  presetForDevice,
+  presetForFolder,
+  presetForProject,
+  presetForQuery,
+  presetForSession,
+} from './new-here'
+import type { SessionQuery } from './query'
 
 const daemon = { id: 'd1', name: 'nas' } as never
 const NODES = ['mac']
@@ -113,4 +124,173 @@ it('uses the logical project path and combines suggestions for both cwd spelling
   expect(facetsOf(withoutGit).devices[0]?.folders).toMatchObject([{ label: '~/projects/shop', count: 2 }])
   const working = { ...physical, working_dir: '/storage/shop/docs' }
   expect(presetForSession('d1', working, NODES)?.cwd).toBe(`${root}/docs`)
+})
+
+describe('presetForQuery (context-aware new session from sidebar & chips)', () => {
+  const baseQuery = (over: Partial<SessionQuery> = {}): SessionQuery => ({ view: 'all', group: 'status', ...over })
+
+  it('returns null when no scope narrows the list', () => {
+    const entries = [entry(hub({ project: 'acme/shop', project_source: 'git remote' }))]
+    expect(presetForQuery(entries, NODES, baseQuery())).toBeNull()
+    expect(presetForQuery(entries, NODES, baseQuery({ view: 'needs' }))).toBeNull()
+    expect(presetForQuery(entries, NODES, baseQuery({ view: 'archived' }))).toBeNull()
+  })
+
+  it('prefills project computer, repo folder, and team project when a sidebar project is selected', () => {
+    const assistant = hub({ id: 'concierge', role: 'concierge', cwd: '/home/me/assistant', project: null })
+    const olderHub = hub({
+      id: 'h1',
+      project: 'acme/shop',
+      project_source: 'set',
+      cwd: '/home/me/code/shop',
+      git: { repo: '/home/me/code/shop', worktree: '/home/me/code/shop' } as Session['git'],
+      updated_at: '2026-01-01T00:00:00Z',
+    })
+    const newerMac = nodeTmux({
+      id: 'mac~m1',
+      project: 'acme/shop',
+      project_source: 'set',
+      cwd: '/Users/me/code/shop',
+      git: { repo: '/Users/me/code/shop', worktree: '/Users/me/code/shop' } as Session['git'],
+      updated_at: '2026-01-02T00:00:00Z',
+    })
+    const result = presetForQuery([entry(assistant), entry(olderHub), entry(newerMac)], NODES, baseQuery({ project: 'acme/shop' }))
+    expect(result).toEqual({
+      preset: { daemonId: 'd1', node: 'mac', cwd: '/Users/me/code/shop', project: 'acme/shop' },
+      label: 'New session in acme/shop',
+    })
+  })
+
+  it('falls back to archived sessions when a selected project has no listed sessions', () => {
+    const archived = hub({
+      id: 'old',
+      project: 'acme/shop',
+      project_source: 'set',
+      archived_at: '2026-01-01T00:00:00Z',
+      cwd: '/home/me/code/shop',
+    })
+    expect(presetForQuery([entry(archived)], NODES, baseQuery({ project: 'acme/shop' }))).toEqual({
+      preset: { daemonId: 'd1', node: null, cwd: '/home/me/code/shop', project: 'acme/shop' },
+      label: 'New session in acme/shop',
+    })
+  })
+
+  it('prefills single-project chips and skips multi-project, Other, role, and session-pinned chips', () => {
+    const projectEntry = entry(hub({ project: 'acme/shop', project_source: 'set', cwd: '/home/me/code/shop' }))
+    const folderEntry = entry(hub({ id: 'f1', project: null, cwd: '/home/me/notes' }))
+    expect(presetForQuery([projectEntry, folderEntry], NODES, baseQuery({ chip: { projects: ['acme/shop'], sessions: [] } }))).toEqual({
+      preset: { daemonId: 'd1', node: null, cwd: '/home/me/code/shop', project: 'acme/shop' },
+      label: 'New session in acme/shop',
+    })
+    expect(presetForQuery([projectEntry, folderEntry], NODES, baseQuery({ chip: { projects: ['notes'], sessions: [] } }))).toEqual({
+      preset: { daemonId: 'd1', node: null, cwd: '/home/me/notes' },
+      label: 'New session in notes',
+    })
+    expect(
+      presetForQuery([projectEntry, folderEntry], NODES, baseQuery({ chip: { projects: ['acme/shop', 'notes'], sessions: [] } })),
+    ).toBeNull()
+    expect(presetForQuery([projectEntry], NODES, baseQuery({ chip: { projects: [OTHER], sessions: [] } }))).toBeNull()
+    expect(presetForQuery([projectEntry], NODES, baseQuery({ chip: { projects: ['acme/shop'], sessions: ['abc'] } }))).toBeNull()
+    expect(presetForQuery([projectEntry], NODES, baseQuery({ chip: { projects: ['acme/shop'], sessions: [], roles: ['pm'] } }))).toBeNull()
+  })
+
+  it('prefills device, folder, worktree, and workspace scopes from the sidebar', () => {
+    const wt = hub({
+      id: 'w1',
+      cwd: '/home/me/worktrees/feat/src',
+      git: { repo: '/home/me/code/shop', worktree: '/home/me/worktrees/feat', branch: 'feat' } as Session['git'],
+    })
+    const wsChild = nodeTmux({
+      id: 'mac~c1',
+      cwd: '/Users/me/workspace/app',
+      git: { repo: '/Users/me/workspace/app', worktree: '/Users/me/workspace/app' } as Session['git'],
+    })
+    const wsLoose = nodeTmux({ id: 'mac~l1', cwd: '/Users/me/workspace', git: null })
+    const entries = [entry(wt), entry(wsChild), entry(wsLoose)]
+
+    expect(presetForQuery(entries, NODES, baseQuery({ device: 'nas', folder: '~/worktrees/feat' }))).toEqual({
+      preset: { daemonId: 'd1', node: null, cwd: '/home/me/worktrees/feat' },
+      label: 'New session in feat',
+    })
+    expect(presetForQuery(entries, NODES, baseQuery({ device: 'mac', folder: '~/workspace' }))).toEqual({
+      preset: { daemonId: 'd1', node: 'mac', cwd: '/Users/me/workspace' },
+      label: 'New session in workspace',
+    })
+    expect(presetForQuery(entries, NODES, baseQuery({ device: 'mac', folder: looseIn('~/workspace') }))).toEqual({
+      preset: { daemonId: 'd1', node: 'mac', cwd: '/Users/me/workspace' },
+      label: 'New session in workspace',
+    })
+    expect(presetForQuery([entry(wsChild)], NODES, baseQuery({ device: 'mac', folder: '~/workspace/app' }))).toEqual({
+      preset: { daemonId: 'd1', node: 'mac', cwd: '/Users/me/workspace/app' },
+      label: 'New session in app',
+    })
+    expect(presetForQuery(entries, NODES, baseQuery({ device: 'mac', folder: UNKNOWN_FOLDER }))).toEqual({
+      preset: { daemonId: 'd1', node: 'mac', cwd: '' },
+      label: 'New session in mac',
+    })
+    expect(presetForQuery(entries, NODES, baseQuery({ device: NO_ENVIRONMENT }))).toBeNull()
+  })
+
+  it('prefills agent runtime for all supported and custom agents', () => {
+    const entries = [
+      entry(hub({ id: 's1', runtime: 'claude-code' })),
+      entry(hub({ id: 's2', runtime: 'codex' })),
+      entry(hub({ id: 's3', runtime: 'antigravity' })),
+      entry(hub({ id: 's4', runtime: 'opencode' })),
+      entry(hub({ id: 's5', runtime: 'my-agent' })),
+    ]
+    expect(presetForQuery(entries, NODES, baseQuery({ agent: 'Claude Code' }))).toEqual({
+      preset: { daemonId: '', node: null, cwd: '', runtime: 'claude-code' },
+      label: 'New Claude Code session',
+    })
+    expect(presetForQuery(entries, NODES, baseQuery({ agent: 'Codex' }))).toEqual({
+      preset: { daemonId: '', node: null, cwd: '', runtime: 'codex' },
+      label: 'New Codex session',
+    })
+    const agyLabel = agentName('antigravity')
+    expect(presetForQuery(entries, NODES, baseQuery({ agent: agyLabel }))).toEqual({
+      preset: { daemonId: '', node: null, cwd: '', runtime: 'antigravity' },
+      label: `New ${agyLabel} session`,
+    })
+    expect(presetForQuery(entries, NODES, baseQuery({ agent: 'opencode' }))).toEqual({
+      preset: { daemonId: '', node: null, cwd: '', runtime: 'opencode' },
+      label: 'New opencode session',
+    })
+    expect(presetForQuery(entries, NODES, baseQuery({ agent: 'my-agent' }))).toEqual({
+      preset: { daemonId: '', node: null, cwd: '', runtime: 'my-agent' },
+      label: 'New my-agent session',
+    })
+  })
+
+  it('prefills account (with inferred machine and runtime) and Headless source', () => {
+    const entries = [
+      entry(nodeTmux({ id: 'mac~a1', runtime: 'codex', account: 'Work', source: 'codex' })),
+      entry(hub({ id: 'h1', runtime: 'claude-code', account: 'Personal', source: 'launched' })),
+    ]
+    expect(presetForQuery(entries, NODES, baseQuery({ account: 'Work' }))).toEqual({
+      preset: { daemonId: 'd1', node: 'mac', cwd: '', runtime: 'codex', account: 'Work' },
+      label: 'New session (Work)',
+    })
+    expect(presetForQuery(entries, NODES, baseQuery({ account: UNKNOWN_ACCOUNT }))).toBeNull()
+    expect(presetForQuery(entries, NODES, baseQuery({ source: 'Headless' }))).toEqual({
+      preset: { daemonId: '', node: null, cwd: '', runtime: 'codex', headless: true },
+      label: 'New headless session',
+    })
+  })
+})
+
+describe('matchesPresetFolder', () => {
+  const preset = { daemonId: 'd1', node: null, cwd: '/home/me/code/shop', project: 'acme/shop' }
+  it('matches exact, home-shortened, cross-machine ~, and subdirectory paths', () => {
+    expect(matchesPresetFolder('/home/me/code/shop', '/home/me', preset)).toBe(true)
+    expect(matchesPresetFolder('/home/me/code/shop/', '/home/me', preset)).toBe(true)
+    expect(matchesPresetFolder('~/code/shop', '/home/me', preset)).toBe(true)
+    expect(matchesPresetFolder('~/code/shop', '/Users/me', preset)).toBe(true)
+    expect(matchesPresetFolder('~/code/shop/api', '/home/me', preset)).toBe(true)
+  })
+  it('rejects sibling prefixes, unrelated folders, and cleared input', () => {
+    expect(matchesPresetFolder('~/code/shop-v2', '/home/me', preset)).toBe(false)
+    expect(matchesPresetFolder('/home/me/other', '/home/me', preset)).toBe(false)
+    expect(matchesPresetFolder('', '/home/me', preset)).toBe(false)
+  })
 })

@@ -134,3 +134,62 @@ it('searches inside conversations once typing pauses, says a late node is still 
   fireEvent.click(found[0]!)
   expect(useJump.getState().to?.seq).toBe(4096)
 })
+
+it('offers a scoped "New session in <project>" command when the URL is narrowed to a project', async () => {
+  const { http, HttpResponse } = await import('msw')
+  const { server, DAEMON_URL } = await import('@/test/server')
+  const { useNewSessionRequest } = await import('@/features/sessions/store')
+  useNewSessionRequest.getState().close()
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions`, () =>
+      HttpResponse.json([
+        {
+          id: 's1',
+          name: 'api',
+          runtime: 'claude-code',
+          source: 'launched',
+          state: 'idle',
+          on_host: true,
+          node: null,
+          machine: 'nas',
+          cwd: '/home/me/code/shop',
+          project: 'acme/shop',
+          project_source: 'set',
+          updated_at: '2026-01-01T00:00:00Z',
+          unread: false,
+          needs_attention: false,
+          capabilities: { screen: true, conversation: true },
+        },
+      ]),
+    ),
+    http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
+    http.get(`${DAEMON_URL}/v1/chip-groups`, () => HttpResponse.json({ groups: [] })),
+  )
+  const daemon = addDaemon()
+  const root = createRootRoute({
+    component: () => (
+      <>
+        <input aria-label="Elsewhere" />
+        <PaletteHost />
+      </>
+    ),
+  })
+  const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ['/?project=acme%2Fshop'] }) })
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <RouterProvider router={router} />
+    </Wrapper>,
+  )
+  await screen.findByRole('textbox', { name: 'Elsewhere' })
+  fireEvent.keyDown(window, { code: 'KeyK', key: 'k', ctrlKey: true })
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'acme/shop' } })
+  const item = await screen.findByRole('option', { name: 'New session in acme/shop' })
+  fireEvent.click(item)
+  expect(useNewSessionRequest.getState().preset).toEqual({
+    daemonId: daemon.id,
+    node: null,
+    cwd: '/home/me/code/shop',
+    project: 'acme/shop',
+  })
+})

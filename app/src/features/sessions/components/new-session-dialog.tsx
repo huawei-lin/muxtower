@@ -21,7 +21,7 @@ import { LaunchOptions } from './launch-options'
 import { Label } from '@/components/ui/label'
 import { chip } from '@/components/ui/chip'
 import { ink } from '@/components/ui/intents'
-import type { NewSessionPreset } from '../model/new-here'
+import { matchesPresetFolder, type NewSessionPreset } from '../model/new-here'
 export type { NewSessionPreset }
 
 /** Starts a session on a daemon or its node, optionally prefilled from a folder, session or project. */
@@ -58,25 +58,35 @@ export function NewSessionDialog({
   const lastRuntime = useNewSessionPrefs((s) => s.runtime)
   const rememberRuntime = useNewSessionPrefs((s) => s.setRuntime)
   const [picked, setRuntime] = useState<string | null>(null)
-  // the agent picked here, else the one started last, as long as this computer has it
+  // the agent picked here, else the preset's or the one started last, as long as this computer has it
   const available = (runtimes.data ?? []).filter((r) => r.available).map((r) => r.name)
-  const runtime = picked ?? (available.includes(lastRuntime) || !available.length ? lastRuntime : available[0])
+  const preferred = preset?.runtime ?? lastRuntime
+  const runtime =
+    picked ??
+    (available.includes(preferred) || !available.length ? preferred : available.includes(lastRuntime) ? lastRuntime : available[0])
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
-  const [accountId, setAccountId] = useState<string | null>(null)
-  const [headless, setHeadless] = useState(false)
+  const [pickedAccount, setAccountId] = useState<string | null | undefined>(undefined)
+  const [headless, setHeadless] = useState(Boolean(preset?.headless))
   const [mode, setMode] = useState<string | null>(null)
   const [extra, setExtra] = useState('')
   const canRunHeadless = Boolean(runtimes.data?.find((r) => r.name === runtime)?.headless)
   const asHeadless = headless && canRunHeadless
   const me = useDaemonMe(current?.id ?? '')
   const accounts = asHeadless ? [] : ((nodeName ? node?.accounts : me.data?.accounts) ?? []).filter((a) => a.runtime === runtime)
-  const accountUnavailable = accountId !== null && !accounts.some((account) => account.id === accountId)
+  const presetAccount =
+    pickedAccount === undefined && preset?.account
+      ? (accounts.find((account) => account.id === preset.account || account.label === preset.account)?.id ?? null)
+      : null
+  const accountId = pickedAccount === undefined ? presetAccount : pickedAccount
+  const accountUnavailable =
+    pickedAccount !== undefined && pickedAccount !== null && !accounts.some((account) => account.id === pickedAccount)
   // The machine's default folder: shown in the empty field, and where it starts if left empty.
   const home = (nodeName ? node?.home_folder : me.data?.home_folder) ?? null
   const fallback = nodeName ? node?.default_folder : me.data?.default_folder
   const directory = useNewSessionDirectory(preset?.cwd ?? '', home)
   const places = current?.id === preset?.daemonId && nodeName === preset?.node ? preset?.places : undefined
+  const activeProject = preset?.project && matchesPresetFolder(directory.cwd, home, preset) ? preset.project : undefined
   const changeComputer = (name: string | null) => {
     directory.setCwd(directory.cwd)
     setNodeName(name)
@@ -105,10 +115,10 @@ export function NewSessionDialog({
       {
         onSuccess: async (session) => {
           // Its project only when it was set; one worked out (git, a folder) the new session works out itself.
-          if (preset?.project && (preset.setProject || role.trim())) {
+          if (activeProject && (preset?.setProject || role.trim())) {
             const body = {
               rename_project: false,
-              ...(preset.setProject ? { project: preset.project } : {}),
+              ...(preset?.setProject ? { project: activeProject } : {}),
               ...(role.trim() ? { role: role.trim() } : {}),
             }
             await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
@@ -281,9 +291,9 @@ export function NewSessionDialog({
             Name <span className={ink.aside}>optional, defaults to the directory name</span>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </Label>
-          {preset?.project ? (
+          {activeProject ? (
             <Label>
-              Role in {preset.project} <span className={ink.aside}>optional</span>
+              Role in {activeProject} <span className={ink.aside}>optional</span>
               <Input value={role} onChange={(e) => setRole(e.target.value)} placeholder="e.g. reviewer" />
             </Label>
           ) : null}
@@ -296,14 +306,14 @@ export function NewSessionDialog({
               onExtra={setExtra}
             />
           )}
-          {/* Last: with the place chosen ahead (a preset), only this is left to type; Enter starts it. */}
+          {/* Last: with the place chosen ahead (a preset with a folder), only this is left to type; Enter starts it. */}
           <Label>
             First message <span className={ink.aside}>optional, sent once it has started</span>
             <Textarea
               rows={3}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              autoFocus={!!preset}
+              autoFocus={Boolean(preset?.cwd)}
               placeholder="What it should do"
               onKeyDown={(e) => {
                 const picking = e.nativeEvent.isComposing || e.keyCode === 229

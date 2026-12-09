@@ -9,9 +9,12 @@ import { useProjectHue } from '@/features/sessions/api/use-project-colours'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { SessionActions, type SessionAction } from '@/features/sessions/components/session-actions'
 import { belongingsOf, type Belonging } from '@/features/sessions/model/belongs'
+import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
+import { chipMembers } from '@/features/sessions/model/chip-groups'
 import { deviceOf, entryKey, isAssistant, roleNameOf, type SessionEntry } from '@/features/sessions/model/facets'
-import { presetForSession } from '@/features/sessions/model/new-here'
-import { useNewSessionRequest, useSessionViews } from '@/features/sessions/store'
+import { presetForQuery, presetForSession } from '@/features/sessions/model/new-here'
+import { parseListSearch, toQuery, type ListSearch } from '@/features/sessions/model/search'
+import { useListPrefs, useNewSessionRequest, useSessionViews } from '@/features/sessions/store'
 import { toggleLive } from '@/features/voice/live/engine'
 import { LAYOUT_LABEL, layoutsFor, useLayoutPrefs } from '@/lib/layout-prefs'
 import { SIDEBAR_QUERY, SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
@@ -79,6 +82,8 @@ export function PaletteHost() {
   )
 }
 
+const EMPTY_SEARCH: ListSearch = {}
+
 function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; current?: SessionEntry; actions?: SessionAction[] }) {
   const { open, query, setOpen, setQuery } = usePalette()
   const recent = useRecentSessions((s) => s.keys)
@@ -92,7 +97,24 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
   const setView = useSessionViews((s) => s.setView)
   const chosenView = useSessionViews((s) => (current ? (s.views[current.key] ?? s.last) : undefined))
   const hub = usePairedDaemons()[0]
-  const nodes = useNodeNames(current?.daemon.id ?? '')
+  const search =
+    useMatch({
+      strict: false,
+      shouldThrow: false,
+      select: (m) => parseListSearch(((m as { search?: Record<string, unknown> }).search ?? {}) as Record<string, unknown>),
+      structuralSharing: true,
+    }) ?? EMPTY_SEARCH
+  const hasScope = Boolean(
+    search.project || search.chip || search.folder || search.device || search.agent || search.account || search.source === 'Headless',
+  )
+  const nodes = useNodeNames(current?.daemon.id ?? (open && hasScope ? (hub?.id ?? '') : ''))
+  const { groups: chipGroups } = useChipGroupsState()
+  const group = useListPrefs((s) => s.group)
+  const scopePreset = useMemo(() => {
+    if (!hasScope) return null
+    const scopeQuery = { ...toQuery(search, group), chip: chipMembers(search.chip, chipGroups) ?? undefined }
+    return presetForQuery(entries, nodes, scopeQuery)
+  }, [hasScope, entries, nodes, search, group, chipGroups])
   const sessions = useMemo(() => (open ? paletteSessions(entries, query, recent) : []), [open, entries, query, recent])
   const text = useTextSearch(query, open)
   const jump = useJump((s) => s.go)
@@ -103,9 +125,20 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
 
   const commands: Command[] = []
   commands.push({ id: 'new', label: 'New session…', run: () => startNew({ daemonId: '', node: null, cwd: '' }) })
+  const here = current ? presetForSession(current.daemon.id, current.session, nodes) : null
+  if (here) commands.push({ id: 'new-here', label: 'New session here', run: () => startNew(here) })
+  if (
+    scopePreset &&
+    (!here ||
+      scopePreset.preset.daemonId !== here.daemonId ||
+      scopePreset.preset.node !== here.node ||
+      scopePreset.preset.cwd !== here.cwd ||
+      scopePreset.preset.project !== here.project ||
+      Boolean(scopePreset.preset.runtime || scopePreset.preset.account || scopePreset.preset.headless))
+  ) {
+    commands.push({ id: 'new-scope', label: scopePreset.label, run: () => startNew(scopePreset.preset) })
+  }
   if (current) {
-    const here = presetForSession(current.daemon.id, current.session, nodes)
-    if (here) commands.push({ id: 'new-here', label: 'New session here', run: () => startNew(here) })
     commands.push({ id: 'live', label: 'Toggle Live', keys: paletteKeys('live'), run: () => void toggleLive() })
     if (attachFile) commands.push({ id: 'attach', label: 'Attach a file…', run: attachFile })
   }
