@@ -5,7 +5,15 @@ import { SelectionAction, type MoreAction } from './selection-action'
 
 afterEach(() => vi.useRealTimers())
 
-function Area({ onAction, more }: { onAction: (text: string) => void; more?: MoreAction }) {
+function Area({
+  onAction,
+  label = 'Reply',
+  more,
+}: {
+  onAction?: (text: string) => void
+  label?: string
+  more?: MoreAction | (MoreAction | null | false)[] | null
+}) {
   const within = useRef<HTMLDivElement>(null)
   return (
     <>
@@ -13,7 +21,13 @@ function Area({ onAction, more }: { onAction: (text: string) => void; more?: Mor
         <p>Pick a date for round two</p>
       </div>
       <p>Elsewhere</p>
-      <SelectionAction within={within} label="Reply" icon={() => null} onAction={onAction} more={more} />
+      <SelectionAction
+        within={within}
+        label={onAction ? label : undefined}
+        icon={onAction ? () => null : undefined}
+        onAction={onAction}
+        more={more}
+      />
     </>
   )
 }
@@ -90,5 +104,38 @@ describe('SelectionAction', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add to dictionary' }))
     expect(more).toHaveBeenCalledWith('Pick a date for round two')
     expect(screen.queryByRole('button', { name: 'Add to dictionary' })).toBeNull() // and the buttons go
+  })
+
+  it('offers multiple further actions beside Reply and works without a primary action', () => {
+    vi.useFakeTimers()
+    const onReply = vi.fn()
+    const onSideChat = vi.fn()
+    const onDict = vi.fn()
+    const { unmount } = render(
+      <Area
+        onAction={onReply}
+        more={[
+          { label: 'Side chat', icon: () => null, onAction: onSideChat },
+          null,
+          { label: 'Add to dictionary', icon: () => null, onAction: onDict },
+        ]}
+      />,
+    )
+    select('Pick a date for round two')
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Side chat' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add to dictionary' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Side chat' }))
+    expect(onSideChat).toHaveBeenCalledWith('Pick a date for round two')
+    expect(onReply).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Side chat' })).toBeNull()
+
+    unmount()
+    const onArchivedSideChat = vi.fn()
+    render(<Area more={[{ label: 'Side chat', icon: () => null, onAction: onArchivedSideChat }]} />)
+    select('Pick a date for round two')
+    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Side chat' }))
+    expect(onArchivedSideChat).toHaveBeenCalledWith('Pick a date for round two')
   })
 })

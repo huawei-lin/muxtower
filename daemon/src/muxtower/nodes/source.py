@@ -379,3 +379,12 @@ class NodeSource(PaneInputSource):
             method = "watch_screen" if watching else "unwatch_screen"
             params = {"session_id": session.id, "history": history}
             asyncio.run_coroutine_threadsafe(link.notify(method, params), loop)
+
+    def side_chat_ask(self, session_id: str, runtime: str, instructions: str, payload: str) -> str:
+        raw = self._call(
+            session_id,
+            "side_chat_ask",
+            {"runtime": runtime, "instructions": instructions, "payload": payload},
+            timeout=150.0,
+        )
+        return str(raw.get("reply", "")) if isinstance(raw, dict) else ""

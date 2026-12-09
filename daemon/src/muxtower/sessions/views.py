@@ -59,6 +59,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             bang_commands=bool(runtime and runtime.config.bang_commands),
             left_backgrounds=bool(runtime and runtime.config.left_backgrounds),
             linked_thread=bool(runtime and runtime.config.linked_thread),
+            side_chat=bool(runtime and runtime.config.side_chat is not None),
         ),  # fmt: skip
         state=eff.state,
         state_source=eff.source,

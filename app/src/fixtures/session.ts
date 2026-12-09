@@ -3,8 +3,8 @@ import type { Session } from '@/lib/api/types'
 
 /** What each shipped runtime's spec gives its tmux sessions (runtimes/defaults/*.toml). */
 const BY_RUNTIME: Record<string, Partial<Session['capabilities']>> = {
-  'claude-code': { bang_commands: true, holds_dialog_input: true, left_backgrounds: true },
-  codex: { linked_thread: true },
+  'claude-code': { bang_commands: true, holds_dialog_input: true, left_backgrounds: true, side_chat: true },
+  codex: { linked_thread: true, side_chat: true },
 }
 
 /** A whole session, every field as a daemon lists it (typed: a field the API adds must be given here): a Claude
@@ -36,6 +36,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
       holds_dialog_input: false,
       left_backgrounds: false,
       linked_thread: false,
+      side_chat: false,
       ...BY_RUNTIME[fields.runtime ?? 'claude-code'],
     },
     alt_screen: false,

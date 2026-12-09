@@ -143,6 +143,22 @@ needs_answer = []
 [deny]
 send = [{ key = "Escape" }]
 
+# Out-of-band side chat (`side_chat/`): ephemeral read-only exec, prompt on stdin, reply read from output file.
+[side_chat]
+args = [
+  "exec",
+  "--ephemeral",
+  "--skip-git-repo-check",
+  "--ignore-user-config",
+  "--ignore-rules",
+  "-s", "read-only",
+  "-o", "{output_file}",
+  "{instructions}\n\nThe context and question are in the <stdin> block.",
+]
+input = "stdin"
+output = "file"
+timeout_seconds = 120
+
 # Permission modes a session can be started in, least to most permissive. Without one, Codex's own
 # config.toml decides. A headless Codex session follows `codex.sandbox` and `codex.approval_policy`.
 [[permission_modes]]
