@@ -198,3 +198,59 @@ it('while the Claude app has it open, it says so first and archives only to wait
   expect(await screen.findByText('opened build-box-pane')).toBeInTheDocument()
   expect(bodies).toEqual([{ wait_for_app: true }])
 })
+
+/** The daemon's side for a run it goes on with: GET says `ready` until the POST, then each of `after` in turn
+ *  (the last one kept). */
+function background(after: Continuation[], answer: () => Response) {
+  const posted: number[] = []
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions/cse_desk/continue`, () =>
+      HttpResponse.json(posted.length === 0 ? ready : after.length > 1 ? after.shift() : after[0]),
+    ),
+    http.post(`${DAEMON_URL}/v1/sessions/cse_desk/continue`, () => {
+      posted.push(1)
+      return answer()
+    }),
+  )
+  return { posted }
+}
+
+it('the daemon answers at once and goes on: followed until its pane runs, which opens', async () => {
+  const closing = { ...ready, step: 'closing' } as Continuation
+  const starting = { ...ready, step: 'starting' } as Continuation
+  const done = { ...ready, step: 'done', session_id: 'build-box-pane' } as Continuation
+  background([closing, starting, done], () => HttpResponse.json(closing))
+  renderActions(desk)
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue in terminal' }))
+  const run = await screen.findAllByRole('button', { name: 'Continue in terminal' })
+  await waitFor(() => expect(run.at(-1)).toBeEnabled())
+  fireEvent.click(run.at(-1)!)
+  expect(await screen.findByText('opened build-box-pane', {}, { timeout: 5000 })).toBeInTheDocument()
+})
+
+it.each([
+  ['a gateway that gave up on it (504)', () => HttpResponse.json({ detail: 'Gateway Timeout' }, { status: 504 })],
+  ['a lost answer', () => HttpResponse.error()],
+])('%s is followed as maybe running, not said as a failure', async (_, answer) => {
+  const starting = { ...ready, step: 'starting' } as Continuation
+  const done = { ...ready, step: 'done', session_id: 'build-box-pane' } as Continuation
+  const { posted } = background([starting, done], answer)
+  renderActions(desk)
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue in terminal' }))
+  const run = await screen.findAllByRole('button', { name: 'Continue in terminal' })
+  await waitFor(() => expect(run.at(-1)).toBeEnabled())
+  fireEvent.click(run.at(-1)!)
+  expect(await screen.findByText('opened build-box-pane', {}, { timeout: 5000 })).toBeInTheDocument()
+  expect(screen.queryByText(/Gateway Timeout|Failed to fetch/)).toBeNull()
+  expect(posted).toEqual([1])
+})
+
+it('a lost answer for a run that never began says so', async () => {
+  background([ready], () => HttpResponse.json({ detail: 'Bad Gateway' }, { status: 502 }))
+  renderActions(desk)
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue in terminal' }))
+  const run = await screen.findAllByRole('button', { name: 'Continue in terminal' })
+  await waitFor(() => expect(run.at(-1)).toBeEnabled())
+  fireEvent.click(run.at(-1)!)
+  expect(await screen.findByText('Bad Gateway', {}, { timeout: 5000 })).toBeInTheDocument()
+})

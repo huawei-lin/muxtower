@@ -224,11 +224,23 @@ to 90 s.
 
 Archive = end + keep holds on every path. The session's archived entry (its view
 and its conversation as muxtower read it) is written before the Remote Control
-archive (`continuing/keeping.py`). It is removed only once the pane runs (the pane
-has the transcript and the old id leads there), or when Remote Control still reads
-the session as active after a refused archive (nothing changed). A failed start
+archive (`continuing/keeping.py`). It is removed only once the pane runs: the pane
+has the transcript, and the old id leads there. It is never removed once the
+archive was asked for. A session Remote Control still reads as active waits under
+Archived until it is used (`revive` lists it again) or tried again. Whether to keep
+or drop an entry is decided by reading Remote Control now, never the poll's cache.
+When Remote Control reads the session as archived and no entry is left (a late
+archive, a lost answer, an entry `revive` took back), the entry is read back from
+Remote Control (`_ensure_kept`).
+
+Only what is checked before anything is archived holds up the POST. The run itself
+(the archive, the wait for the app, the start) goes on in the background. The POST
+answers at once with `closing` or `starting`, and the app follows GET until the run
+is done or failed. A long run then cannot hit a reverse proxy's timeout. The app
+treats a 502, a 504 or a lost answer on that POST as a run that may be going, and
+follows GET as well. A failed start
 leaves the entry under Archived, readable. A last conversation item says why the
-start failed and that Remote Control's API cannot unarchive it (writing to it in
+start failed (one note, replaced on each Retry) and that Remote Control's API cannot unarchive it (writing to it in
 the Claude app makes it active again). The entry offers Continue in terminal as a
 Retry, which starts it without a second archive. At start, `Continuer.recover`
 settles a run the daemon stopped in the middle of: it leaves the session untouched,

@@ -105,7 +105,9 @@ def test_while_the_claude_app_has_it_open_it_says_so_first_and_waits_only_when_a
         "The Claude app on build-box has this conversation open: close it there first. Or archive it now and "
         "muxtower waits up to 90 s for the app to let go."
     )
-    assert client.post("/v1/sessions/cse_desk/continue").status_code == 409
+    refused = client.post("/v1/sessions/cse_desk/continue")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "The Claude app on build-box has this conversation open: close it there first."
     assert _archives(port) == []
 
 
@@ -153,9 +155,10 @@ def test_a_failed_start_keeps_it_archived_readable_with_why_and_a_retry(tmp_path
     assert done["session_id"] in ids and "cse_desk" not in ids
 
 
-def test_a_refused_archive_changes_nothing_and_keeps_no_entry(tmp_path: Path) -> None:
-    port = _port()
-    app, _ = _app(tmp_path, port)
+def test_a_refused_archive_keeps_its_entry_until_it_is_used_or_tried_again(tmp_path: Path) -> None:
+    port, tmux = _port(), FakeTmux()
+    app, _ = _app(tmp_path, port, tmux)
+    archive = port.archive_session
 
     def refused(session_id: str) -> None:
         from muxtower.errors import Unavailable
@@ -163,16 +166,60 @@ def test_a_refused_archive_changes_nothing_and_keeps_no_entry(tmp_path: Path) ->
         raise Unavailable("Remote Control answered HTTP 500")
 
     port.archive_session = refused  # type: ignore[method-assign]
-    assert _client(app).post("/v1/sessions/cse_desk/continue").json()["step"] == "failed"
-    assert not _kept(app)
-    app.state.remote_control.tick()
-    assert "cse_desk" in {s.id for s in app.state.directory.list() if not s.archived_at}
+    client = _client(app)
+    failed = client.post("/v1/sessions/cse_desk/continue").json()
+    assert failed["step"] == "failed" and not failed["retry"]  # not closed: "Try again"
+    assert _kept(app) and app.state.directory.get("cse_desk").capabilities.continue_terminal
+    assert client.get("/v1/sessions/cse_desk/continue").json() == failed
+    port.archive_session = archive  # type: ignore[method-assign]
+    assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "done"
+    assert len(_panes(tmux)) == 1 and not _kept(app)
+
+
+def test_an_archive_that_lands_after_the_read_backs_is_kept_and_a_second_post_starts_it(tmp_path: Path) -> None:
+    port, tmux = _talked(_port()), FakeTmux()
+    app, _ = _app(tmp_path, port, tmux)
+    archive = port.archive_session
+    reads = {"n": 0}
+    get = port.get_session
+
+    def late(session_id: str) -> None:  # accepted, but Remote Control says active for a while
+        port.calls.append(("archive", session_id))
+
+    def read(session_id: str) -> dict[str, object]:
+        reads["n"] += 1
+        if reads["n"] == 4:  # after the three read-backs: it lands
+            archive(session_id)
+            port.calls.pop()
+        return get(session_id)
+
+    port.archive_session = late  # type: ignore[method-assign]
+    port.get_session = read  # type: ignore[method-assign]
+    client = _client(app)
+    answer = client.post("/v1/sessions/cse_desk/continue").json()
+    # The fresh read after the failed read-backs finds it archived: it goes on, kept meanwhile.
+    assert answer["step"] == "done" and len(_panes(tmux)) == 1
+
+
+def test_a_second_post_after_a_late_archive_goes_on_without_archiving_again(tmp_path: Path) -> None:
+    port, tmux = _talked(_port()), FakeTmux()
+    app, _ = _app(tmp_path, port, tmux)
+    archive = port.archive_session
+    port.archive_session = lambda sid: port.calls.append(("archive", sid))  # type: ignore[method-assign,func-returns-value]
+    client = _client(app)
+    failed = client.post("/v1/sessions/cse_desk/continue").json()
+    assert failed["step"] == "failed" and not failed["retry"] and _kept(app)
+    archive("cse_desk")  # it lands later
+    port.archive_session = lambda sid: pytest.fail("archived twice")  # type: ignore[method-assign]
+    done = client.post("/v1/sessions/cse_desk/continue").json()
+    assert done["step"] == "done" and len(_panes(tmux)) == 1
+    assert app.state.continuer.store.get("cse_desk").closed
 
 
 # --- a daemon stopped in the middle -----------------------------------------------------------------
 
 
-class Stop(Exception):
+class Stop(BaseException):
     """The daemon stopping at that point (nothing after it runs)."""
 
 
@@ -192,11 +239,12 @@ def test_stopped_after_it_was_kept_before_the_archive_leaves_it_untouched(tmp_pa
     _stopped(app)
     assert _kept(app) and app.state.continuer.store.get("cse_desk").step == ContinueStep.CLOSING
     app.state.continuer.recover()
-    assert not _kept(app)
+    # Still active there, but the archive may have been asked for: kept, with a Try again, never let go.
     job = app.state.continuer.store.get("cse_desk")
-    assert job.step == ContinueStep.FAILED and not job.closed
-    app.state.remote_control.tick()
-    assert "cse_desk" in {s.id for s in app.state.directory.list() if not s.archived_at}
+    assert job.step == ContinueStep.FAILED and not job.closed and _kept(app)
+    assert app.state.directory.get("cse_desk").capabilities.continue_terminal
+    port.archive_session = FakeRemoteControl.archive_session.__get__(port)  # type: ignore[method-assign]
+    assert _client(app).post("/v1/sessions/cse_desk/continue").json()["step"] == "done"
 
 
 def test_stopped_after_the_archive_leaves_it_archived_and_kept_with_a_retry(tmp_path: Path) -> None:
@@ -312,6 +360,7 @@ def test_the_owner_restores_a_session_an_earlier_failed_continue_lost(tmp_path: 
 def test_restore_leaves_one_active_again_and_says_an_unknown_one(tmp_path: Path) -> None:
     app, port, client = _lost(tmp_path)
     port.sessions.append(_desk())  # written to in the Claude app: active again
+    port.details["cse_desk"]["status"] = "active"
     app.state.remote_control.tick()
     assert client.post("/v1/continued/restore", json={}).json() == {"session_ids": []}
     assert client.post("/v1/continued/restore", json={"remote_id": "cse_none"}).status_code == 404
@@ -349,3 +398,72 @@ def test_an_entry_a_poll_took_back_before_the_archive_landed_is_kept_again(tmp_p
     port.archive_session = revived_then_archived  # type: ignore[method-assign]
     assert _client(app).post("/v1/sessions/cse_desk/continue").json()["retry"]
     assert _kept(app) and "did not finish" in _texts(app)[-1]
+
+
+def test_a_crash_between_revive_and_keeping_it_again_is_kept_at_the_next_start(tmp_path: Path) -> None:
+    port = _talked(_port())
+    app, _ = _app(tmp_path, port)
+    archive = port.archive_session
+
+    def revived_archived_then_stop(session_id: str) -> None:
+        app.state.directory.archive_store.delete(session_id)  # `revive`
+        archive(session_id)
+        raise Stop
+
+    port.archive_session = revived_archived_then_stop  # type: ignore[method-assign]
+    _stopped(app)
+    assert not _kept(app)
+    port.details["cse_desk"] = {**_desk(), "status": "archived"}  # Remote Control keeps it, archived
+    restarted = app.state.continuer
+    restarted.keeping._kept.clear()  # a new process: nothing in memory
+    restarted.recover()
+    job = restarted.store.get("cse_desk")
+    assert job.step == ContinueStep.FAILED and job.closed and _kept(app)
+    texts = _texts(app)
+    assert texts[0] == "Plan the launch for acme" and "muxtower stopped" in texts[-1]
+
+
+def test_restore_reads_remote_control_now_not_its_cache(tmp_path: Path) -> None:
+    """Right after a start, before the first poll, one used again in the Claude app is not in the cache: it is
+    read, found active, and not hidden under Archived."""
+    app, port, client = _lost(tmp_path)
+    port.details["cse_desk"]["status"] = "active"  # used in the Claude app again; no poll since
+    assert not app.state.remote_control.owns("cse_desk")
+    assert client.post("/v1/continued/restore", json={}).json() == {"session_ids": []}
+    assert not _kept(app)
+
+
+def test_restore_takes_a_run_never_read_as_closed_that_remote_control_now_reads_so(tmp_path: Path) -> None:
+    app, port, client = _lost(tmp_path)
+    job = app.state.continuer.store.get("cse_desk")
+    job.closed = False
+    app.state.continuer.store.save(job)
+    assert client.post("/v1/continued/restore", json={}).json() == {"session_ids": ["cse_desk"]}
+    assert app.state.continuer.store.get("cse_desk").closed
+
+
+def test_one_note_however_often_it_is_retried(tmp_path: Path) -> None:
+    port = _talked(_port())
+    app, where = _app(tmp_path, port)
+    where.live_after_close = 10_000
+    client = _client(app)
+    for _ in range(3):
+        assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "failed"
+    notes = [t for t in _texts(app) if t.startswith("Continue in terminal did not finish.")]
+    assert len(notes) == 1
+
+
+def test_the_post_answers_at_once_and_the_run_goes_on_in_the_background(tmp_path: Path) -> None:
+    port, tmux = _port(), FakeTmux()
+    app, _ = _app(tmp_path, port, tmux)
+    later: list[object] = []
+    app.state.continuer.spawn = later.append  # held: as a thread not yet run
+    client = _client(app)
+    answer = client.post("/v1/sessions/cse_desk/continue").json()
+    assert answer["step"] == "closing" and _archives(port) == []
+    assert client.get("/v1/sessions/cse_desk/continue").json()["step"] == "closing"
+    assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "closing"  # a second click: nothing
+    assert len(later) == 1
+    later[0]()  # type: ignore[operator]
+    assert client.get("/v1/sessions/cse_desk/continue").json()["step"] == "done"
+    assert len(_archives(port)) == 1 and len(_panes(tmux)) == 1

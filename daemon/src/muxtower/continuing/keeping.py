@@ -16,6 +16,7 @@ from muxtower.sessions.models import ConversationItem, ConversationItemKind, Ite
 
 logger = logging.getLogger("muxtower.continuing")
 
+NOTE = "Continue in terminal did not finish."
 # Said after why a continue failed: Remote Control's API has no unarchive (only archive), the Claude app does.
 AFTERWARDS = (
     "It stays archived in the Claude app: muxtower cannot unarchive it there, but writing to it in the Claude app "
@@ -65,11 +66,12 @@ class Keeping:
             return
         view = Session.model_validate_json(record.session)
         items = [ConversationItem.model_validate(i) for i in json.loads(record.items or "[]")]
+        items = [i for i in items if not _is_note(i)]  # the latest says it: one note, not one per Retry
         items.append(
             ConversationItem(
                 seq=max((i.seq for i in items), default=0) + 1, at=datetime.now(UTC),
                 kind=ConversationItemKind.RESULT, status=ItemStatus.ERROR,
-                text=f"Continue in terminal did not finish. {why} {AFTERWARDS}",
+                text=f"{NOTE} {why} {AFTERWARDS}",
             )
         )  # fmt: skip
         self.archive.keep(view, record.transcript, None if record.transcript else items, record.relaunch)
@@ -80,3 +82,7 @@ class Keeping:
         if self.archive is not None and self.archive.record(remote_id) is not None:
             self.archive.delete(remote_id)
             logger.info("continuing %s: its archived entry is no longer needed", remote_id)
+
+
+def _is_note(item: ConversationItem) -> bool:
+    return item.kind == ConversationItemKind.RESULT and (item.text or "").startswith(NOTE)

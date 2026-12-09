@@ -107,7 +107,11 @@ def test_the_node_resumes_the_claude_app_s_session_and_the_hub_lists_it_once(
         assert phone.post("/v1/sessions/cse_DESK/continue").status_code == 409  # said first: nothing archived
         assert ("archive", "cse_DESK") not in port.calls
 
-        done = phone.post("/v1/sessions/cse_DESK/continue", json={"wait_for_app": True}).json()
+        posted = phone.post("/v1/sessions/cse_DESK/continue", json={"wait_for_app": True}).json()
+        assert posted["step"] in ("closing", "starting", "done"), posted  # answered at once; it goes on
+        done = _until(
+            lambda: (c := phone.get("/v1/sessions/cse_DESK/continue").json())["step"] in ("done", "failed") and c
+        )
         assert done["step"] == "done" and done["machine"] == "mac", done
         assert done["session_id"].startswith("mac~")
         assert ("archive", "cse_DESK") in port.calls

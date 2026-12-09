@@ -82,6 +82,7 @@ def _app(tmp_path: Path, port: FakeRemoteControl, tmux: FakeTmux | None = None) 
     app.state.continuer.look = where
     app.state.continuer.source_email = lambda: None
     app.state.continuer.sleep = lambda seconds: None
+    app.state.continuer.spawn = lambda run: run()  # the run at once, so its POST answers how it ended
     return app, where
 
 
@@ -200,7 +201,9 @@ def test_only_no_holder_or_the_claude_app_alone_lets_it_be_continued(
         if live:  # the app's: said first, and archived only when asked to wait for it
             assert checked["app_open"].startswith("The Claude app on build-box has this conversation open")
             refused = client.post("/v1/sessions/cse_desk/continue")
-            assert refused.status_code == 409 and refused.json()["detail"] == checked["app_open"]
+            said = "The Claude app on build-box has this conversation open: close it there first."
+            assert refused.status_code == 409 and refused.json()["detail"] == said  # what an older app shows
+            assert checked["app_open"].startswith(said) and "waits up to 90 s" in checked["app_open"]
             assert _archives(port) == []
         else:
             assert checked["app_open"] is None
@@ -281,10 +284,10 @@ def test_nothing_starts_when_the_archive_cannot_be_read_back(tmp_path: Path) -> 
     failed = client.post("/v1/sessions/cse_desk/continue").json()
     assert failed["step"] == "failed" and "Remote Control still lists it as active" in failed["reason"]
     assert _panes(tmux) == []
-    # Remote Control still has it active: nothing changed, so it is not kept as archived, and listed again.
-    assert app.state.directory.archive_store.record("cse_desk") is None
+    # The archive was asked for: kept under Archived (it may yet land), never let go; offered again there.
     app.state.remote_control.tick()
-    assert "cse_desk" in {s.id for s in app.state.directory.list() if not s.archived_at}
+    kept = app.state.directory.get("cse_desk")
+    assert kept.archived_at and kept.capabilities.continue_terminal
     # Tried again once Remote Control has it archived: it goes on.
     port.archive_session = FakeRemoteControl.archive_session.__get__(port)  # type: ignore[method-assign]
     assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "done"

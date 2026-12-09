@@ -1,12 +1,12 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/indicators'
 import { ink } from '@/components/ui/intents'
 import type { Continuation, Session } from '@/lib/api/types'
-import { useContinueCheck, useContinueInTerminal } from '../api/use-continue'
+import { inFlight, maybeRunning, useContinueCheck, useContinueInTerminal } from '../api/use-continue'
 import { deviceOf } from '../model/facets'
 import { SessionLaunchError } from './session-launch-error'
 
@@ -34,20 +34,34 @@ const runLabel = (last: Continuation | undefined, appOpen: boolean) =>
 export function ContinueDialog({ daemonId, session, onClose }: { daemonId: string; session: Session; onClose: () => void }) {
   const navigate = useNavigate()
   const run = useContinueInTerminal(daemonId, session.id)
-  const check = useContinueCheck(daemonId, session.id, run.isPending)
+  // The daemon answers at once and goes on: followed by GET. So is a POST a gateway gave up on, or whose answer
+  // was lost: it may be running.
+  const unsure = !run.isPending && run.error != null && maybeRunning(run.error)
+  const following = inFlight(run.data?.step) || unsure
+  const check = useContinueCheck(daemonId, session.id, run.isPending, following)
   const where = deviceOf(session) ?? 'its machine'
   const now = check.data
-  const last = run.data ?? (now?.step === 'failed' ? now : undefined)
-  const blocked = now?.step === 'blocked' ? now.reason : null
-  const notice = run.data?.login_notice ?? now?.login_notice
-  const appOpen = now?.step === 'ready' ? (now.app_open ?? null) : null
-  const finished = run.data?.step === 'done' ? run.data.session_id : null
-  const progress = run.isPending ? (PROGRESS[now?.step ?? 'closing'] ?? PROGRESS.closing) : null
+  const fresh = run.submittedAt > 0 && check.dataUpdatedAt >= run.submittedAt // read since it was asked
+  const followed = following && fresh && now && now.step !== 'ready' && now.step !== 'blocked' ? now : undefined
+  const result = following ? followed : run.data
+  const going = run.isPending || (following && (!fresh || inFlight(now?.step)))
+  const last = result?.step === 'failed' ? result : run.isIdle && now?.step === 'failed' ? now : undefined
+  const blocked = now?.step === 'blocked' && !going ? now.reason : null
+  const notice = result?.login_notice ?? now?.login_notice
+  const appOpen = now?.step === 'ready' && !going && !result ? (now.app_open ?? null) : null
+  const finished = result?.step === 'done' ? result.session_id : null
+  const progress = going ? (PROGRESS[now?.step ?? 'closing'] ?? PROGRESS.closing) : null
+  const failedToAsk = !going && run.error != null && !(unsure && followed) // a refusal, or it never began
 
   const openSession = (sessionId: string) => {
     onClose()
     void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId, sessionId }, search: true })
   }
+
+  useEffect(() => {
+    if (following && finished && !notice) openSession(finished) // followed to its end: its pane opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [following, finished, notice])
 
   const start = () =>
     run.mutate(Boolean(appOpen), {
@@ -57,7 +71,7 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
     })
 
   return (
-    <Dialog open onOpenChange={(isOpen) => !isOpen && !run.isPending && onClose()}>
+    <Dialog open onOpenChange={(isOpen) => !isOpen && !going && onClose()}>
       <DialogContent title="Continue in terminal">
         <div className="flex flex-col gap-3">
           <p className={ink.body}>
@@ -76,14 +90,14 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
               <span className={ink.body}>{progress}</span>
             </p>
           ) : null}
-          {!run.isPending && last?.step === 'failed' ? (
+          {!going && last?.step === 'failed' ? (
             <SessionLaunchError conflict={last.conflict} message={last.reason} daemonId={daemonId} node={session.node} />
           ) : null}
-          {!run.isPending && run.error ? <SessionLaunchError error={run.error} daemonId={daemonId} node={session.node} /> : null}
+          {failedToAsk && run.error ? <SessionLaunchError error={run.error} daemonId={daemonId} node={session.node} /> : null}
           {finished ? (
             <Button onClick={() => openSession(finished)}>Open session</Button>
           ) : (
-            <Button onClick={start} disabled={run.isPending || check.isLoading || check.isError || Boolean(blocked)}>
+            <Button onClick={start} disabled={going || check.isLoading || check.isError || Boolean(blocked)}>
               {runLabel(last, Boolean(appOpen))}
             </Button>
           )}
