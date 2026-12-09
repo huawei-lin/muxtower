@@ -23,7 +23,7 @@ from typing import Any
 from muxtower.runtimes.models import AgentState
 from muxtower.search.index import SearchIndex, Source
 from muxtower.search.text import Row, claude_rows, item_rows, items_from_json
-from muxtower.sessions.transcripts import builder_for
+from muxtower.sessions.transcripts import builder_for, is_item_transcript
 
 logger = logging.getLogger("muxtower.search")
 
@@ -154,7 +154,7 @@ class Indexer:
         stamp = f"{st.st_size}:{st.st_mtime_ns}"
         if was and was.stamp == stamp and was.session == t.session:
             return 0, 0
-        if os.path.basename(t.path).startswith("rollout-"):
+        if is_item_transcript(t.path):
             return self._rollout(t, stamp, st.st_size), st.st_size
         offset, line = (was.offset, was.line) if was and was.offset <= st.st_size else (0, 0)
         replace = was is not None and (was.offset > st.st_size)  # rewritten: from the start

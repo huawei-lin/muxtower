@@ -8,15 +8,17 @@ hooks = "antigravity"
 default_state = "idle"
 auto_approve_states = ["needs_permission", "needs_trust"]
 resume = ["--resume"]
+prompt_args = ["-i"]
 option_values = [
-  "--add-dir", "--agent", "--conversation", "--effort", "--input-format", "--json-schema",
+  "--add-dir", "--agent", "--conversation", "--effort", "-i", "--input-format", "--json-schema",
   "--log-file", "--mode", "--model", "--output-format", "--print-timeout", "--project",
-  "-r", "--resume", "--settings",
+  "--prompt-interactive", "-r", "--resume", "--settings",
 ]
-# Its input box between two full-width rules (`> ` inside horizontal borders). While it shows, a dialog
-# can only be the panel framed right above it, not words quoted in the conversation above.
-prompt = '^─{8,}[^\n]*\n>[^\n]*(?:\n[^─\n][^\n]*)*\n─{8,}'
-panel_rule = '^─{8,}\s*$'
+# Its input box between two full-width rules (`> ` inside horizontal borders). While it shows, no dialog
+# is up: Antigravity dialogs replace the input box, so words quoted in the conversation or typed into a
+# multi-line input box are never a dialog.
+prompt = '^─{8,}[^\n]*\n>[^\n]*(?:\n(?![ \t]*[●⏺○✻✢✳✶✽*─])[^\n]*)*\n─{8,}[^\n]*(?:\n(?![ \t]*(?:[>❯]|↑/↓|Run\s+this|Allow\s+|Accept\s+this))[^\n]*){0,5}\Z'
+prompt_last_lines = 30
 busy_stale_seconds = 60
 busy_stale_hidden_seconds = 600
 
@@ -48,35 +50,35 @@ last_lines = 35
 # Workspace trust prompt when opening an untrusted project folder.
 name = "workspace-trust"
 state = "needs_trust"
-pattern = 'Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?'
+pattern = '(?m)^[ \t]*Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?[^\n]*(?:\n[^\n]*){0,10}\n[ \t]*[>❯][ \t]*(?:\d+\.[ \t]+)?(?:Yes|No)\b'
 last_lines = 20
 
 [[rules]]
 # Tool / command / file / network permission confirmation dialogs.
 name = "tool-permission"
 state = "needs_permission"
-pattern = '(?:Allow\s+(?:access\s+to\s+this\s+(?:file|URL)|creation\s+of\s+this\s+file|calling\s+this\s+tool|administrator\s+elevation|all\s+network\s+access|agent\s+to\s+access\s+files)|Run\s+this\s+command\?)'
+pattern = '(?m)^[ \t]*(?:Allow\s+(?:access\s+to\s+this\s+(?:file|URL)|creation\s+of\s+this\s+file|calling\s+this\s+tool|administrator\s+elevation|all\s+network\s+access|agent\s+to\s+access\s+files)|Run\s+this\s+command\?|Accept\s+this\s+file\s+edit\?)[^\n]*(?:\n[^\n]*){0,18}\n[ \t]*[>❯][ \t]*(?:\d+\.[ \t]+)?(?:Yes|No|Allow|Deny|Accept|Reject)\b'
 last_lines = 25
 
 [[rules]]
-# Fallback matcher for permission choice lists.
+# Fallback matcher for permission choice lists (numbered or unnumbered).
 name = "tool-permission-choices"
 state = "needs_permission"
-pattern = '(?m)^[ \t]*[>❯]?[ \t]*Yes,\s*(?:allow\s+(?:tool\s+call|access|creation)|accept\s+this\s+change|and\s+always\s+allow)'
+pattern = '(?m)^[ \t]*[>❯]?[ \t]*(?:\d+\.[ \t]+)?Yes,\s*(?:allow\s+(?:tool\s+call|access|creation|command|this)|accept\s+this\s+change|and\s+always\s+allow|run\s+(?:this\s+)?command)'
 last_lines = 15
 
 [[rules]]
 # Plan review approval prompt.
 name = "plan-review"
 state = "plan_review"
-pattern = '(?m)^[ \t]*[>❯]?[ \t]*Approve\s+plan\b'
+pattern = '(?m)^[ \t]*[>❯]?[ \t]*(?:\d+\.[ \t]+)?Approve\s+plan\b'
 last_lines = 15
 
 [[rules]]
 # Interactive selection menus (ask_question and other prompts with navigation footer).
 name = "question"
 state = "needs_answer"
-pattern = '↑/↓\s+Navigate\s*·\s*enter\s+(?:Confirm|Select|Submit)'
+pattern = '↑/↓\s+Navigate\s*·'
 last_lines = 6
 
 [[rules]]
@@ -89,7 +91,7 @@ last_lines = 40
 [context]
 detail = [
   '(?m)^[ \t]*Run\s+this\s+command\?[^\n]*\n(?:[^\n]*\n){0,8}?[ \t]*([^\n]+)',
-  '(?m)^[ \t]*(Allow\s+(?:access|creation|calling)[^\n]+)',
+  '(?m)^[ \t]*((?:Allow\s+(?:access|creation|calling|administrator|all\s+network|agent)|Accept\s+this\s+file\s+edit)[^\n]*)',
 ]
 
 [menu]

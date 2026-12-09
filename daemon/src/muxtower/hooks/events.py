@@ -44,10 +44,13 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     """Next hook state for a session after `event`; None means "no hook opinion" (session ended)."""
     now = time.monotonic()
     last_message = previous.last_message if previous else None
+    transcript_path = event.transcript_path or (previous.transcript_path if previous else None)
     name = event.hook_event_name
 
     def state(s: AgentState, tool: str | None = None, detail: str | None = None) -> HookState:
-        return HookState(state=s, at=now, tool_name=tool, detail=detail, last_message=last_message)
+        return HookState(
+            state=s, at=now, tool_name=tool, detail=detail, last_message=last_message, transcript_path=transcript_path
+        )
 
     if name == "SessionEnd":
         return None

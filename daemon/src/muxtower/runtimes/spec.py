@@ -296,8 +296,10 @@ class RuntimeConfig(BaseModel):
     lookup_continued_transcript: Annotated[StrictBool, SHIPPED] = False
     rules: list[RuleConfig] = Field(default_factory=list)
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation
-    # (followed by its id), and which options take a value, to tell them from a first prompt (never resent).
+    # (followed by its id), what passes an initial interactive prompt (default `--` before positional text;
+    # Antigravity takes `-i`), and which options take a value, to tell them from a first prompt (never resent).
     resume: Annotated[list[str], SHIPPED] = Field(default_factory=list)
+    prompt_args: Annotated[list[str], SHIPPED] = Field(default_factory=lambda: ["--"])
     option_values: Annotated[list[str], SHIPPED] = Field(default_factory=list)
     # The name muxtower gives a session, handed to the agent as it starts ("{name}" in them), so its own
     # title (Claude Code's prompt box, claude.ai's Remote Control list) says the same; not when the

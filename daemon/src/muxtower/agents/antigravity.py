@@ -6,6 +6,7 @@ Antigravity writes every step of a conversation to
 `PLANNER_RESPONSE`, `GENERIC`), `content`, `tool_calls`, and `created_at`."""
 
 import json
+import os
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +16,31 @@ from muxtower.sessions.inline import Finding
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 
 MAX_ITEMS = 2000
+LAST_REPLY_TAIL_BYTES = 262_144
+
+
+def last_reply_in(path: str, tail_bytes: int = LAST_REPLY_TAIL_BYTES) -> str | None:
+    """Return the most recent PLANNER_RESPONSE reply text near the tail of an Antigravity transcript."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            if size > tail_bytes:
+                f.seek(size - tail_bytes)
+                f.readline()  # skip partial first line
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("type") != "PLANNER_RESPONSE":
+            continue
+        raw = record.get("content")
+        if isinstance(raw, str) and (text := raw.strip()):
+            return text
+    return None
 
 
 def _at(value: Any) -> datetime | None:

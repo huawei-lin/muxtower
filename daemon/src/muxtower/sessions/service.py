@@ -107,6 +107,7 @@ class SessionService:
             if raw:
                 live.hook = HookState.load(raw)
                 live.last_message = live.hook.last_message
+                live.hook_transcript = live.hook.transcript_path
                 # Last active when its last hook fired, not when this daemon started.
                 live.updated_at = datetime.now(UTC) - timedelta(seconds=time.monotonic() - live.hook.at)
         return live
@@ -253,7 +254,7 @@ class SessionService:
         argv += named(runtime.config, given, args) if hooks else []  # an agent session's, not a login's
         argv += args
         if prompt:
-            argv += ["--", prompt]
+            argv += [*runtime.config.prompt_args, prompt]
 
         if binding is not None:
             argv = AccountLaunch.apply(runtime.config, binding, env, argv)

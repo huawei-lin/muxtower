@@ -16,6 +16,7 @@ from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.account_login.ports import LoginTerminal
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.agents.account_readers import AccountReaders
+from muxtower.agents.antigravity_processes import AntigravityProcesses
 from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.home import claude_home, codex_home
 from muxtower.agents.processes import AgentProcesses
@@ -179,6 +180,7 @@ def create_app(
     processes = AgentProcesses([
         ClaudeProcesses(claude_home(spec=specs.get("claude-code"))),
         CodexProcesses(codex_home(spec=specs.get("codex")), shared=codex_shared is not None),
+        AntigravityProcesses(),
     ])  # fmt: skip
     assert sessions.accounts is not None
     account_logins = AccountLogins(
