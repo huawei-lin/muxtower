@@ -34,8 +34,7 @@ export function ArchiveTools({ entries }: { entries: SessionEntry[] }) {
               <Trash2 /> Delete {n}
             </>
           }
-          pending={remove.isPending}
-          error={remove.error}
+          progress={remove}
           onConfirm={() => remove.mutate(archived, { onSuccess: () => setAsking(false) })}
           onCancel={() => setAsking(false)}
         />

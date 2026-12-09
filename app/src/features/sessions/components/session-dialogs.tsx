@@ -4,13 +4,14 @@ import { ConfirmDialog, type ConfirmWeight } from '@/components/ui/confirm-dialo
 import type { Session } from '@/lib/api/types'
 import { useArchiveSession, useTerminateSession } from '../api/use-session-mutations'
 import { useHideSession } from '../api/use-session-marks'
-import { inDesktopApp } from '../model/facets'
+import { inDesktopApp, statusOf } from '../model/facets'
 
 /** The confirmations of a session's actions (`session-actions.tsx`). */
 interface Mutation {
   mutate: (variables: undefined, options: { onSuccess: () => void }) => void
   isPending: boolean
   error: Error | null
+  reset: () => void
 }
 
 /** Asks before a session's action, then runs it: `onDone` after it worked. */
@@ -31,8 +32,7 @@ function SessionConfirm({
   return (
     <ConfirmDialog
       {...rest}
-      pending={mutation.isPending}
-      error={mutation.error}
+      progress={mutation}
       onCancel={onClose}
       onConfirm={() =>
         mutation.mutate(undefined, {
@@ -65,13 +65,26 @@ function archiveEffect(session: Session): string {
   return `This archives it on Remote Control, which ends the agent. ${kept}`
 }
 
+/** What a session is in the middle of, said before archiving it: working, or waiting on a question or an
+ *  approval (`statusOf`, as the list says it); null when idle (or anything else), or nothing runs any more. */
+function midTask(session: Session): string | null {
+  if (session.interrupted_at) return null
+  const status = statusOf(session)
+  if (status === 'working') return 'is working'
+  if (status === 'needs') return 'is waiting on you'
+  return null
+}
+
+/** Archive: `normal` while idle; while it works or waits on the owner, archiving cuts a task off, so it is
+ *  `destructive` (Cancel first, ⌘↵), and says so. Read from the live session: a session that starts working
+ *  while the dialog is open turns it destructive at once (the focus stays where it is). */
 export function ArchiveDialog({ daemonId, session, ...rest }: DialogProps) {
+  const busy = midTask(session)
   return (
     <SessionConfirm
-      // recoverable: its history is kept, and it can be resumed
-      weight="normal"
+      weight={busy ? 'destructive' : 'normal'}
       title={`Archive ${session.name}?`}
-      description={archiveEffect(session)}
+      description={busy ? `${session.name} ${busy}. Archiving stops its agent mid-task. ${archiveEffect(session)}` : archiveEffect(session)}
       action={
         <>
           <Archive /> Archive
@@ -93,6 +106,7 @@ export function HideInsteadDialog({ daemonId, session, ...rest }: DialogProps) {
     mutate: (_, options) => hide.mutate({ daemonId, sessionId: session.id, hidden: true }, options),
     isPending: hide.isPending,
     error: hide.error,
+    reset: hide.reset,
   }
   return (
     <SessionConfirm

@@ -280,6 +280,8 @@ export const ProjectChips = memo(function ProjectChips({
               <DropdownMenuItem shortcut={CHIP_MENU_KEYS.edit} onSelect={() => setEditing(menu.group)}>
                 Edit
               </DropdownMenuItem>
+              {/* Not confirmed (no ConfirmDialog): a group is only a named set of projects, made again in a moment,
+                  and no session or history goes with it. */}
               <DropdownMenuItem
                 tone="danger"
                 shortcut={CHIP_MENU_KEYS.delete}

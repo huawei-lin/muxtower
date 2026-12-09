@@ -154,8 +154,7 @@ export function MachinesList({ daemonId, url }: { daemonId: string; url: string 
               <Trash2 /> Remove {confirm}
             </>
           }
-          pending={remove.isPending}
-          error={remove.error}
+          progress={remove}
           onConfirm={() => remove.mutate(confirm, { onSuccess: () => setConfirm(null) })}
           onCancel={() => setConfirm(null)}
         />

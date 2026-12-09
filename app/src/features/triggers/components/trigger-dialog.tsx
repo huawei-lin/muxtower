@@ -136,8 +136,7 @@ export function TriggerDialog({
                 <Trash2 /> Delete
               </>
             }
-            pending={remove.isPending}
-            error={remove.error}
+            progress={remove}
             onConfirm={() => remove.mutate(trigger.id, { onSuccess: onClose })}
             onCancel={() => setAsking(null)}
           />
@@ -152,8 +151,7 @@ export function TriggerDialog({
                 <KeyRound /> Rotate
               </>
             }
-            pending={rotate.isPending}
-            error={rotate.error}
+            progress={rotate}
             onConfirm={() => rotate.mutate(trigger.id, { onSuccess: () => setAsking(null) })}
             onCancel={() => setAsking(null)}
           />

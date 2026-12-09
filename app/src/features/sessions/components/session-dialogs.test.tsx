@@ -6,6 +6,7 @@ import type { Session } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { SessionActions } from './session-actions'
+import { ArchiveDialog } from './session-dialogs'
 
 const base = {
   id: 's1', name: 'Release notes', runtime: 'claude-code', source: 'remote_control', origin: 'claude_desktop',
@@ -66,4 +67,61 @@ it('a session muxtower can end is archived as before', async () => {
   expect(await screen.findByText(/This ends the agent/)).toBeInTheDocument()
   fireEvent.click(screen.getAllByRole('button', { name: 'Archive' }).at(-1)!)
   await waitFor(() => expect(asked.map((a) => a.path)).toEqual(['archive']))
+})
+
+// A made-up session; its state decides how much archiving it weighs.
+const pane = {
+  id: 's1', name: 'Plan the launch', runtime: 'claude-code', source: 'launched', machine: 'build-box', cwd: '/srv/app',
+  tmux_pane: '%1', state: 'idle', needs_attention: false, notify: 'all', unread: false, updated_at: '2026-11-04T10:00:00Z',
+  capabilities: { screen: true, conversation: true, keys: [], resize: true, terminate: true, rename: true, archive: true },
+} // prettier-ignore
+
+function archive(session: Partial<Session>) {
+  const daemon = addDaemon()
+  const Wrapper = wrapper()
+  const dialog = (s: Partial<Session>) => (
+    <Wrapper>
+      <ArchiveDialog daemonId={daemon.id} session={{ ...pane, ...s } as unknown as Session} onClose={() => {}} />
+    </Wrapper>
+  )
+  const { rerender } = render(dialog(session))
+  return { rerender: (s: Partial<Session>) => rerender(dialog(s)) }
+}
+
+const action = () => screen.getByRole('button', { name: /^Archive/ })
+const cancel = () => screen.getByRole('button', { name: 'Cancel' })
+const dialog = () => screen.getByRole('alertdialog', { name: 'Archive Plan the launch?' })
+
+it('an idle session: normal, on its action, Enter archives', () => {
+  archive({})
+  expect(action()).toHaveFocus()
+  expect(action()).toHaveAttribute('aria-keyshortcuts', 'Enter')
+  expect(dialog()).not.toHaveTextContent('mid-task')
+})
+
+it('a working session: destructive, on Cancel, and it says the agent is stopped mid-task', () => {
+  archive({ state: 'busy' })
+  expect(cancel()).toHaveFocus()
+  expect(action()).toHaveAttribute('aria-keyshortcuts', 'Control+Enter')
+  expect(action().className).toContain('bg-danger')
+  expect(dialog()).toHaveTextContent('Plan the launch is working. Archiving stops its agent mid-task.')
+})
+
+it('a session waiting on a question or an approval: destructive too', () => {
+  archive({ state: 'needs_permission', needs_attention: true })
+  expect(cancel()).toHaveFocus()
+  expect(dialog()).toHaveTextContent('Plan the launch is waiting on you. Archiving stops its agent mid-task.')
+})
+
+it('an interrupted one runs nothing: normal', () => {
+  archive({ state: 'busy', interrupted_at: '2026-11-04T10:00:00Z' })
+  expect(action()).toHaveFocus()
+})
+
+it('follows the session while open: it starts working, Enter no longer archives; the focus stays', () => {
+  const { rerender } = archive({})
+  expect(action()).toHaveFocus()
+  rerender({ state: 'busy' })
+  expect(action()).toHaveAttribute('aria-keyshortcuts', 'Control+Enter')
+  expect(action()).toHaveFocus() // not moved under the owner's hands
 })

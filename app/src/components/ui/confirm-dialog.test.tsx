@@ -103,11 +103,67 @@ it('Enter in a field keeps its meaning where there are several; a single-field f
   expect(one.onConfirm).toHaveBeenCalledTimes(1)
 })
 
-it('does not confirm again while its action is under way', () => {
+it('does not confirm again while its action is under way, and gives the action the focus back after', () => {
   const onConfirm = vi.fn()
-  render(<ConfirmDialog weight="normal" title="Archive build?" action="Archive" pending onConfirm={onConfirm} onCancel={() => {}} />)
+  const progress = (isPending: boolean) => ({ isPending, error: isPending ? null : new Error('refused') })
+  const dialog = (isPending: boolean) => (
+    <ConfirmDialog
+      weight="normal"
+      title="Archive build?"
+      action="Archive"
+      progress={progress(isPending)}
+      onConfirm={onConfirm}
+      onCancel={() => {}}
+    />
+  )
+  const { rerender } = render(dialog(true))
   fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Enter', code: 'Enter' })
   expect(onConfirm).not.toHaveBeenCalled()
+  ;(document.activeElement as HTMLElement | null)?.blur() // a disabled button loses the focus
+  rerender(dialog(false))
+  expect(action()).toHaveFocus()
+  expect(screen.getByText('refused')).toBeInTheDocument()
+})
+
+it('Cancel forgets a failure, so it is not shown when asked again', () => {
+  const reset = vi.fn()
+  const onCancel = vi.fn()
+  render(
+    <ConfirmDialog
+      weight="destructive"
+      title="Delete build?"
+      action="Delete"
+      progress={{ isPending: false, error: new Error('refused'), reset }}
+      onConfirm={() => {}}
+      onCancel={onCancel}
+    />,
+  )
+  fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape', code: 'Escape' })
+  expect(reset).toHaveBeenCalledTimes(1)
+  expect(onCancel).toHaveBeenCalledTimes(1)
+})
+
+it("only the weight's own Enter confirms: not Shift, Alt or the numpad's on a destructive action", () => {
+  const { onConfirm } = open('destructive')
+  for (const press of [
+    { key: 'Enter', code: 'Enter', shiftKey: true },
+    { key: 'Enter', code: 'Enter', altKey: true },
+    { key: 'Enter', code: 'NumpadEnter' },
+  ]) {
+    const passed = fireEvent.keyDown(action(), press)
+    expect(passed).toBe(false) // taken: the browser does not press the action either
+  }
+  expect(onConfirm).not.toHaveBeenCalled()
+  fireEvent.keyDown(action(), { key: 'Enter', code: 'NumpadEnter', ctrlKey: true })
+  expect(onConfirm).toHaveBeenCalledTimes(1)
+})
+
+it("the numpad's Enter confirms a normal one; Shift+Enter does not", () => {
+  const { onConfirm } = open('normal')
+  fireEvent.keyDown(action(), { key: 'Enter', code: 'Enter', shiftKey: true })
+  expect(onConfirm).not.toHaveBeenCalled()
+  fireEvent.keyDown(action(), { key: 'Enter', code: 'NumpadEnter' })
+  expect(onConfirm).toHaveBeenCalledTimes(1)
 })
 
 it('shows its key on the action with a mouse or trackpad, none on a touch-only device', () => {

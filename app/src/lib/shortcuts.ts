@@ -124,8 +124,15 @@ export const SHORTCUTS = {
   chipTeam: { area: 'chipMenu', label: "A project's team (in the menu's order)", keys: CHIP_TEAM_KEYS.map((d) => ({ char: d })) },
   chipMoreTeams: { area: 'chipMenu', label: 'More teams', keys: [letter(CHIP_MENU_KEYS.moreTeams)] },
   // `ConfirmDialog`: Enter confirms what can be undone; what cannot takes ⌘↵ (Enter there is Cancel's).
-  confirm: { area: 'confirm', label: 'Confirm (it can be undone)', keys: [{ code: 'Enter' }] },
-  confirmDestructive: { area: 'confirm', label: 'Confirm what cannot be undone', keys: [{ code: 'Enter', cmd: true }] },
+  confirm: { area: 'confirm', label: 'Confirm (it can be undone)', keys: [{ code: 'Enter' }, { code: 'NumpadEnter' }] },
+  confirmDestructive: {
+    area: 'confirm',
+    label: 'Confirm what cannot be undone',
+    keys: [
+      { code: 'Enter', cmd: true },
+      { code: 'NumpadEnter', cmd: true },
+    ],
+  },
   liveSend: { area: 'live', label: 'Send the message box, with what is still being said', keys: [{ code: 'Enter', cmd: true }] },
   liveCancel: { area: 'live', label: 'Let a waiting send go', keys: [{ code: 'Escape' }] },
 } satisfies Record<string, Shortcut>
@@ -184,6 +191,34 @@ export const keysOf = (id: ShortcutId, mac = MAC) => chordText(SHORTCUTS[id].key
 
 /** A label with its shortcut, for a tooltip: "Interrupt (Alt+I)". */
 export const withKeys = (label: string, id: ShortcutId, mac = MAC) => `${label} (${keysOf(id, mac)})`
+
+// A key's `KeyboardEvent.key` name, as `aria-keyshortcuts` says it (the numpad's Enter is Enter there too).
+const ARIA_KEY: Record<string, string> = { NumpadEnter: 'Enter' }
+
+/** A chord as `aria-keyshortcuts` says it: its modifiers, then its key ("Control+Enter", "Meta+K", "X"). */
+export function ariaChord(chord: Chord, mac = MAC): string {
+  const parts: string[] = []
+  if (chord.ctrl || (chord.cmd && !mac)) parts.push('Control')
+  if (chord.cmd && mac) parts.push('Meta')
+  if (chord.alt) parts.push('Alt')
+  if (chord.shift) parts.push('Shift')
+  const code = chord.code ?? ''
+  parts.push(chord.char?.toUpperCase() ?? ARIA_KEY[code] ?? code.replace(/^Key|^Digit/, ''))
+  return parts.join('+')
+}
+
+/** Chords as `aria-keyshortcuts` says them: each once, space-separated ("X Delete"). */
+export const ariaKeys = (chords: Chord[], mac = MAC) => [...new Set(chords.map((c) => ariaChord(c, mac)))].join(' ')
+
+/** A shortcut's `aria-keyshortcuts`: all its chords. */
+export const ariaKeysOf = (id: ShortcutId, mac = MAC) => ariaKeys(SHORTCUTS[id].keys, mac)
+
+/** The chords of a menu item's key (`DropdownMenuItem shortcut`): its letter or digit, and the Delete key
+ *  for the item on X (`MENU_KEYS.delete`, `CHIP_MENU_KEYS.delete`). */
+export const menuKeyChords = (key: string): Chord[] => [
+  /^[a-z]$/i.test(key) ? letter(key) : { char: key },
+  ...(key === MENU_KEYS.delete ? [{ code: 'Delete' }] : []),
+]
 
 /** The palette's form: caps joined by "+" (it draws one cap each). */
 export const paletteKeys = (id: ShortcutId, mac = MAC) => capsOf(SHORTCUTS[id].keys[0]!, mac).join('+')

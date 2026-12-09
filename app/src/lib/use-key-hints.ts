@@ -24,7 +24,7 @@ const subscribe = (onChange: () => void) => {
 const seen = () => keyboardSeen
 const notSeen = () => false
 
-/** For tests: as if no key had been pressed yet. */
+/** @internal tests: as if no key had been pressed yet. */
 export function forgetKeyboard() {
   keyboardSeen = false
   listeners.forEach((l) => l())
