@@ -1,7 +1,8 @@
 import { act, render, screen } from '@testing-library/react'
 import { createRef, useCallback, useRef, type Ref } from 'react'
 import { expect, it, vi } from 'vitest'
-import { VirtualRows, WHOLE_UNDER, type VirtualRowsHandle } from './virtual-rows'
+import { Virtualizer } from '@tanstack/react-virtual'
+import { JUMP_FRAMES, VirtualRows, WHOLE_UNDER, type VirtualRowsHandle } from './virtual-rows'
 
 function List({ count, keep }: { count: number; keep?: number[] }) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -72,6 +73,62 @@ function FollowingList({
     </div>
   )
 }
+
+/** A resize observer the test delivers to, as the browser would after a frame's layout. */
+function stubResizeObserver() {
+  // Each element observed, and its observer's callback (the virtualiser has one for rows, one for the scroller).
+  const observers = new Map<Element, (entries: ResizeObserverEntry[]) => void>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private readonly deliver: (entries: ResizeObserverEntry[]) => void
+      constructor(callback: ResizeObserverCallback) {
+        this.deliver = (entries) => callback(entries, this as unknown as ResizeObserver)
+      }
+      observe(el: Element) {
+        observers.set(el, this.deliver)
+      }
+      unobserve(el: Element) {
+        observers.delete(el)
+      }
+      disconnect() {}
+    },
+  )
+  const entry = (target: Element, height: number): ResizeObserverEntry => {
+    const size = [{ blockSize: height, inlineSize: 400 }]
+    return {
+      target,
+      borderBoxSize: size,
+      contentBoxSize: size,
+      devicePixelContentBoxSize: size,
+      contentRect: new DOMRect(0, 0, 400, height),
+    }
+  }
+  return {
+    /** Reports `rows` (every row observed, by default) at `height`, in one delivery. */
+    measure(height: number, rows: Element[] = [...observers.keys()].filter((el) => el.hasAttribute('data-index'))) {
+      const shown = rows.filter((row) => observers.has(row))
+      if (shown.length) act(() => observers.get(shown[0]!)!(shown.map((row) => entry(row, height))))
+    },
+  }
+}
+
+/** A list scrolled by the reader (so rows drawn now wait for the resize observer to be measured), and a
+ *  jump asked for to a row far from the view. */
+function heldJump(target: number) {
+  const handle = createRef<VirtualRowsHandle>()
+  const view = render(<FollowingList count={400} handle={handle} following={false} />)
+  view.rerender(<FollowingList count={400} handle={handle} following={false} />)
+  const el = screen.getByTestId('scroller')
+  el.scrollTop -= 1000
+  act(() => el.dispatchEvent(new Event('scroll')))
+  const before = el.scrollTop
+  act(() => handle.current!.scrollToIndex(target, 'start'))
+  expect(el.scrollTop).toBe(before) // held: its rows are drawn, not yet measured
+  return { handle, el, before, rerender: view.rerender }
+}
+const rowTop = (el: HTMLElement, text: string) =>
+  parseFloat(screen.getByText(text).parentElement!.style.transform.slice('translateY('.length)) - el.scrollTop
 
 it('preserves a scroll away from the end when a render beats its scroll event', () => {
   const { rerender } = render(<FollowingList count={500} />)
@@ -228,6 +285,7 @@ it('keeps the visible row in place when an append drops the first row before the
 })
 
 it('follows new content after a search scrolls to the end', () => {
+  const sizes = stubResizeObserver()
   const handle = createRef<VirtualRowsHandle>()
   const { rerender } = render(<FollowingList count={400} handle={handle} />)
   rerender(<FollowingList count={400} handle={handle} />)
@@ -237,12 +295,87 @@ it('follows new content after a search scrolls to the end', () => {
   act(() => el.dispatchEvent(new Event('scroll')))
   rerender(<FollowingList count={400} handle={handle} following={false} />)
   act(() => handle.current!.scrollToIndex(399, 'center'))
+  sizes.measure(50) // the rows drawn while scrolling, measured: the jump is written
   expect(el.scrollTop).toBe(top)
   act(() => el.dispatchEvent(new Event('scroll')))
 
   rerender(<FollowingList count={401} handle={handle} />)
   expect(handle.current!.followEnd()).toBe(true)
   expect(el.scrollTop).toBe(el.scrollHeight - el.clientHeight)
+  vi.unstubAllGlobals()
+})
+
+it('holds a jump until its rows are measured, then lands it once at their sizes', () => {
+  const sizes = stubResizeObserver()
+  try {
+    const { el } = heldJump(100)
+    sizes.measure(80)
+    expect(rowTop(el, 'Row 100')).toBe(0) // at the view's top, as asked
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('keeps a held jump on its row when history loads above it', () => {
+  const sizes = stubResizeObserver()
+  try {
+    const { handle, el, rerender } = heldJump(100)
+    // 50 earlier rows arrive: the row asked for is now the 150th.
+    rerender(<FollowingList count={450} first={-50} handle={handle} following={false} />)
+    sizes.measure(50)
+    expect(rowTop(el, 'Row 100')).toBe(0)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('drops a held jump whose row is gone', () => {
+  const sizes = stubResizeObserver()
+  try {
+    const { handle, el, rerender } = heldJump(100)
+    // The first 200 rows go: the view stays on what it showed, and nothing jumps.
+    const shown = el.querySelector<HTMLElement>('[data-index]:last-child')!.textContent!
+    const top = rowTop(el, shown)
+    rerender(<FollowingList count={300} first={200} handle={handle} following={false} />)
+    sizes.measure(50)
+    expect(rowTop(el, shown)).toBe(top)
+    expect(screen.queryByText('Row 100')).toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it(`lands a held jump after ${JUMP_FRAMES} frames, at the sizes then known, if its rows never measure`, () => {
+  stubResizeObserver()
+  vi.useFakeTimers()
+  try {
+    const { el } = heldJump(100)
+    act(() => void vi.advanceTimersByTime(16 * (JUMP_FRAMES - 2)))
+    expect(screen.getByText('Row 100')).toBeInTheDocument()
+    expect(rowTop(el, 'Row 100')).not.toBe(0) // still waiting
+    act(() => void vi.advanceTimersByTime(16 * 4))
+    expect(rowTop(el, 'Row 100')).toBe(0)
+  } finally {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('reads measured sizes from the virtualiser under the rows’ keys (TanStack’s itemSizeCache)', () => {
+  // VirtualRows reads `itemSizeCache`, which TanStack does not document: an upgrade that changes it fails here.
+  const v = new Virtualizer<HTMLElement, HTMLElement>({
+    count: 10,
+    getScrollElement: () => null,
+    estimateSize: () => 50,
+    getItemKey: (i) => `k${i}`,
+    scrollToFn: () => {},
+    observeElementRect: () => {},
+    observeElementOffset: () => {},
+  })
+  v.resizeItem(3, 80)
+  expect(v.itemSizeCache.get('k3')).toBe(80)
+  expect(v.itemSizeCache.has('k4')).toBe(false)
+  expect(v.itemSizeCache.has(3)).toBe(false)
 })
 
 const drawn = () => [...document.querySelectorAll<HTMLElement>('[data-row]')].map((el) => Number(el.dataset.row))
