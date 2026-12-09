@@ -23,16 +23,52 @@ export const LAYOUT_LABEL: Record<Layout, string> = {
   session: 'Session only',
 }
 
+export const SIDEBAR_WIDTH_MIN = 180
+export const SIDEBAR_WIDTH_MAX = 420
+export const LIST_WIDTH_MIN = 240
+export const LIST_WIDTH_MAX = 560
+export const MAIN_MIN_WIDTH = 320
+
+/** Clamps a pane width to `[min, max]`, rounded to whole CSS pixels. */
+export function clampPaneWidth(width: number, min: number, max: number): number {
+  const ceiling = Math.max(min, max)
+  return Math.round(Math.min(ceiling, Math.max(min, width)))
+}
+
+/** CSS width for the docked navigation sidebar when customised; caps at 35vw so a narrower window keeps room. */
+export const sidebarWidthCss = (width: number) =>
+  `clamp(${SIDEBAR_WIDTH_MIN}px, ${width}px, max(${SIDEBAR_WIDTH_MIN}px, min(${SIDEBAR_WIDTH_MAX}px, 35vw)))`
+
+/** CSS width for the navigation sidebar drawer when customised; caps at 88vw on phones and tablets. */
+export const sidebarDrawerWidthCss = (width: number) =>
+  `clamp(${SIDEBAR_WIDTH_MIN}px, ${width}px, max(${SIDEBAR_WIDTH_MIN}px, min(${SIDEBAR_WIDTH_MAX}px, 88vw)))`
+
+/** CSS width for the docked session list when customised; always leaves MAIN_MIN_WIDTH for the pane beside it. */
+export const listWidthCss = (width: number) =>
+  `clamp(${LIST_WIDTH_MIN}px, ${width}px, max(${LIST_WIDTH_MIN}px, min(${LIST_WIDTH_MAX}px, calc(100% - ${MAIN_MIN_WIDTH}px))))`
+
+/** CSS width for the session list drawer on phones when customised; caps at 92vw. */
+export const listDrawerWidthCss = (width: number) =>
+  `clamp(${LIST_WIDTH_MIN}px, ${width}px, max(${LIST_WIDTH_MIN}px, min(${LIST_WIDTH_MAX}px, 92vw)))`
+
 interface LayoutPrefs {
   layout: Layout
   /** Where Alt+F goes back to from `session`: the layout before it. */
   previous: Layout
+  /** Docked navigation sidebar width in px, or `null` for the responsive default. */
+  sidebarWidth: number | null
+  /** Docked session list width in px, or `null` for the responsive default. */
+  listWidth: number | null
   setLayout: (layout: Layout) => void
   /** Alt+F: the session only, or back to the layout before it. */
   toggleSessionOnly: () => void
+  setSidebarWidth: (width: number | null) => void
+  setListWidth: (width: number | null) => void
 }
 
 const isLayout = (v: unknown): v is Layout => typeof v === 'string' && (LAYOUTS as readonly string[]).includes(v)
+const validPaneWidth = (v: unknown, min: number, max: number): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? clampPaneWidth(v, min, max) : null
 
 /** Version 1 kept two booleans: the sidebar shown, the list shown. Each pair as the layout it was. */
 export function migrateLayout(persisted: unknown, version: number): unknown {
@@ -49,11 +85,16 @@ export const useLayoutPrefs = create<LayoutPrefs>()(
     (set) => ({
       layout: 'full',
       previous: 'full',
+      sidebarWidth: null,
+      listWidth: null,
       setLayout: (layout) => set((s) => (s.layout === layout ? s : layout === 'session' ? { layout, previous: s.layout } : { layout })),
       toggleSessionOnly: () =>
         set((s) =>
           s.layout === 'session' ? { layout: s.previous === 'session' ? 'full' : s.previous } : { layout: 'session', previous: s.layout },
         ),
+      setSidebarWidth: (width) =>
+        set({ sidebarWidth: width === null ? null : clampPaneWidth(width, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX) }),
+      setListWidth: (width) => set({ listWidth: width === null ? null : clampPaneWidth(width, LIST_WIDTH_MIN, LIST_WIDTH_MAX) }),
     }),
     {
       name: 'muxtower.layout',
@@ -61,10 +102,13 @@ export const useLayoutPrefs = create<LayoutPrefs>()(
       migrate: migrateLayout,
       merge: (persisted, current) => {
         const out = mergeWithDefaults(persisted, current)
+        const raw = persisted && typeof persisted === 'object' ? (persisted as Record<string, unknown>) : {}
         return {
           ...out,
           layout: isLayout(out.layout) ? out.layout : 'full',
           previous: isLayout(out.previous) ? out.previous : 'full',
+          sidebarWidth: validPaneWidth(raw.sidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX),
+          listWidth: validPaneWidth(raw.listWidth, LIST_WIDTH_MIN, LIST_WIDTH_MAX),
         }
       },
     },

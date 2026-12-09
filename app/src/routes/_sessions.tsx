@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Drawer } from '@/components/ui/drawer'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
+import { ResizeHandle } from '@/components/ui/resize-handle'
 import { QuickApproval } from '@/features/approval/components/quick-approval'
 import { PairCodeForm } from '@/features/pairing/components/pair-code-form'
 import { DaemonAlerts } from '@/features/sessions/components/daemon-alerts'
@@ -39,7 +40,15 @@ import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
 import { cn } from '@/lib/cn'
 import { useUnpairedDaemons } from '@/lib/daemons/store'
-import { usePanes } from '@/lib/layout-prefs'
+import {
+  LIST_WIDTH_MAX,
+  LIST_WIDTH_MIN,
+  MAIN_MIN_WIDTH,
+  listDrawerWidthCss,
+  listWidthCss,
+  useLayoutPrefs,
+  usePanes,
+} from '@/lib/layout-prefs'
 import { ink, look } from '@/components/ui/intents'
 import { HeaderLinks, PanesLead, ShowSidebarOver } from './-panes'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
@@ -73,7 +82,11 @@ function SessionsLayout() {
   })
   const panes = usePanes(Boolean(open))
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
+  const dockedList = panes.split && !asDrawer
+  const splitContainer = useRef<HTMLDivElement>(null)
   const listPane = useRef<HTMLElement>(null)
+  const listWidth = useLayoutPrefs((s) => s.listWidth)
+  const setListWidth = useLayoutPrefs((s) => s.setListWidth)
   const sidebarOver = panes.listInDrawer && !panes.split // a phone: the sidebar is a drawer over the list's
   useSidebarPull(listPane, panes.sidebarAlone || sidebarOver, sidebarOver) // a swipe right on the list: the sidebar, one level up
   const listRef = useRef<HTMLDivElement>(null)
@@ -125,8 +138,28 @@ function SessionsLayout() {
   const counted = `${count} session${count === 1 ? '' : 's'}`
 
   return (
-    <div className="flex min-w-0 flex-1">
-      <Drawer drawer={asDrawer} open={drawerOpen} onOpenChange={setDrawer} onPull={setPull} wide={withSidebar} label="Sessions">
+    <div ref={splitContainer} className="flex min-w-0 flex-1">
+      <Drawer
+        drawer={asDrawer}
+        open={drawerOpen}
+        onOpenChange={setDrawer}
+        onPull={setPull}
+        wide={withSidebar}
+        label="Sessions"
+        resize={
+          asDrawer && !withSidebar
+            ? {
+                value: listWidth,
+                min: LIST_WIDTH_MIN,
+                max: LIST_WIDTH_MAX,
+                widthCss: listDrawerWidthCss,
+                maxWidth: () => Math.min(LIST_WIDTH_MAX, Math.floor(window.innerWidth * 0.92)),
+                onCommit: setListWidth,
+                onReset: () => setListWidth(null),
+              }
+            : undefined
+        }
+      >
         {withSidebar ? (
           <div ref={setSidebarSlot} className={`${look.bar.side} flex w-56 shrink-0 flex-col pt-[env(safe-area-inset-top)]`} />
         ) : null}
@@ -135,7 +168,8 @@ function SessionsLayout() {
         <Pane
           ref={listPane}
           ruled
-          className={asDrawer ? 'flex min-w-0 flex-1' : 'flex w-full md:w-80 md:shrink-0 xl:w-96'}
+          className={asDrawer ? 'flex min-w-0 flex-1' : 'relative flex w-full md:w-80 md:shrink-0 xl:w-96'}
+          style={dockedList && listWidth !== null ? { width: listWidthCss(listWidth) } : undefined}
           aria-label="Sessions"
           data-component="session list"
         >
@@ -244,6 +278,23 @@ function SessionsLayout() {
               </div>
             )}
           </PaneBody>
+          {dockedList ? (
+            <ResizeHandle
+              target={listPane}
+              label="Resize session list"
+              value={listWidth}
+              min={LIST_WIDTH_MIN}
+              max={LIST_WIDTH_MAX}
+              maxWidth={() =>
+                Math.min(
+                  LIST_WIDTH_MAX,
+                  Math.floor((splitContainer.current?.getBoundingClientRect().width ?? window.innerWidth) - MAIN_MIN_WIDTH),
+                )
+              }
+              onCommit={setListWidth}
+              onReset={() => setListWidth(null)}
+            />
+          ) : null}
         </Pane>
       </Drawer>
       <div className={cn('min-w-0 flex-1', open ? 'flex' : 'hidden md:flex')}>

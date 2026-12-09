@@ -2,6 +2,17 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { cn } from '@/lib/cn'
 import { escapeForPopup } from './dialog'
 import { afterFrame, axisOf, holdScroll, LAND_EASE, landCurve, landing, sideways, Speed, type Pull } from './gesture'
+import { ResizeHandle } from './resize-handle'
+
+export interface DrawerResize {
+  value: number | null
+  min: number
+  max: number
+  widthCss: (width: number) => string
+  maxWidth?: () => number
+  onCommit: (width: number) => void
+  onReset: () => void
+}
 
 /**
  * A navigation drawer (Material's modal drawer): while `drawer`, `children` sit in a panel that slides in
@@ -19,6 +30,7 @@ export function Drawer({
   onPull,
   wide,
   push,
+  resize,
   children,
 }: {
   drawer: boolean
@@ -32,6 +44,8 @@ export function Drawer({
    *  a transform only, so nothing in it changes size (a terminal is not fitted again, its tmux pane not
    *  resized); the strip of it that still shows is dimmed lightly and closes the drawer when tapped. */
   push?: RefObject<HTMLElement | null>
+  /** When set, the open drawer's right edge drags to resize (syncing `push` in lockstep). */
+  resize?: DrawerResize
   children: ReactNode
 }) {
   const shown = drawer && open
@@ -51,7 +65,7 @@ export function Drawer({
     el.style.willChange = ''
     el.style.transition = stillness() ? 'none' : `transform 200ms ${LAND_EASE}`
     el.style.transform = target
-  }, [push, drawer, shown])
+  }, [push, drawer, shown, resize?.value])
 
   // Gone (the sidebar docked: a wider layout picked, Alt+F, the window widened) or no longer a
   // drawer while open: the page it pushed aside is put back. Left translated, it kept a blank column.
@@ -120,6 +134,7 @@ export function Drawer({
         aria-modal={shown || undefined}
         aria-label={drawer ? label : undefined}
         inert={drawer && !open}
+        style={drawer && resize && resize.value !== null ? { width: resize.widthCss(resize.value) } : undefined}
         onClick={(e) => drawer && (e.target as Element).closest('a[href]') && onOpenChange(false)}
         className={cn(
           drawer
@@ -138,6 +153,23 @@ export function Drawer({
         )}
       >
         {children}
+        {shown && resize ? (
+          <ResizeHandle
+            target={panel}
+            label={`Resize ${label.toLowerCase()}`}
+            value={resize.value}
+            min={resize.min}
+            max={resize.max}
+            maxWidth={resize.maxWidth}
+            onResize={(width, active) => {
+              if (!push) return
+              shift(push, width, 0)
+              if (!active) settle(push)
+            }}
+            onCommit={resize.onCommit}
+            onReset={resize.onReset}
+          />
+        ) : null}
       </div>
     </>
   )
@@ -239,7 +271,7 @@ function useSwipeClose(
     let timer: ReturnType<typeof setTimeout> | undefined
     const down = (e: TouchEvent) => {
       const t = e.touches[0]
-      const leave = e.touches.length !== 1 || !t || (e.target instanceof Element && e.target.closest('[data-swipe-row]'))
+      const leave = e.touches.length !== 1 || !t || (e.target instanceof Element && e.target.closest('[data-swipe-row], [data-own-swipe]'))
       g = leave ? null : { x: t.clientX, y: t.clientY, at: 0, speed: new Speed() }
       g?.speed.add(t!.clientX)
     }

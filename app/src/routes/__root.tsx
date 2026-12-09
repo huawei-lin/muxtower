@@ -24,8 +24,17 @@ import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
 import { useConfiguredDaemons } from '@/lib/runtime-config'
 import { useColorScheme } from '@/lib/use-color-scheme'
 import { Drawer } from '@/components/ui/drawer'
+import { ResizeHandle } from '@/components/ui/resize-handle'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
-import { useLayoutShortcut, usePanes } from '@/lib/layout-prefs'
+import {
+  SIDEBAR_WIDTH_MAX,
+  SIDEBAR_WIDTH_MIN,
+  sidebarDrawerWidthCss,
+  sidebarWidthCss,
+  useLayoutPrefs,
+  useLayoutShortcut,
+  usePanes,
+} from '@/lib/layout-prefs'
 import { PanesSwitch } from './-panes'
 import { ink, look } from '@/components/ui/intents'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
@@ -130,6 +139,9 @@ function RootLayout() {
   // The drawer is the list's (in `_sessions`, the sidebar beside the list from `md`) or the sidebar's alone.
   useDrawerHistory(panes.listInDrawer || panes.sidebarAlone)
   const content = useRef<HTMLDivElement>(null)
+  const sidebarRef = useRef<HTMLElement>(null)
+  const sidebarWidth = useLayoutPrefs((s) => s.sidebarWidth)
+  const setSidebarWidth = useLayoutPrefs((s) => s.setSidebarWidth)
   const pushed = open && (panes.sidebarAlone || (sidebarOver && sidebarOpen))
   // Another drawer, or none (docked again: a wider layout, the window widened; a phone back on its list):
   // what was open is gone, and is not open when it next comes back.
@@ -137,6 +149,16 @@ function RootLayout() {
   useEffect(() => {
     if (useLayoutDrawer.getState().open) setOpen(false)
   }, [kind, setOpen])
+
+  const sidebarDrawerResize = {
+    value: sidebarWidth,
+    min: SIDEBAR_WIDTH_MIN,
+    max: SIDEBAR_WIDTH_MAX,
+    widthCss: sidebarDrawerWidthCss,
+    maxWidth: () => Math.min(SIDEBAR_WIDTH_MAX, Math.floor(window.innerWidth * 0.88)),
+    onCommit: setSidebarWidth,
+    onReset: () => setSidebarWidth(null),
+  }
 
   return (
     <div className="flex h-dvh overflow-hidden pt-[env(safe-area-inset-top)]">
@@ -146,17 +168,41 @@ function RootLayout() {
       <SettledNotifications />
       <PlanUsageIsland />
       {panes.sidebarDocked ? (
-        <aside className={`${look.bar.side} flex w-56 shrink-0 flex-col xl:w-64`} aria-label="Navigation" data-component="sidebar">
+        <aside
+          ref={sidebarRef}
+          className={`${look.bar.side} relative flex w-56 shrink-0 flex-col xl:w-64`}
+          style={sidebarWidth !== null ? { width: sidebarWidthCss(sidebarWidth) } : undefined}
+          aria-label="Navigation"
+          data-component="sidebar"
+        >
           <Sidebar />
+          <ResizeHandle
+            target={sidebarRef}
+            label="Resize navigation sidebar"
+            value={sidebarWidth}
+            min={SIDEBAR_WIDTH_MIN}
+            max={SIDEBAR_WIDTH_MAX}
+            maxWidth={() => Math.min(SIDEBAR_WIDTH_MAX, Math.floor(window.innerWidth * 0.35))}
+            onCommit={setSidebarWidth}
+            onReset={() => setSidebarWidth(null)}
+          />
         </aside>
       ) : panes.sidebarAlone ? (
-        <Drawer drawer open={open} onOpenChange={setOpen} onPull={setPull} label="Navigation" push={content}>
+        <Drawer drawer open={open} onOpenChange={setOpen} onPull={setPull} label="Navigation" push={content} resize={sidebarDrawerResize}>
           <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
             <Sidebar inDrawer />
           </div>
         </Drawer>
       ) : sidebarOver ? (
-        <Drawer drawer open={open && sidebarOpen} onOpenChange={setSidebarOpen} onPull={setSidebarPull} label="Navigation" push={content}>
+        <Drawer
+          drawer
+          open={open && sidebarOpen}
+          onOpenChange={setSidebarOpen}
+          onPull={setSidebarPull}
+          label="Navigation"
+          push={content}
+          resize={sidebarDrawerResize}
+        >
           <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
             <Sidebar inDrawer />
           </div>
