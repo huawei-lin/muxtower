@@ -14,7 +14,7 @@ from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.reach import reaching
 from muxtower.mcp.service import MessageArgs
-from muxtower.sessions.models import CreateSession
+from muxtower.sessions.models import AgentState, CreateSession
 from muxtower.sessions.shell_prefix import shell_line
 from muxtower.sessions.watches import SessionWatches, Told, Watcher
 from tests.fakes import FakeTmux
@@ -150,7 +150,9 @@ def test_a_watch_event_that_would_run_a_shell_command_is_dropped_with_those_befo
             raise Conflict("refused")
 
     directory: Any = SimpleNamespace(
-        find=lambda sid: SimpleNamespace(archived_at=None, needs_attention=False, remote_id=None),
+        find=lambda sid: SimpleNamespace(
+            archived_at=None, needs_attention=False, remote_id=None, state=AgentState.IDLE
+        ),
         refuse_unowned_text=refuse,
         send_input=lambda sid, body: typed.append(body.text),
     )
@@ -162,3 +164,28 @@ def test_a_watch_event_that_would_run_a_shell_command_is_dropped_with_those_befo
     assert typed == [] and [t.delivered for t in watcher.events] == [True, True, False]
     watches.deliver()
     assert typed == ["[e #3] three"]
+
+
+def test_watch_events_wait_while_watcher_is_busy(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    """Mid-turn (BUSY), a runtime without PermissionRequest hooks may open a dialog before the next capture;
+    holding watch events until the watcher is idle prevents keystrokes from landing in a permission dialog."""
+    app = make_app()
+    client = TestClient(app)
+    research = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="research"))
+    worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
+    tools = app.state.mcp.tools
+    CALLER.set(Caller(f"session {research.id}", research.id))
+    tools["watch_session"].run(tools["watch_session"].args(session_id=worker.id))
+
+    _hook(client, tmux, research.id, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}})
+    _hook(client, tmux, worker.id, {"hook_event_name": "Stop", "last_assistant_message": "Done."})
+    watching = app.state.watches
+    watching.updates()
+    watching.deliver()
+    assert not any("[muxtower event" in text for _, text in _pane(tmux, research.id).sent)
+
+    _hook(client, tmux, research.id, {"hook_event_name": "Stop", "last_assistant_message": "Finished turn."})
+    watching.deliver()
+    assert any("[muxtower event" in text for _, text in _pane(tmux, research.id).sent)
