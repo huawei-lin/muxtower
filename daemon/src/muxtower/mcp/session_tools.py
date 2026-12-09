@@ -236,6 +236,11 @@ class SessionTools:
             raise type(exc)(detail) from exc
         # It runs: from here nothing fails the call (a caller told it failed starts it again: a duplicate).
         notes: list[str] = []
+        if self._inherits_auto_approve(starter) and created.can_auto_approve:
+            try:
+                created = self.directory.update(created.id, UpdateSession(auto_approve=True))
+            except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
+                notes.append(f"auto-approve was not set ({exc})")
         try:
             self._quiet(created.id, starter, args.notify)
         except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
@@ -261,6 +266,15 @@ class SessionTools:
             return self.directory.get(session.id).folder
         except Exception:  # noqa: BLE001 - the session is already running
             return session.folder
+
+    def _inherits_auto_approve(self, starter: str | None) -> bool:
+        """Whether the calling session has auto-approve on, so a session it starts inherits it."""
+        if starter is None:
+            return False
+        try:
+            return bool(self.directory.get(starter).auto_approve)
+        except (NotFound, KeyError, AttributeError):
+            return False
 
     def _quiet(self, session_id: str, starter: str | None, asked: str | None) -> None:
         """Started by another session: kept as its starter, with the pushes the owner gives such sessions
