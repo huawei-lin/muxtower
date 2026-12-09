@@ -21,6 +21,7 @@ from muxtower.nodes.protocol import CreateRequest
 from muxtower.nodes.shared import shared_step
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.folders import complete_folders
 from muxtower.sessions.former_bridges import carrying
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import Session, UpdateSession
@@ -155,6 +156,8 @@ class NodeApi:
                 return _json(started[0]) if started else None
             case "search_status":
                 return self.search_status() if self.search_status else None
+            case "list_folders":
+                return complete_folders(str(params.get("prefix", "")))
             case "search":
                 if self.search is None:
                     return []

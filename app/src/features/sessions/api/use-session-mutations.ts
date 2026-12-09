@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { check, unwrap } from '@/lib/api/client'
 import type { CreateSession, Session } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
@@ -18,6 +18,23 @@ export function useRuntimes(daemonId: string, enabled = true) {
     enabled: enabled && client !== null,
     queryFn: async () => unwrap(await client!.GET('/v1/runtimes')),
     staleTime: 60_000,
+  })
+}
+
+export function useFolders(daemonId: string, node: string | null, prefix: string, enabled = true) {
+  const client = useDaemonClient(daemonId)
+  return useQuery({
+    queryKey: daemonKey(daemonId, 'folders', node ?? '', prefix),
+    enabled: enabled && client !== null,
+    queryFn: async () =>
+      unwrap(
+        await client!.GET('/v1/folders', {
+          params: { query: { prefix, ...(node ? { node } : {}) } },
+        }),
+      ).folders,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
+    retry: false,
   })
 }
 
