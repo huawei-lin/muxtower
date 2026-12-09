@@ -2,9 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { forgetHistory } from '@/lib/composer-history'
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { check, createDaemonClient } from '@/lib/api/client'
 import { daemonKey } from '@/lib/query'
 import { placeOf, type SessionEntry } from '../model/facets'
@@ -25,26 +24,21 @@ export function ArchiveTools({ entries }: { entries: SessionEntry[] }) {
         <Trash2 /> Delete all…
       </Button>
       {asking ? (
-        <Dialog open onOpenChange={(open) => !open && setAsking(false)}>
-          <DialogContent
-            title={`Delete ${n} archived session${n === 1 ? '' : 's'}?`}
-            description="They leave the archive here. Only muxtower's copy goes: Claude's transcripts and Remote Control keep theirs."
-          >
-            {remove.error ? <Banner tone="error">{remove.error.message}</Banner> : null}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setAsking(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(archived, { onSuccess: () => setAsking(false) })}
-              >
-                <Trash2 /> Delete {n}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <ConfirmDialog
+          // muxtower's copies go for good
+          weight="destructive"
+          title={`Delete ${n} archived session${n === 1 ? '' : 's'}?`}
+          description="They leave the archive here. Only muxtower's copy goes: Claude's transcripts and Remote Control keep theirs."
+          action={
+            <>
+              <Trash2 /> Delete {n}
+            </>
+          }
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate(archived, { onSuccess: () => setAsking(false) })}
+          onCancel={() => setAsking(false)}
+        />
       ) : null}
     </div>
   )

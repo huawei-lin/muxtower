@@ -1,6 +1,6 @@
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
-import type { ButtonHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, Ref } from 'react'
 import { cn } from '@/lib/cn'
 import { focusRing } from './styles'
 
@@ -78,6 +78,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, Om
    *  primitives (a row, a thumbnail, a chip): only focus and disabled. */
   variant?: VariantProps<typeof buttonVariants>['variant'] | 'plain'
   asChild?: boolean
+  ref?: Ref<HTMLButtonElement>
 }
 
 export function Button({ className, variant, size, floating, round, tone, code, asChild = false, type = 'button', ...props }: ButtonProps) {

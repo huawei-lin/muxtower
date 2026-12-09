@@ -22,7 +22,7 @@ export interface Chord {
   shift?: boolean
 }
 
-export type ShortcutArea = 'global' | 'session' | 'composer' | 'list' | 'menu' | 'chipMenu' | 'live'
+export type ShortcutArea = 'global' | 'session' | 'composer' | 'list' | 'menu' | 'chipMenu' | 'confirm' | 'live'
 
 export const AREA_LABEL: Record<ShortcutArea, string> = {
   global: 'Anywhere',
@@ -31,6 +31,7 @@ export const AREA_LABEL: Record<ShortcutArea, string> = {
   list: 'The session list',
   menu: "A session's menu (open)",
   chipMenu: "A chip's menu (open)",
+  confirm: 'A confirmation (open)',
   live: 'Live, anywhere',
 }
 
@@ -122,6 +123,9 @@ export const SHORTCUTS = {
   chipDelete: { area: 'chipMenu', label: 'Delete the group (or the Delete key)', keys: [letter(CHIP_MENU_KEYS.delete)] },
   chipTeam: { area: 'chipMenu', label: "A project's team (in the menu's order)", keys: CHIP_TEAM_KEYS.map((d) => ({ char: d })) },
   chipMoreTeams: { area: 'chipMenu', label: 'More teams', keys: [letter(CHIP_MENU_KEYS.moreTeams)] },
+  // `ConfirmDialog`: Enter confirms what can be undone; what cannot takes ⌘↵ (Enter there is Cancel's).
+  confirm: { area: 'confirm', label: 'Confirm (it can be undone)', keys: [{ code: 'Enter' }] },
+  confirmDestructive: { area: 'confirm', label: 'Confirm what cannot be undone', keys: [{ code: 'Enter', cmd: true }] },
   liveSend: { area: 'live', label: 'Send the message box, with what is still being said', keys: [{ code: 'Enter', cmd: true }] },
   liveCancel: { area: 'live', label: 'Let a waiting send go', keys: [{ code: 'Escape' }] },
 } satisfies Record<string, Shortcut>

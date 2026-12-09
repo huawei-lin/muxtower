@@ -166,7 +166,7 @@ it('deletes only after asking', async () => {
   fireEvent.click(await screen.findByText('deals'))
   fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }))
   expect(sent).toEqual([])
-  const confirm = screen.getByRole('dialog', { name: 'Delete deals?' })
+  const confirm = screen.getByRole('alertdialog', { name: 'Delete deals?' })
   fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }))
   await waitFor(() => expect(sent).toEqual([['DELETE deals', null]]))
 })
