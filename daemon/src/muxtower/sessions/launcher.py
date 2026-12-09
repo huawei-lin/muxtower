@@ -7,6 +7,7 @@ from typing import Protocol
 from muxtower.errors import Conflict, ConflictCode
 from muxtower.runtimes.models import ModeInfo, RuntimeInfo
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.folders import complete_folders
 from muxtower.sessions.launch import prepare_cwd
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.sessions.ports import HeadlessStarter
@@ -14,6 +15,7 @@ from muxtower.sessions.ports import HeadlessStarter
 
 class NodeStarter(Protocol):
     def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session: ...
+    def list_folders(self, name: str, prefix: str) -> list[str]: ...
 
 
 class Launcher:
@@ -42,6 +44,13 @@ class Launcher:
             )  # fmt: skip
             for rt in self.directory.local.runtimes.values()
         ]
+
+    def list_folders(self, prefix: str = "", node: str | None = None) -> list[str]:
+        if node is not None:
+            if self.nodes is None:
+                raise Conflict("no node has joined this daemon")
+            return self.nodes.list_folders(node, prefix)
+        return complete_folders(prefix)
 
     def create(self, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         if request.account_id is not None and request.headless:

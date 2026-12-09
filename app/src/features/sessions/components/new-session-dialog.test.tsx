@@ -451,3 +451,44 @@ it('resets form fields between launches when opened through NewSessionHost', asy
   expect(screen.getByRole('textbox', { name: /^Name/ })).toHaveValue('')
   expect(screen.getByRole('textbox', { name: /First message/ })).toHaveValue('')
 })
+
+it('fetches live directory suggestions for the chosen computer and picks one by touch', async () => {
+  const queries: Array<{ node: string | null; prefix: string | null }> = []
+  const sent = show(
+    undefined,
+    [],
+    [
+      {
+        name: 'mac-node',
+        online: true,
+        home_folder: '/Users/me',
+        default_folder: '/Users/me',
+        runtimes: [{ name: 'antigravity', binary: 'agy', available: true, headless: false, has_hooks: true, default_mode: 'agent' }],
+      },
+    ],
+  )
+  server.use(
+    http.get(`${DAEMON_URL}/v1/folders`, ({ request }) => {
+      const url = new URL(request.url)
+      const node = url.searchParams.get('node')
+      const prefix = url.searchParams.get('prefix')
+      queries.push({ node, prefix })
+      if (node === 'mac-node') {
+        return HttpResponse.json({ folders: ['/Users/me/AgentProject', '/Users/me/AgentProject/muxtower'] })
+      }
+      return HttpResponse.json({ folders: ['/home/ubuntu/Unified_Latent_Reasoning'] })
+    }),
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'mac-node' }))
+  const folder = screen.getByRole('combobox', { name: 'Directory' })
+  fireEvent.focus(folder)
+  const option = await screen.findByRole('option', { name: '~/AgentProject' })
+  expect(queries.some((q) => q.node === 'mac-node')).toBe(true)
+  fireEvent.pointerDown(option, { pointerType: 'touch', clientX: 10, clientY: 10 })
+  fireEvent.blur(folder)
+  fireEvent.pointerUp(option, { pointerType: 'touch', clientX: 10, clientY: 10 })
+  expect(folder).toHaveValue('~/AgentProject')
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ cwd: '~/AgentProject', node: 'mac-node' })
+})

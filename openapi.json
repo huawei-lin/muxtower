@@ -1523,6 +1523,22 @@
         "title": "Firing",
         "type": "object"
       },
+      "FolderSuggestions": {
+        "properties": {
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "FolderSuggestions",
+        "type": "object"
+      },
       "GitPlace": {
         "description": "Where a session's folder sits in git, read on the machine it runs on.",
         "properties": {
@@ -7990,6 +8006,66 @@
         "summary": "Append Diagnostics",
         "tags": [
           "diagnostics"
+        ]
+      }
+    },
+    "/v1/folders": {
+      "get": {
+        "description": "Matching directories on this daemon or one of its online nodes, for New session autocomplete.",
+        "operationId": "list_folders_v1_folders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Prefix",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderSuggestions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Folders",
+        "tags": [
+          "sessions"
         ]
       }
     },
