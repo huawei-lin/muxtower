@@ -216,6 +216,9 @@ class AntigravityHooks:
                 message = err if isinstance(err, str) and err else "Antigravity execution error"
             elif reason == "USER_CANCELED":
                 event_name = "Interrupt"
+            elif raw.get("fullyIdle") is False:
+                # Non-daemon background tasks or subagents are still running and will wake this session.
+                event_name = "BackgroundWait"
             elif transcript_path:
                 last_assistant_message = last_reply_in(transcript_path)
 

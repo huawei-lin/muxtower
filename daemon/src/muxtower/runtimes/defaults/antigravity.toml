@@ -82,10 +82,18 @@ pattern = '↑/↓\s+Navigate\s*·'
 last_lines = 6
 
 [[rules]]
+# Active Braille spinner right above the input box (e.g. "⣯  Generating...", "⣻  Running command... 3s"):
+# still shown when a queued message replaces "esc to cancel" with "Press up to edit queued messages".
+name = "working-spinner"
+state = "busy"
+pattern = '(?m)^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+\S'
+last_lines = 15
+
+[[rules]]
 # Active generation / tool execution indicator near the bottom of the screen.
 name = "working"
 state = "busy"
-pattern = 'esc\s+to\s+(?:cancel|interrupt)'
+pattern = '[Ee]sc\s+to\s+(?:cancel|interrupt)'
 last_lines = 40
 
 [context]

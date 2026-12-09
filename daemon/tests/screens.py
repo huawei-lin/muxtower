@@ -930,3 +930,29 @@ WATCH_EVENT_WRAPPED = textwrap.fill(
     break_long_words=False,
     break_on_hyphens=False,
 )[2:]
+
+# Antigravity actively working with a queued follow-up message: the "esc to cancel" footer is
+# replaced by "Press up to edit queued messages", while the Braille spinner remains above the box.
+ANTIGRAVITY_QUEUED_BUSY = f"""\
+{RULE}
+> Plan the launch checklist
+⣯  Generating...
+▸ Also include rollback steps (alt+m to send immediately)
+{RULE}
+>
+{RULE}
+  Press up to edit queued messages
+"""
+
+# Antigravity input box while a background command or daemon runs: "? for shortcuts" shows in the
+# footer with no Braille spinner (hooks' `fullyIdle` distinguishes background work from a daemon).
+ANTIGRAVITY_BACKGROUND_WAIT = f"""\
+  Started the test suite in the background; waiting for it to finish.
+
+{RULE}
+>
+{RULE}
+  ● [12:00:00] pytest -q running
+{RULE}
+? for shortcuts                                             Gemini · low · 1 task(s) · /tasks
+"""
