@@ -1,8 +1,36 @@
 import { Check, Copy } from 'lucide-react'
-import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ComponentType } from 'react'
+import {
+  createContext,
+  isValidElement,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+  type ReactNode,
+} from 'react'
 import { cn } from '@/lib/cn'
 import { copyText } from './copy-button'
+import { MermaidBlock } from './mermaid-block'
 import { box, focusRing, text } from './styles'
+
+const LANGUAGE = /\blanguage-([a-z0-9_+-]+)/i
+
+function codeChild(children: ReactNode): { lang: string | null; content: ReactNode } {
+  if (isValidElement<{ className?: string; children?: ReactNode }>(children)) {
+    const match = LANGUAGE.exec(children.props.className ?? '')
+    return { lang: match?.[1]?.toLowerCase() ?? null, content: children.props.children }
+  }
+  return { lang: null, content: children }
+}
+
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (isValidElement<{ children?: ReactNode }>(node)) return textOf(node.props.children)
+  return ''
+}
 
 /** A snippet shown on its own, to be copied (not inside Markdown): small machine text on a quiet ground,
  *  every line wrapped wherever it must break (nothing hidden past the edge), and under it, at its right, a
@@ -56,53 +84,64 @@ export function CodeBlock({
     if (text && (await copyText(text))) setCopied(true)
   }
 
-  if (snippet)
+  if (!snippet) {
+    const { lang, content } = codeChild(props.children)
+    if (lang === 'mermaid') {
+      const diagram = textOf(content).replace(/\n$/, '')
+      if (diagram.trim()) return <MermaidBlock code={diagram} />
+    }
     return (
-      <div className="relative min-w-0">
-        <pre ref={pre} className={cn(SNIPPET, className)} {...props} />
-        <button
-          type="button"
-          onClick={() => void copy()}
-          aria-label={copied ? 'Copied' : copyLabel}
-          className={cn(SNIPPET_BUTTON, 'absolute right-1 bottom-1', copied && 'text-success')}
+      <div className="group relative min-w-0">
+        {lang ? (
+          <div className="flex items-center rounded-t-md border-b border-border bg-surface-muted px-2.5 py-1">
+            <span className="font-mono text-xs text-fg-muted">{lang}</span>
+          </div>
+        ) : null}
+        <pre ref={pre} className={cn(className, lang && 'rounded-t-none')} {...props} />
+        <div
+          className={cn(
+            'absolute top-1 right-1 flex gap-1 transition-opacity',
+            '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100',
+            copied && '[@media(hover:hover)]:opacity-100',
+          )}
         >
-          {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-    )
-
-  return (
-    <div className="group relative min-w-0">
-      <pre ref={pre} className={className} {...props} />
-      <div
-        className={cn(
-          'absolute top-1 right-1 flex gap-1 transition-opacity',
-          '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100',
-          copied && '[@media(hover:hover)]:opacity-100',
-        )}
-      >
-        {action ? (
+          {action ? (
+            <button
+              type="button"
+              onClick={() => action.onAction(code())}
+              aria-label={action.label}
+              title={action.label}
+              className={CORNER_BUTTON}
+            >
+              <action.icon aria-hidden />
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={() => action.onAction(code())}
-            aria-label={action.label}
-            title={action.label}
-            className={CORNER_BUTTON}
+            onClick={() => void copy()}
+            aria-label={copied ? 'Copied' : copyLabel}
+            title={copied ? 'Copied' : copyLabel}
+            className={cn(CORNER_BUTTON, copied && 'text-success')}
           >
-            <action.icon aria-hidden />
+            {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
           </button>
-        ) : null}
-        <button
-          type="button"
-          onClick={() => void copy()}
-          aria-label={copied ? 'Copied' : copyLabel}
-          title={copied ? 'Copied' : copyLabel}
-          className={cn(CORNER_BUTTON, copied && 'text-success')}
-        >
-          {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-        </button>
+        </div>
       </div>
+    )
+  }
+
+  return (
+    <div className="relative min-w-0">
+      <pre ref={pre} className={cn(SNIPPET, className)} {...props} />
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={copied ? 'Copied' : copyLabel}
+        className={cn(SNIPPET_BUTTON, 'absolute right-1 bottom-1', copied && 'text-success')}
+      >
+        {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+        {copied ? 'Copied' : 'Copy'}
+      </button>
     </div>
   )
 }

@@ -121,3 +121,15 @@ describe('thinking and reply visibility in conversationRows', () => {
     expect(rows[2]).not.toHaveProperty('hideThinking')
   })
 })
+
+describe('Multi-agent tool runs', () => {
+  it('summarizes standard tool names consistently across agents', () => {
+    const run = [
+      tool('run_command', 'npm test'),
+      tool('read_file', '/repo/a.ts'),
+      tool('edit_file', '/repo/b.ts'),
+      tool('grep_search', 'foo'),
+    ]
+    expect(toolRunSummary(run).text).toBe('Ran 1 command, read 1 file, edited 1 file, searched 1 time')
+  })
+})

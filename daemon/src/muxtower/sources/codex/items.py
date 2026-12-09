@@ -9,6 +9,7 @@ requests, not items: the source adds them (`prompt`, `resolve`).
 from typing import Any
 
 from muxtower.agent_text import truncate
+from muxtower.sessions.inline import with_files
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 
 MAX_ITEMS = 2000
@@ -41,6 +42,16 @@ def _reasoning(item: dict[str, Any]) -> str:
             if text := "\n\n".join(p for p in parts if p):
                 return text
     return ""
+
+
+def _local_images(content: Any) -> list[str]:
+    if not isinstance(content, list):
+        return []
+    return [
+        str(c.get("path"))
+        for c in content
+        if isinstance(c, dict) and c.get("type") in ("localImage", "local_image") and c.get("path")
+    ]
 
 
 def tool_of(item: dict[str, Any]) -> tuple[str, str | None] | None:
@@ -109,9 +120,16 @@ class ThreadItems:
     def item(self, item: dict[str, Any], completed: bool) -> ConversationItem | None:
         """An item started or completed; None when nothing shows yet (empty start, buffered reasoning)."""
         kind, key = item.get("type"), str(item.get("id") or "")
-        if kind == "userMessage" and (text := _text(item.get("content"))):
-            self._pending_thinking.clear()
-            return self._put(ConversationItem(seq=self._seq(key), kind=ConversationItemKind.PROMPT, text=text))
+        if kind == "userMessage":
+            text = _text(item.get("content"))
+            local = _local_images(item.get("content"))
+            if text or local:
+                self._pending_thinking.clear()
+                prompt = with_files(
+                    ConversationItem(seq=self._seq(key), kind=ConversationItemKind.PROMPT, text=text or None), local
+                )
+                return self._put(prompt)
+            return None
         if kind == "reasoning":
             if (text := _reasoning(item)) and (not self._pending_thinking or self._pending_thinking[-1] != text):
                 self._pending_thinking.append(text)

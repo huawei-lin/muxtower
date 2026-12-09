@@ -19,7 +19,7 @@ from typing import Any
 
 from muxtower.agent_text import describe_tool_input, truncate
 from muxtower.matching import DOTALL, BoundedPattern
-from muxtower.sessions.inline import Finding, inline_images
+from muxtower.sessions.inline import Finding, inline_images, with_files
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 from muxtower.shared.items import as_shared
 
@@ -188,10 +188,20 @@ class RolloutBuilder(Finding):
         """What the owner and the agent said, as Codex 0.164 and later write it."""
         kind = item.get("type")
         if kind == "UserMessage":
-            texts = [str(c.get("text") or "") for c in item.get("content") or [] if isinstance(c, dict)]
-            if text := "\n".join(t for t in texts if t.strip()).strip():
+            content = item.get("content") or []
+            texts = [str(c.get("text") or "") for c in content if isinstance(c, dict)]
+            local = [
+                str(c.get("path"))
+                for c in content
+                if isinstance(c, dict) and c.get("type") in ("local_image", "localImage") and c.get("path")
+            ]
+            inlines = inline_images(content)
+            text = "\n".join(t for t in texts if t.strip()).strip()
+            if text or local or inlines:
                 self._pending_thinking.clear()
-                return [self._item(ConversationItemKind.PROMPT, at, text=text)]
+                prompt = with_files(self._item(ConversationItemKind.PROMPT, at, text=text or None), local)
+                prompt = self._inline(prompt, prompt.seq, inlines) or prompt
+                return [prompt]
         elif kind == "Reasoning":
             return self._note_thinking(
                 _reasoning_text(
@@ -208,9 +218,16 @@ class RolloutBuilder(Finding):
     def _apply(self, kind: str, payload: dict[str, Any], at: datetime | None) -> list[ConversationItem]:
         sub = payload.get("type")
         if kind == "event_msg":
-            if sub == "user_message" and (text := str(payload.get("message") or "").strip()):
-                self._pending_thinking.clear()
-                return [self._item(ConversationItemKind.PROMPT, at, text=text)]
+            if sub == "user_message":
+                text = str(payload.get("message") or "").strip()
+                local = [str(p) for p in payload.get("local_images") or [] if isinstance(p, str) and p.strip()]
+                inlines = inline_images(payload.get("images"))
+                if text or local or inlines:
+                    self._pending_thinking.clear()
+                    prompt = with_files(self._item(ConversationItemKind.PROMPT, at, text=text or None), local)
+                    prompt = self._inline(prompt, prompt.seq, inlines) or prompt
+                    return [prompt]
+                return []
             if sub == "agent_message" and (text := str(payload.get("message") or "").strip()):
                 return [self._item(ConversationItemKind.REPLY, at, text=text, thinking=self._take_thinking())]
             if sub == "agent_reasoning":

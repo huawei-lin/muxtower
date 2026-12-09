@@ -72,15 +72,18 @@ def test_which_paths_an_item_shows() -> None:
 
     reply = (
         "截图在/srv/截图/a.png，对比 (/srv/b.webp) 和 `/srv/b.webp`; ~/c.png, x/d.png, ./e.mp4, bare.png, /e.png.bak, "
-        "https://example.test/y/z.png ![shot](out.webm) ![web](https://example.test/c.png) "
-        "![d](data:image/png;base64,AA.png)"
+        "https://example.test/y/z.png ![shot](out.webm) ![local](file:///srv/f.png) [link](file:///srv/g.jpg) "
+        "![web](https://example.test/c.png) ![d](data:image/png;base64,AA.png)"
     )
     assert shown_media("reply", None, reply) == [
-        "/srv/截图/a.png", "/srv/b.webp", "~/c.png", "x/d.png", "./e.mp4", "out.webm",
+        "/srv/截图/a.png", "/srv/b.webp", "~/c.png", "x/d.png", "./e.mp4", "out.webm", "/srv/f.png", "/srv/g.jpg",
     ]  # fmt: skip
-    assert shown_images("reply", None, reply) == ["/srv/截图/a.png", "/srv/b.webp"]  # older apps: as before
+    assert shown_images("reply", None, reply) == [
+        "/srv/截图/a.png", "/srv/b.webp", "/srv/f.png", "/srv/g.jpg",
+    ]  # older apps: as before  # fmt: skip
     assert shown_media("prompt", None, "see shots/k.avif") == ["shots/k.avif"]
     assert shown_media("tool", "Read", "~/shots/k.png") == ["~/shots/k.png"]
+    assert shown_media("tool", "read_file", "/srv/shots/k.png") == ["/srv/shots/k.png"]
     for tool, written in (("Bash", "cp ~/a.png out/b.png"), ("Write", "/srv/out/b.png"), ("Edit", "./c.png")):
         assert shown_media("tool", tool, written) == []  # a tool's input is not a picture to look at
     assert shown_media("approval", None, "/srv/a.png") == []
@@ -106,3 +109,120 @@ def test_a_remote_control_sessions_inline_image_is_read_again_from_its_log() -> 
     assert source.inline("rc1", 7 * SLOTS, 0) == data
     with pytest.raises(NotFound):
         source.inline("rc1", 7 * SLOTS, 1)
+
+
+def test_user_sent_images_show_on_prompts_across_claude_and_codex() -> None:
+    import base64
+    import json
+
+    from muxtower.agents.codex.rollout import RolloutBuilder
+    from muxtower.claude_conversation import SLOTS, ConversationBuilder, RawEvent
+    from muxtower.sources.codex.items import ThreadItems
+
+    data = base64.b64encode(PNG).decode()
+    data_url = f"data:image/png;base64,{data}"
+
+    # Claude Code: user prompt with inline image + text, and image-only prompt.
+    claude = ConversationBuilder()
+    claude.feed(
+        [
+            RawEvent(
+                seq=2,
+                created_at=None,
+                source="worker",
+                payload={
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}},
+                            {"type": "text", "text": "Look at this"},
+                        ]
+                    },
+                },
+            ),
+            RawEvent(
+                seq=3,
+                created_at=None,
+                source="worker",
+                payload={
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}},
+                        ]
+                    },
+                },
+            ),
+        ]
+    )
+    items = claude.after(0, 10)
+    assert [(i.kind, i.text, len(i.media)) for i in items] == [
+        (ConversationItemKind.PROMPT, "Look at this", 1),
+        (ConversationItemKind.PROMPT, None, 1),
+    ]
+    assert items[0].media[0] == MediaRef(
+        source=MediaSource.INLINE, kind=MediaKind.IMAGE, index=0, media_type="image/png"
+    )
+
+    # Inline image lookup for a Claude Code user prompt by seq.
+    finder = ConversationBuilder()
+    finder.inline_for = 2 * SLOTS
+    finder.feed(
+        [
+            RawEvent(
+                seq=2,
+                created_at=None,
+                source="worker",
+                payload={
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}
+                        ]
+                    },
+                },
+            )
+        ]
+    )
+    assert finder.inline_found == [("image/png", data)]
+
+    # Codex rollout: user_message with local_images + data URLs, and 0.164+ UserMessage with local_image.
+    codex = RolloutBuilder()
+    lines = [
+        json.dumps(
+            {
+                "type": "event_msg",
+                "payload": {
+                    "type": "user_message",
+                    "message": "Check",
+                    "local_images": ["/srv/a.png"],
+                    "images": [data_url],
+                },
+            }
+        ).encode(),
+        json.dumps(
+            {
+                "type": "event_msg",
+                "payload": {
+                    "type": "item_completed",
+                    "item": {"type": "UserMessage", "content": [{"type": "local_image", "path": "/srv/b.png"}]},
+                },
+            }
+        ).encode(),
+    ]
+    c_items = codex.feed_lines(lines)
+    assert [(i.kind, i.text) for i in c_items] == [
+        (ConversationItemKind.PROMPT, "Check"),
+        (ConversationItemKind.PROMPT, None),
+    ]
+    assert [m.source for m in c_items[0].media] == [MediaSource.FILE, MediaSource.INLINE]
+    assert c_items[0].media[0].path == "/srv/a.png"
+    assert c_items[1].media == [MediaRef(source=MediaSource.FILE, kind=MediaKind.IMAGE, path="/srv/b.png")]
+
+    # Codex app-server: userMessage with localImage.
+    thread = ThreadItems()
+    u = thread.item(
+        {"type": "userMessage", "id": "u1", "content": [{"type": "localImage", "path": "/srv/c.png"}]}, True
+    )
+    assert u is not None and u.kind == ConversationItemKind.PROMPT and u.text is None
+    assert u.media == [MediaRef(source=MediaSource.FILE, kind=MediaKind.IMAGE, path="/srv/c.png")]

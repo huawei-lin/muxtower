@@ -92,6 +92,20 @@ const KIND_OF: Record<string, keyof typeof ACTIVITIES> = {
   web_search: 'web',
   update_plan: 'plan',
   spawn_agent: 'agent',
+  // Standard / multi-agent tools
+  run_command: 'command',
+  read_file: 'read',
+  view_file: 'read',
+  edit_file: 'edit',
+  write_file: 'edit',
+  replace_file_content: 'edit',
+  multi_replace_file_content: 'edit',
+  grep_search: 'search',
+  find_by_name: 'search',
+  list_dir: 'search',
+  search_web: 'web',
+  read_url_content: 'fetch',
+  invoke_subagent: 'agent',
 }
 const activityOf = (tool: ConversationItem): Activity => {
   const kind = KIND_OF[tool.tool_name ?? ''] ?? (/plan/i.test(tool.tool_name ?? '') ? 'plan' : undefined)

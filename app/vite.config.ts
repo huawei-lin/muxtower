@@ -64,7 +64,25 @@ export default defineConfig(({ mode }) => ({
   },
   // Source maps written beside the bundle but not linked from it ('hidden'): the stack of an error a device
   // reports (`lib/error-report.ts`) is mapped back with them, and no browser fetches them.
-  build: { ...(mode === 'demo' ? { outDir: 'dist-demo' } : { sourcemap: 'hidden' as const }), ...(PROFILE ? { minify: false } : {}) },
+  build: {
+    ...(mode === 'demo' ? { outDir: 'dist-demo' } : { sourcemap: 'hidden' as const }),
+    ...(PROFILE ? { minify: false } : {}),
+    rolldownOptions: {
+      output: {
+        // Put lazy Mermaid diagram/layout chunks under assets/mermaid/ so the PWA precache skips them cleanly.
+        chunkFileNames: (chunk) => {
+          const isMermaid =
+            chunk.name.includes('mermaid') ||
+            chunk.moduleIds.some((id) =>
+              /node_modules\/(?:mermaid|@mermaid-js|cytoscape|elkjs|dagre-d3-es|d3-|khroma|stylis|cose-bilkent|layout-base|langium|chevrotain|lodash-es|es-toolkit)\//.test(
+                id,
+              ),
+            )
+          return isMermaid ? 'assets/mermaid/[name]-[hash].js' : 'assets/[name]-[hash].js'
+        },
+      },
+    },
+  },
   worker: { format: 'es', plugins: () => [kwsWasmFromCdn()] },
   optimizeDeps: { exclude: ['@sherpaw/kws'] },
   plugins: [
@@ -80,7 +98,12 @@ export default defineConfig(({ mode }) => ({
           filename: 'sw.ts',
           registerType: 'autoUpdate',
           injectRegister: 'auto',
-          injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'] },
+          injectManifest: {
+            globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+            // Mermaid diagram engines load lazily only when a reply contains a ```mermaid block: keep them
+            // out of the initial PWA precache so phones do not download megabytes of layout engines upfront.
+            globIgnores: ['**/mermaid/**', '**/elk-*.js', '**/cytoscape*.js', '**/*Diagram-*.js'],
+          },
           devOptions: { enabled: false },
           // Fetch the manifest with cookies: behind a sign-in gate, a manifest fetched without them is the
           // sign-in page, and the browser then offers no install.
@@ -107,6 +130,7 @@ export default defineConfig(({ mode }) => ({
         }),
   ],
   resolve: {
+    dedupe: ['katex'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       ...(PROFILE ? { 'react-dom/client': 'react-dom/profiling' } : {}),
