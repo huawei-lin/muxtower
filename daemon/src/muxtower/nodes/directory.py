@@ -93,6 +93,7 @@ class HubDirectory(SessionDirectory):
         self.nodes.send_input(session_id, body)  # whole: typed into its terminal or sent as a message there
 
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
+        body = self._with_steer_default(body)
         if not self._on_node(session_id):
             return super().send_or_hold(session_id, body)
         result = self.nodes.owner_input(session_id, body)

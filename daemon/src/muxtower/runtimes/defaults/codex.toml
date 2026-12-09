@@ -143,6 +143,11 @@ needs_answer = []
 [deny]
 send = [{ key = "Escape" }]
 
+[busy_input]
+# While working, Codex TUI steers on Enter and queues on Tab.
+queue = [{ key = "Tab" }]
+steer = [{ key = "Enter" }]
+
 # Permission modes a session can be started in, least to most permissive. Without one, Codex's own
 # config.toml decides. A headless Codex session follows `codex.sandbox` and `codex.approval_policy`.
 [[permission_modes]]

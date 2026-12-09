@@ -171,6 +171,35 @@ describe('SettingsForm', () => {
     )
   })
 
+  it('toggles a boolean switch setting and sends the new value', async () => {
+    const sent: unknown[] = []
+    const listed: MachineSettings = {
+      machine: 'hub',
+      settings: [
+        setting('sessions.steer', {
+          section: 'Messages',
+          label: 'Steer while working',
+          kind: 'bool',
+          value: false,
+          default: false,
+          hub_only: true,
+        }),
+      ],
+    }
+    server.use(
+      http.get(`${DAEMON_URL}/v1/settings`, () => HttpResponse.json(listed)),
+      http.patch(`${DAEMON_URL}/v1/settings`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json(listed)
+      }),
+    )
+    renderForm()
+    const toggle = await screen.findByRole('switch', { name: 'Steer while working' })
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    await waitFor(() => expect(sent).toEqual([{ values: { 'sessions.steer': true } }]))
+  })
+
   it('what goes in a section the daemon does not list still shows, under its own heading', async () => {
     server.use(http.get(`${DAEMON_URL}/v1/settings`, () => HttpResponse.json(LISTED)))
     const daemon = addDaemon()

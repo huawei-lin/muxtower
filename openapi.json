@@ -4436,6 +4436,18 @@
             ],
             "title": "Key"
           },
+          "steer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "while working, submit with the agent's steer shortcut (true) or queue shortcut (false); null follows the daemon's sessions.steer setting for owner input",
+            "title": "Steer"
+          },
           "text": {
             "anyOf": [
               {
