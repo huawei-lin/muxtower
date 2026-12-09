@@ -5,6 +5,8 @@ bearer.<token>`, then `?access_token=` for proxies that pass nothing else. Delib
 gates in front (e.g. a password/token gate) treat an unknown `token` parameter as a guessing attempt."""
 
 import asyncio
+import contextlib
+import itertools
 import logging
 from typing import Annotated, Any, Literal
 
@@ -21,6 +23,10 @@ from muxtower.terminal.patches import ScreenUpdate
 
 logger = logging.getLogger("muxtower.stream")
 FULL_EVERY = 200  # patches in a row before a whole screen again, to set right whatever went wrong
+LATEST = 100  # the items a conversation subscription starts with
+# A conversation that cannot be read yet (just after a restart: the session not known, its node not linked
+# again) is tried again whenever the session list changes, and at the latest after each of these waits.
+RETRY_SECONDS = (1.0, 2.0, 4.0, 8.0, 15.0)
 QUERY_TOKEN = "access_token"  # noqa: S105 - a parameter name, not a secret
 router = APIRouter(prefix="/v1", tags=["stream"])
 
@@ -83,6 +89,12 @@ class ConversationFrame(BaseModel):
 class ErrorFrame(BaseModel):
     type: Literal["error"] = "error"
     message: str
+    topic: str | None = Field(
+        default=None,
+        description="the topic a subscription to which failed; with a conversation's, the daemon keeps trying "
+        "and sends its items once it can read it",
+    )
+    session_id: str | None = Field(default=None, description="the session of that subscription")
 
 
 class PongFrame(BaseModel):
@@ -149,6 +161,8 @@ class _Connection:
         self.patched: dict[str, int | None] = {}  # session id -> the screen it last got, when it takes patches
         self.patches_since_full: dict[str, int] = {}
         self.listening: set[str] = set()  # sessions whose spoken summaries it takes (Live's Read aloud)
+        # Conversations subscribed to, not readable yet: the task trying again, and its queue of list changes.
+        self.pending: dict[str, tuple[asyncio.Task[None], asyncio.Queue[tuple[str, Any]]]] = {}
 
     async def send(self, frame: BaseModel) -> None:
         await self.ws.send_text(frame.model_dump_json())
@@ -187,7 +201,7 @@ class _Connection:
             TmuxError,
             Unavailable,
         ) as exc:  # unknown session, no screen, pane gone, tmux failure
-            await self.send(ErrorFrame(message=str(exc) or "cannot open screen"))
+            await self.send(ErrorFrame(message=str(exc) or "cannot open screen", topic="screen", session_id=session_id))
             return
         if session_id in self.screens:
             directory.watch_screen(session_id, self.screens[session_id], False)
@@ -215,20 +229,63 @@ class _Connection:
             bus.unsubscribe(f"spoken:{session_id}", self.queue)
 
     async def handle_conversation(self, kind: str, session_id: str) -> None:
+        """Subscribed even when it cannot be read now: just after a restart (the app connects again at once,
+        sending what it was subscribed to) the session may not be known yet, or its node not linked again.
+        Then it is tried again (`retry`) until it can be read: its latest items are sent, as on any subscribe,
+        and that read starts following its transcript, so its items come from then on."""
         bus = self.app.state.bus
+        self.cancel_pending(session_id)
         if kind == "unsubscribe":
             bus.unsubscribe(f"conversation:{session_id}", self.queue)
             return
-        # Subscribed even when it cannot be read now: just after a restart (the app connects again at once,
-        # sending what it was subscribed to) the session may not be known yet, or its node not linked again;
-        # its items are carried here as soon as they come (the app reads what it missed over HTTP).
         bus.subscribe(f"conversation:{session_id}", self.queue)
         try:
-            latest = await asyncio.to_thread(self.app.state.directory.conversation, session_id, 0, 100)
-        except (NotFound, Conflict, Unavailable) as exc:
-            await self.send(ErrorFrame(message=str(exc)))
-            return
+            await self.send_latest(session_id)
+        except (NotFound, Unavailable) as exc:
+            # Watching the session list from now: a change before the error frame is out counts too.
+            changed: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+            bus.subscribe("sessions", changed)
+            self.pending[session_id] = (asyncio.create_task(self.retry(session_id, changed)), changed)
+            await self.send(ErrorFrame(message=str(exc), topic="conversation", session_id=session_id))
+        except Conflict as exc:  # it has no conversation: nothing to wait for
+            await self.send(ErrorFrame(message=str(exc), topic="conversation", session_id=session_id))
+
+    async def send_latest(self, session_id: str) -> None:
+        latest = await asyncio.to_thread(self.app.state.directory.conversation, session_id, 0, LATEST)
         await self.send(ConversationFrame(session_id=session_id, items=latest.items))
+
+    async def retry(self, session_id: str, changed: asyncio.Queue[tuple[str, Any]]) -> None:
+        """A conversation subscribed to that could not be read: read again when the session list changes
+        (the session found, its node linked again) or after the next of `RETRY_SECONDS` (the last repeats),
+        until it can be; then its latest items are sent. Stops when unsubscribed or the connection closes."""
+        bus = self.app.state.bus
+        try:
+            for attempt in itertools.count():
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(changed.get(), RETRY_SECONDS[min(attempt, len(RETRY_SECONDS) - 1)])
+                while not changed.empty():  # one read for a burst of changes
+                    changed.get_nowait()
+                try:
+                    await self.send_latest(session_id)
+                except (NotFound, Unavailable):
+                    continue
+                except Conflict:
+                    return
+                except Exception:  # never silently: it is tried again
+                    logger.exception("reading a conversation subscribed to failed")
+                    continue
+                return
+        finally:
+            bus.unsubscribe("sessions", changed)
+            if self.pending.get(session_id, (None,))[0] is asyncio.current_task():
+                del self.pending[session_id]
+
+    def cancel_pending(self, session_id: str) -> None:
+        pending = self.pending.pop(session_id, None)
+        if pending is not None:
+            task, changed = pending
+            task.cancel()
+            self.app.state.bus.unsubscribe("sessions", changed)  # also when it never ran
 
     async def reader(self) -> None:
         while True:
@@ -277,6 +334,8 @@ class _Connection:
         return ScreenFrame(session_id=session_id, ansi=update.ansi, seq=update.seq)
 
     def close(self) -> None:
+        for session_id in list(self.pending):
+            self.cancel_pending(session_id)
         self.app.state.bus.unsubscribe_all(self.queue)
         listen = getattr(self.app.state, "listen", None)
         if listen is not None:

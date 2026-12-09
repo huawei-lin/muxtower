@@ -1,5 +1,5 @@
 // An open conversation catches up by itself after the hub restarts: the app connects again at once and
-// subscribes again, which the hub, not knowing the session yet, refuses (an error frame, no subscription);
+// subscribes again, which the hub, not knowing the session yet, refuses (an error frame naming it);
 // the conversation read again then fails too. With nothing done after that (no leaving and coming back),
 // a message sent must show, once, with the agent's reply after it. On the demo's 400-item conversation;
 // `?restart` gives the page `muxtowerRestart(ms)` (`src/demo/install.ts`).

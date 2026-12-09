@@ -1,9 +1,16 @@
+import time
+from typing import Any
+from unittest.mock import ANY
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from muxtower.auth.stream_cookie import COOKIE_NAME
+from muxtower.errors import NotFound
+from muxtower.sessions.models import Conversation, ConversationItem
+from muxtower.terminal import stream
 
 
 def _token(auth: dict[str, str]) -> str:
@@ -76,6 +83,84 @@ def test_a_ping_is_answered_so_a_client_can_tell_a_dead_connection(client: TestC
         ws.send_json({"type": "nope"})
         assert ws.receive_json()["type"] == "error"
         _expect_sessions(ws)  # still subscribes as before
+
+
+class _NotYet:
+    """A directory that knows the session only once `known` is set (a hub just restarted)."""
+
+    def __init__(self, real: Any) -> None:
+        self.real, self.known, self.reads = real, False, 0
+
+    def conversation(self, session_id: str, after: int, limit: int) -> Conversation:
+        self.reads += 1
+        if not self.known:
+            raise NotFound("no such session")
+        items = [ConversationItem(seq=16, kind="prompt", text="hi")]
+        return Conversation(session_id=session_id, items=items, latest_seq=16)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.real, name)
+
+
+def _pending_waits(app: FastAPI) -> int:
+    return len(app.state.bus._subscribers.get("sessions", ()))
+
+
+def test_a_conversation_not_known_yet_is_sent_once_it_is(
+    app: FastAPI, client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Just after a restart the app subscribes again before the session is known: an error frame that names
+    # it, then, once the session list changes and it can be read, its latest items and the live ones, with
+    # nothing else asked.
+    directory = _NotYet(app.state.directory)
+    monkeypatch.setattr(app.state, "directory", directory)
+    monkeypatch.setattr(stream, "RETRY_SECONDS", (30.0,))  # only the session list's change wakes it here
+    with client.websocket_connect(f"/v1/stream?access_token={_token(auth)}") as ws:
+        ws.send_json({"type": "subscribe", "topic": "conversation", "session_id": "later"})
+        error = ws.receive_json()
+        assert error == {"type": "error", "message": "no such session", "topic": "conversation", "session_id": "later"}
+        directory.known = True
+        ws.portal.call(lambda: app.state.bus.publish("sessions", None))
+        frame = ws.receive_json()
+        assert frame == {"type": "conversation", "session_id": "later", "items": [ANY]}
+        assert frame["items"][0]["text"] == "hi"
+        item = {"seq": 32, "kind": "reply", "text": "hello"}
+        ws.portal.call(lambda: app.state.bus.publish("conversation:later", [item]))
+        assert [i["seq"] for i in ws.receive_json()["items"]] == [32]
+
+
+def test_a_pending_conversation_is_tried_again_at_bounded_waits_and_forgotten_on_close(
+    app: FastAPI, client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = _NotYet(app.state.directory)
+    monkeypatch.setattr(app.state, "directory", directory)
+    monkeypatch.setattr(stream, "RETRY_SECONDS", (0.01, 0.02))  # the last wait repeats: never longer
+    before = _pending_waits(app)
+    with client.websocket_connect(f"/v1/stream?access_token={_token(auth)}") as ws:
+        ws.send_json({"type": "subscribe", "topic": "conversation", "session_id": "later"})
+        assert ws.receive_json()["type"] == "error"
+        deadline = time.monotonic() + 5
+        while directory.reads < 6 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert directory.reads >= 6  # tried again, and again, with no change to the session list
+        assert _pending_waits(app) == before + 1
+        directory.known = True
+        assert ws.receive_json()["type"] == "conversation"  # then read: no longer pending
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+        assert _pending_waits(app) == before
+
+        directory.known = False
+        ws.send_json({"type": "subscribe", "topic": "conversation", "session_id": "gone"})
+        assert ws.receive_json()["type"] == "error"
+        assert _pending_waits(app) == before + 1
+    deadline = time.monotonic() + 5
+    while _pending_waits(app) != before and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert _pending_waits(app) == before  # the connection closed: nothing kept trying
+    reads = directory.reads
+    time.sleep(0.1)
+    assert directory.reads == reads
 
 
 def test_an_unknown_conversation_still_gets_its_items(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:

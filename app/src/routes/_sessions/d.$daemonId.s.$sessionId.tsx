@@ -140,7 +140,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // Both stay live while the session is open, so a swipe between them shows each as it is now (and the
   // pane keeps its fit, instead of being given back and fitted again).
   const terminal = useSessionTerminal(daemonId, session, screen)
-  const conversation = useConversation(daemonId, session.id, hasConversation, session.state) // a turn that ended: checked at once
+  const conversation = useConversation(daemonId, session.id, hasConversation, session.state === 'idle') // a turn's end: checked at once
   // A search led here: its item, from the latest items if they reach it, else read where it is.
   const jump = useJump((s) => (s.to?.key === key ? s.to.seq : null))
   const clearJump = useJump((s) => s.clear)

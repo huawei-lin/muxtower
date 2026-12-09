@@ -1,17 +1,25 @@
 import { renderHook } from '@testing-library/react'
+import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { daemonKey, queryClient } from '@/lib/query'
 import type { StreamStatus } from './stream-status'
+import type { ServerFrame, StreamSubscribe } from './types'
 
-const made: { onStatus: (status: StreamStatus) => void }[] = []
+type Handlers = { onStatus: (status: StreamStatus) => void; onFrame: (frame: ServerFrame) => void }
+const made: (Handlers & { resubscribed: StreamSubscribe[] })[] = []
 vi.mock('./stream', () => ({
   DaemonStream: class {
-    constructor(_daemon: unknown, handlers: { onStatus: (status: StreamStatus) => void }) {
-      made.push(handlers)
+    private readonly made: Handlers & { resubscribed: StreamSubscribe[] }
+    constructor(_daemon: unknown, handlers: Handlers) {
+      this.made = { ...handlers, resubscribed: [] }
+      made.push(this.made)
     }
     subscribe() {
       return () => {}
+    }
+    resubscribe(message: StreamSubscribe) {
+      this.made.resubscribed.push(message)
     }
     start() {}
     stop() {}
@@ -36,4 +44,34 @@ it('reads every shown conversation of a daemon again when its stream opens again
   expect(refetch).toHaveBeenCalledTimes(1)
   expect(refetch).toHaveBeenCalledWith({ queryKey: daemonKey(id, 'conversation'), type: 'active' })
   unmount()
+})
+
+it('subscribes again, waiting longer each time, to a conversation the daemon could not read yet, until its items come', async () => {
+  vi.useFakeTimers()
+  try {
+    const { useDaemonStreams, RESUBSCRIBE_MS } = await import('./streams')
+    useDaemonsStore.setState({ daemons: [] })
+    useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' })
+    const { unmount } = renderHook(() => useDaemonStreams())
+    const stream = made.at(-1)!
+    const refusedFrame: ServerFrame = { type: 'error', message: 'no such session', topic: 'conversation', session_id: 's1' }
+    act(() => stream.onFrame(refusedFrame))
+    act(() => stream.onFrame({ type: 'error', message: 'bad message' })) // an older daemon's: names nothing
+    await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS[0]! - 1)
+    expect(stream.resubscribed).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stream.resubscribed).toEqual([{ type: 'subscribe', topic: 'conversation', session_id: 's1', history: 0 }])
+    act(() => stream.onFrame(refusedFrame)) // refused again: a longer wait
+    await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS[0]!)
+    expect(stream.resubscribed).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS[1]! - RESUBSCRIBE_MS[0]!)
+    expect(stream.resubscribed).toHaveLength(2)
+    act(() => stream.onFrame(refusedFrame))
+    act(() => stream.onFrame({ type: 'conversation', session_id: 's1', items: [] })) // read at last: no more
+    await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS.at(-1)!)
+    expect(stream.resubscribed).toHaveLength(2)
+    unmount()
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { unwrap } from '@/lib/api/client'
 import { caughtUp } from '@/lib/api/conversation'
 import { resubscribe, useStreamStatus, useStreamSubscription } from '@/lib/api/streams'
@@ -10,20 +10,21 @@ import { daemonKey } from '@/lib/query'
 /** How many of the latest items are read over HTTP. */
 const LATEST = 200
 /** How often an open conversation asks the daemon for anything newer than it has, while the stream is open
- *  and the page shown: a stream that stopped carrying it (a subscription the daemon could not take, as just
- *  after it restarted) is caught up within this long. */
-export const CHECK_MS = 20_000
+ *  and the page shown: a backstop (the daemon sends a subscription it could not take at first once it can,
+ *  and the app subscribes again on an error frame naming it), so a stream that stopped carrying it all the
+ *  same is caught up within this long. */
+export const CHECK_MS = 60_000
 
 /** A session's structured conversation: the latest items over HTTP, then kept live by the stream
  *  (polled while the stream is down). It always comes to agree with the daemon, with nothing done: read
  *  again on opening and when the stream opens again (`streams.ts`), each time in place of what was shown
  *  (`caughtUp`: what lies between may never have come). And a stream can stay open without carrying it: a
  *  subscription sent again on reconnecting that the daemon could not take (just after it restarted it may
- *  not know the session yet; it answers with an error frame, which names no session). So every `CHECK_MS`
- *  and whenever `nudge` changes (the session's state: a turn that ended has items to show), it asks the
- *  daemon for one item newer than the newest shown; if there is one, the stream fell behind: it subscribes
- *  again (what opening the view again does) and reads the latest again. */
-export function useConversation(daemonId: string, sessionId: string, enabled: boolean, nudge?: unknown) {
+ *  not know the session yet; an older daemon then never sends it). So every `CHECK_MS`, and when the
+ *  session turns `idle` (a turn that ended has items to show), it asks the daemon for one item newer than
+ *  the newest shown; if there is one, the stream fell behind: it subscribes again (what opening the view
+ *  again does) and reads the latest again. */
+export function useConversation(daemonId: string, sessionId: string, enabled: boolean, idle = false) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   const status = useStreamStatus((s) => s.status[daemonId])
@@ -48,11 +49,12 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
 
   // Also after a read that failed (the hub just restarted): what is shown is still checked.
   const ready = enabled && client !== null && status === 'open' && query.data !== undefined
+  const check = useRef<() => void>(() => {})
   useEffect(() => {
     if (!ready) return
     const queryKey = daemonKey(daemonId, 'conversation', sessionId)
     let stopped = false
-    const check = async () => {
+    const run = async () => {
       if (globalThis.document?.visibilityState === 'hidden') return
       const last = queryClient.getQueryData<ConversationItem[]>(queryKey)?.at(-1)?.seq
       if (last === undefined) return
@@ -69,14 +71,18 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
         // Unreachable for now: the next check, or the stream, says more.
       }
     }
-    const first = setTimeout(() => void check(), 0)
-    const timer = setInterval(() => void check(), CHECK_MS)
+    check.current = () => void run()
+    const timer = setInterval(() => void run(), CHECK_MS)
     return () => {
       stopped = true
-      clearTimeout(first)
+      check.current = () => {}
       clearInterval(timer)
     }
-  }, [ready, nudge, daemonId, sessionId, client, queryClient])
+  }, [ready, daemonId, sessionId, client, queryClient])
+  // A turn that ended: checked at once (not on every change of state).
+  useEffect(() => {
+    if (idle && ready) check.current()
+  }, [idle, ready])
   return query
 }
 

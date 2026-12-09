@@ -11,6 +11,12 @@ import { onResume } from '../resume'
 const streams = new Map<string, { stream: DaemonStream; signature: string }>()
 const opened = new Set<string>() // daemons whose stream was open before
 
+/** A conversation subscription the daemon refused (an error frame naming it: it could not read it yet) is
+ *  sent again after these waits, the last repeating, until its items come. The daemon keeps trying too;
+ *  this also covers one that stopped. */
+export const RESUBSCRIBE_MS = [2_000, 5_000, 15_000, 60_000]
+const refused = new Map<string, { tries: number; timer: ReturnType<typeof setTimeout> }>() // daemon/session
+
 export { useStreamStatus } from './stream-status'
 
 /** Keeps one stream per paired daemon (mounted once, in the root layout). */
@@ -49,11 +55,22 @@ export function useDaemonStreams() {
             const ansi = bases.patch(frame.session_id, frame.base, frame.seq, frame.ops)
             if (ansi === null) stream.resubscribe({ type: 'subscribe', topic: 'screen', session_id: frame.session_id, history: 0 })
             else queryClient.setQueryData(daemonKey(daemon.id, 'screen', frame.session_id), ansi)
-          } else if (frame.type === 'conversation')
+          } else if (frame.type === 'conversation') {
+            settled(`${daemon.id}/${frame.session_id}`)
             queryClient.setQueryData<ConversationItem[]>(daemonKey(daemon.id, 'conversation', frame.session_id), (shown) =>
               mergeItems(shown, frame.items),
             )
-          else if (frame.type === 'spoken') for (const heard of spokenListeners) heard(daemon.id, frame)
+          } else if (frame.type === 'error' && frame.topic === 'conversation' && frame.session_id) {
+            const sessionId = frame.session_id
+            const key = `${daemon.id}/${sessionId}`
+            const tries = refused.get(key)?.tries ?? 0
+            settled(key)
+            const timer = setTimeout(
+              () => stream.resubscribe({ type: 'subscribe', topic: 'conversation', session_id: sessionId, history: 0 }),
+              RESUBSCRIBE_MS[Math.min(tries, RESUBSCRIBE_MS.length - 1)],
+            )
+            refused.set(key, { tries: tries + 1, timer })
+          } else if (frame.type === 'spoken') for (const heard of spokenListeners) heard(daemon.id, frame)
         },
       })
       stream.subscribe({ type: 'subscribe', topic: 'sessions', history: 0 })
@@ -61,6 +78,14 @@ export function useDaemonStreams() {
       streams.set(daemon.id, { stream, signature: `${daemon.url} ${daemon.token}` })
     }
   }, [daemons])
+}
+
+/** Its items came: no longer sent again. */
+function settled(key: string) {
+  const entry = refused.get(key)
+  if (!entry) return
+  clearTimeout(entry.timer)
+  refused.delete(key)
 }
 
 /** Back (`onResume`): what the page shows is asked for again at once, not only when it next would be. */

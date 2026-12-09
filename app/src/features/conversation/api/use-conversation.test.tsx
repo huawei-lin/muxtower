@@ -82,22 +82,22 @@ describe('an open conversation whose stream stopped carrying it', () => {
     const id = daemon()
     const h = hub(id)
     h.add(300)
-    const { result, rerender } = renderHook(({ state }) => useConversation(id, 'cse_1', true, state), {
+    const { result, rerender } = renderHook(({ idle }) => useConversation(id, 'cse_1', true, idle), {
       wrapper: wrapper(),
-      initialProps: { state: 'busy' },
+      initialProps: { idle: false },
     })
     await waitFor(() => expect(result.current.data).toHaveLength(200))
     const before = result.current.data!
     h.add(1800) // the hub restarted; nothing came over the stream
     h.items.push({ seq: h.items.at(-1)!.seq + 16, kind: 'prompt', text: 'and deploy' })
     h.add(1, 'deployed')
-    rerender({ state: 'idle' }) // the turn ended (the sessions list still comes)
+    rerender({ idle: true }) // the turn ended (the sessions list still comes)
     await waitFor(() => expect(result.current.data?.at(-1)?.text).toBe('deployed'))
     const shown = result.current.data!
     // The latest 200, in a row as the hub has them: nothing from before the gap is left as if it joined.
     expect(shown.map((i) => i.seq)).toEqual(h.items.slice(-200).map((i) => i.seq))
     expect(shown.filter((i) => i.kind === 'prompt').map((i) => i.text)).toEqual(['and deploy'])
-    expect(shown).not.toContain(before.at(-1))
+    expect(shown.map((i) => i.seq)).not.toContain(before.at(-1)!.seq)
   })
 
   it('checks on its own every so often, with nothing done', async () => {
@@ -106,7 +106,7 @@ describe('an open conversation whose stream stopped carrying it', () => {
       const id = daemon()
       const h = hub(id)
       h.add(10)
-      const { result } = renderHook(() => useConversation(id, 'cse_1', true, 'idle'), { wrapper: wrapper() })
+      const { result } = renderHook(() => useConversation(id, 'cse_1', true, false), { wrapper: wrapper() })
       await waitFor(() => expect(result.current.data).toHaveLength(10))
       h.add(3, 'later')
       await vi.advanceTimersByTimeAsync(CHECK_MS)
@@ -122,33 +122,38 @@ describe('an open conversation whose stream stopped carrying it', () => {
     const id = daemon()
     const h = hub(id)
     h.add(5)
-    const { result, rerender } = renderHook(({ state }) => useConversation(id, 'cse_1', true, state), {
+    const { result, rerender } = renderHook(({ idle }) => useConversation(id, 'cse_1', true, idle), {
       wrapper: wrapper(),
-      initialProps: { state: 'busy' },
+      initialProps: { idle: false },
     })
     await waitFor(() => expect(result.current.data).toHaveLength(5))
     const shown = result.current.data
     const reads = h.asked.filter((a) => a.startsWith('after=0')).length
-    rerender({ state: 'idle' })
+    rerender({ idle: true })
     await waitFor(() => expect(h.asked.at(-1)).toMatch(/limit=1$/))
     expect(h.asked.filter((a) => a.startsWith('after=0'))).toHaveLength(reads)
     expect(result.current.data).toBe(shown)
+    // Only a turn's end checks at once: busy again asks nothing.
+    const asked = h.asked.length
+    rerender({ idle: false })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(h.asked).toHaveLength(asked)
   })
 
   it('still checks after a read that failed while the hub restarted', async () => {
     const id = daemon()
     const h = hub(id)
     h.add(5)
-    const { result, rerender } = renderHook(({ state }) => useConversation(id, 'cse_1', true, state), {
+    const { result, rerender } = renderHook(({ idle }) => useConversation(id, 'cse_1', true, idle), {
       wrapper: wrapper(),
-      initialProps: { state: 'busy' },
+      initialProps: { idle: false },
     })
     await waitFor(() => expect(result.current.data).toHaveLength(5))
     h.state.unknown = true
     await act(async () => void (await result.current.refetch())) // the stream opened again: read again, refused
     h.state.unknown = false
     h.add(2, 'after the restart')
-    rerender({ state: 'idle' })
+    rerender({ idle: true })
     await waitFor(() => expect(result.current.data?.at(-1)?.text).toBe('after the restart'))
   })
 })

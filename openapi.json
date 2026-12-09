@@ -1252,6 +1252,30 @@
             "title": "Message",
             "type": "string"
           },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the session of that subscription",
+            "title": "Session Id"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the topic a subscription to which failed; with a conversation's, the daemon keeps trying and sends its items once it can read it",
+            "title": "Topic"
+          },
           "type": {
             "const": "error",
             "default": "error",

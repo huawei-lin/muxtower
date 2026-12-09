@@ -2493,6 +2493,16 @@ export interface components {
             /** Message */
             message: string;
             /**
+             * Session Id
+             * @description the session of that subscription
+             */
+            session_id?: string | null;
+            /**
+             * Topic
+             * @description the topic a subscription to which failed; with a conversation's, the daemon keeps trying and sends its items once it can read it
+             */
+            topic?: string | null;
+            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */

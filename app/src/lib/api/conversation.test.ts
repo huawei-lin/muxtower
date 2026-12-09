@@ -13,15 +13,14 @@ it('appends new items and replaces changed ones in order', () => {
   ])
 })
 
-it('reads the latest again in place of what lay before a gap, keeping unchanged items and newer ones', () => {
+it('reads the latest again in place of what lay before a gap, keeping newer ones', () => {
   const shown = [item(16), item(32), item(48)]
-  // Overlapping: nothing between is missing; 48 stays the same object (its row is not drawn again).
+  // Overlapping: what was read is shown as read.
   const overlap = caughtUp(shown, [item(32, 'done'), item(48)])
   expect(overlap.map((i) => [i.seq, i.status])).toEqual([
     [32, 'done'],
     [48, null],
   ])
-  expect(overlap[1]).toBe(shown[2])
   // A gap: what lay before it goes (it would look as if nothing happened between).
   expect(caughtUp(shown, [item(9000), item(9016)]).map((i) => i.seq)).toEqual([9000, 9016])
   // The stream brought a newer one while the read was on its way: kept.

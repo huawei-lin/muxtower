@@ -30,7 +30,7 @@ export class DemoSocket {
 
   private readonly latency: number
   /** While true, the daemon has just restarted and knows no session yet: a conversation subscribed to is
-   *  answered with an error frame and not kept (as the hub did before 0.1.266; `?restart`, e2e). */
+   *  answered with an error frame naming it and not kept (`?restart`, e2e). */
   private readonly forgets: () => boolean
 
   constructor(world: World, latency = 0, forgets: () => boolean = () => false) {
@@ -64,7 +64,7 @@ export class DemoSocket {
       return
     }
     if (message.topic === 'conversation' && this.forgets()) {
-      this.deliver({ type: 'error', message: 'no such session' })
+      this.deliver({ type: 'error', message: 'no such session', topic: 'conversation', session_id: message.session_id ?? null })
       return
     }
     this.topics.add(key)
