@@ -250,9 +250,11 @@ class InboxSettings(BaseModel):
 class SessionSettings(BaseModel):
     """`[sessions]`: where a new session starts when it is given no folder (`default_cwd`, ~ for the home
     folder): the app's New session, and an agent's start_session without cwd. Unset, or not a folder
-    here: the home folder. `muxtower run` starts where it is run, as ever."""
+    here: the home folder. `muxtower run` starts where it is run, as ever. `steer`: when working, submit
+    owner messages with each agent's steer shortcut instead of queuing them."""
 
     default_cwd: str | None = None
+    steer: bool = False
 
     def folder(self) -> str:
         """The folder a new session starts in when given none: `default_cwd` if it is one here, else home."""
@@ -408,6 +410,7 @@ _ENV_KEYS: dict[str, tuple[str, ...]] = {
     "MUXTOWER_CONCIERGE_ENABLED": ("concierge", "enabled"),
     "MUXTOWER_UPDATES_CHECK": ("updates", "check"),
     "MUXTOWER_NOTIFY_AGENT_STARTED": ("notify", "agent_started"),
+    "MUXTOWER_SESSIONS_STEER": ("sessions", "steer"),
 }
 
 

@@ -244,6 +244,10 @@ shown = '(?m)^❯[^\n]*\n(?:[ \t][^\n]*\n)*?[ \t]+(?:⎿\s+Queued\s+·\s+)?ctrl\
 box_empty = '─{8,}[^\n]*\n❯[\s\u00a0]*(?:Press\s+up\s+to\s+edit\s+queued\s+messages\s*)?\n─{8,}'
 keys = [{ key = "C-x" }, { key = "C-s" }]
 
+[busy_input]
+# While working, Enter queues the message; ctrl+x ctrl+s sends queued messages in at once.
+steer = [{ key = "Enter" }, { key = "C-x", delay = 0.2 }, { key = "C-s" }]
+
 [menu]
 # The glyph that marks the highlighted choice. Change it if your theme draws something else.
 cursor = "❯"

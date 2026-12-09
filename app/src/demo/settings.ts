@@ -2,7 +2,7 @@ import type { MachineSettings, SettingView } from '@/lib/api/types'
 
 type Row = Omit<SettingView, 'source' | 'pending' | 'value'> & { value?: unknown; file?: boolean }
 const row = (key: string, section: string, label: string, kind: SettingView['kind'], applies: SettingView['applies'],
-  fallback: unknown, more: Partial<Row> = {}): Row => ({ key, section, label, kind, applies, default: fallback, help: '', choices: [], hub_only: /^(notify|triggers|listen|tts|plan_usage)\./.test(key), ...more }) // prettier-ignore
+  fallback: unknown, more: Partial<Row> = {}): Row => ({ key, section, label, kind, applies, default: fallback, help: '', choices: [], hub_only: /^(notify|triggers|listen|tts|plan_usage)\.|^sessions\.steer$/.test(key), ...more }) // prettier-ignore
 
 /** A daemon's feature settings, as `GET /v1/settings` lists them (one set by its config file). */
 const ROWS: Row[] = [
@@ -12,6 +12,11 @@ const ROWS: Row[] = [
     help:
       'set as each one starts (its menu changes it later). When it needs me: an approval, a question, a plan, an error; ' +
       'its finished turns are marked read. Silent: no notification, turns marked read',
+  }),
+  row('sessions.steer', 'Messages', 'Steer while working', 'bool', 'now', false, {
+    help:
+      "send messages into a running turn using each agent's steer shortcut (Claude Code: ctrl+x ctrl+s, " +
+      'Codex: enter), falling back to normal send; off: queue until the current step finishes (Codex: tab)',
   }),
   row('recovery.mode', 'After a restart', 'Interrupted sessions', 'choice', 'now', 'ask', {
     choices: ['ask', 'auto', 'off'],

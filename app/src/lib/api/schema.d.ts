@@ -3914,6 +3914,11 @@ export interface components {
             images?: components["schemas"]["ImageInput"][];
             /** Key */
             key?: string | null;
+            /**
+             * Steer
+             * @description while working, submit with the agent's steer shortcut (true) or queue shortcut (false); null follows the daemon's sessions.steer setting for owner input
+             */
+            steer?: boolean | null;
             /** Text */
             text?: string | null;
         };

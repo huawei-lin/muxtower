@@ -23,10 +23,11 @@ logger = logging.getLogger("muxtower.runtimes")
 
 
 class Step(BaseModel):
-    """One thing to send: literal text (may contain "{option}") or a tmux key name."""
+    """One thing to send: literal text (may contain "{option}") or a tmux key name, optionally after `delay` s."""
 
     text: str | None = None
     key: str | None = None
+    delay: float = Field(default=0.0, ge=0, le=2)
 
 
 # Colours, and links (`capture-pane -e` writes each one's address), which tmux ends with ESC \\ and others with BEL.
@@ -151,6 +152,14 @@ class SendQueuedConfig(BaseModel):
     @classmethod
     def anchored_patterns(cls, pattern: str) -> str:
         return _anchored(pattern)
+
+
+class BusyInputConfig(BaseModel):
+    """How a message is submitted while the agent works (`busy`), in place of plain Enter. `steer` sends it
+    into the running turn; `queue` queues it for after the current step. An empty list falls back to Enter."""
+
+    steer: list[Step] = Field(default_factory=list)
+    queue: list[Step] = Field(default_factory=list)
 
 
 class ContextConfig(BaseModel):
@@ -316,6 +325,7 @@ class RuntimeConfig(BaseModel):
     context: ContextConfig = Field(default_factory=ContextConfig)
     suggestion: SuggestionConfig | None = None
     send_queued: SendQueuedConfig | None = None
+    busy_input: Annotated[BusyInputConfig | None, SHIPPED] = None
     approve: ApproveConfig = Field(default_factory=ApproveConfig)
     deny: DenyConfig = Field(default_factory=DenyConfig)
     # The permission modes it can be started in, least to most permissive (`sessions/launch.py`).

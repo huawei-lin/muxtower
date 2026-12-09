@@ -29,13 +29,16 @@ class Field:
         return self.key.startswith(HUB_ONLY)
 
 
-HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.")
+HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.", "sessions.steer")
 
 FIELDS: tuple[Field, ...] = (
     Field("notify.agent_started", "Notifications", "Sessions started by an agent", "choice", "now",
           "set as each one starts (its menu changes it later). When it needs me: an approval, a question, a plan, "
           "an error; its finished turns are marked read. Silent: no notification, turns marked read",
           ("needs", "all", "off"), ("When it needs me", "Like any session", "Silent")),
+    Field("sessions.steer", "Messages", "Steer while working", "bool", "now",
+          "send messages into a running turn using each agent's steer shortcut (Claude Code: ctrl+x ctrl+s, "
+          "Codex: enter), falling back to normal send; off: queue until the current step finishes (Codex: tab)"),
     Field("recovery.mode", "After a restart", "Interrupted sessions", "choice", "now",
           "ask: listed to start again; auto: started again at once; off: let go", ("ask", "auto", "off")),
     Field("archive.hide_after_days", "Archive", "List archived sessions for (days)", "number", "now",

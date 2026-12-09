@@ -141,6 +141,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self._input_locks = [threading.Lock() for _ in range(32)]  # serialize sends and edits for a pane
         self._held_lock = threading.Lock()
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
+        self.steer_default: Callable[[], bool] = lambda: False  # set by the app: `[sessions] steer`
         self._listed: tuple[float, list[Session]] = (float("-inf"), [])  # the latest `list()`, and when it began
         self._listing = threading.RLock()  # one `list()` at a time: those that wait for it take its result
 
@@ -531,12 +532,18 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def _input_lock(self, session_id: str) -> threading.Lock:
         return self._input_locks[hash(session_id) % len(self._input_locks)]
 
+    def _with_steer_default(self, body: SendInput) -> SendInput:
+        if body.text is not None and body.enter and body.steer is None:
+            return body.model_copy(update={"steer": self.steer_default()})
+        return body
+
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
         """The owner's text goes straight into a focused field, or waits through a choice dialog.
 
         With no dialog and only messages waiting for the owner held, new text goes in at once, ahead of them.
         The owner decides what to do with those held messages.
         """
+        body = self._with_steer_default(body)
         with self._input_lock(session_id):
             if body.text is not None:
                 session = self.get(session_id)
@@ -641,6 +648,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 self._clear_login_notice(session_id)
 
     def _type_into_dialog(self, session_id: str, body: SendInput) -> None:
+        if body.steer is not None:
+            body = body.model_copy(update={"steer": None})
         try:
             self.send_input(session_id, body)
         except Exception:  # noqa: BLE001 - an input error may contain the text
