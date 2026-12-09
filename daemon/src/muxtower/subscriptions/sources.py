@@ -36,7 +36,7 @@ class PlanSource:
         return f"{self.provider} ({self.account_id})" if self.account_id else str(self.provider)
 
 
-DEFAULTS = (PlanSource(Provider.CLAUDE), PlanSource(Provider.CODEX))
+DEFAULTS = (PlanSource(Provider.CLAUDE), PlanSource(Provider.CODEX), PlanSource(Provider.ANTIGRAVITY))
 
 
 class Keep(Exception):

@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 
 from muxtower.subscriptions.credentials import Unreadable
-from muxtower.subscriptions.ports import ClaudeLogin, CodexLogin, NoPlan, Secret
+from muxtower.subscriptions.ports import AntigravityLogin, ClaudeLogin, CodexLogin, NoPlan, Secret
 
 CLAUDE_TOKEN = "sk-ant-oat01-MADEUPclaudeTOKEN0123456789"
 CODEX_ACCOUNT = "acct-made-up-0001"
@@ -31,6 +31,9 @@ class NoLogins:
     def codex(self, root: Path | None = None) -> CodexLogin | None:
         return None
 
+    def antigravity(self, root: Path | None = None) -> AntigravityLogin | None:
+        return None
+
 
 class FakeLogins:
     """The Default sign-ins (`claude_login`, `codex_login`), and a configured account's by its folder
@@ -40,6 +43,7 @@ class FakeLogins:
         self.claude_login: ClaudeLogin | None = ClaudeLogin(Secret(CLAUDE_TOKEN), now + left, "max")
         token = codex_jwt(now + left)
         self.codex_login: CodexLogin | NoPlan | None = CodexLogin(Secret(token), now + left, CODEX_ACCOUNT, "plus")
+        self.antigravity_login: AntigravityLogin | None = None
         self.at: dict[Path, Any] = {}
 
     def _at(self, root: Path) -> Any:
@@ -53,6 +57,9 @@ class FakeLogins:
 
     def codex(self, root: Path | None = None) -> CodexLogin | NoPlan | None:
         return self.codex_login if root is None else self._at(root)
+
+    def antigravity(self, root: Path | None = None) -> AntigravityLogin | None:
+        return self.antigravity_login if root is None else self._at(root)
 
 
 CLAUDE_USAGE: dict[str, Any] = {
@@ -79,6 +86,44 @@ CODEX_USAGE: dict[str, Any] = {
 }
 
 
+ANTIGRAVITY_USAGE: dict[str, Any] = {
+    "status": "SUCCESS",
+    "command": {
+        "name": "usage",
+        "data": {
+            "groups": [
+                {
+                    "name": "Gemini Models",
+                    "buckets": [
+                        {
+                            "id": "gemini-weekly",
+                            "name": "Weekly Limit Remaining",
+                            "window": "weekly",
+                            "remaining_fraction": 0.86,
+                            "reset_time": "2026-01-12T09:00:00Z",
+                        },
+                        {
+                            "id": "gemini-5h",
+                            "name": "Five Hour Limit Remaining",
+                            "window": "5h",
+                            "remaining_fraction": 0.95,
+                            "reset_time": "2026-01-05T14:00:00Z",
+                        },
+                    ],
+                },
+                {
+                    "name": "Claude and GPT models",
+                    "buckets": [
+                        {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.75},
+                        {"id": "3p-5h", "window": "5h", "remaining_fraction": 1.0},
+                    ],
+                },
+            ]
+        },
+    },
+}
+
+
 class FakeApi:
     """Replies as made up here; `calls` lists what was asked. Another sign-in's replies by its token
     (`usage_of`, `profile_of`, `codex_of`): a second account."""
@@ -87,6 +132,7 @@ class FakeApi:
         self.claude: Any = CLAUDE_USAGE
         self.profile: Any = CLAUDE_PROFILE
         self.codex: Any = CODEX_USAGE
+        self.antigravity: Any = ANTIGRAVITY_USAGE
         self.usage_of: dict[str, Any] = {}
         self.profile_of: dict[str, Any] = {}
         self.codex_of: dict[str, Any] = {}
@@ -103,6 +149,10 @@ class FakeApi:
     def codex_usage(self, token: Secret, account_id: str) -> Any:
         self.calls.append("codex_usage")
         return self.codex_of.get(account_id, self.codex)
+
+    def antigravity_usage(self, binary: str) -> Any:
+        self.calls.append("antigravity_usage")
+        return self.antigravity
 
 
 def refusing_transport() -> httpx.MockTransport:

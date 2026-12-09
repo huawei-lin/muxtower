@@ -33,7 +33,7 @@ from muxtower.subscriptions.models import (
 
 logger = logging.getLogger("muxtower.plan_usage")
 
-NAMES = {Provider.CLAUDE: "Claude", Provider.CODEX: "Codex"}
+NAMES = {Provider.CLAUDE: "Claude", Provider.CODEX: "Codex", Provider.ANTIGRAVITY: "Antigravity"}
 
 
 @dataclass(frozen=True)

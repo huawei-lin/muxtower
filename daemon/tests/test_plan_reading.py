@@ -10,9 +10,15 @@ import httpx
 import pytest
 
 from muxtower.subscriptions.credentials import CliLogins
-from muxtower.subscriptions.models import PlanReports, Provider
-from muxtower.subscriptions.parse import account_key, claude_windows, codex_windows, rate_limit_event
-from muxtower.subscriptions.ports import NoPlan
+from muxtower.subscriptions.models import PlanReports, Provider, WindowKind
+from muxtower.subscriptions.parse import (
+    account_key,
+    antigravity_windows,
+    claude_windows,
+    codex_windows,
+    rate_limit_event,
+)
+from muxtower.subscriptions.ports import AntigravityLogin, NoPlan
 from muxtower.subscriptions.provider_client import CLAUDE_PROFILE, CLAUDE_USAGE, CODEX_USAGE, ProviderClient
 from muxtower.subscriptions.reader import PlanReader
 from tests.plan_fakes import CLAUDE_TOKEN, CODEX_ACCOUNT, ORG, FakeApi, FakeLogins, clock, codex_jwt
@@ -190,3 +196,44 @@ def test_a_window_used_up_is_a_limit_too() -> None:
                                                    "reset_at": 1767621600}}}  # fmt: skip
     reader.tick()
     assert reader.reports()[1].limited_until == datetime(2026, 1, 5, 14, 0, tzinfo=UTC)
+
+
+def test_antigravity_plan_usage_parses_groups_and_reports_windows(tmp_path: Path) -> None:
+    now = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
+    reader, logins, api = _reader(now)
+    logins.antigravity_login = AntigravityLogin(binary="/usr/local/bin/agy", account_id="default")
+    reader.tick()
+    agy = next(r for r in reader.reports() if r.provider == Provider.ANTIGRAVITY)
+    assert agy.account == account_key(Provider.ANTIGRAVITY, "default")
+    by_id = {w.id: w for w in agy.windows}
+    assert by_id["gemini-5h"].kind == WindowKind.SESSION
+    assert by_id["gemini-5h"].percent == 5.0
+    assert by_id["gemini-5h"].label == "5-hour, Gemini"
+    assert by_id["gemini-weekly"].kind == WindowKind.WEEKLY
+    assert by_id["gemini-weekly"].percent == 14.0
+    assert by_id["3p-weekly"].kind == WindowKind.WEEKLY_SCOPED
+    assert by_id["3p-weekly"].model == "Claude & GPT"
+    assert by_id["3p-weekly"].percent == 25.0
+    assert by_id["3p-5h"].kind == WindowKind.WEEKLY_SCOPED
+    assert by_id["3p-5h"].percent == 0.0
+
+    # Signed out (`antigravity_usage` returns None) drops the report cleanly.
+    api.antigravity = None
+    reader.tick()
+    assert all(r.provider != Provider.ANTIGRAVITY for r in reader.reports())
+
+    # Malformed replies return empty list without crashing.
+    for nonsense in (None, [], "x", {"command": {"data": {"groups": "bad"}}}):
+        assert antigravity_windows(nonsense) == []
+
+    # CliLogins requires both PATH containing `agy` and ~/.gemini/antigravity-cli directory.
+    assert CliLogins(tmp_path, env={}).antigravity() is None
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    agy_exe = fake_bin / "agy"
+    agy_exe.write_text("#!/bin/sh\n")
+    agy_exe.chmod(0o755)
+    assert CliLogins(tmp_path, env={"PATH": str(fake_bin)}).antigravity() is None
+    (tmp_path / ".gemini" / "antigravity-cli").mkdir(parents=True)
+    found = CliLogins(tmp_path, env={"PATH": str(fake_bin)}).antigravity()
+    assert found == AntigravityLogin(binary=str(agy_exe), account_id="default")
