@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 
-/** Classes for a navigation entry (sidebar link). The active one is marked by TanStack Router
- *  (`data-status="active"`) or, where search params decide, by the caller (`data-current="true"`). */
 /** How the router marks the link to the page that is open (`data-status="active"`): a sidebar entry, a
  *  header's icon link (`HeaderLink`). */
 export const navActive = 'data-[status=active]:bg-surface-muted data-[status=active]:font-medium data-[status=active]:text-fg'
 
+/** Classes for a navigation entry (sidebar link). The active one is marked by TanStack Router
+ *  (`data-status="active"`) or, where search params decide, by the caller (`data-current="true"`). */
 export const navItemClass = cn(
   'flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg',
   navActive,
