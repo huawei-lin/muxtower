@@ -35,7 +35,8 @@ from muxtower.runtimes.spec import load_runtimes
 from muxtower.search.index import SearchIndex
 from muxtower.search.indexer import Indexer, Target
 from muxtower.sessions.interrupted import agent_id_of, launch_options
-from muxtower.sessions.models import ConversationItemKind
+from muxtower.sessions.live import HookState, ScreenState, merge
+from muxtower.sessions.models import ConversationItemKind, StateSource
 from muxtower.sessions.transcripts import builder_for
 from muxtower.writes.tracker import written_paths
 from tests import screens
@@ -397,6 +398,29 @@ def test_antigravity_screen_rules() -> None:
     )
     assert rt.classify(working).state == AgentState.BUSY
 
+    # Capitalized "Esc to cancel" (e.g. side-question thinking indicator) also classifies as busy.
+    assert rt.classify("Thinking... (Enter/Esc to cancel)\n").state == AgentState.BUSY
+
+    # Queued follow-up replaces the "esc to cancel" footer; the Braille spinner above the box keeps it busy.
+    queued = rt.classify(screens.ANTIGRAVITY_QUEUED_BUSY)
+    assert (queued.state, queued.rule) == (AgentState.BUSY, "working-spinner")
+
+    # An idle screen with a running task strip (which also shows for daemon dev servers) stays idle by screen alone.
+    assert rt.classify(screens.ANTIGRAVITY_BACKGROUND_WAIT).state == AgentState.IDLE
+
+    # A Braille spinner scrolled well above the prompt box does not keep an idle session busy.
+    scrolled_spinner = "\n".join(
+        [
+            "⣟  Old spinner output",
+            *("  normal line" for _ in range(15)),
+            "────────────────────────────────────────",
+            "> ",
+            "────────────────────────────────────────",
+            "? for shortcuts",
+        ]
+    )
+    assert rt.classify(scrolled_spinner).state == AgentState.IDLE
+
     idle = "\n".join(
         [
             "Antigravity CLI 1.5.27",
@@ -672,3 +696,92 @@ def test_antigravity_file_edit_pops_up_and_auto_approves(
     approver = AutoApprover(app.state.approvals, app.state.audit)
     asyncio.run(approver._try(sid))
     assert pane.sent == [("key", "Enter")]
+
+
+def test_antigravity_stop_with_fully_idle_false_stays_busy_until_fully_idle(
+    app: FastAPI,
+    client: TestClient,
+    auth: dict[str, str],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    res = client.post("/v1/sessions", json={"runtime": "antigravity", "cwd": str(tmp_path)}, headers=auth)
+    assert res.status_code == 201, res.text
+    sid = res.json()["id"]
+    pane = next(iter(tmux.panes.values()))
+    target = json.loads((app.state.sessions.hook_files / f"{sid}.antigravity.json").read_text())
+    headers = {"Authorization": f"Bearer {target['token']}", "X-Muxtower-Session": sid}
+    root_id = "ec33ebf9-0cba-4100-8142-c61503f6c587"
+    sub_id = "11111111-1111-1111-1111-111111111111"
+
+    # Root pauses while a background task or subagent is still running: Stop arrives with fullyIdle=False.
+    pane.screen = screens.ANTIGRAVITY_BACKGROUND_WAIT
+    app.state.monitor.tick()
+    assert (
+        client.post(
+            "/v1/hooks/antigravity",
+            headers=headers,
+            json={
+                "hookEventName": "Stop",
+                "conversationId": root_id,
+                "rootConversationId": root_id,
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": False,
+            },
+        ).status_code
+        == 200
+    )
+    live = app.state.sessions.live_of(sid)
+    assert live.hook is not None and live.hook.state == AgentState.BUSY and live.hook.background is True
+    assert app.state.directory.get(sid).state == AgentState.BUSY
+
+    # Background wait survives past busy_stale_seconds (60s) on an idle-looking prompt screen, up to busy_stale_hidden.
+    rt = load_runtimes(None)["antigravity"]
+    stale, hidden = rt.config.busy_stale_seconds, rt.config.busy_stale_hidden
+    bg_screen = ScreenState(rt.classify(screens.ANTIGRAVITY_BACKGROUND_WAIT), screens.ANTIGRAVITY_BACKGROUND_WAIT, 1.0)
+    hook = HookState(AgentState.BUSY, at=0.0, background=True)
+    waiting = merge(hook, bg_screen, now=1.0 + stale + 10, busy_stale=stale, busy_stale_hidden=hidden)
+    assert waiting.state == AgentState.BUSY
+    expired = merge(hook, bg_screen, now=1.0 + hidden + 1, busy_stale=stale, busy_stale_hidden=hidden)
+    assert (expired.state, expired.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+
+    # HookState.dump/load preserves background (and defaults missing field to False for older rows).
+    assert HookState.load(hook.dump()).background is True
+    legacy = json.loads(hook.dump())
+    legacy.pop("background")
+    assert HookState.load(json.dumps(legacy)).background is False
+
+    # Subagent activity keeps background=True while refreshing busy.
+    assert (
+        client.post(
+            "/v1/hooks/antigravity",
+            headers=headers,
+            json={
+                "hookEventName": "PostToolUse",
+                "conversationId": sub_id,
+                "rootConversationId": root_id,
+            },
+        ).status_code
+        == 200
+    )
+    assert live.hook is not None and live.hook.state == AgentState.BUSY and live.hook.background is True
+
+    # Once all non-daemon work finishes (or only daemon tasks remain), Stop with fullyIdle=True marks the session idle.
+    assert (
+        client.post(
+            "/v1/hooks/antigravity",
+            headers=headers,
+            json={
+                "hookEventName": "Stop",
+                "conversationId": root_id,
+                "rootConversationId": root_id,
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": True,
+            },
+        ).status_code
+        == 200
+    )
+    assert live.hook is not None and live.hook.state == AgentState.IDLE and live.hook.background is False
+    assert app.state.directory.get(sid).state == AgentState.IDLE

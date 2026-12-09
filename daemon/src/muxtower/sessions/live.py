@@ -38,6 +38,7 @@ class HookState:
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
     transcript_path: str | None = None  # where the agent's hooks last said its transcript lives
     cwd: str | None = None  # the working directory its hooks last reported
+    background: bool = False  # paused waiting on non-daemon background tasks or subagents
 
     def dump(self) -> str:
         """JSON for storage; the monotonic time is stored as an age so it survives a restart."""
@@ -45,7 +46,7 @@ class HookState:
         data = {
             "state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
             "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions],
-            "transcript_path": self.transcript_path, "cwd": self.cwd,
+            "transcript_path": self.transcript_path, "cwd": self.cwd, "background": self.background,
         }  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
@@ -61,6 +62,7 @@ class HookState:
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
             transcript_path=data.get("transcript_path"),
             cwd=data.get("cwd"),
+            background=bool(data.get("background", False)),
         )
 
 
@@ -179,8 +181,8 @@ def merge(
     if screen is not None and rule is not None and not overruled:
         return Effective(screen_state, StateSource.SCREEN, rule, None)
     if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None:
-        # Without the box the screen may hide work (a view of the agent's own): only a far longer wait ends it.
-        wait = busy_stale_hidden if screen.classification.box_missing else busy_stale
+        # Without the box, or while waiting on background work, the screen hides work: only a far longer wait ends it.
+        wait = busy_stale_hidden if (screen.classification.box_missing or hook.background) else busy_stale
         if wait and now - max(hook.at, screen.since) > wait:
             # No Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work.
             return Effective(screen_state, StateSource.STALE_HOOK, None, None)

@@ -49,10 +49,16 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     cwd = event.cwd or (previous.cwd if previous else None)
     name = event.hook_event_name
 
-    def state(s: AgentState, tool: str | None = None, detail: str | None = None) -> HookState:
+    def state(
+        s: AgentState,
+        tool: str | None = None,
+        detail: str | None = None,
+        *,
+        background: bool = False,
+    ) -> HookState:
         return HookState(
             state=s, at=now, tool_name=tool, detail=detail, last_message=last_message,
-            transcript_path=transcript_path, cwd=cwd,
+            transcript_path=transcript_path, cwd=cwd, background=background,
         )  # fmt: skip
 
     if name == "SessionEnd":
@@ -95,5 +101,9 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
         return state(AgentState.ERROR, detail=event.message)
     if name in ("SessionStart", "Interrupt"):  # Interrupt: the owner stopped the turn (Codex)
         return state(AgentState.IDLE)
+    if name == "BackgroundWait":
+        return state(AgentState.BUSY, background=True)
+    if name == "SubagentActivity":
+        return state(AgentState.BUSY, background=bool(previous and previous.background))
     # UserPromptSubmit, PreToolUse, PostToolUse(Failure), PermissionDenied: the agent is working.
     return state(AgentState.BUSY)
