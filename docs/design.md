@@ -207,6 +207,39 @@ the operation, and refresh the notice if the target's login changed.
 The saved source email is comparison data only. Phase 2 covers cross-machine login
 pinning and preflight of credential usability before remote archive.
 
+Nothing is archived on hope. Before the Remote Control archive, the target machine
+runs every check its launch would make for the resume, without starting it: the
+folder exists, tmux and the binary are found, the Default login passes its check,
+and the transcript is in the login folder the launch uses. The answer comes back on
+`claude_conversation` as `checked` and `unready`. These are additions, so the
+protocol stays the same. A node too old to send them answers unchecked and is
+refused with "update muxtower there". The same checks run again after the archive,
+in the run's folder.
+
+While the Claude desktop app's own process holds the conversation (its process
+file's `entrypoint`), the check says so (`app_open`). Continue then waits for the
+owner to close it there, or archives on `wait_for_app` ("Archive and wait"). After
+the archive, the start waits while a process still holds the conversation, for up
+to 90 s.
+
+Archive = end + keep holds on every path. The session's archived entry (its view
+and its conversation as muxtower read it) is written before the Remote Control
+archive (`continuing/keeping.py`). It is removed only once the pane runs (the pane
+has the transcript and the old id leads there), or when Remote Control still reads
+the session as active after a refused archive (nothing changed). A failed start
+leaves the entry under Archived, readable. A last conversation item says why the
+start failed and that Remote Control's API cannot unarchive it (writing to it in
+the Claude app makes it active again). The entry offers Continue in terminal as a
+Retry, which starts it without a second archive. At start, `Continuer.recover`
+settles a run the daemon stopped in the middle of: it leaves the session untouched,
+or archived and kept with a Retry.
+
+A run that failed before this was kept left nothing listed. The owner restores it
+once with `muxtower restore-continued [id]` (`POST /v1/continued/restore`). Its
+view and conversation are read back from Remote Control, where an archived
+session's log stays. Its name, machine and folder come from the run's record; its
+marks and team were kept under its id. It is never restored automatically.
+
 ### Local login checks
 
 Check at start, resume and continue on the execution machine. Read local

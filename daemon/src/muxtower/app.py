@@ -41,7 +41,7 @@ from muxtower.concierge.service import ConciergeService
 from muxtower.concierge.store import FileConciergeStore
 from muxtower.config import Settings
 from muxtower.continuing.carry import CarryOver
-from muxtower.continuing.place import look
+from muxtower.continuing.place import RUNTIME, look
 from muxtower.continuing.repository import SqliteJobStore
 from muxtower.continuing.service import Continuer
 from muxtower.diagnostics.service import DiagnosticsService
@@ -332,6 +332,7 @@ def create_app(
             if concierge is not None:
                 loops["concierge"] = concierge.run_loop(bus)
             if remote_control is not None:
+                loops["continue-recovery"] = asyncio.to_thread(continuer.recover)  # once: runs a stop left
                 loops["remote-control"] = remote_control.run_loop(bus, settings.remote_control.poll_seconds)
                 loops["ended-bridges"] = EndedBridges(
                     directory, archiver, processes.ended_bridges, node_sessions.ended_bridges,
@@ -434,9 +435,12 @@ def create_app(
     )  # fmt: skip
     continuer = Continuer(
         directory, remote_control, launcher, SqliteJobStore(db),
-        lambda node, remote_id, agent_id: (
-            look(processes, remote_id, agent_id, sessions.continuation_accounts()) if node is None
-            else node_sessions.claude_conversation(node, remote_id, agent_id)
+        lambda node, remote_id, agent_id, cwd: (
+            look(
+                processes, remote_id, agent_id, sessions.continuation_accounts(), cwd,
+                lambda folder, agent: sessions.preflight_resume(RUNTIME, folder, agent),
+            ) if node is None
+            else node_sessions.claude_conversation(node, remote_id, agent_id, cwd)
         ),
         audit,
     )  # fmt: skip

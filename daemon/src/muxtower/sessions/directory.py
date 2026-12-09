@@ -243,12 +243,23 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         archived = self.archive_store.views() if self.archive_store else []
         listed_as = formers | {s.remote_id: s.id for s in locals_ if s.remote_id}
         decorated = [self._decorate(_as_listed(s, listed_as)) for s in locals_ + kept]
-        archived = [_as_listed(s, listed_as) for s in archived]
+        archived = [_as_listed(self._continuable(s), listed_as) for s in archived]
         spelling = self.folder_paths.choose(s.cwd for s in decorated + archived if self.owns_folder(s))
         self._folder_spelling = spelling
         live = self.anchors.apply(self._folder_paths(s, spelling) for s in decorated)
         self._note_bridges(live)
         return live + [self._folder_paths(s, spelling) for s in archived]
+
+    def _continuable(self, archived: Session) -> Session:
+        """An archived Remote Control session whose Continue in terminal closed it but did not start it: offered
+        again (Retry), from its archived entry."""
+        if not self.continuing or archived.source != SessionSource.REMOTE_CONTROL:
+            return archived
+        offered, why = self.continuing(archived)
+        if not offered:
+            return archived
+        caps = archived.capabilities.model_copy(update={"continue_terminal": True})
+        return archived.model_copy(update={"capabilities": caps, "continue_blocked": why})
 
     def owns_folder(self, s: Session) -> bool:
         # A node's on_host refers to its own machine. Placement can name another filesystem.
@@ -278,7 +289,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _get(self, session_id: str) -> Session:
         if self.archive_store and (archived := self.archive_store.get(session_id)):
-            return archived
+            return self._continuable(archived)
         source = self.source_of(session_id)
         if source is None:
             try:

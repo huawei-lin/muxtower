@@ -22,13 +22,19 @@ export function useContinueCheck(daemonId: string, sessionId: string, running: b
 
 /** Continue in terminal: closed in the Claude app (archived on the account), then resumed in a pane on its
  *  machine. Its answer says how it ended: `done` (the pane session's id), or `failed` (why; `retry`: run it
- *  again to start the pane). A 409 says why it could not begin. */
+ *  again to start the pane). A 409 says why it could not begin. `waitForApp`: archive it even while the Claude
+ *  app has it open (`Continuation.app_open`), and wait for the app to let go. */
 export function useContinueInTerminal(daemonId: string, sessionId: string) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async () =>
-      unwrap(await client!.POST('/v1/sessions/{session_id}/continue', { params: { path: { session_id: sessionId } } })),
+    mutationFn: async (waitForApp: boolean | void) =>
+      unwrap(
+        await client!.POST('/v1/sessions/{session_id}/continue', {
+          params: { path: { session_id: sessionId } },
+          body: { wait_for_app: waitForApp === true },
+        }),
+      ),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') })
       void queryClient.invalidateQueries({ queryKey: continueKey(daemonId, sessionId) })

@@ -179,6 +179,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/continued/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Continued
+         * @description Owner-run, once (`muxtower restore-continued`): sessions an earlier Continue in terminal closed on the
+         *     Claude account but did not start, before muxtower kept them, kept under Archived again (read back from Remote
+         *     Control), each with a Retry. Nothing else changes; one active on Remote Control again is left as it is.
+         */
+        post: operations["restore_continued_v1_continued_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/devices": {
         parameters: {
             query?: never;
@@ -1009,9 +1031,11 @@ export interface paths {
          * @description Continue in terminal: archives it on the Claude account (the desktop app lets go of it), reads that back,
          *     then resumes its conversation in a muxtower pane on the machine it ran on, in its folder; the Remote Control
          *     entry becomes that pane session (`session_id`), with its name, project, role, note, chips and read state.
-         *     Nothing is started unless it was closed there. A second call while it runs, or after, does nothing again;
-         *     after a pane that did not start (`failed`, `retry`), it starts the pane again. 409: it cannot be
-         *     continued (said why), and nothing was done.
+         *     Nothing is archived unless its start passed every check on that machine first, and it is kept under Archived
+         *     until it runs (a start that fails leaves it there, with why and a Retry). Nothing is started unless it was
+         *     closed there. While the Claude app has it open, it is refused unless `wait_for_app`. A second call while it
+         *     runs, or after, does nothing again; after a pane that did not start (`failed`, `retry`), it starts the pane
+         *     again. 409: it cannot be continued (said why), and nothing was done.
          */
         post: operations["continue_in_terminal_v1_sessions__session_id__continue_post"];
         delete?: never;
@@ -2189,6 +2213,11 @@ export interface components {
         };
         /** Continuation */
         Continuation: {
+            /**
+             * App Open
+             * @description ready, but the Claude app on its machine has it open: said before it is archived; POST with `wait_for_app` archives it anyway and waits a while for the app to let go
+             */
+            app_open?: string | null;
             conflict?: components["schemas"]["ConflictResponse"] | null;
             /**
              * Login Notice
@@ -2217,6 +2246,15 @@ export interface components {
              */
             session_id?: string | null;
             step: components["schemas"]["ContinueStep"];
+        };
+        /** ContinueRequest */
+        ContinueRequest: {
+            /**
+             * Wait For App
+             * @description archive it even while the Claude app has it open (`Continuation.app_open`), then wait for the app to let go; without it such a session is refused (409) and nothing is done
+             * @default false
+             */
+            wait_for_app: boolean;
         };
         /**
          * ContinueStep
@@ -3705,6 +3743,22 @@ export interface components {
             cols: number;
             /** Rows */
             rows: number;
+        };
+        /** RestoreContinued */
+        RestoreContinued: {
+            /**
+             * Remote Id
+             * @description the Remote Control session's id; none: each one lost
+             */
+            remote_id?: string | null;
+        };
+        /** RestoredContinued */
+        RestoredContinued: {
+            /**
+             * Session Ids
+             * @description kept under Archived again, each with a Retry
+             */
+            session_ids: string[];
         };
         /** Resume */
         Resume: {
@@ -5356,6 +5410,39 @@ export interface operations {
             };
         };
     };
+    restore_continued_v1_continued_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreContinued"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoredContinued"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_devices_v1_devices_get: {
         parameters: {
             query?: never;
@@ -6900,7 +6987,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ContinueRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

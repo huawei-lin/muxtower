@@ -47,7 +47,9 @@ src/muxtower/
               frames between them; routes.py
   continuing/ Continue in terminal: a Remote Control session only (the Claude app's) archived on the account, read
               back so, then resumed (`claude --resume`) in a pane on its machine, here or on a node (asked
-              `claude_conversation` for its transcript and whether a process still holds it); the Remote Control entry
+              `claude_conversation` for its transcript, whether a process still holds it, and whether the start would pass
+              there: checked before anything is archived); kept under Archived first (`keeping.py`: never gone, a failed
+              start leaves it there with why and a Retry; `recover` after a stop); the Remote Control entry
               folds into the pane session, its marks, team, names and chips carried (`carry.py`); each run kept
               (`continued_sessions`), so a second click or a Retry never archives or starts twice
   shared/     files agents share with the owner (`share_file`, a session's own MCP tool): copied into the session's

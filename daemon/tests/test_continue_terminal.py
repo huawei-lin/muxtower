@@ -4,6 +4,7 @@ gave it. Remote Control is a fake (`rc_fakes.py`), the pane a fake tmux; where i
 machine (`continuing/place.py`) is faked per test. Made-up sessions and folders."""
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -30,24 +31,29 @@ class Where:
 
     def __init__(self, folder: str) -> None:
         self.place = Place(AGENT, folder, True, False)
+        self.checked = True  # its machine checks the start (False: a node too old to)
+        self.unready: str | None = None  # why the start would fail there
         self.live_after_close = 0  # looks that still find a process holding it, once closed
         self.error: Exception | None = None
         self.asked: list[tuple[str | None, str | None, str | None]] = []
+        self.folders: list[str | None] = []  # the folder each look was told the start is in
         self.hold: threading.Event | None = None  # a look for the start waits on it
         self.starting = threading.Event()
 
-    def __call__(self, node: str | None, remote_id: str | None, agent_id: str | None) -> Place:
+    def __call__(self, node: str | None, remote_id: str | None, agent_id: str | None, cwd: str | None) -> Place:
         self.asked.append((node, remote_id, agent_id))
+        self.folders.append(cwd)
         if self.error:
             raise self.error
+        found = replace(self.place, checked=self.checked, unready=self.unready)
         if agent_id is not None:  # the start's look
             self.starting.set()
             if self.hold:
                 self.hold.wait(5)
             if self.live_after_close:
                 self.live_after_close -= 1
-                return Place(AGENT, self.place.cwd, True, True, "claude-desktop")
-        return self.place
+                return replace(found, live=True, holder="claude-desktop")
+        return found
 
 
 def _port(**over: Any) -> FakeRemoteControl:
@@ -191,6 +197,13 @@ def test_only_no_holder_or_the_claude_app_alone_lets_it_be_continued(
     checked = client.get("/v1/sessions/cse_desk/continue").json()
     if blocked_by is None:
         assert checked["step"] == "ready" and checked["reason"] is None
+        if live:  # the app's: said first, and archived only when asked to wait for it
+            assert checked["app_open"].startswith("The Claude app on build-box has this conversation open")
+            refused = client.post("/v1/sessions/cse_desk/continue")
+            assert refused.status_code == 409 and refused.json()["detail"] == checked["app_open"]
+            assert _archives(port) == []
+        else:
+            assert checked["app_open"] is None
         archive = port.archive_session
         let_go = Place(AGENT, where.place.cwd, True, False)
 
@@ -199,7 +212,8 @@ def test_only_no_holder_or_the_claude_app_alone_lets_it_be_continued(
             where.place = let_go
 
         port.archive_session = archived  # type: ignore[method-assign]
-        assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "done"
+        done = client.post("/v1/sessions/cse_desk/continue", json={"wait_for_app": True}).json()
+        assert done["step"] == "done"
         assert len(_archives(port)) == 1
         return
     how = f" ({blocked_by})" if blocked_by else ""
@@ -267,7 +281,10 @@ def test_nothing_starts_when_the_archive_cannot_be_read_back(tmp_path: Path) -> 
     failed = client.post("/v1/sessions/cse_desk/continue").json()
     assert failed["step"] == "failed" and "Remote Control still lists it as active" in failed["reason"]
     assert _panes(tmux) == []
-    assert client.get("/v1/sessions/cse_desk/continue").json() == failed  # no longer listed: said as it stopped
+    # Remote Control still has it active: nothing changed, so it is not kept as archived, and listed again.
+    assert app.state.directory.archive_store.record("cse_desk") is None
+    app.state.remote_control.tick()
+    assert "cse_desk" in {s.id for s in app.state.directory.list() if not s.archived_at}
     # Tried again once Remote Control has it archived: it goes on.
     port.archive_session = FakeRemoteControl.archive_session.__get__(port)  # type: ignore[method-assign]
     assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "done"

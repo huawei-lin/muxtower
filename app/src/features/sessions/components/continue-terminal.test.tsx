@@ -58,17 +58,19 @@ function renderActions(session: Session) {
 /** The daemon's side: what GET says (in turn, the last one kept), and POST's answer, once `release` lets it. */
 function daemon(checks: Continuation[], answer: () => Response) {
   const posted: number[] = []
+  const bodies: unknown[] = []
   let release: () => void = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
   server.use(
     http.get(`${DAEMON_URL}/v1/sessions/cse_desk/continue`, () => HttpResponse.json(checks.length > 1 ? checks.shift() : checks[0])),
-    http.post(`${DAEMON_URL}/v1/sessions/cse_desk/continue`, async () => {
+    http.post(`${DAEMON_URL}/v1/sessions/cse_desk/continue`, async ({ request }) => {
       posted.push(1)
+      bodies.push(await request.json().catch(() => null))
       await held
       return answer()
     }),
   )
-  return { posted, release }
+  return { posted, bodies, release }
 }
 
 it('a Claude-app session offers Continue in terminal; one that cannot now says why; others do not', async () => {
@@ -166,4 +168,33 @@ it('shows the target Default login before continuing and with the result', async
   expect(screen.getByText(login_notice)).toBeInTheDocument()
   fireEvent.click(open)
   expect(await screen.findByText('opened new-session')).toBeInTheDocument()
+})
+
+it('an archived session whose continue did not start offers it again, as Retry, without a second archive', async () => {
+  const why = 'It is closed in the Claude app, but did not start on build-box: the Claude app on build-box still has it open'
+  const failed = { ...ready, step: 'failed', reason: why, retry: true } as Continuation
+  const { posted, bodies, release } = daemon([failed], () => HttpResponse.json({ ...ready, step: 'done', session_id: 'build-box-pane' }))
+  release()
+  const archived = { ...desk, archived_at: '2026-11-04T10:05:00Z', capabilities: { ...desk.capabilities, resume: false } } as Session
+  renderActions(archived)
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue in terminal' }))
+  expect(await screen.findByText(why)).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('opened build-box-pane')).toBeInTheDocument()
+  expect(posted).toEqual([1])
+  expect(bodies).toEqual([{ wait_for_app: false }])
+})
+
+it('while the Claude app has it open, it says so first and archives only to wait for the app', async () => {
+  const app_open = 'The Claude app on build-box has this conversation open: close it there first.'
+  const { bodies, release } = daemon([{ ...ready, app_open }], () =>
+    HttpResponse.json({ ...ready, step: 'done', session_id: 'build-box-pane' }),
+  )
+  release()
+  renderActions(desk)
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue in terminal' }))
+  expect(await screen.findByText(app_open)).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('button', { name: 'Archive and wait' }))
+  expect(await screen.findByText('opened build-box-pane')).toBeInTheDocument()
+  expect(bodies).toEqual([{ wait_for_app: true }])
 })

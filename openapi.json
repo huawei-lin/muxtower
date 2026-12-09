@@ -587,6 +587,18 @@
       },
       "Continuation": {
         "properties": {
+          "app_open": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ready, but the Claude app on its machine has it open: said before it is archived; POST with `wait_for_app` archives it anyway and waits a while for the app to let go",
+            "title": "App Open"
+          },
           "conflict": {
             "anyOf": [
               {
@@ -659,6 +671,18 @@
           "step"
         ],
         "title": "Continuation",
+        "type": "object"
+      },
+      "ContinueRequest": {
+        "properties": {
+          "wait_for_app": {
+            "default": false,
+            "description": "archive it even while the Claude app has it open (`Continuation.app_open`), then wait for the app to let go; without it such a session is refused (409) and nothing is done",
+            "title": "Wait For App",
+            "type": "boolean"
+          }
+        },
+        "title": "ContinueRequest",
         "type": "object"
       },
       "ContinueStep": {
@@ -3977,6 +4001,41 @@
           "rows"
         ],
         "title": "Resize",
+        "type": "object"
+      },
+      "RestoreContinued": {
+        "properties": {
+          "remote_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Remote Control session's id; none: each one lost",
+            "title": "Remote Id"
+          }
+        },
+        "title": "RestoreContinued",
+        "type": "object"
+      },
+      "RestoredContinued": {
+        "properties": {
+          "session_ids": {
+            "description": "kept under Archived again, each with a Retry",
+            "items": {
+              "type": "string"
+            },
+            "title": "Session Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_ids"
+        ],
+        "title": "RestoredContinued",
         "type": "object"
       },
       "Resume": {
@@ -7573,6 +7632,48 @@
         ]
       }
     },
+    "/v1/continued/restore": {
+      "post": {
+        "description": "Owner-run, once (`muxtower restore-continued`): sessions an earlier Continue in terminal closed on the\nClaude account but did not start, before muxtower kept them, kept under Archived again (read back from Remote\nControl), each with a Retry. Nothing else changes; one active on Remote Control again is left as it is.",
+        "operationId": "restore_continued_v1_continued_restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreContinued"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredContinued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Continued",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/v1/devices": {
       "get": {
         "operationId": "list_devices_v1_devices_get",
@@ -9598,7 +9699,7 @@
         ]
       },
       "post": {
-        "description": "Continue in terminal: archives it on the Claude account (the desktop app lets go of it), reads that back,\nthen resumes its conversation in a muxtower pane on the machine it ran on, in its folder; the Remote Control\nentry becomes that pane session (`session_id`), with its name, project, role, note, chips and read state.\nNothing is started unless it was closed there. A second call while it runs, or after, does nothing again;\nafter a pane that did not start (`failed`, `retry`), it starts the pane again. 409: it cannot be\ncontinued (said why), and nothing was done.",
+        "description": "Continue in terminal: archives it on the Claude account (the desktop app lets go of it), reads that back,\nthen resumes its conversation in a muxtower pane on the machine it ran on, in its folder; the Remote Control\nentry becomes that pane session (`session_id`), with its name, project, role, note, chips and read state.\nNothing is archived unless its start passed every check on that machine first, and it is kept under Archived\nuntil it runs (a start that fails leaves it there, with why and a Retry). Nothing is started unless it was\nclosed there. While the Claude app has it open, it is refused unless `wait_for_app`. A second call while it\nruns, or after, does nothing again; after a pane that did not start (`failed`, `retry`), it starts the pane\nagain. 409: it cannot be continued (said why), and nothing was done.",
         "operationId": "continue_in_terminal_v1_sessions__session_id__continue_post",
         "parameters": [
           {
@@ -9611,6 +9712,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ContinueRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

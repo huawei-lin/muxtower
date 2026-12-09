@@ -141,6 +141,21 @@ class RemoteControlSource(RcActions):
                 break
         return found
 
+    def read_unlisted(self, session_id: str) -> tuple[Session, list[ConversationItem]]:
+        """Blocking (HTTP). A session Remote Control no longer lists (archived there) read once, not cached: its
+        view and conversation, for keeping it (`Continuer.restore`). NotFound: Remote Control has none."""
+        detail = self.port.get_session(session_id)
+        if not detail:
+            raise NotFound(f"Remote Control has no session {session_id}")
+        events = self._events_after(session_id, 0)
+        rc = RcSession(raw={**detail, "id": session_id})
+        with self._lock:
+            rc.builder.feed(events)
+            rc.folder.feed(events)
+            rc.detail = detail
+            view = self._placed(to_session(rc, self.environments))
+        return view, [rc.builder.items[seq] for seq in sorted(rc.builder.items)]
+
     def _events_after(self, session_id: str, seq: int) -> list[RawEvent]:
         events: list[RawEvent] = []
         for _ in range(MAX_EVENT_PAGES):

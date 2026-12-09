@@ -16,9 +16,16 @@ export const PROGRESS: Partial<Record<Continuation['step'], string>> = {
   starting: 'Starting it here…',
 }
 
-/** The button that runs it, by how the last run ended: a pane that did not start is started again. */
-const runLabel = (last: Continuation | undefined) =>
-  last?.step === 'failed' ? (last.retry ? 'Retry' : 'Try again') : 'Continue in terminal'
+/** The button that runs it, by how the last run ended: a pane that did not start is started again. While the
+ *  Claude app has it open (and it has not been closed yet), it archives it anyway and waits for the app. */
+const runLabel = (last: Continuation | undefined, appOpen: boolean) =>
+  last?.step === 'failed' && last.retry
+    ? 'Retry'
+    : appOpen
+      ? 'Archive and wait'
+      : last?.step === 'failed'
+        ? 'Try again'
+        : 'Continue in terminal'
 
 /** Continue in terminal, said first: it closes in the Claude app (archived on the account), then goes on in a
  *  terminal on its machine with its whole conversation, typed into as the owner. Why it cannot is said here
@@ -33,6 +40,7 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
   const last = run.data ?? (now?.step === 'failed' ? now : undefined)
   const blocked = now?.step === 'blocked' ? now.reason : null
   const notice = run.data?.login_notice ?? now?.login_notice
+  const appOpen = now?.step === 'ready' ? (now.app_open ?? null) : null
   const finished = run.data?.step === 'done' ? run.data.session_id : null
   const progress = run.isPending ? (PROGRESS[now?.step ?? 'closing'] ?? PROGRESS.closing) : null
 
@@ -42,7 +50,7 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
   }
 
   const start = () =>
-    run.mutate(undefined, {
+    run.mutate(Boolean(appOpen), {
       onSuccess: (result) => {
         if (result.step === 'done' && result.session_id && !result.login_notice) openSession(result.session_id)
       },
@@ -61,6 +69,7 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
           {notice ? <p className={ink.body}>{notice}</p> : null}
           {check.error ? <Banner tone="error">{check.error.message}</Banner> : null}
           {blocked ? <Banner tone="warning">{blocked}</Banner> : null}
+          {appOpen && !blocked ? <Banner tone="warning">{appOpen}</Banner> : null}
           {progress ? (
             <p role="status" className="flex items-center gap-1.5">
               <Spinner />
@@ -75,7 +84,7 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
             <Button onClick={() => openSession(finished)}>Open session</Button>
           ) : (
             <Button onClick={start} disabled={run.isPending || check.isLoading || check.isError || Boolean(blocked)}>
-              {runLabel(last)}
+              {runLabel(last, Boolean(appOpen))}
             </Button>
           )}
         </div>

@@ -3,25 +3,33 @@ pane on the machine it ran on, driven as the owner (typed into the pane) instead
 Control peer, whose outward actions Claude refuses and whose messages wait for Deliver in the desktop app.
 
 1. It must run on this daemon's machine or a linked node that is online (not in Anthropic's cloud), have its
-   transcript there, and be between turns (`blocked`).
-2. It is closed in the Claude app first: archived on the Claude account (as Archive does), read back so; if that
-   fails or cannot be read back, nothing is started. Never two live copies writing one transcript: it is
-   started only once no process on its machine has the conversation open any more (the desktop app lets go).
+   transcript there, be between turns, and its resume must pass there every check the launch makes (its folder,
+   tmux, the binary, the login, the transcript in the login folder the launch uses: `Place.checked`), before
+   anything is archived (`blocked`); a node too old to check is refused, never archived on hope. While the Claude
+   app has it open, the owner is told to close it there first, or to archive and wait (`wait_for_app`).
+2. It is kept first (`keeping.py`: its archived entry, so it is never gone), then closed in the Claude app:
+   archived on the Claude account (as Archive does), read back so; if that fails or cannot be read back, nothing
+   is started. Never two live copies writing one transcript: it is started only once no process on its machine
+   has the conversation open any more (the desktop app lets go: waited for while it holds it, `LET_GO_SECONDS`).
 3. It is resumed in a pane there, in its folder (`claude --resume <conversation>`), by the normal launcher.
 4. The Remote Control entry folds into the pane session (`carry.py`): one session, its name, project, role,
    note, chips and read state kept. The pane runs with Remote Control, as every pane does, so the Claude apps
    show it again, now as this pane's session (the owner can still follow it there; owner's choice, 0.1.216).
 
 Each run is kept (`Job`): a second click while it runs, or after, starts nothing again; a pane that did not
-start is said so and started again on the next POST (Retry), its conversation safe in its transcript."""
+start is said so and started again on the next POST (Retry, offered on its archived entry), its conversation safe
+in its transcript, its archived entry kept with a note saying why. A daemon stopped mid-run leaves it untouched or
+archived and kept: `recover` settles each unfinished run at the next start."""
 
 import logging
 import threading
 import time
 from collections.abc import Callable
 
+from muxtower.continuing.keeping import Keeping
 from muxtower.continuing.login import check_login
 from muxtower.continuing.models import Continuation, ContinueStep
+from muxtower.continuing.place import RUNTIME
 from muxtower.continuing.ports import Job, JobStore, Place
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
@@ -35,14 +43,16 @@ from muxtower.sources.remote_control.service import RemoteControlSource
 
 logger = logging.getLogger("muxtower.continuing")
 
-RUNTIME = "claude-code"
 DESKTOP = "claude-desktop"  # the entrypoint of the Claude desktop app's Claude Code: it lets go once archived
 READ_BACKS = 3  # reads of Remote Control, a second apart, before its archive counts as not done
-LET_GO_SECONDS = 20.0  # how long its machine's process has, once archived, to close the conversation
+# How long the Claude app's process has, once archived, to close the conversation: waited for only while a process
+# still holds it, then Retry (from its archived entry). Bounded: the POST that runs it waits as long.
+LET_GO_SECONDS = 90.0
 FAILED = (Conflict, Invalid, NotFound, Unavailable)  # what a step may fail with (the rest is a bug: logged)
 
-# Looks a conversation up where it runs: (node or None for here, remote id, conversation id) → Place.
-Looker = Callable[[str | None, str | None, str | None], Place]
+# Looks a conversation up where it runs, and checks its resume there: (node or None for here, remote id,
+# conversation id, folder it starts in when known) → Place.
+Looker = Callable[[str | None, str | None, str | None, str | None], Place]
 
 
 class Continuer:
@@ -52,6 +62,7 @@ class Continuer:
     ) -> None:  # fmt: skip
         self.directory, self.remote, self.launcher = directory, remote, launcher
         self.store, self.look, self.audit = store, look, audit
+        self.keeping = Keeping(directory)
         self.is_node: Callable[[str], bool] = lambda _: False  # a machine name that is a node of this hub
         self.source_email: Callable[[], str | None] = lambda: None
         self.online: Callable[[str], bool] = lambda _: False
@@ -60,6 +71,7 @@ class Continuer:
         self.sleep: Callable[[float], None] = time.sleep
         self._runs: set[str] = set()  # the ones running now
         self._guard = threading.Lock()
+        self._retryable: set[str] | None = None  # closed, failed to start: Retry offered on its archived entry
 
     # --- reading ------------------------------------------------------------------------------
 
@@ -71,9 +83,10 @@ class Continuer:
                 return _view(job)
         session = self.directory.get(session_id)
         reason, found = self.blocked(session)
-        login_notice = None
+        login_notice = app_open = None
         if found:
             _, place = found
+            app_open = _app_open(place, session.machine or self.directory.hub_name)
             try:
                 login_notice = check_login(
                     self.source_email(),
@@ -87,6 +100,7 @@ class Continuer:
                 )
         return Continuation(
             login_notice=login_notice,
+            app_open=app_open,
             step=ContinueStep.BLOCKED if reason else ContinueStep.READY,
             reason=reason,
             machine=session.machine,
@@ -114,7 +128,10 @@ class Continuer:
 
     def offer(self, session: Session) -> tuple[bool, str | None]:
         """Whether it is a session to offer this for, and why it cannot be now, by what is known without asking
-        anything (its transcript is looked for when asked: `check`). For every listing."""
+        anything (its transcript is looked for when asked: `check`). For every listing. An archived one is offered
+        when its continue was closed but did not start (Retry)."""
+        if session.archived_at:
+            return session.source == SessionSource.REMOTE_CONTROL and session.id in self._retryables(), None
         if self.remote is None or session.source != SessionSource.REMOTE_CONTROL or not self.remote.owns(session.id):
             return False, None
         return True, self._now(session)[0]
@@ -132,7 +149,7 @@ class Continuer:
         if reason:
             return reason, None
         try:
-            place = self.look(node, session.id, None)
+            place = self.look(node, session.id, None, None)
         except Invalid as exc:  # a node that knows no `claude_conversation`
             return f"{session.machine} cannot do this yet: update muxtower there ({exc})", None
         except (Conflict, Unavailable) as exc:
@@ -147,33 +164,41 @@ class Continuer:
                 f"This conversation is still running in another Claude Code process on {session.machine}{how}: "
                 "quit it there first"
             ), None
+        if not place.checked:  # never archived on hope
+            return (
+                f"{session.machine} cannot check that it would start there before it is archived: update muxtower "
+                "there first"
+            ), None
+        if place.unready:
+            return f"It would not start on {session.machine}: {place.unready}", None
         return None, (node, place)
 
     # --- the run ------------------------------------------------------------------------------
 
-    def run(self, session_id: str, actor: str) -> Continuation:
+    def run(self, session_id: str, actor: str, wait_for_app: bool = False) -> Continuation:
         """Blocking. Closes it on the Claude account, then resumes it in a pane on its machine. A run already
         going, or done, is said as it is (nothing done twice); one that failed once closed starts the pane
-        again. Conflict: it cannot be continued (`blocked`), and nothing was done."""
+        again. Conflict: it cannot be continued (`blocked`), or the Claude app has it open and `wait_for_app` is
+        not set, and nothing was done."""
         with self._guard:
             if session_id in self._runs:  # a second click while it runs
                 job = self.store.get(session_id)
                 return _view(job) if job else Continuation(step=ContinueStep.CLOSING)
             self._runs.add(session_id)
         try:
-            return self._run(session_id, actor)
+            return self._run(session_id, actor, wait_for_app)
         finally:
             with self._guard:
                 self._runs.discard(session_id)
 
-    def _run(self, session_id: str, actor: str) -> Continuation:
+    def _run(self, session_id: str, actor: str, wait_for_app: bool) -> Continuation:
         job = self.store.get(session_id)
         if job and job.step == ContinueStep.DONE:
             return _view(job)
         if job is None or not job.closed:
             # Begun again, unless its archive went through but was not read back so (it is no longer listed).
             if job is None or self.remote is None or self.remote.owns(session_id):
-                job = self._begin(session_id)
+                job = self._begin(session_id, wait_for_app)
             try:
                 self._close(job)
             except FAILED as exc:
@@ -181,7 +206,7 @@ class Continuer:
                 return self._failed(job, actor, why)
         return self._start(job, actor)
 
-    def _begin(self, session_id: str) -> Job:
+    def _begin(self, session_id: str, wait_for_app: bool) -> Job:
         if self.remote is not None and self.remote.owns(session_id):
             self.remote.refresh(session_id)  # what it does now, not at the last poll
         session = self.directory.get(session_id)
@@ -190,6 +215,8 @@ class Continuer:
             raise Conflict(reason or "it cannot be continued in a terminal")
         node, place = found
         assert place.agent_id is not None
+        if not wait_for_app and (open_there := _app_open(place, session.machine or self.directory.hub_name)):
+            raise Conflict(open_there)
         source_email = self.source_email()
         login_notice = check_login(
             source_email, place.login_email, place.login_label, session.machine or self.directory.hub_name
@@ -201,27 +228,49 @@ class Continuer:
         if not job.cwd:
             raise Conflict(f"Its folder on {job.machine} is not known")
         self._save(job)
+        # Kept before anything ends: archive = end + keep, also when what follows fails or the daemon stops.
+        self.keeping.keep(session)
         return job
 
     def _close(self, job: Job) -> None:
-        """Archived on the Claude account, then read back so (else Conflict: not closed)."""
+        """Archived on the Claude account, then read back so (else Conflict: not closed). Its archived entry is
+        let go again only when Remote Control still has it active: nothing changed, it is listed live again."""
         assert self.remote is not None
-        self.remote.close(job.remote_id)
-        for attempt in range(READ_BACKS):
-            if self.remote.closed(job.remote_id):
-                job.closed = True
-                self._save(job)
-                logger.info("continuing %s: archived on Remote Control", job.remote_id)
-                return
-            if attempt + 1 < READ_BACKS:
-                self.sleep(1.0)
-        raise Conflict("Remote Control still lists it as active")
+        if not self.keeping.kept(job.remote_id):  # tried again after its entry was let go: never closed unkept
+            if not self.remote.owns(job.remote_id):
+                raise Conflict("Remote Control does not list it at the moment: try again shortly")
+            self.keeping.keep(self.remote.get(job.remote_id))
+        try:
+            self.remote.close(job.remote_id)
+            for attempt in range(READ_BACKS):
+                if self.remote.closed(job.remote_id):
+                    self.keeping.ensure(job.remote_id)
+                    job.closed = True
+                    self._save(job)
+                    logger.info("continuing %s: archived on Remote Control", job.remote_id)
+                    return
+                if attempt + 1 < READ_BACKS:
+                    self.sleep(1.0)
+            raise Conflict("Remote Control still lists it as active")
+        except FAILED:
+            if self._still_active(job.remote_id):
+                self.keeping.drop(job.remote_id)
+            raise
+
+    def _still_active(self, remote_id: str) -> bool:
+        """Read from Remote Control: still active there (a refusal read as such only when it says so)."""
+        assert self.remote is not None
+        try:
+            return not self.remote.closed(remote_id)
+        except FAILED:
+            return False
 
     def _let_go(self, job: Job) -> Place:
-        """Its conversation as its machine sees it, once no process there has it open (or the wait is over)."""
+        """Its conversation as its machine sees it, once no process there has it open (or the wait is over), and
+        whether its resume would start there now."""
         waited = 0.0
         while True:
-            place = self.look(job.node, None, job.agent_id)
+            place = self.look(job.node, None, job.agent_id, job.cwd)
             if not place.live or waited >= LET_GO_SECONDS:
                 return place
             self.sleep(1.0)
@@ -245,6 +294,8 @@ class Continuer:
                 )
             if not place.transcript:
                 raise Conflict(f"its transcript is no longer on {job.machine}")
+            if place.unready:
+                raise Conflict(place.unready)
             request = CreateSession(
                 runtime=RUNTIME, cwd=job.cwd, name=job.name, args=["--resume", place.agent_id or job.agent_id],
                 node=job.node,
@@ -262,12 +313,15 @@ class Continuer:
             logger.exception("continuing %s: carrying its marks over to %s failed", job.remote_id, started.id)
         job.step, job.session_id = ContinueStep.DONE, started.id
         self._save(job)
+        self.keeping.drop(job.remote_id)  # its pane has the whole conversation, and its old id leads there
         self.audit.record(actor, "continue-in-terminal", job.remote_id, f"session={started.id} machine={job.machine}")
         return _view(job)
 
     def _failed(self, job: Job, actor: str, why: str) -> Continuation:
         job.step, job.reason = ContinueStep.FAILED, why
         self._save(job)
+        if self.keeping.kept(job.remote_id):
+            self.keeping.note(job.remote_id, why)
         stage = "start" if job.closed else "close"
         self.audit.record(actor, "continue-in-terminal-failed", job.remote_id, f"at={stage} machine={job.machine}")
         logger.warning("continuing %s failed at %s", job.remote_id, stage)
@@ -275,7 +329,92 @@ class Continuer:
 
     def _save(self, job: Job) -> None:
         self.store.save(job)
+        retryable = self._retryables()
+        if job.step == ContinueStep.FAILED and job.closed:
+            retryable.add(job.remote_id)
+        else:
+            retryable.discard(job.remote_id)
         self.changed()
+
+    def _retryables(self) -> set[str]:
+        if self._retryable is None:
+            self._retryable = {j.remote_id for j in self.store.all() if j.step == ContinueStep.FAILED and j.closed}
+        return self._retryable
+
+    # --- one lost before its entry was kept ---------------------------------------------------
+
+    def restore(self, remote_id: str | None, actor: str) -> list[str]:
+        """Blocking (Remote Control is read). On the owner's request, never on its own: a session an earlier
+        Continue in terminal closed on the Claude account but did not start, and kept nothing of (before
+        `keeping.py`), kept under Archived again: its view and conversation read back from Remote Control (an
+        archived session's log stays there), its name, machine and folder from the run's own record; its marks,
+        names and team are kept by its id already. Its Retry is offered there. `remote_id` None: each such one.
+        The ids kept."""
+        if self.remote is None or self.keeping.archive is None:
+            raise Conflict("Remote Control is not set up here")
+        jobs = self.store.all() if remote_id is None else [j for j in [self.store.get(remote_id)] if j]
+        if remote_id is not None and not jobs:
+            raise NotFound(f"no Continue in terminal was run for {remote_id}")
+        restored: list[str] = []
+        for job in jobs:
+            if not (job.step == ContinueStep.FAILED and job.closed) or self.keeping.kept(job.remote_id):
+                continue
+            if self.remote.owns(job.remote_id):  # active there again (used in the Claude app): listed as it is
+                continue
+            view, items = self.remote.read_unlisted(job.remote_id)
+            view = view.model_copy(
+                update={"name": job.name or view.name, "machine": job.machine or view.machine, "cwd": job.cwd}
+            )
+            self.keeping.keep(view, items)
+            self.keeping.note(job.remote_id, f"{job.reason or ''} (Restored under Archived.)".strip())
+            self.audit.record(actor, "continue-in-terminal-restored", job.remote_id, f"machine={job.machine}")
+            restored.append(job.remote_id)
+        if restored:
+            self.changed()
+        return restored
+
+    # --- after a stop -------------------------------------------------------------------------
+
+    def recover(self) -> None:
+        """Blocking (Remote Control is read). At start: each run the daemon stopped in the middle of is settled,
+        untouched (still active on Remote Control: its entry let go) or archived and kept, with a Retry."""
+        for job in self.store.all():
+            with self._guard:
+                if job.remote_id in self._runs:
+                    continue
+            try:
+                self._recover(job)
+            except FAILED as exc:
+                logger.warning("continuing %s: not settled after a stop (%s): at the next start", job.remote_id, exc)
+
+    def _recover(self, job: Job) -> None:
+        if job.step == ContinueStep.DONE:
+            self.keeping.drop(job.remote_id)  # stopped before its entry was let go
+            return
+        if job.step not in (ContinueStep.CLOSING, ContinueStep.STARTING):
+            return
+        if not job.closed and self.remote is not None:
+            if not self.remote.closed(job.remote_id):  # Unavailable: left as it is, for the next start
+                self.keeping.drop(job.remote_id)
+                job.step, job.reason = ContinueStep.FAILED, "muxtower stopped before it was closed: nothing changed."
+                self._save(job)
+                return
+            job.closed = True
+        why = f"muxtower stopped while it was being continued on {job.machine}."
+        logger.warning("continuing %s: %s", job.remote_id, why)
+        job.step, job.reason = ContinueStep.FAILED, why
+        self._save(job)
+        self.keeping.note(job.remote_id, why)
+
+
+def _app_open(place: Place, machine: str) -> str | None:
+    """Said before it is archived while the Claude app has it open (the app's own process holds it)."""
+    if not (place.live and place.holder == DESKTOP):
+        return None
+    return (
+        f"The Claude app on {machine} has this conversation open: close it there first. Or archive it now and "
+        f"muxtower waits up to {int(LET_GO_SECONDS)} s for the app to let go."
+    )
 
 
 def _view(job: Job) -> Continuation:
