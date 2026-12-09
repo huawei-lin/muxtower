@@ -145,7 +145,7 @@ class SessionWatches:
             if watcher is None or watcher.archived_at:
                 self.forget(watcher_id)
                 continue
-            if not waiting or watcher.needs_attention:
+            if not waiting or watcher.needs_attention or watcher.state == AgentState.BUSY:
                 continue
             text = ("\n" if watcher.remote_id else " | ").join(t.line for t in waiting)
             try:
