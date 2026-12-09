@@ -216,9 +216,18 @@ class RuntimeConfig(BaseModel):
     auth_overrides: Annotated[list[str], SHIPPED] = Field(default_factory=list)
     login_command: Annotated[str | None, SHIPPED] = None
     login_check: Annotated[str | None, SHIPPED] = None
+    # The subscription its logins are signed into, whose usage is read (`subscriptions/`: "claude", "codex");
+    # None: no plan. An unknown one turns off that runtime's plan usage, logged (`subscriptions/wiring.py`).
+    plan: Annotated[str | None, SHIPPED] = None
 
     @field_validator(
-        "rename_command", "login_command", "login_check", "account_home_env", "account_default_folder", mode="before"
+        "rename_command",
+        "login_command",
+        "login_check",
+        "account_home_env",
+        "account_default_folder",
+        "plan",
+        mode="before",
     )
     @classmethod
     def empty_is_off(cls, value: object) -> object:

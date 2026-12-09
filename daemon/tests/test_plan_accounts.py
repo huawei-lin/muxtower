@@ -148,6 +148,7 @@ def test_each_account_is_read_from_its_own_folder_with_the_usual_reader(tmp_path
     assert [(s.account_id, s.label, s.provider) for s in sources] == [
         ("work", "Work", Provider.CLAUDE), ("personal", "personal", Provider.CODEX),
     ]  # a runtime with no plan is left out; no label: its id  # fmt: skip
+    assert (runtimes["claude-code"].plan, runtimes["codex"].plan) == ("claude", "codex")  # the runtime TOML's
     asked: list[str] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -243,3 +244,24 @@ def test_each_accounts_limit_is_pushed_under_its_own_notice_naming_it_and_settle
     assert settled("claude:k1", 0) and not settled("claude:k2", 0) and not settled("", 0)
     book.take("mac", [_report("k1", None, NOW), _report("k2", "work", NOW)])
     assert settled("claude:k2", 0) and settled("", 0)
+
+
+def test_the_plan_is_the_runtimes_own_and_an_unknown_one_turns_only_that_off(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    claude, codex = builtin_spec("claude-code"), builtin_spec("codex")
+    runtimes = {"claude-code": claude.model_copy(update={"plan": "gemini"}), "codex": codex,
+                "plain": codex.model_copy(update={"name": "plain", "plan": None})}  # fmt: skip
+    configured = [
+        AccountConfig(id="work", runtime="claude-code", config_dir=tmp_path / "a"),
+        AccountConfig(id="personal", runtime="codex", config_dir=tmp_path / "b"),
+        AccountConfig(id="other", runtime="plain", config_dir=tmp_path / "c"),
+    ]
+    caplog.set_level(logging.INFO, "muxtower.plan_usage")
+    assert [s.account_id for s in plan_sources(configured, runtimes)] == ["personal"]
+    assert "work's runtime names an unknown plan" in caplog.text and "other's runtime has no plan" in caplog.text
+
+
+def test_every_provider_has_a_reader() -> None:
+    reader, _, _ = _reader()
+    assert set(reader._readers) == set(Provider)

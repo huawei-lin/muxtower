@@ -52,6 +52,9 @@ class PlanReader:
         self._unsaid = False  # changed outside a poll (`limited`): the listeners are told by the loop's thread
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
+        self._readers: dict[Provider, Callable[[PlanSource], PlanReport | None]] = {
+            Provider.CLAUDE: self._claude, Provider.CODEX: self._codex,
+        }  # fmt: skip
 
     def reports(self) -> list[PlanReport]:
         now = self.clock()
@@ -157,7 +160,7 @@ class PlanReader:
 
     def _poll_one(self, source: PlanSource) -> tuple[bool, PlanReport | None, LoginState | None]:
         """(keep the last reading, the new one, the configured account's login state)."""
-        read = self._claude if source.provider == Provider.CLAUDE else self._codex
+        read = self._readers[source.provider]  # every Provider has one: a KeyError, one added without a reader
         try:
             return False, read(source), None
         except Keep as keep:

@@ -9,6 +9,7 @@ account_default_folder = ".claude"
 auth_overrides = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]
 login_command = "claude auth login"
 login_check = "claude-code"
+plan = "claude"
 default_state = "idle"
 auto_approve_states = ["needs_permission", "needs_trust"]
 resume = ["--resume"]

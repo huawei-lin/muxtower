@@ -30,10 +30,6 @@ logger = logging.getLogger("muxtower.plan_usage")
 
 SETTING = "plan_usage.enabled"
 
-# The plan a runtime's logins are read for, by its TOML's `login_check` (the same key as `LOGIN_ADAPTERS`): a
-# runtime with no row here has no plan usage.
-PLAN_PROVIDERS: dict[str, Provider] = {"claude-code": Provider.CLAUDE, "codex": Provider.CODEX}
-
 
 def plan_sources(accounts: Sequence[AccountConfig], runtimes: Mapping[str, RuntimeConfig]) -> list[PlanSource]:
     """The configured accounts (already checked: `valid_accounts`, which leaves out Claude's on macOS) whose
@@ -42,9 +38,13 @@ def plan_sources(accounts: Sequence[AccountConfig], runtimes: Mapping[str, Runti
     sources = []
     for account in accounts:
         spec = runtimes.get(account.runtime)
-        provider = PLAN_PROVIDERS.get(spec.login_check or "") if spec else None
-        if provider is None:
+        if spec is None or spec.plan is None:
             logger.info("plan usage: account %s's runtime has no plan to read", account.id)
+            continue
+        try:
+            provider = Provider(spec.plan)  # the runtime TOML's `plan`
+        except ValueError:
+            logger.warning("plan usage: account %s's runtime names an unknown plan; not read", account.id)
             continue
         label = account.label or account.id
         sources.append(PlanSource(provider, account.id, label, account.runtime, account.config_dir))

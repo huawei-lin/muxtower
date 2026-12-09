@@ -50,8 +50,9 @@ class Keep(Exception):
 
 def who(report: PlanReport, source: PlanSource) -> PlanReport:
     """The report, saying which login read it."""
-    report.account_id, report.account_label, report.runtime = source.account_id, source.label, source.runtime
-    return report
+    return report.model_copy(
+        update={"account_id": source.account_id, "account_label": source.label, "runtime": source.runtime}
+    )
 
 
 def missing(source: PlanSource) -> None:
