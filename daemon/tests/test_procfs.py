@@ -110,3 +110,19 @@ def test_when_the_kernel_will_not_tell_the_tools_still_do(tmp_path: Path, monkey
     monkeypatch.setattr(procfs.subprocess, "run", run)
     monkeypatch.setattr(procfs, "_known", {})
     assert procfs.cwd_of(11, tmp_path / "none") == "/Users/me/work"
+
+
+def test_start_ticks_and_tmux_binary_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from muxtower.infra import tmux as tmux_mod
+
+    proc = tmp_path / "proc"
+    (proc / "42").mkdir(parents=True)
+    fields = ["S", "1"] + ["0"] * 17 + ["87654321"]
+    (proc / "42" / "stat").write_text("42 (app (v2)) " + " ".join(fields))
+    assert procfs.start_ticks(42, proc) == "87654321"
+    assert procfs.process_alive(42, proc) is True
+    assert procfs.process_alive(99, proc) is False
+
+    monkeypatch.setattr(tmux_mod.shutil, "which", lambda name, path=None: "/usr/bin/tmux" if name == "tmux" else None)
+    assert tmux_mod.TmuxCli().binary == "/usr/bin/tmux"
+    assert tmux_mod.TmuxCli("/custom/tmux").binary == "/custom/tmux"

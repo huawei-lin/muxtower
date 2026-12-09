@@ -263,3 +263,51 @@ def test_the_state_database_is_closed_after_each_look(tmp_path: Path, monkeypatc
     for db in opened:
         with pytest.raises(sqlite3.ProgrammingError):  # closed
             db.execute("SELECT 1")
+
+
+def test_codex_rollout_lookup_caches_proc_scan_and_invalidates_on_pid_reuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "codex"
+    proc = tmp_path / "proc"
+
+    def stat_line(pid: int, parent: int, ticks: int) -> str:
+        return f"{pid} (codex) " + " ".join(["S", str(parent)] + ["0"] * 17 + [str(ticks)])
+
+    scans = 0
+    real_family = processes.family
+
+    def counted_family(*args: Any, **kwargs: Any) -> Any:
+        nonlocal scans
+        scans += 1
+        return real_family(*args, **kwargs)
+
+    monkeypatch.setattr(processes, "family", counted_family)
+
+    # Missing sessions/ directory skips /proc completely.
+    codex = CodexProcesses(home, proc=proc, shared=False)
+    assert codex.transcript(100) is None
+    assert scans == 0
+
+    day = home / "sessions" / "2026" / "10" / "26"
+    day.mkdir(parents=True)
+    rollout = day / f"rollout-2026-10-26T15-34-31-{THREAD}.jsonl"
+    rollout.write_text(ROLLOUT)
+    for pid, parent, ticks, fds in [(100, 1, 1000, []), (200, 100, 2000, [str(rollout)])]:
+        (proc / str(pid) / "task" / str(pid)).mkdir(parents=True)
+        (proc / str(pid) / "stat").write_text(stat_line(pid, parent, ticks))
+        (proc / str(pid) / "task" / str(pid) / "children").write_text("200" if pid == 100 else "")
+        (proc / str(pid) / "fd").mkdir()
+        for n, target in enumerate(fds):
+            os.symlink(target, proc / str(pid) / "fd" / str(n + 3))
+
+    # First call scans once; repeated transcript/name/remote_id reuse the cached rollout.
+    assert codex.transcript(100) == str(rollout)
+    assert codex.transcript(100) == str(rollout)
+    assert codex.remote_id(100) is None
+    assert scans == 1
+
+    # PID reuse (start_ticks changed) invalidates cache immediately.
+    (proc / "100" / "stat").write_text(stat_line(100, 1, 9999))
+    assert codex.transcript(100) == str(rollout)
+    assert scans == 2
