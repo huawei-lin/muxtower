@@ -2,6 +2,7 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, it } from 'vitest'
 import { ApiError } from '@/lib/api/client'
+import { useDaemonsStore } from '@/lib/daemons/store'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { useDaemonMe, useExpiredLogins } from './use-daemon-me'
@@ -43,4 +44,12 @@ it('names the daemons whose Claude login expired', async () => {
   const { id } = addDaemon('good')
   const { result } = renderHook(() => useExpiredLogins(), { wrapper: wrapper() })
   await waitFor(() => expect(result.current.map((d) => d.id)).toEqual([id]))
+})
+
+it('syncs the stored daemon name when /v1/me reports a renamed server', async () => {
+  server.use(http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ token_name: 'phone', daemon_name: 'renamed-host' })))
+  const { id } = addDaemon('good')
+  const { result } = renderHook(() => useDaemonMe(id), { wrapper: wrapper() })
+  await waitFor(() => expect(result.current.isSuccess).toBe(true))
+  expect(useDaemonsStore.getState().daemons.find((d) => d.id === id)?.name).toBe('renamed-host')
 })
