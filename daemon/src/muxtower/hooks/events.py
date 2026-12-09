@@ -27,6 +27,7 @@ class HookEvent(BaseModel):
     message: str | None = None
     last_assistant_message: str | None = None
     transcript_path: str | None = None  # where the agent writes its transcript now (Claude Code)
+    cwd: str | None = None  # current working directory reported by hooks
 
 
 @dataclass(frozen=True)
@@ -45,12 +46,14 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     now = time.monotonic()
     last_message = previous.last_message if previous else None
     transcript_path = event.transcript_path or (previous.transcript_path if previous else None)
+    cwd = event.cwd or (previous.cwd if previous else None)
     name = event.hook_event_name
 
     def state(s: AgentState, tool: str | None = None, detail: str | None = None) -> HookState:
         return HookState(
-            state=s, at=now, tool_name=tool, detail=detail, last_message=last_message, transcript_path=transcript_path
-        )
+            state=s, at=now, tool_name=tool, detail=detail, last_message=last_message,
+            transcript_path=transcript_path, cwd=cwd,
+        )  # fmt: skip
 
     if name == "SessionEnd":
         return None

@@ -18,6 +18,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.live import ScreenState
+from muxtower.sessions.merged import deeper
 from muxtower.sessions.names import CLAUDE, SET_IN_CLAUDE
 from muxtower.sessions.naming import seen as seen_name
 from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, SessionSource
@@ -199,7 +200,15 @@ class Monitor(Reconciler):
             in_background = bool(lookup and pid and lookup.moved(pid, text))
             if transcript:
                 svc.know_agent(record, transcript)
-            if (works_in := self.cwds.latest(transcript) if transcript else None) != live.works_in:
+            base_cwd = live.hook_cwd or record.cwd
+            transcript_cwd = self.cwds.latest(transcript, base_cwd) if transcript else None
+            pane_cwd = pane.cwd if pane and pane.cwd else None
+            works_in = (
+                transcript_cwd
+                or (live.hook_cwd if live.hook_cwd and deeper(record.cwd, live.hook_cwd) else None)
+                or (pane_cwd if pane_cwd and deeper(record.cwd, pane_cwd) else None)
+            )
+            if works_in != live.works_in:
                 live.works_in, result.sessions_changed = works_in, True
             if remote_id and remote_id != live.remote_id:  # a new bridge (a restart, a resume): the old ones stay its
                 svc.repo.note_remote_ids(record.id, [remote_id, *(lookup.former_remote_ids(pid) if lookup else ())])

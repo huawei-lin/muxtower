@@ -37,6 +37,7 @@ class HookState:
     last_message: str | None = None
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
     transcript_path: str | None = None  # where the agent's hooks last said its transcript lives
+    cwd: str | None = None  # the working directory its hooks last reported
 
     def dump(self) -> str:
         """JSON for storage; the monotonic time is stored as an age so it survives a restart."""
@@ -44,7 +45,7 @@ class HookState:
         data = {
             "state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
             "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions],
-            "transcript_path": self.transcript_path,
+            "transcript_path": self.transcript_path, "cwd": self.cwd,
         }  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
@@ -59,6 +60,7 @@ class HookState:
             last_message=data.get("last_message"),
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
             transcript_path=data.get("transcript_path"),
+            cwd=data.get("cwd"),
         )
 
 
@@ -87,6 +89,7 @@ class LiveSession:
     remote_id: str | None = None  # the same agent's Remote Control session (see claude_processes.py)
     transcript: str | None = None  # its Claude Code transcript file, when it has one
     hook_transcript: str | None = None  # the transcript its hooks last named
+    hook_cwd: str | None = None  # the working directory its hooks last reported
     works_in: str | None = None  # the folder its transcript's latest line was written in (`transcript_cwd.py`)
     title: str | None = None  # the name its Claude Code goes by, when it has one
     title_origin: AgentName | None = None  # where that name came from, and since when
