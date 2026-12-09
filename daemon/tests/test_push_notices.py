@@ -67,3 +67,13 @@ def test_a_trigger_notice_settles_when_the_trigger_is_gone_or_paused_or_its_news
     triggers["deal-watch"] = Trigger()
     now[0] = SHOWN + notices.TRIGGER_NEWS_SECONDS
     assert settled("deal-watch", SHOWN)
+
+
+def test_an_inbox_lookup_that_fails_is_not_taken_for_settled() -> None:
+    import pytest
+
+    def broken(_item_id: int) -> Item:
+        raise ValueError("a row this hub cannot read")
+
+    with pytest.raises(ValueError):  # PushService._is_settled counts a raise as not settled
+        notices.inbox(broken)("7", SHOWN)

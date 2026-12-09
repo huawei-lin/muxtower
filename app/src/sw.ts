@@ -6,8 +6,8 @@ import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { NOT_THE_APP } from './lib/sw-routes'
-import { alertsAgain, clearTags, pushTag, pushUrl, quietText, sessionTag, type CloseOutcome } from './lib/sw-notifications'
-import { goneTags, noteTags, readTags } from './lib/shown-tags'
+import { alertsAgain, clearTags, pushTag, pushUrl, quietText, sessionTag, type CloseOutcome, type PushKind } from './lib/sw-notifications'
+import { noteTags, readTags } from './lib/shown-tags'
 import { logPush, pushRecord, type PushLogEvent } from './lib/push-log'
 import { appBaseOf, openFromNotification } from './lib/push-click'
 import { savePushClick } from './lib/push-click-store'
@@ -29,7 +29,7 @@ interface PushPayload {
   daemon_name?: string
   session_id?: string | null // none for news of the daemon itself (its Claude login expired)
   session_name?: string | null
-  kind?: 'attention' | 'done' | 'login' | 'recovery' | 'trigger' | 'clear' | 'inbox' | 'plan_usage' // plan_usage: a Claude or Codex plan is limited
+  kind?: PushKind // plan_usage: a Claude or Codex plan is limited
   trigger?: string | null // the trigger a `trigger` push is about
   inbox_item?: number | null // the Inbox item an `inbox` push is about (due, handed, or due and not handed)
   title: string
@@ -65,11 +65,11 @@ async function log(
 async function clearSettled(data: PushPayload, keepOne: boolean): Promise<CloseOutcome> {
   const scope = self.registration.scope
   const asked = (data.settled ?? []).map((key) => sessionTag(data.client_ref, key))
-  const gone = goneTags(await readTags(scope))
+  const known = await readTags(scope)
   const outcome = await clearTags(self.registration, asked, {
     keepOne,
     sentAt: data.sent_at,
-    gone,
+    known,
     notice: { ...quietText(data.daemon_name), url: appBase(), icon: `${appBase()}icon-192.png`, badge: `${appBase()}badge-96.png` },
   })
   await noteTags(scope, outcome.closed, false)

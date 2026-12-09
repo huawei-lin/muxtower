@@ -6,12 +6,13 @@ notification to go, as a session's goes once it is seen or answered.
   again, shows the limit lifted. One notification stands for every limited account, as the app shows them
   under one tag.
 - recovery: no session here waits to be started again: each interrupted one was recovered or archived.
-- inbox: the item is handled: done, deleted, its due date changed or removed, or changed by the owner after
-  the notification came.
+- inbox: the item is handled: done, deleted, its due date changed or removed, or the item changed after the
+  notification came (any write of it, the owner's or the hub's).
 - trigger: the trigger is gone or paused, or its news is TRIGGER_NEWS_SECONDS old: a trigger's push is news
   of an event, never a question, and no later state says the owner saw it.
 
-Each check is blocking (a database read at most) and runs in the push dispatcher's thread."""
+Each check is blocking (a database read at most) and runs in the push dispatcher's thread; one that
+raises counts as not settled (`PushService._is_settled`)."""
 
 import time
 from collections.abc import Callable
@@ -55,11 +56,13 @@ def inbox(item: Callable[[int], InboxRow]) -> NoticeSettled:
 
     def settled(about: str, shown_at: float) -> bool:
         try:
-            row = item(int(about))
-        except NotFound:
-            return True
+            item_id = int(about)
         except ValueError:
             return True  # not an item's key: nothing to keep it for
+        try:
+            row = item(item_id)
+        except NotFound:
+            return True
         return row.status == "done" or row.due_fired_at is None or row.updated_at.timestamp() > shown_at
 
     return settled

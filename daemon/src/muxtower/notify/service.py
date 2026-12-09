@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
 from muxtower.infra.bus import EventBus
 from muxtower.notify.models import MAX_PUSH_BYTES, PushPayload, Subscribe, Subscription
@@ -67,7 +67,7 @@ class PushService:
             self._shown, self._retry = store.load()
         self._clear_logged: dict[str, tuple[str, float]] = {}  # per subscription: what was last logged, when
         # When each kind of the daemon's own notices is settled (set by the app); a kind without one never is.
-        self.notices: dict[str, NoticeSettled] = {}
+        self.notices: dict[NoticeKind, NoticeSettled] = {}
 
     def subscribe(self, body: Subscribe, device: str) -> Subscription:
         sub_id = hashlib.sha256(body.endpoint.encode()).hexdigest()[:24]
@@ -304,7 +304,7 @@ class PushService:
     def _is_settled(self, key: str, shown_at: float) -> bool:
         kind, _, about = key.partition(":")
         if kind in NOTICES:
-            check = self.notices.get(kind)
+            check = self.notices.get(cast(NoticeKind, kind))
             try:
                 return check is not None and check(about, shown_at)
             except Exception:  # noqa: BLE001 - not settled, said once each time

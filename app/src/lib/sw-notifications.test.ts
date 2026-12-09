@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   alertsAgain,
   clearTags,
+  isSessionTag,
   pushTag,
   pushUrl,
   quietText,
@@ -100,9 +101,36 @@ describe('clearTags', () => {
 
   it('shows nothing again for a tag known closed and no longer listed', async () => {
     const shade = new Shade().put('d1:b')
-    const outcome = await clearTags(shade.registration, ['d1:a', 'd1:b'], { notice, gone: new Set(['d1:a', 'd1:b']) })
+    const known = new Map([
+      ['d1:a', { at: 1, shown: false }],
+      ['d1:b', { at: 1, shown: false }],
+    ])
+    const outcome = await clearTags(shade.registration, ['d1:a', 'd1:b'], { notice, known })
     expect(outcome).toMatchObject({ replaced: ['d1:b'], closed: ['d1:b'] }) // listed: cleared all the same
     expect(shade.shows).toEqual(['d1:b'])
+  })
+
+  it('a clearing push with every tag known closed, and nothing listed, still leaves the quiet notice', async () => {
+    const shade = new Shade()
+    const known = new Map([
+      ['d1:a', { at: 1, shown: false }],
+      ['d1:b', { at: 1, shown: false }],
+    ])
+    const outcome = await clearTags(shade.registration, ['d1:a', 'd1:b'], { notice, known, keepOne: true })
+    expect(outcome).toMatchObject({ replaced: ['d1:a'], closed: [], held: ['d1:a'] })
+    expect(shade.onScreen()).toEqual([`d1:a ${notice.title}`])
+    expect(await shade.registration.getNotifications()).toHaveLength(1) // Chrome counts it
+  })
+
+  it('an unlisted tag this device showed after the clear was sent is left alone', async () => {
+    const shade = new Shade().put('d1:a', { listed: false }).put('d1:b', { listed: false }).put('d1:c')
+    const known = new Map([
+      ['d1:a', { at: 60_000, shown: true }], // shown after the clear (sent at 50 s)
+      ['d1:b', { at: 40_000, shown: true }],
+    ])
+    const outcome = await clearTags(shade.registration, ['d1:a', 'd1:b'], { notice, known, sentAt: 50 })
+    expect(outcome).toMatchObject({ replaced: ['d1:b'], closed: ['d1:b'] })
+    expect(shade.onScreen()).toEqual(['d1:a Has a question', 'd1:c Has a question'])
   })
 
   it('keeps a notification the daemon sent after the clear', async () => {
@@ -173,4 +201,18 @@ it("a plan's limit is one notification per daemon, the newest replacing the last
   expect(pushTag('d2', { kind: 'plan_usage' })).not.toBe(limited)
   expect(alertsAgain('plan_usage')).toBe(true) // a new limit alerts, even replacing the last one's notification
   expect(pushUrl('/app/', 'd1', { kind: 'plan_usage' })).toBe('/app/daemons#plan-usage')
+})
+
+it("tells a session's tag from the daemon's own notices, which every push kind names", () => {
+  for (const data of [
+    { kind: 'login' as const },
+    { kind: 'plan_usage' as const },
+    { kind: 'recovery' as const },
+    { kind: 'inbox' as const, inbox_item: 4 },
+    { kind: 'trigger' as const, trigger: 'deal-watch' },
+    {},
+  ])
+    expect(isSessionTag(pushTag('d1', data))).toBe(false)
+  expect(isSessionTag(pushTag('d1', { session_id: 'build-box~5a6b', kind: 'attention' }))).toBe(true)
+  expect(isSessionTag('no-colon')).toBe(false)
 })

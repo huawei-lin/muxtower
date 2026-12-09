@@ -143,6 +143,16 @@ describe('the app closes what Chromium forgot', () => {
     await waitFor(async () => expect((await registration.getNotifications()).map((n) => n.tag)).toEqual([]))
   })
 
+  it("never picks the daemon's own notices: only the daemon says when their trouble is over", () => {
+    const listed = ['nas:login', 'nas:plan_usage', 'nas:recovery', 'nas:inbox:4', 'nas:trigger:deal-watch', 'nas:news'].map((tag) => ({
+      tag,
+      data: { at: 100 },
+      close: () => undefined,
+    }))
+    const ledger = [{ scope: 's', tag: 'nas:inbox:5', at: 50, shown: true }]
+    expect(settledTags(listed, ledger, () => true)).toEqual([])
+  })
+
   it('picks the settled, and any quiet notice the worker left', () => {
     const listed = [
       { tag: 'nas:a', data: { at: 100 }, close: () => undefined },

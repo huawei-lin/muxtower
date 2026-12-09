@@ -6,8 +6,8 @@ import { takePushClicks } from '@/lib/push-click-store'
 import { onResume } from '@/lib/resume'
 import { APP_VERSION } from '@/lib/app-update'
 import { logPush, pushRecord } from '@/lib/push-log'
-import { goneTags, noteTags, readTags, stillShown, type TagRecord } from '@/lib/shown-tags'
-import { clearTags, isQuiet, quietText, shownAt, type ShownNotification } from '@/lib/sw-notifications'
+import { noteTags, readTags, stillShown, type TagRecord } from '@/lib/shown-tags'
+import { clearTags, isQuiet, isSessionTag, quietText, shownAt, type ShownNotification } from '@/lib/sw-notifications'
 import { appRecord, postClicks } from '../api/report-clicks'
 import { postPushLog } from '../api/report-push-log'
 import { pushSupport } from '../api/use-push'
@@ -92,7 +92,7 @@ export function useCloseSettledNotifications(settled: Settled, version: unknown)
 
 /** What the app closes on one registration (a daemon's): the notifications it lists, and those this device
  *  showed and never closed that it no longer lists (`lib/shown-tags.ts`: still on screen, maybe, as Chromium
- *  forgets them), whose session is settled; and any quiet notice the worker left (`clearTags`), as the app
+ *  forgets them), whose session is settled (never a notice of the daemon's own); and any quiet notice the worker left (`clearTags`), as the app
  *  is open now. Tags with when each came. */
 export function settledTags(listed: readonly ShownNotification[], ledger: readonly TagRecord[], settled: Settled): string[] {
   const since = new Map<string, number | null>()
@@ -101,6 +101,9 @@ export function settledTags(listed: readonly ShownNotification[], ledger: readon
   const quiet = new Set(listed.filter(isQuiet).map((n) => n.tag))
   return [...since].flatMap(([tag, at]) => {
     if (quiet.has(tag)) return [tag]
+    // The daemon's own notices (a login, a limit, an Inbox item…) go only when the daemon names them: the
+    // app cannot tell from its sessions whether their trouble is over.
+    if (!isSessionTag(tag)) return []
     const colon = tag.indexOf(':') // `${daemonId}:${sessionId}`, as the service worker tags them
     return colon > 0 && at && settled(tag.slice(0, colon), tag.slice(colon + 1), at) ? [tag] : []
   })
@@ -117,7 +120,7 @@ async function closeSettled(settled: Settled) {
     // The same way as the worker: shown again under its tag, then closed, so one Chromium forgot (or one from
     // before a browser restart, which close() alone leaves) goes too. The app is open: none has to stay.
     const outcome = await clearTags(registration, asked, {
-      gone: goneTags(ledger),
+      known: ledger,
       notice: { ...quietText(), url: base, icon: `${base}icon-192.png`, badge: `${base}badge-96.png` },
     })
     await noteTags(scope, outcome.closed, false)

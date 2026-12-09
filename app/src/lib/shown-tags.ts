@@ -30,9 +30,6 @@ export function latestByTag(records: readonly TagRecord[], scope: string): Map<s
 /** Tags shown and not closed since: what may still be on screen. */
 export const stillShown = (latest: Map<string, TagRecord>) => [...latest.values()].filter((r) => r.shown)
 
-/** Tags closed (or tapped, dismissed) and not shown since. */
-export const goneTags = (latest: Map<string, TagRecord>) => new Set([...latest.values()].filter((r) => !r.shown).map((r) => r.tag))
-
 const ring = idbRing<TagRecord>('muxtower-shown-tags', KEPT)
 
 /** Notes these tags shown or gone; never throws. */

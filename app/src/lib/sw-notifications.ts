@@ -16,10 +16,25 @@ export interface NotificationRegistration {
 /** A session's notification: one per session of a daemon (`ref`), replaced in place by the next. */
 export const sessionTag = (ref: string, sessionId: string) => `${ref}:${sessionId}`
 
+/** The daemon's own notices (`PushPayload.kind` on the daemon): shown under `${ref}:${kind}`, or for an Inbox
+ *  item or a trigger `${ref}:inbox:<id>`, `${ref}:trigger:<name>`; cleared only when the daemon names them. */
+export const NOTICE_KINDS = ['login', 'recovery', 'trigger', 'inbox', 'plan_usage'] as const
+export type NoticeKind = (typeof NOTICE_KINDS)[number]
+/** A push's kind: a session's (`attention`, `done`), a notice of the daemon's own, or a clear. */
+export type PushKind = 'attention' | 'done' | NoticeKind | 'clear'
+
+/** Whether a tag is a session's (`${ref}:${sessionId}`), not one of the daemon's own notices or news. */
+export function isSessionTag(tag: string): boolean {
+  const colon = tag.indexOf(':')
+  if (colon <= 0) return false
+  const head = tag.slice(colon + 1).split(':')[0]!
+  return head !== 'news' && !(NOTICE_KINDS as readonly string[]).includes(head)
+}
+
 /** What the worker reads of a push to tag it and to know where a tap goes. */
 export interface PushRef {
   session_id?: string | null
-  kind?: string
+  kind?: PushKind
   trigger?: string | null
   /** An Inbox item a push of kind `inbox` is about (one notification per item). */
   inbox_item?: number | null
@@ -82,9 +97,9 @@ export interface ClearOptions {
   keepOne?: boolean
   /** The daemon's time of the push (epoch s): a notification it sent later is newer news, never cleared. */
   sentAt?: number
-  /** Tags this device already closed, and never showed since (`lib/shown-tags.ts`): not shown again just to
-   *  close them, unless the registration still lists them. */
-  gone?: ReadonlySet<string>
+  /** What this device last did under each tag (`lib/shown-tags.ts`): a tag the registration no longer lists
+   *  is not shown again just to close it when it was closed since, or shown after this clear was sent. */
+  known?: ReadonlyMap<string, { at: number; shown: boolean }>
   /** The quiet notice shown under each tag before it is closed, and left where one has to stay. */
   notice: { title: string; body: string; url: string; icon?: string; badge?: string }
   now?: number
@@ -106,7 +121,7 @@ export async function clearTags(
   asked: readonly string[],
   options: ClearOptions,
 ): Promise<CloseOutcome> {
-  const { keepOne = false, sentAt, gone, notice, now = Date.now() } = options
+  const { keepOne = false, sentAt, known, notice, now = Date.now() } = options
   const shown = await registration.getNotifications()
   const present = shown.map((n) => ({ tag: n.tag, at: shownAt(n) }))
   const byTag = new Map(shown.map((n) => [n.tag, n]))
@@ -119,7 +134,10 @@ export async function clearTags(
     ...new Set(
       asked.filter((tag) => {
         const n = byTag.get(tag)
-        return n ? !newer(n) : !gone?.has(tag)
+        if (n) return !newer(n)
+        const last = known?.get(tag)
+        if (!last) return true // nothing known of it: maybe on screen from before
+        return last.shown && !(typeof sentAt === 'number' && last.at > sentAt * 1000)
       }),
     ),
   ]
@@ -130,9 +148,12 @@ export async function clearTags(
   // What must stay so that one does: nothing when a real one stays (or this is not a bare clear).
   const mustKeep = keepOne && !staying.length
   const keepNotice = mustKeep ? oldNotices[0] : undefined
-  const keepTag = mustKeep && !keepNotice ? targets[0] : undefined
+  // Nothing to clear here, nothing else listed: the notice all the same, under the first asked (else this push
+  // would leave none, and Chrome shows its own).
+  const keepTag = mustKeep && !keepNotice ? (targets[0] ?? asked[0]) : undefined
   // A notice from before goes too, the same way (after a restart only a notification shown again closes).
   const all = [...targets, ...oldNotices.filter((n) => n !== keepNotice).map((n) => n.tag)]
+  if (keepTag !== undefined && !clearing.has(keepTag)) all.unshift(keepTag)
   for (const tag of all) {
     try {
       await registration.showNotification(notice.title, {
