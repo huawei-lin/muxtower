@@ -14,12 +14,14 @@ from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unavailab
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.tool import Tool
+from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import where_it_runs
-from muxtower.sessions.launch import agent_may_ask
+from muxtower.sessions.launch import agent_may_ask, inherited_mode
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
+from muxtower.sessions.service import SessionService
 from muxtower.teams.service import ROLE_CHARS, TeamService, fit_role
 
 SAME_START_SECONDS = 120.0  # the same start asked again within this gets the session already started
@@ -42,8 +44,8 @@ class StartArgs(BaseModel):
     cwd: str | None = Field(default=None, description="folder on that machine; default: its default folder (my_team)")
     prompt: str | None = Field(default=None, description="its first message")
     name: str | None = None
-    runtime: str = Field(default="claude-code", description="claude-code, codex, …")
-    account_id: str | None = Field(default=None, description="CLI account ID on the selected machine")
+    runtime: str | None = Field(default=None, description="claude-code, codex, …; default: yours")
+    account_id: str | None = Field(default=None, description="CLI account ID on that machine; default: yours")
     machine: str | None = Field(default=None, description="a machine list_sessions shows (@name); default: yours")
     resume: str | None = Field(
         default=None,
@@ -56,7 +58,7 @@ class StartArgs(BaseModel):
         description="default: yours; another: its exact name as list_sessions shows it (any other spelling: a new "
         "project). Its folder's own project (git, or the folder's name) stays automatic unless set elsewhere",
     )
-    permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
+    permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: yours")
     idempotency_key: str | None = Field(default=None, description="same key within 2 minutes: the same session")
     notify: Literal["all", "needs", "off"] | None = Field(
         default=None, description="its notifications (needs: only when it needs the owner); default: the owner's"
@@ -215,15 +217,35 @@ class SessionTools:
             folder = self._started_folder(started)
             return f"Started {started.name} ({started.id}) again on {where} in {folder}, as it was.", started.id
         node = self._node(args.machine)
-        if args.permission_mode:  # never above what the owner set up (`sessions/launch.py`)
-            local = self.directory.local
-            runtime = local.resolve_runtime(args.runtime)
+        parent = self._starter_session(starter)
+        runtime_name = args.runtime or (parent.runtime if parent else None) or "claude-code"
+        local: SessionService | None = getattr(self.directory, "local", None)
+        target_runtime = local.resolve_runtime(runtime_name) if local is not None else None
+        inherited = self._inherited_mode(parent, target_runtime, runtime_name)
+        permission_mode = args.permission_mode if args.permission_mode is not None else inherited
+        if permission_mode and target_runtime is not None and local is not None:
+            # Never above what the owner set up or already granted the calling session (`sessions/launch.py`).
             agent_may_ask(
-                runtime.config, args.permission_mode, local.launch_defaults(runtime.name)[0], self.may_escalate()
+                target_runtime.config,
+                permission_mode,
+                local.launch_defaults(target_runtime.name)[0],
+                self.may_escalate(),
+                inherited,
             )
+        resolved_runtime = target_runtime.name if target_runtime is not None else runtime_name
+        account_id = args.account_id
+        if (
+            account_id is None
+            and not args.resume
+            and parent is not None
+            and parent.account_id is not None
+            and node == parent.node
+            and resolved_runtime == parent.runtime
+        ):
+            account_id = parent.account_id
         request = CreateSession(
-            runtime=args.runtime, cwd=args.cwd, name=args.name, resume=args.resume, prompt=args.prompt, node=node,
-            permission_mode=args.permission_mode, account_id=args.account_id,
+            runtime=runtime_name, cwd=args.cwd, name=args.name, resume=args.resume, prompt=args.prompt, node=node,
+            permission_mode=permission_mode, account_id=account_id,
         )  # fmt: skip
         try:
             created = self.launcher.create(request)
@@ -236,6 +258,11 @@ class SessionTools:
             raise type(exc)(detail) from exc
         # It runs: from here nothing fails the call (a caller told it failed starts it again: a duplicate).
         notes: list[str] = []
+        if parent is not None and parent.auto_approve and created.can_auto_approve:
+            try:
+                created = self.directory.update(created.id, UpdateSession(auto_approve=True))
+            except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
+                notes.append(f"auto-approve was not set ({exc})")
         try:
             self._quiet(created.id, starter, args.notify)
         except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
@@ -261,6 +288,23 @@ class SessionTools:
             return self.directory.get(session.id).folder
         except Exception:  # noqa: BLE001 - the session is already running
             return session.folder
+
+    def _starter_session(self, starter: str | None) -> Session | None:
+        if starter is None:
+            return None
+        try:
+            return self.directory.get(starter)
+        except (NotFound, KeyError, AttributeError):
+            return None
+
+    def _inherited_mode(self, parent: Session | None, target: Runtime | None, runtime_name: str) -> str | None:
+        if parent is None or not parent.permission_mode:
+            return None
+        if target is None:
+            return parent.permission_mode if parent.runtime == runtime_name else None
+        local: SessionService | None = getattr(self.directory, "local", None)
+        parent_rt = local.runtimes.get(parent.runtime) if local is not None else None
+        return inherited_mode(parent.permission_mode, parent_rt.config if parent_rt else None, target.config)
 
     def _quiet(self, session_id: str, starter: str | None, asked: str | None) -> None:
         """Started by another session: kept as its starter, with the pushes the owner gives such sessions

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from muxtower.errors import Forbidden
 from muxtower.mcp.session_tools import StartArgs
 from muxtower.runtimes.spec import load_runtimes
-from muxtower.sessions.launch import agent_may_ask, launch_args, mode_of
+from muxtower.sessions.launch import agent_may_ask, inherited_mode, launch_args, mode_of
 from tests.fakes import FakeTmux
 
 CLAUDE = load_runtimes(None)["claude-code"].config
@@ -35,6 +35,24 @@ def test_an_agent_never_asks_more_than_the_owner_set_up() -> None:
     with pytest.raises(Forbidden, match="owner's to choose"):
         agent_may_ask(CLAUDE, "bypassPermissions", "bypassPermissions", False)  # never dangerous by itself
     agent_may_ask(CLAUDE, "bypassPermissions", "agent", True)  # unless the owner allowed it
+    # A parent already granted a mode may pass it (or anything below it) to a child, never above it.
+    agent_may_ask(CLAUDE, "bypassPermissions", "default", False, inherited="bypassPermissions")
+    agent_may_ask(CLAUDE, "auto", "default", False, inherited="bypassPermissions")
+    agent_may_ask(CLAUDE, "acceptEdits", "default", False, inherited="acceptEdits")
+    with pytest.raises(Forbidden, match="above the default"):
+        agent_may_ask(CLAUDE, "auto", "default", False, inherited="acceptEdits")
+    with pytest.raises(Forbidden, match="owner's to choose"):
+        agent_may_ask(CLAUDE, "bypassPermissions", "default", False, inherited="acceptEdits")
+
+
+def test_inherited_mode_keeps_same_runtime_and_maps_dangerous_across_runtimes() -> None:
+    assert inherited_mode("bypassPermissions", CLAUDE, CLAUDE) == "bypassPermissions"
+    assert inherited_mode("acceptEdits", CLAUDE, CLAUDE) == "acceptEdits"
+    assert inherited_mode("bypassPermissions", CLAUDE, CODEX) == "full-access"
+    assert inherited_mode("full-access", CODEX, CLAUDE) == "bypassPermissions"
+    assert inherited_mode("acceptEdits", CLAUDE, CODEX) is None
+    assert inherited_mode("full-auto", CODEX, CLAUDE) is None
+    assert inherited_mode(None, CLAUDE, CLAUDE) is None
 
 
 def _pane_argv(tmux: FakeTmux, session_id: str) -> list[str]:

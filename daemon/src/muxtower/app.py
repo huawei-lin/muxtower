@@ -288,7 +288,12 @@ def create_app(
         writes.forget(session_id)
         watches.forget(session_id)
 
+    def auto_approve_enabled(session_id: str) -> None:
+        bus.publish(f"auto_approve:{session_id}", None)
+        monitor.sessions_changed()
+
     sessions.gone = gone
+    sessions.auto_approve_enabled = auto_approve_enabled
     sessions.launch_defaults = lambda runtime: settings.launch.of(runtime)  # read each time: settings change
     sessions.default_folder = lambda: settings.sessions.folder()
     directory.writing = Writing(writes, lambda sid: r.name if (r := sessions.repo.get(sid)) else None).of

@@ -317,6 +317,7 @@ class NodeSource(PaneInputSource):
     def update(self, session_id: str, patch: UpdateSession) -> Session:
         node, _ = self._require(session_id)
         result = Session.model_validate(self._call(session_id, "update", {"patch": patch.model_dump(mode="json")}))
+        self.nodes.remember(node, result)
         return self.view(node, result)
 
     def terminate(self, session_id: str) -> None:
