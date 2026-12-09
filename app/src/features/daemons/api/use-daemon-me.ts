@@ -1,11 +1,24 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { check, createDaemonClient, unwrap } from '@/lib/api/client'
-import { usePairedDaemons } from '@/lib/daemons/store'
+import { useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 
 const LOGIN_CHECK_MS = 60_000
+
+/** Keeps the locally saved daemon label aligned when the server's name changes (`config.toml` / hostname). */
+function syncDaemonName(id: string, name: string | undefined) {
+  if (!name) return
+  const current = useDaemonsStore.getState().daemons.find((d) => d.id === id)
+  if (current && !current.via && current.name !== name) useDaemonsStore.getState().update(id, { name })
+}
+
+export async function fetchDaemonMe(daemon: Daemon) {
+  const me = unwrap(await createDaemonClient(daemon).GET('/v1/me'))
+  syncDaemonName(daemon.id, me.daemon_name)
+  return me
+}
 
 /** Confirms a daemon is reachable and accepts the stored token. */
 export function useDaemonMe(daemonId: string) {
@@ -13,7 +26,11 @@ export function useDaemonMe(daemonId: string) {
   return useQuery({
     queryKey: daemonKey(daemonId, 'me'),
     enabled: client !== null,
-    queryFn: async () => unwrap(await client!.GET('/v1/me')),
+    queryFn: async () => {
+      const me = unwrap(await client!.GET('/v1/me'))
+      syncDaemonName(daemonId, me.daemon_name)
+      return me
+    },
     staleTime: LOGIN_CHECK_MS, // not asked again for each session opened: checked every minute while shown
   })
 }
@@ -25,7 +42,7 @@ export function useExpiredLogins(): Daemon[] {
   return useQueries({
     queries: daemons.map((d) => ({
       queryKey: daemonKey(d.id, 'me'),
-      queryFn: async () => unwrap(await createDaemonClient(d).GET('/v1/me')),
+      queryFn: () => fetchDaemonMe(d),
       refetchInterval: LOGIN_CHECK_MS,
     })),
     combine: (results) => daemons.filter((_, i) => results[i].data?.claude_login_expired),

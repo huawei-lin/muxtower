@@ -3,10 +3,10 @@ import { RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
-import { createDaemonClient, unwrap } from '@/lib/api/client'
 import { APP_VERSION, lookForUpdate, newer, reloadIntoNewest, useAppUpdate } from '@/lib/app-update'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
+import { fetchDaemonMe } from '../api/use-daemon-me'
 
 const CHECK_MS = 60_000
 
@@ -16,7 +16,7 @@ export function useNewerDaemon(): string | null {
   return useQueries({
     queries: daemons.map((d) => ({
       queryKey: daemonKey(d.id, 'me'), // the same as the login check: one request a minute for both
-      queryFn: async () => unwrap(await createDaemonClient(d).GET('/v1/me')),
+      queryFn: () => fetchDaemonMe(d),
       refetchInterval: CHECK_MS,
     })),
     combine: (results) => {
