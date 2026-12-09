@@ -150,7 +150,7 @@ class SessionWatches:
             if watcher is None or watcher.archived_at:
                 self.forget(watcher_id)
                 continue
-            if not waiting or watcher.on_prompt:
+            if not waiting or watcher.on_prompt or watcher.state == AgentState.BUSY:
                 continue
             # Never so (its lines quote a session's words on one line), but each is checked as any relay's text
             # is: one refused is dropped with those before it, logged; the ones after it go next time.
