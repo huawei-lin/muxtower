@@ -176,3 +176,14 @@ def test_a_headless_thread_starts_the_way_the_config_says(tmp_path: Path) -> Non
     source.start(str(tmp_path), None)
     assert server.calls[0] == ("thread/start", {"cwd": str(tmp_path), "approvalPolicy": "untrusted",
                                                 "sandbox": "danger-full-access", "model": "gpt-x"})  # fmt: skip
+
+
+def test_a_codex_app_server_thread_attaches_reasoning_to_next_reply() -> None:
+    from muxtower.sources.codex.items import ThreadItems
+
+    thread = ThreadItems()
+    assert thread.item({"type": "reasoning", "id": "r1", "summary": []}, False) is None
+    assert thread.item({"type": "reasoning", "id": "r1", "summary": ["Plan the refactor."]}, True) is None
+    reply = thread.item({"type": "agentMessage", "id": "a1", "text": "Done."}, True)
+    assert reply is not None and reply.kind.value == "reply" and reply.thinking == "Plan the refactor."
+    assert thread.last_reply == "Done."

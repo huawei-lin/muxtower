@@ -75,3 +75,49 @@ describe('Codex tool runs', () => {
     expect(toolRunSummary(run).text).toBe('Ran 2 commands, edited 1 file, updated the plan')
   })
 })
+
+describe('thinking and reply visibility in conversationRows', () => {
+  it('absorbs a reply’s thinking onto an immediately preceding tool run while keeping every reply visible', () => {
+    const prompt: ConversationItem = { seq: ++seq, kind: 'prompt', text: 'Compare the loss' }
+    const rows = conversationRows([
+      prompt,
+      tool('Bash', 'tail -n 20 train.log', { thinking: 'Fetch recent metrics.' }),
+      { ...reply('v4 flow_loss dropped by half compared to v3.5.'), thinking: 'Compare step 300 logs.' },
+      tool('schedule', 'Check again in 30m'),
+      reply('Scheduled a 30-minute check-in.'),
+    ])
+    expect(rows.map((r) => r.kind)).toEqual(['item', 'tools', 'item', 'tools', 'item'])
+    expect(rows[1]).toMatchObject({ kind: 'tools', trailingThinking: 'Compare step 300 logs.' })
+    expect(rows[2]).toMatchObject({
+      kind: 'item',
+      item: { kind: 'reply', text: 'v4 flow_loss dropped by half compared to v3.5.' },
+      hideThinking: true,
+    })
+    expect(rows[3]).toMatchObject({ kind: 'tools' })
+    expect(rows[4]).toMatchObject({
+      kind: 'item',
+      item: { kind: 'reply', text: 'Scheduled a 30-minute check-in.' },
+    })
+  })
+
+  it('keeps thinking on the reply itself when a result turn boundary sits after a preceding tool run', () => {
+    const rows = conversationRows([
+      tool('Bash', 'pytest'),
+      { seq: ++seq, kind: 'result' },
+      { ...reply('Next turn answer.'), thinking: 'Fresh reasoning.' },
+    ])
+    expect(rows.map((r) => r.kind)).toEqual(['tools', 'item'])
+    expect(rows[0]).not.toHaveProperty('trailingThinking')
+    expect(rows[1]).toMatchObject({ kind: 'item', item: { text: 'Next turn answer.', thinking: 'Fresh reasoning.' } })
+    expect(rows[1]).not.toHaveProperty('hideThinking')
+  })
+
+  it('never folds earlier replies before a later reply, with or without tools in between', () => {
+    const prompt: ConversationItem = { seq: ++seq, kind: 'prompt', text: 'Draft plan' }
+    const rows = conversationRows([prompt, reply('Step 1: outline.'), { ...reply('Final answer.'), thinking: 'Polish wording.' }])
+    expect(rows.map((r) => r.kind)).toEqual(['item', 'item', 'item'])
+    expect(rows[1]).toMatchObject({ kind: 'item', item: { text: 'Step 1: outline.' } })
+    expect(rows[2]).toMatchObject({ kind: 'item', item: { text: 'Final answer.', thinking: 'Polish wording.' } })
+    expect(rows[2]).not.toHaveProperty('hideThinking')
+  })
+})

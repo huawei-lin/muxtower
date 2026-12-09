@@ -1,9 +1,9 @@
 """A Codex thread's items (app-server protocol v2) as conversation items.
 
 The app-server sends each item as it starts and again when it completes (`item/started`,
-`item/completed`, and `thread/read` with its turns); an item keeps its seq across both. Reasoning is not
-shown; a turn's end is a result. Approval and question prompts are the server's requests, not items:
-the source adds them (`prompt`, `resolve`).
+`item/completed`, and `thread/read` with its turns); an item keeps its seq across both. Reasoning summaries
+become collapsible thinking items; a turn's end is a result. Approval and question prompts are the server's
+requests, not items: the source adds them (`prompt`, `resolve`).
 """
 
 from typing import Any
@@ -26,6 +26,21 @@ def _text(content: Any) -> str:
     return "\n".join(
         str(c.get("text") or "") for c in content if isinstance(c, dict) and c.get("type") == "text"
     ).strip()
+
+
+def _reasoning(item: dict[str, Any]) -> str:
+    for field in (item.get("summary"), item.get("content")):
+        if isinstance(field, str) and (text := field.strip()):
+            return text
+        if isinstance(field, list):
+            parts = [
+                str(p.get("text") or "").strip() if isinstance(p, dict) else str(p).strip()
+                for p in field
+                if isinstance(p, (str, dict))
+            ]
+            if text := "\n\n".join(p for p in parts if p):
+                return text
+    return ""
 
 
 def tool_of(item: dict[str, Any]) -> tuple[str, str | None] | None:
@@ -52,6 +67,14 @@ class ThreadItems:
         self.items: dict[int, ConversationItem] = {}
         self._seqs: dict[str, int] = {}  # item or request id → seq
         self._next = 0
+        self._pending_thinking: list[str] = []
+
+    def _take_thinking(self) -> str | None:
+        if not self._pending_thinking:
+            return None
+        joined = "\n\n".join(self._pending_thinking)
+        self._pending_thinking.clear()
+        return joined
 
     def _seq(self, key: str) -> int:
         if key not in self._seqs:
@@ -84,12 +107,20 @@ class ThreadItems:
         return newer[-limit:] if seq == 0 else newer[:limit]
 
     def item(self, item: dict[str, Any], completed: bool) -> ConversationItem | None:
-        """An item started or completed; None when it is not shown (reasoning, an empty start)."""
+        """An item started or completed; None when nothing shows yet (empty start, buffered reasoning)."""
         kind, key = item.get("type"), str(item.get("id") or "")
         if kind == "userMessage" and (text := _text(item.get("content"))):
+            self._pending_thinking.clear()
             return self._put(ConversationItem(seq=self._seq(key), kind=ConversationItemKind.PROMPT, text=text))
+        if kind == "reasoning":
+            if (text := _reasoning(item)) and (not self._pending_thinking or self._pending_thinking[-1] != text):
+                self._pending_thinking.append(text)
+            return None
         if kind == "agentMessage" and (text := str(item.get("text") or "").strip()):
-            return self._put(ConversationItem(seq=self._seq(key), kind=ConversationItemKind.REPLY, text=text))
+            seq = self._seq(key)
+            existing = self.items.get(seq)
+            thinking = (existing.thinking if existing else None) or self._take_thinking()
+            return self._put(ConversationItem(seq=seq, kind=ConversationItemKind.REPLY, text=text, thinking=thinking))
         tool = tool_of(item)
         if tool is None:
             return None
@@ -98,11 +129,16 @@ class ThreadItems:
             status = ItemStatus.ERROR
         name, what = tool
         seq = self._seq(key)
+        existing = self.items.get(seq)
+        thinking = (existing.thinking if existing else None) or self._take_thinking()
         return self._put(
-            ConversationItem(seq=seq, kind=ConversationItemKind.TOOL, tool_name=name, text=what, status=status)
+            ConversationItem(
+                seq=seq, kind=ConversationItemKind.TOOL, tool_name=name, text=what, thinking=thinking, status=status
+            )
         )
 
     def turn_ended(self, turn: dict[str, Any]) -> ConversationItem:
+        self._pending_thinking.clear()
         status = turn.get("status")
         error = turn.get("error") if isinstance(turn.get("error"), dict) else None
         text = (error or {}).get("message") or (status if status not in ("completed", None) else None)

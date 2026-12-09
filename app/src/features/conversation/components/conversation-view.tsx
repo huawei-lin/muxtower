@@ -34,7 +34,9 @@ function byItems<T>(cache: WeakMap<ConversationItem[], T>, items: ConversationIt
 }
 
 /** Whether a row shows the item `seq` (a tool run: any of its calls). */
-const rowHas = (row: Row, seq: number) => (row.kind === 'tools' ? row.items.some((t) => t.seq === seq) : row.item.seq === seq)
+function rowHas(row: Row, seq: number): boolean {
+  return row.kind === 'tools' ? row.items.some((t) => t.seq === seq) : row.item.seq === seq
+}
 
 /** The conversation as readable text: prompts, replies, folded tool runs, prompts to answer, then what
  *  was sent and is not in it yet (`pending`), or else the next step the agent offers (`onReply` sends a
@@ -53,6 +55,7 @@ export function ConversationView({
   waiting = 'Not taken in yet',
   onSendAgain,
   queued,
+  working = false,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -72,6 +75,8 @@ export function ConversationView({
   onSendAgain?: (text: string) => void
   /** What the queued messages offer, under the last of them: they go in together. */
   queued?: QueuedOffer
+  /** Whether the agent is actively working on the latest turn (shows a spinner on trailing work without expanding). */
+  working?: boolean
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -145,11 +150,20 @@ export function ConversationView({
       )
     const { row, mark } = entry
     const key = entryKey(entry)
+    const rowIndex = shown.indexOf(row)
+    const activeRow = working && rowIndex === shown.length - 1
     return (
       <div className="flex flex-col gap-3">
         {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
         {row.kind === 'tools' ? (
-          <ToolRun tools={row.items} source={source} opened={opened.current.has(key)} onToggle={(open) => toggle(key, open)} />
+          <ToolRun
+            tools={row.items}
+            trailingThinking={row.trailingThinking}
+            source={source}
+            active={activeRow}
+            opened={opened.current.has(key)}
+            onToggle={(open) => toggle(key, open)}
+          />
         ) : row.kind === 'next' ? (
           <NextStepCard item={row.item} onReply={onReply} />
         ) : (
@@ -165,6 +179,7 @@ export function ConversationView({
                 item={row.item}
                 source={source}
                 focused={row.item.seq === focused}
+                hideThinking={row.hideThinking}
                 opened={opened.current.has(key)}
                 onToggle={(open) => toggle(key, open)}
               />

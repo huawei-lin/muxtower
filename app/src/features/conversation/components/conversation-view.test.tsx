@@ -102,3 +102,85 @@ it('says a message held for a dialog goes in when the session is back at its pro
   )
   expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull() // the hub types it in anyway
 })
+
+it('hides standalone reply thinking by default and expands it as Markdown on click', () => {
+  const items = [{ seq: 1, kind: 'reply' as const, text: 'Here is the result.', thinking: 'Consider **option A** first.' }]
+  render(<ConversationView items={items} />)
+  expect(screen.queryByText('option A')).toBeNull()
+  const toggle = screen.getByRole('button', { name: 'Thought' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('option A').tagName).toBe('STRONG')
+  expect(screen.getByText('Here is the result.')).toBeInTheDocument()
+})
+
+it('folds preceding tools and final reply thinking into one collapsed summary above the answer', () => {
+  const items = [
+    { seq: 1, kind: 'tool' as const, tool_name: 'Bash', text: 'pytest', thinking: 'Run tests first.', status: 'done' as const },
+    { seq: 2, kind: 'reply' as const, text: 'Here is the result.', thinking: 'Consider **option A** first.' },
+  ]
+  render(<ConversationView items={items} />)
+  expect(screen.queryByText('Run tests first.')).toBeNull()
+  expect(screen.queryByText('option A')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thought' })).toBeNull()
+  const toggle = screen.getByRole('button', { name: /Ran pytest/ })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('Run tests first.')).toBeInTheDocument()
+  expect(screen.getByText('option A').tagName).toBe('STRONG')
+  expect(screen.getByText('Here is the result.')).toBeInTheDocument()
+})
+
+it('keeps thinking and tool work collapsed while busy unless clicked, and never hides reply prose', () => {
+  const prompt = { seq: 1, kind: 'prompt' as const, text: 'Compare the training loss' }
+  const runningTool = {
+    seq: 2,
+    kind: 'tool' as const,
+    tool_name: 'Read',
+    text: '/repo/train.log',
+    thinking: 'Inspect the loss curve.',
+    status: 'running' as const,
+  }
+  const doneTool = { ...runningTool, status: 'done' as const }
+  const mainAnswer = {
+    seq: 3,
+    kind: 'reply' as const,
+    text: 'Loss dropped by half compared to the previous run.',
+    thinking: 'Compare epoch 1 metrics carefully.',
+  }
+  const followUpTool = {
+    seq: 4,
+    kind: 'tool' as const,
+    tool_name: 'schedule',
+    text: 'Check again in 30m',
+    status: 'done' as const,
+  }
+  const closingNote = {
+    seq: 5,
+    kind: 'reply' as const,
+    text: 'Scheduled a follow-up check in 30 minutes.',
+  }
+
+  // While working: trailing tool run stays collapsed (never auto-expands).
+  const { rerender } = render(<ConversationView items={[prompt, runningTool]} working />)
+  expect(screen.queryByText('Inspect the loss curve.')).toBeNull()
+  expect(screen.queryByText('/repo/train.log')).toBeNull()
+  expect(screen.getByRole('button', { name: /Read train\.log/ })).toHaveAttribute('aria-expanded', 'false')
+
+  // After a substantive answer followed by a bookkeeping tool and short closing reply:
+  // BOTH replies stay directly visible while tools and thinking remain collapsed until clicked.
+  rerender(<ConversationView items={[prompt, doneTool, mainAnswer, followUpTool, closingNote]} working={false} />)
+  expect(screen.getByText('Loss dropped by half compared to the previous run.')).toBeInTheDocument()
+  expect(screen.getByText('Scheduled a follow-up check in 30 minutes.')).toBeInTheDocument()
+  expect(screen.queryByText('Inspect the loss curve.')).toBeNull()
+  expect(screen.queryByText('/repo/train.log')).toBeNull()
+  expect(screen.queryByText('Compare epoch 1 metrics carefully.')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thought' })).toBeNull()
+
+  // Clicking the collapsed tool run expands both the tool call and the absorbed thinking for the reply after it.
+  fireEvent.click(screen.getByRole('button', { name: /Read train\.log/ }))
+  expect(screen.getByText('Inspect the loss curve.')).toBeInTheDocument()
+  expect(screen.getByText('Compare epoch 1 metrics carefully.')).toBeInTheDocument()
+})

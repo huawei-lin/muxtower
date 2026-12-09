@@ -1,19 +1,39 @@
 import type { ConversationItem } from '@/lib/api/types'
 
-/** What the conversation shows: items, runs of tool calls folded into one line, and the next step the
- *  agent offers (Claude desktop's box: replies to pick), last, while nobody has answered it. */
+/** What the conversation shows: items (with a reply's thinking optionally hidden when absorbed into a
+ *  preceding tool run), runs of tool calls folded into one line (optionally carrying the following reply's
+ *  absorbed thought), and the next step the agent offers (Claude desktop's box: replies to pick), last,
+ *  while nobody has answered it. Replies themselves are never folded. */
 export type Row =
-  { kind: 'item'; item: ConversationItem } | { kind: 'tools'; items: ConversationItem[] } | { kind: 'next'; item: ConversationItem }
+  | { kind: 'item'; item: ConversationItem; hideThinking?: boolean }
+  | { kind: 'tools'; items: ConversationItem[]; trailingThinking?: string }
+  | { kind: 'next'; item: ConversationItem }
 
 export function conversationRows(items: ConversationItem[]): Row[] {
   const out: Row[] = []
   let next: ConversationItem | undefined
+  let afterResult = false
   for (const item of items) {
     const last = out[out.length - 1]
-    if (item.kind === 'next_step') next = item
-    else if (item.kind === 'tool' && last?.kind === 'tools') last.items.push(item)
-    else if (item.kind === 'tool') out.push({ kind: 'tools', items: [item] })
-    else if (item.kind !== 'result') out.push({ kind: 'item', item })
+    if (item.kind === 'next_step') {
+      next = item
+    } else if (item.kind === 'result') {
+      afterResult = true
+    } else if (item.kind === 'tool' && last?.kind === 'tools') {
+      last.items.push(item)
+      afterResult = false
+    } else if (item.kind === 'tool') {
+      out.push({ kind: 'tools', items: [item] })
+      afterResult = false
+    } else {
+      if (item.kind === 'reply' && item.thinking && last?.kind === 'tools' && !afterResult && !last.trailingThinking) {
+        last.trailingThinking = item.thinking
+        out.push({ kind: 'item', item, hideThinking: true })
+      } else {
+        out.push({ kind: 'item', item })
+      }
+      afterResult = false
+    }
   }
   if (next?.status === 'pending' && next.actions?.length) out.push({ kind: 'next', item: next })
   return out

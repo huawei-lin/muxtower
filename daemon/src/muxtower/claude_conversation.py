@@ -117,6 +117,18 @@ class ConversationBuilder(Finding):
     _taken_in: TakenIn = field(default_factory=TakenIn)  # which controllers' messages went in
     _images: dict[int, int] = field(default_factory=dict)  # prompt item seq -> pictures sent with it
     _turn_end: tuple[int, TurnEnd | None] | None = None  # (latest_event_seq it was read at, what it said)
+    _pending_thinking: list[str] = field(default_factory=list)  # buffered thinking-only assistant events
+
+    def _note_thinking(self, text: str | None) -> None:
+        if text and (not self._pending_thinking or self._pending_thinking[-1] != text):
+            self._pending_thinking.append(text)
+
+    def _take_thinking(self) -> str | None:
+        if not self._pending_thinking:
+            return None
+        joined = "\n\n".join(self._pending_thinking)
+        self._pending_thinking.clear()
+        return joined
 
     def _went_in(self, taken: list[Waiting]) -> list[ConversationItem]:
         """These prompts went in: no longer pending."""
@@ -205,6 +217,7 @@ class ConversationBuilder(Finding):
                 if (again := self._taken_in.repeated(copy)) is not None:  # that message: not a second one
                     return out + self._went_in(again)
             if texts:
+                self._pending_thinking.clear()
                 uuid = payload.get("uuid")
                 held = event.source == "client" and bool(uuid)
                 status = ItemStatus.PENDING if held else None
@@ -218,13 +231,24 @@ class ConversationBuilder(Finding):
                 self._next_steps.clear()
 
         elif kind == "assistant":
-            prose = [str(b.get("text") or "") for b in _blocks(payload) if b.get("type") == "text"]
+            blocks = _blocks(payload)
+            thoughts = [str(b.get("thinking") or "") for b in blocks if b.get("type") == "thinking"]
+            self._note_thinking("\n\n".join(t.strip() for t in thoughts if t.strip()).strip() or None)
+            prose = [str(b.get("text") or "") for b in blocks if b.get("type") == "text"]
             prose_text = "\n".join(p for p in prose if p.strip()).strip()
             index = 0
             if prose_text:
-                out.append(ConversationItem(seq=base, at=at, kind=ConversationItemKind.REPLY, text=prose_text))
+                out.append(
+                    ConversationItem(
+                        seq=base,
+                        at=at,
+                        kind=ConversationItemKind.REPLY,
+                        text=prose_text,
+                        thinking=self._take_thinking(),
+                    )
+                )
                 index = 1
-            for block in _blocks(payload):
+            for block in blocks:
                 name = str(block.get("name") or "")
                 if index < SLOTS and (step := next_step(block, base + index, at)):
                     out.append(step)
@@ -242,6 +266,7 @@ class ConversationBuilder(Finding):
                         kind=ConversationItemKind.TOOL,
                         tool_name=name,
                         text=describe_tool_input(block.get("input")),
+                        thinking=self._take_thinking(),
                         description=tool_description(block.get("input")),
                         status=ItemStatus.RUNNING,
                     )  # fmt: skip
@@ -291,6 +316,7 @@ class ConversationBuilder(Finding):
                 out.append(changed)
 
         elif kind == "result":
+            self._pending_thinking.clear()
             ok = payload.get("subtype") == "success" and not payload.get("is_error")
             out.append(
                 ConversationItem(
