@@ -11,5 +11,6 @@ daemon/src/muxtower/hooks/claude_code.py	name = "claude-code"	Registry key: the 
 daemon/src/muxtower/hooks/codex.py	name = "codex"	Registry key: the hook harness a runtime TOML names in `hooks`.
 daemon/src/muxtower/sessions/ports.py	CODEX = "codex"  # a Codex thread muxtower runs headless, in its own Codex app-server	SessionSource enum value; the same string as a runtime name, not a runtime.
 daemon/src/muxtower/sources/codex/service.py	runtime = "codex"  # the runtime it starts headless (`HeadlessStarter`)	The Codex source is Codex's own adapter: it names the runtime of the sessions it starts.
+daemon/src/muxtower/subscriptions/models.py	ANTIGRAVITY = "antigravity"	Plan-usage Provider enum value (whose plan), not a runtime.
 daemon/src/muxtower/subscriptions/models.py	CODEX = "codex"	Plan-usage Provider enum value (whose plan), not a runtime.
 daemon/src/muxtower/triggers/models.py	runtime: str = "claude-code"	The default runtime a trigger starts when its config names none; compares nothing.

@@ -40,6 +40,12 @@ class NoPlan:
     """Signed in, but not with a plan (Codex with an API key): not listed, not an error."""
 
 
+@dataclass(frozen=True)
+class AntigravityLogin:
+    binary: str
+    account_id: str
+
+
 class LoginPort(Protocol):
     """The sign-ins, read again on every poll from `root` (a configured account's folder), else the CLI's own
     (Default); None: not signed in there."""
@@ -47,6 +53,8 @@ class LoginPort(Protocol):
     def claude(self, root: Path | None = None) -> ClaudeLogin | None: ...
 
     def codex(self, root: Path | None = None) -> CodexLogin | NoPlan | None: ...
+
+    def antigravity(self, root: Path | None = None) -> AntigravityLogin | None: ...
 
 
 class PlanApiPort(Protocol):
@@ -57,3 +65,5 @@ class PlanApiPort(Protocol):
     def claude_profile(self, token: Secret) -> Any: ...
 
     def codex_usage(self, token: Secret, account_id: str) -> Any: ...
+
+    def antigravity_usage(self, binary: str) -> Any: ...

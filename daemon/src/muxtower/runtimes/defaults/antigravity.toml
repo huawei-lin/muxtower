@@ -5,6 +5,7 @@
 name = "antigravity"
 binary = "agy"
 hooks = "antigravity"
+plan = "antigravity"
 default_state = "idle"
 auto_approve_states = ["needs_permission", "needs_trust"]
 resume = ["--resume"]

@@ -37,8 +37,35 @@ it("keeps this device's threshold", async () => {
   expect(usePlanUsagePrefs.getState().threshold).toBe(90)
 })
 
+it('lists Antigravity accounts alongside Claude and Codex', async () => {
+  fakeHub({
+    enabled: true,
+    accounts: [
+      {
+        provider: 'antigravity',
+        account: 'abcd1234',
+        default: true,
+        plan: null,
+        observed_at: minutes(-1),
+        limited_until: null,
+        machines: [{ machine: 'build-box', reported_at: minutes(-1) }],
+        windows: [
+          { id: 'gemini-5h', kind: 'session', label: '5-hour, Gemini', percent: 5.3, resets_at: minutes(270) },
+          { id: 'gemini-weekly', kind: 'weekly', label: 'Week, Gemini', percent: 13.8, resets_at: minutes(9000) },
+          { id: '3p-weekly', kind: 'weekly_scoped', label: 'Week, Claude & GPT', model: 'Claude & GPT', percent: 0 },
+        ],
+      },
+    ],
+  })
+  section()
+  const agy = await screen.findByRole('region', { name: 'Antigravity' })
+  expect(within(agy).getByText('build-box')).toBeInTheDocument()
+  expect(within(agy).getByRole('meter', { name: '5-hour, Gemini' })).toHaveAttribute('aria-valuenow', '5')
+  expect(within(agy).getByRole('meter', { name: 'Week, Claude & GPT' })).toHaveAttribute('aria-valuenow', '0')
+})
+
 it('says so when no machine has reported an account', async () => {
   fakeHub({ enabled: true, accounts: [] })
   section()
-  expect(await screen.findByText('No machine has reported a signed-in Claude or Codex yet.')).toBeInTheDocument()
+  expect(await screen.findByText('No machine has reported a signed-in Claude, Codex, or Antigravity yet.')).toBeInTheDocument()
 })

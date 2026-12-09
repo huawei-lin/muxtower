@@ -1,6 +1,6 @@
 import type { LoginState, MachineLogin, PlanAccount, PlanProvider, PlanUsage, UsageWindow } from '@/lib/api/types'
 
-export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex' }
+export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }
 
 /** How often the machines read their plans; a reading older than two of these is said with its age. */
 export const POLL_MS = 5 * 60_000

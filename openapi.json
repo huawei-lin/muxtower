@@ -3781,7 +3781,8 @@
       "Provider": {
         "enum": [
           "claude",
-          "codex"
+          "codex",
+          "antigravity"
         ],
         "title": "Provider",
         "type": "string"
