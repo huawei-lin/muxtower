@@ -108,6 +108,7 @@ class SessionService:
                 live.hook = HookState.load(raw)
                 live.last_message = live.hook.last_message
                 live.hook_transcript = live.hook.transcript_path
+                live.hook_cwd = live.hook.cwd
                 # Last active when its last hook fired, not when this daemon started.
                 live.updated_at = datetime.now(UTC) - timedelta(seconds=time.monotonic() - live.hook.at)
         return live
@@ -382,6 +383,8 @@ class SessionService:
         live = self.live_of(session_id)
         if event.transcript_path:
             live.hook_transcript = event.transcript_path
+        if event.cwd:
+            live.hook_cwd = event.cwd
         before = self.effective(record).state
         hooks = harness(runtime.config.hooks) if (runtime := self.runtime_of(record)) else None
         live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
