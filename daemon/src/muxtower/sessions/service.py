@@ -245,6 +245,7 @@ class SessionService:
             mcp = None if _brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
             launch = HookLaunch(session_id, hook_token, url, self.hook_files, mcp)
             argv += harnessed.launch_args(launch)
+            env.update(harnessed.launch_env(launch))
             if mcp:
                 env[MCP_TOKEN_ENV] = launch.mcp_token
         # Started again: its name, if it was given one (one taken from its folder is no name).

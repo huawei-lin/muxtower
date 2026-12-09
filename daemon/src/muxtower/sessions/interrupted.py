@@ -68,9 +68,19 @@ def gone(record: SessionRecord, server: str | None, seen: str | None) -> str:
 
 def agent_id_of(transcript: str | None) -> str | None:
     """The agent's own id for a session, from its transcript's name (Claude Code: `<id>.jsonl`; Codex:
-    `rollout-<time>-<thread id>.jsonl`)."""
-    found = UUID_AT_END.search(os.path.basename(transcript or "").removesuffix(".jsonl"))
-    return found.group(0) if found else None
+    `rollout-<time>-<thread id>.jsonl`; Antigravity: `.../brain/<id>/.system_generated/logs/transcript*.jsonl`)."""
+    if not transcript:
+        return None
+    found = UUID_AT_END.search(os.path.basename(transcript).removesuffix(".jsonl"))
+    if found:
+        return found.group(0)
+    parts = os.path.normpath(transcript).split(os.sep)
+    for index, part in enumerate(parts):
+        if part == ".system_generated" and index > 0:
+            parent_match = UUID_AT_END.search(parts[index - 1])
+            if parent_match:
+                return parent_match.group(0)
+    return None
 
 
 def interrupted_view(record: SessionRecord) -> Session:

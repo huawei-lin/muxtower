@@ -45,6 +45,10 @@ class HookHarness(Protocol):
         `launch.mcp_url`, they also give it muxtower's MCP server, reached with `launch.mcp_token`."""
         ...
 
+    def launch_env(self, launch: HookLaunch) -> dict[str, str]:
+        """Extra environment variables for the launched agent process."""
+        ...
+
     def event(self, body: bytes) -> HookEvent:
         """Raises ValueError for a body that is not one of its events."""
         ...

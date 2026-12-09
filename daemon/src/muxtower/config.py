@@ -196,6 +196,8 @@ class LaunchSettings(BaseModel):
     claude_code_args: list[str] = Field(default_factory=list)
     codex_mode: str = "agent"
     codex_args: list[str] = Field(default_factory=list)
+    antigravity_mode: str = "agent"
+    antigravity_args: list[str] = Field(default_factory=list)
     agents_may_escalate: bool = False  # an agent's start_session may ask for more than the default mode
 
     def of(self, runtime: str) -> tuple[str, list[str]]:
@@ -207,7 +209,7 @@ class LaunchSettings(BaseModel):
 def _trigger_start_modes() -> dict[str, str]:
     # Claude Code's auto: it acts, a classifier holding back what is risky. Codex has no such mode; its
     # on-request is the nearest: sandboxed to the folder, asking when it wants out, never fully unguarded.
-    return {"claude-code": "auto", "codex": "on-request"}
+    return {"claude-code": "auto", "codex": "on-request", "antigravity": "auto"}
 
 
 class TriggerSettings(BaseModel):
