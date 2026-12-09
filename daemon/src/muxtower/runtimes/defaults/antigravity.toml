@@ -83,18 +83,20 @@ last_lines = 6
 
 [[rules]]
 # Active Braille spinner right above the input box (e.g. "⣯  Generating...", "⣻  Running command... 3s"):
-# still shown when a queued message replaces "esc to cancel" with "Press up to edit queued messages".
+# still shown when a queued message replaces "esc to cancel" with "Press up to edit queued messages",
+# never while the idle "? for shortcuts" footer is showing at the bottom.
 name = "working-spinner"
 state = "busy"
-pattern = '(?m)^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+\S'
+pattern = '(?m)^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+\S[^\n]*(?:\n(?![ \t]*\?[ \t]+for[ \t]+shortcuts\b)[^\n]*)*\Z'
 last_lines = 15
 
 [[rules]]
-# Active generation / tool execution indicator near the bottom of the screen.
+# Active generation / tool execution indicator in the bottom status bar (or side-question thinking
+# prompt); restricted to the bottom lines so a reply mentioning "esc to cancel" never keeps it busy.
 name = "working"
 state = "busy"
-pattern = '[Ee]sc\s+to\s+(?:cancel|interrupt)'
-last_lines = 40
+pattern = '(?m)^[ \t]*(?:[Ee]sc\s+to\s+(?:cancel|interrupt|can…|inter…)|Thinking(?:\.\.\.|…)[ \t]+\([^)\n]*[Ee]sc\s+to\s+cancel\))'
+last_lines = 3
 
 [context]
 detail = [

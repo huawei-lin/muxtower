@@ -104,6 +104,8 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     if name == "BackgroundWait":
         return state(AgentState.BUSY, background=True)
     if name == "SubagentActivity":
+        if previous is not None and previous.state == AgentState.IDLE:
+            return previous
         return state(AgentState.BUSY, background=bool(previous and previous.background))
     # UserPromptSubmit, PreToolUse, PostToolUse(Failure), PermissionDenied: the agent is working.
     return state(AgentState.BUSY)
