@@ -217,8 +217,8 @@ def test_antigravity_steers_with_alt_m_while_working(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
 ) -> None:
     rule = "─" * 40
-    working = f"Thinking… (esc to cancel)\n{rule}\n> \n{rule}"
-    idle = f"Done.\n{rule}\n> \n{rule}"
+    working = f"{rule}\n> \n{rule}\nesc to cancel"
+    idle = f"Done.\n{rule}\n> \n{rule}\n? for shortcuts"
     pane, sid = _pane(app, tmux, "agy", working)
 
     # Default (queue): plain Enter.
