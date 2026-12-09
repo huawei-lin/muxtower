@@ -66,8 +66,9 @@ export function pushUrl(base: string, ref: string, data: PushRef): string {
 export interface CloseOutcome {
   /** The tags it was asked to clear. */
   asked: string[]
-  /** The registration's notifications before it changed any: tag and when each came (epoch ms). */
-  present: { tag: string; at: number | null }[]
+  /** The registration's notifications before it changed any: tag, when each came (epoch ms) and when the
+   *  daemon sent it (`sentAt`, daemon epoch seconds; null when it did not say). */
+  present: { tag: string; at: number | null; sentAt: number | null }[]
   /** The tags it showed the quiet notice under, replacing what the shade had under each. */
   replaced: string[]
   /** The tags it closed. */
@@ -80,6 +81,12 @@ export interface CloseOutcome {
 export const shownAt = (n: Pick<ShownNotification, 'timestamp' | 'data'>): number | null => {
   const at = (n.data as { at?: unknown } | null | undefined)?.at
   return typeof at === 'number' ? at : typeof n.timestamp === 'number' ? n.timestamp : null
+}
+
+/** When the daemon sent a shown notification (daemon epoch seconds), as the worker put it in its data. */
+export const sentAtOf = (n: Pick<ShownNotification, 'data'>): number | null => {
+  const at = (n.data as { sentAt?: unknown } | null | undefined)?.sentAt
+  return typeof at === 'number' ? at : null
 }
 
 /** A notice the worker left in place of cleared ones (`clearTags`): says only that they were cleared. */
@@ -123,10 +130,10 @@ export async function clearTags(
 ): Promise<CloseOutcome> {
   const { keepOne = false, sentAt, known, notice, now = Date.now() } = options
   const shown = await registration.getNotifications()
-  const present = shown.map((n) => ({ tag: n.tag, at: shownAt(n) }))
+  const present = shown.map((n) => ({ tag: n.tag, at: shownAt(n), sentAt: sentAtOf(n) }))
   const byTag = new Map(shown.map((n) => [n.tag, n]))
   const newer = (n: ShownNotification) => {
-    const shownSentAt = (n.data as { sentAt?: unknown } | null | undefined)?.sentAt
+    const shownSentAt = sentAtOf(n)
     // Compare times from the same daemon. Either side may predate the timestamp field.
     return typeof sentAt === 'number' && typeof shownSentAt === 'number' && shownSentAt >= sentAt
   }

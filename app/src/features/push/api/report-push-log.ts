@@ -34,10 +34,11 @@ export function pushLogEntry(r: PushLogRecord) {
     version: str(r.version, 20),
     session: str(r.session),
     tag: tag === null ? null : safeTag(tag),
+    sent_at: num(r.sentAt),
     asked: tagList(r.asked),
     present: (Array.isArray(r.present) ? r.present : [])
       .slice(0, 30)
-      .flatMap((n) => (typeof n?.tag === 'string' ? [{ tag: safeTag(n.tag.slice(0, 120)), at: num(n.at) }] : [])),
+      .flatMap((n) => (typeof n?.tag === 'string' ? [{ tag: safeTag(n.tag.slice(0, 120)), at: num(n.at), sent_at: num(n.sentAt) }] : [])),
     replaced: tagList(r.replaced),
     closed: tagList(r.closed),
     held: tagList(r.held),

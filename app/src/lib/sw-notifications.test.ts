@@ -155,14 +155,14 @@ describe('clearTags', () => {
 
   it('says what it was asked, what was listed and when it came, by tag only', async () => {
     const shown: ShownNotification[] = [
-      { tag: 'd1:a', timestamp: 5, data: { at: 7 }, close: () => undefined },
+      { tag: 'd1:a', timestamp: 5, data: { at: 7, sentAt: 40 }, close: () => undefined },
       { tag: 'd1:b', timestamp: 9, close: () => undefined },
     ]
     const registration = { getNotifications: async () => shown, showNotification: async () => undefined }
     const outcome = await clearTags(registration, ['d1:a'], { notice })
     expect(outcome.present).toEqual([
-      { tag: 'd1:a', at: 7 },
-      { tag: 'd1:b', at: 9 },
+      { tag: 'd1:a', at: 7, sentAt: 40 },
+      { tag: 'd1:b', at: 9, sentAt: null },
     ])
   })
 })

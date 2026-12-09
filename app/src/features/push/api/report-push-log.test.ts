@@ -37,11 +37,12 @@ it('an entry keeps only the known fields, tags without trigger names, whatever t
     'ref',
     'replaced',
     'scope',
+    'sent_at',
     'session',
     'tag',
     'version',
   ])
-  expect(entry.present).toEqual([{ tag: 'hub:trigger', at: 3 }])
+  expect(entry.present).toEqual([{ tag: 'hub:trigger', at: 3, sent_at: null }])
   expect(entry.replaced).toEqual(['hub:trigger'])
   expect(entry.at).toBe('2023-11-14T22:13:20.000Z')
   expect(JSON.stringify(entry)).not.toMatch(/Plan the launch|secret text|deal-watch/)

@@ -48,7 +48,7 @@ const VERSION: string = import.meta.env.VITE_APP_VERSION ?? ''
  *  daemon. Never fails the event. */
 async function log(
   event: PushLogEvent,
-  fields: { kind?: string | null; ref?: string | null; session?: string | null; tag?: string | null },
+  fields: { kind?: string | null; ref?: string | null; session?: string | null; tag?: string | null; sentAt?: number | null },
   outcome?: CloseOutcome,
   keepOne = false,
 ) {
@@ -84,7 +84,9 @@ self.addEventListener('push', (event) => {
   // must be one of this registration's, so where nothing else stays one of them stays as a quiet notice.
   if (data.kind === 'clear')
     return event.waitUntil(
-      clearSettled(data, true).then((outcome) => log('clear', { kind: data.kind, ref: data.client_ref }, outcome, true)),
+      clearSettled(data, true).then((outcome) =>
+        log('clear', { kind: data.kind, ref: data.client_ref, sentAt: data.sent_at }, outcome, true),
+      ),
     )
   const tag = pushTag(data.client_ref, data)
   const url = pushUrl(appBase(), data.client_ref, data)
@@ -105,7 +107,13 @@ self.addEventListener('push', (event) => {
       } as NotificationOptions)
       .then(() => noteTags(self.registration.scope, [tag], true))
       .then(() => clearSettled(data, false))
-      .then((outcome) => log('show', { kind: data.kind ?? null, ref: data.client_ref, session: data.session_id ?? null, tag }, outcome)),
+      .then((outcome) =>
+        log(
+          'show',
+          { kind: data.kind ?? null, ref: data.client_ref, session: data.session_id ?? null, tag, sentAt: data.sent_at },
+          outcome,
+        ),
+      ),
   )
 })
 

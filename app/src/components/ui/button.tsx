@@ -18,6 +18,10 @@ const base = `select-none transition-colors ${focusRing} focus-visible:outline-o
 export const SMALL_HIT =
   'pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:h-10 pointer-coarse:after:w-full pointer-coarse:after:min-w-10 pointer-coarse:after:-translate-1/2'
 
+/** A control that is not a sized Button (a section's heading toggle) at least as tall as the `md` control size
+ *  (40 px) where the main pointer is a finger (`TOUCH_QUERY`); with a mouse it keeps its own height. */
+export const TOUCH_MIN_HEIGHT = 'pointer-coarse:min-h-10'
+
 const buttonVariants = cva(
   `inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap ${base} [&_svg]:size-4 [&_svg]:shrink-0`,
   {

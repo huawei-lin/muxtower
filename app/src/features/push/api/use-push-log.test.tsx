@@ -29,7 +29,7 @@ it('says clearing works, the log under Details, folded until asked: newest first
     pushRecord(
       'clear',
       { kind: 'clear', ref: 'hub-1', scope: SCOPE, version: '' },
-      { asked: ['hub-1:s1'], present: [{ tag: 'hub-1:s1', at: 1 }], replaced: ['hub-1:s1'], closed: [], held: ['hub-1:s1'] },
+      { asked: ['hub-1:s1'], present: [{ tag: 'hub-1:s1', at: 1, sentAt: null }], replaced: ['hub-1:s1'], closed: [], held: ['hub-1:s1'] },
       true,
     ),
   )
@@ -55,8 +55,8 @@ it('says how many could not be cleared, also in a line for where Diagnostics is 
       {
         asked: ['hub-1:s2', 'hub-1:s3'],
         present: [
-          { tag: 'hub-1:s2', at: 1 },
-          { tag: 'hub-1:s3', at: 1 },
+          { tag: 'hub-1:s2', at: 1, sentAt: null },
+          { tag: 'hub-1:s3', at: 1, sentAt: null },
         ],
         replaced: [],
         closed: [],

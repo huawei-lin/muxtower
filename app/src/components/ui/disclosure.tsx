@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { Button } from './button'
+import { Button, TOUCH_MIN_HEIGHT } from './button'
 import { Fold } from './fold'
 import { Chevron } from './indicators'
 import { textRole } from './styles'
@@ -32,7 +32,8 @@ export function Disclosure({
   aside?: ReactNode
   /** The heading's level: 2 for a page's section, 3 for one inside it (its Details). */
   level?: 2 | 3
-  /** Its name where `title` alone is not unique on the page ("Details"): said instead of it. */
+  /** Its name where `title` alone is not unique on the page ("Details"): said instead of it, by its toggle
+   *  and its region alike. */
   label?: string
   children: ReactNode
 }) {
@@ -40,7 +41,7 @@ export function Disclosure({
   const titleId = `${id}-title`
   const bodyId = `${id}-body`
   return (
-    <section id={id} aria-labelledby={titleId} className="flex scroll-mt-4 flex-col">
+    <section id={id} aria-labelledby={label ? undefined : titleId} aria-label={label} className="flex scroll-mt-4 flex-col">
       <div className="flex min-w-0 items-center gap-2">
         <Heading id={titleId} className={cn(level === 2 ? textRole.label : textRole.meta, 'shrink-0')}>
           <Button
@@ -49,7 +50,7 @@ export function Disclosure({
             aria-controls={bodyId}
             aria-label={label}
             onClick={() => onOpenChange(!open)}
-            className="flex items-center gap-1.5 py-1 text-left pointer-coarse:min-h-10"
+            className={cn('flex items-center gap-1.5 py-1 text-left', TOUCH_MIN_HEIGHT)}
           >
             {title}
             <Chevron vertical quiet open={open} className="size-4" />

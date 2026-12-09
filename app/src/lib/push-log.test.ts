@@ -19,12 +19,12 @@ it('names the daemon a push registration is for, by its scope', () => {
 it("a push's record: what it was for, what was there, what it replaced, closed and held, by tag only", () => {
   const outcome = {
     asked: ['hub-1:a', 'hub-1:trigger:deal-watch'],
-    present: [{ tag: 'hub-1:a', at: 5 }],
+    present: [{ tag: 'hub-1:a', at: 5, sentAt: 40 }],
     replaced: ['hub-1:a', 'hub-1:trigger:deal-watch'],
     closed: ['hub-1:trigger:deal-watch'],
     held: ['hub-1:a'],
   }
-  const record = pushRecord('clear', { kind: 'clear', ref: 'hub-1', scope: SCOPE, version: '0.1.204' }, outcome, true, 1000)
+  const record = pushRecord('clear', { kind: 'clear', ref: 'hub-1', sentAt: 42, scope: SCOPE, version: '0.1.204' }, outcome, true, 1000)
   expect(record).toEqual({
     at: 1000,
     event: 'clear',
@@ -35,8 +35,9 @@ it("a push's record: what it was for, what was there, what it replaced, closed a
     version: '0.1.204',
     session: null,
     tag: null,
+    sentAt: 42,
     asked: ['hub-1:a', 'hub-1:trigger'],
-    present: [{ tag: 'hub-1:a', at: 5 }],
+    present: [{ tag: 'hub-1:a', at: 5, sentAt: 40 }],
     replaced: ['hub-1:a', 'hub-1:trigger'],
     closed: ['hub-1:trigger'],
     held: ['hub-1:a'],

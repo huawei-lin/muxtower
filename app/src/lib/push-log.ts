@@ -32,9 +32,14 @@ export interface PushLogRecord {
   session: string | null
   /** The tag shown, tapped or dismissed. */
   tag: string | null
-  /** What clearing found and did (`clearTags`); empty for a tap or a dismiss. */
+  /** When the daemon sent the push (its `sent_at`, daemon epoch seconds): a clear passes over a notification
+   *  sent at or after it (`clearTags`). Null for the app's sweep, a tap or a dismiss, and in records kept
+   *  before it was. */
+  sentAt?: number | null
+  /** What clearing found and did (`clearTags`); empty for a tap or a dismiss. `sentAt` of each listed, null
+   *  (or missing, in older records) when it did not say. */
   asked: string[]
-  present: { tag: string; at: number | null }[]
+  present: { tag: string; at: number | null; sentAt?: number | null }[]
   /** Tags the quiet notice was shown under, to replace what the shade had there, before closing it. */
   replaced: string[]
   closed: string[]
@@ -60,7 +65,15 @@ const tags = (list: readonly string[]) => list.slice(0, MAX_TAGS).map(safeTag)
 /** A record of a push, or of a tap or dismiss (`outcome` absent). */
 export function pushRecord(
   event: PushLogEvent,
-  fields: { kind?: string | null; ref?: string | null; session?: string | null; tag?: string | null; scope: string; version: string },
+  fields: {
+    kind?: string | null
+    ref?: string | null
+    session?: string | null
+    tag?: string | null
+    sentAt?: number | null
+    scope: string
+    version: string
+  },
   outcome?: CloseOutcome,
   keepOne = false,
   now = Date.now(),
@@ -76,8 +89,9 @@ export function pushRecord(
     version: fields.version,
     session: fields.session ?? null,
     tag: fields.tag ? safeTag(fields.tag) : null,
+    sentAt: typeof fields.sentAt === 'number' ? fields.sentAt : null,
     asked: tags(outcome?.asked ?? []),
-    present: (outcome?.present ?? []).slice(0, MAX_TAGS).map((n) => ({ tag: safeTag(n.tag), at: n.at })),
+    present: (outcome?.present ?? []).slice(0, MAX_TAGS).map((n) => ({ tag: safeTag(n.tag), at: n.at, sentAt: n.sentAt })),
     replaced: tags(outcome?.replaced ?? []),
     closed: tags(outcome?.closed ?? []),
     held: tags(outcome?.held ?? []),

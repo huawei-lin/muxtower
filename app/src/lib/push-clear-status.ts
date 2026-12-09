@@ -12,17 +12,39 @@ export type PushClearStatus =
 
 const clears = (r: PushLogRecord) => r.event === 'show' || r.event === 'clear' || r.event === 'sweep'
 
-/** The tags a clear (record `i`, oldest first) was asked to take away and did not. A tag kept on purpose
- *  (`held`: one stays on screen, `keepOne`) is not one; neither is a tag that was not on screen (nothing to
- *  take away). Failed: on screen and neither replaced nor closed, or replaced or closed but listed again by a
- *  later clear without having been shown again in between. */
+/** The daemon a record is of: its registration's (`scope`: each daemon has its own, listing only its own
+ *  notifications), else the push's `ref`; null in a record that says neither. */
+const daemonOf = (r: PushLogRecord) => r.scope ?? r.ref ?? null
+
+/** Whether two records are of the same daemon; when either cannot tell, taken as so. */
+const sameDaemon = (a: PushLogRecord, b: PushLogRecord) => {
+  const [x, y] = [daemonOf(a), daemonOf(b)]
+  return x === null || y === null || x === y
+}
+
+type Listed = PushLogRecord['present'][number]
+
+/** Whether a listed notification came after clear `r` was sent, as `clearTags` tells (`sentAt`, the daemon's
+ *  time), so the clear rightly passed over it. Unknown (an older record, the app's sweep): not newer. */
+const sentSince = (n: Listed, r: PushLogRecord) => typeof n.sentAt === 'number' && typeof r.sentAt === 'number' && n.sentAt >= r.sentAt
+
+/** Whether a notification listed by a later clear was shown after clear `r`: sent after it (the quiet notice
+ *  `r` left carries `r`'s own `sentAt`, so strictly after), or, where unknown, shown after it. */
+const shownSince = (n: Listed, r: PushLogRecord) =>
+  typeof n.sentAt === 'number' && typeof r.sentAt === 'number' ? n.sentAt > r.sentAt : n.at !== null && n.at > r.at
+
+/** The tags a clear (record `i`, oldest first) was asked to take away and did not. Not one: a tag kept on
+ *  purpose (`held`: one stays on screen, `keepOne`), a tag that was not on screen (nothing to take away), or
+ *  one whose notification was sent after the clear (a newer one, which it rightly leaves). Failed: on screen
+ *  and neither replaced nor closed, or replaced or closed but listed again by the next clear of the same
+ *  daemon without having been shown again since. */
 export function failedTags(records: readonly PushLogRecord[], i: number): string[] {
   const r = records[i]!
   if (!clears(r)) return []
-  const listed = new Set(r.present.map((n) => n.tag))
   const failed: string[] = []
   for (const tag of new Set(r.asked)) {
-    if (r.held.includes(tag) || !listed.has(tag)) continue
+    const listed = r.present.find((n) => n.tag === tag)
+    if (r.held.includes(tag) || !listed || sentSince(listed, r)) continue
     if (!r.replaced.includes(tag) && !r.closed.includes(tag)) {
       failed.push(tag)
       continue
@@ -32,34 +54,36 @@ export function failedTags(records: readonly PushLogRecord[], i: number): string
   return failed
 }
 
-/** Whether the next clear after record `i` lists `tag` again, with no push shown under it in between (a show
- *  lists its own tag: it was just shown again). */
+/** Whether the next clear of the same daemon after record `i` lists `tag` again, not shown again since (a
+ *  show lists its own tag: it was just shown again). */
 function stillListed(records: readonly PushLogRecord[], i: number, tag: string): boolean {
+  const r = records[i]!
   for (const later of records.slice(i + 1)) {
+    if (!sameDaemon(r, later)) continue
     if (later.event === 'show' && later.tag === tag) return false
     if (!clears(later)) continue
-    return later.present.some((n) => n.tag === tag)
+    const listed = later.present.find((n) => n.tag === tag)
+    return !!listed && !shownSince(listed, r)
   }
   return false
 }
 
-/** This device's clearing, from its push log (oldest first, as `readPushLog` gives it). */
+/** This device's clearing, from its push log (oldest first, as `readPushLog` gives it). Failing counts
+ *  notifications, not clears: a tag that stayed through several clears is one. */
 export function pushClearStatus(records: readonly PushLogRecord[], now = Date.now()): PushClearStatus {
   if (!records.length) return { kind: 'none' }
-  let count = 0
+  const failed = new Set<string>()
   let lastAt = 0
   let lastClearedAt = 0
   records.forEach((r, i) => {
     if (!clears(r)) return
     if (r.closed.length || r.replaced.length) lastClearedAt = Math.max(lastClearedAt, r.at)
     if (now - r.at > FAILURE_WINDOW_MS) return
-    const failed = failedTags(records, i).length
-    if (failed) {
-      count += failed
-      lastAt = Math.max(lastAt, r.at)
-    }
+    const tags = failedTags(records, i)
+    tags.forEach((t) => failed.add(t))
+    if (tags.length) lastAt = Math.max(lastAt, r.at)
   })
-  if (count) return { kind: 'failing', count, lastAt }
+  if (failed.size) return { kind: 'failing', count: failed.size, lastAt }
   return lastClearedAt ? { kind: 'working', lastClearedAt } : { kind: 'idle' }
 }
 

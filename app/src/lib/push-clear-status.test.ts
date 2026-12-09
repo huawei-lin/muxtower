@@ -91,6 +91,69 @@ it('forgets failures older than a day', () => {
   expect(pushClearStatus(log, NOW)).toEqual({ kind: 'working', lastClearedAt: NOW - 30 * MIN })
 })
 
+it('counts a notification that stayed through several clears once', () => {
+  const stuck = { asked: ['d1:s1'], present: listed('d1:s1') }
+  const log = Array.from({ length: 12 }, (_, i) => rec({ event: 'clear', ...stuck }, 60 - i))
+  expect(pushClearStatus(log, NOW)).toEqual({ kind: 'failing', count: 1, lastAt: NOW - 49 * MIN })
+  expect(pushClearText(pushClearStatus(log, NOW), NOW)).toMatch(/^1 notification could not be cleared/)
+})
+
+it('compares a clear only with the next clear of the same daemon', () => {
+  const closed = { asked: ['d1:s1'], present: listed('d1:s1'), replaced: ['d1:s1'], closed: ['d1:s1'] }
+  const log = [
+    rec({ event: 'clear', scope: 'd1', ...closed }, 9),
+    // Another daemon's registration, sharing the ring: lists only its own.
+    rec({ event: 'clear', scope: 'd2', ref: 'd2', asked: [], present: listed('d2:s9') }, 6),
+    rec({ event: 'sweep', scope: 'd1', asked: [], present: listed('d1:s1') }, 3),
+  ]
+  expect(failedTags(log, 0)).toEqual(['d1:s1'])
+  expect(pushClearStatus(log, NOW).kind).toBe('failing')
+})
+
+it('passes over a notification sent after the clear, as the worker does', () => {
+  const log = [rec({ event: 'clear', sentAt: 1000, asked: ['d1:s1'], present: [{ tag: 'd1:s1', at: NOW - 6 * MIN, sentAt: 1001 }] }, 5)]
+  expect(failedTags(log, 0)).toEqual([])
+  expect(pushClearStatus(log, NOW).kind).toBe('idle')
+})
+
+it('takes a tag listed again with a later sentAt as shown again, but the clear’s own quiet notice as stuck', () => {
+  const closed = {
+    sentAt: 1000,
+    asked: ['d1:s1'],
+    present: [{ tag: 'd1:s1', at: NOW - 20 * MIN, sentAt: 900 }],
+    replaced: ['d1:s1'],
+    closed: ['d1:s1'],
+  }
+  const again = [
+    rec({ event: 'clear', ...closed }, 8),
+    rec({ event: 'clear', sentAt: 1200, asked: [], present: [{ tag: 'd1:s1', at: NOW - 4 * MIN, sentAt: 1100 }] }, 2),
+  ]
+  expect(failedTags(again, 0)).toEqual([])
+  const notice = [
+    rec({ event: 'clear', ...closed }, 8),
+    rec({ event: 'clear', sentAt: 1200, asked: [], present: [{ tag: 'd1:s1', at: NOW - 8 * MIN, sentAt: 1000 }] }, 2),
+  ]
+  expect(failedTags(notice, 0)).toEqual(['d1:s1'])
+})
+
+it('reads records kept before sentAt was, by when each was shown', () => {
+  const closed = { asked: ['d1:s1'], present: [{ tag: 'd1:s1', at: NOW - 30 * MIN }], replaced: ['d1:s1'], closed: ['d1:s1'] }
+  const old = (r: PushLogRecord) => {
+    const { sentAt: _, ...rest } = r
+    return rest as PushLogRecord
+  }
+  const shownAgain = [
+    old(rec({ event: 'clear', ...closed }, 8)),
+    old(rec({ event: 'clear', present: [{ tag: 'd1:s1', at: NOW - 4 * MIN }] }, 2)),
+  ]
+  expect(failedTags(shownAgain, 0)).toEqual([])
+  const stayed = [
+    old(rec({ event: 'clear', ...closed }, 8)),
+    old(rec({ event: 'clear', present: [{ tag: 'd1:s1', at: NOW - 30 * MIN }] }, 2)),
+  ]
+  expect(failedTags(stayed, 0)).toEqual(['d1:s1'])
+})
+
 it('says how long ago in plain words', () => {
   expect(agoText(NOW - 10_000, NOW)).toBe('just now')
   expect(agoText(NOW - 59 * MIN, NOW)).toBe('59 min ago')

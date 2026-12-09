@@ -35,3 +35,19 @@ it('is a native button, focusable (the browser gives it Enter and Space; e2e/dia
   toggle.focus()
   expect(toggle).toHaveFocus()
 })
+
+it('names its region and its toggle by `label` where the title repeats', () => {
+  render(
+    <>
+      <Disclosure id="a" title="Details" label="Log details" level={3} open={false} onOpenChange={() => {}}>
+        <p>a</p>
+      </Disclosure>
+      <Disclosure id="b" title="Details" label="Usage details" level={3} open={false} onOpenChange={() => {}}>
+        <p>b</p>
+      </Disclosure>
+    </>,
+  )
+  expect(screen.getByRole('region', { name: 'Log details' })).toHaveAttribute('id', 'a')
+  expect(screen.getByRole('region', { name: 'Usage details' })).toHaveAttribute('id', 'b')
+  expect(screen.getByRole('button', { name: 'Usage details' })).toHaveAttribute('aria-controls', 'b-body')
+})
