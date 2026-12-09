@@ -315,7 +315,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def live(self, session_id: str) -> Session:
         """Its view from the source that lists it, as listed (decorated), never its archived entry (which `get`
-        answers first). NotFound: no source lists it."""
+        answers first). NotFound: no source lists it. Only Continue in terminal's between-turns gate reads it
+        (`continuing/`); everything else asks `get`."""
         source = self.source_of(session_id)
         if source is None:
             raise NotFound(f"unknown session {session_id}")
