@@ -66,3 +66,43 @@ export function Dot({ tone, pulse = false, className }: { tone: keyof typeof DOT
 export function StateDot({ state, className }: { state: AgentState; className?: string }) {
   return <Dot tone={stateTone[state]} className={cn('size-2', className)} />
 }
+
+/** A mark on an icon button's top-right corner: a count (`count`, "99+" past 99) or, with none, a dot
+ *  (`alert`); ringed in the header's ground so it reads as the button's, not as the state of what is beside
+ *  it. Nothing when there is neither. The button is `relative`. Its meaning is in the button's name.
+ *  `tone`: `attention` for what waits on the owner (sessions that need them, a daemon wanting a look),
+ *  `neutral` for a plain tally (open Inbox items, a quiet number in the sidebar too). */
+export function CornerMark({
+  count = 0,
+  alert = false,
+  tone = 'attention',
+}: {
+  count?: number
+  alert?: boolean
+  tone?: keyof typeof CORNER
+}) {
+  if (count > 0)
+    return (
+      <span
+        aria-hidden
+        data-component="attention badge"
+        className={cn(
+          'absolute top-0 right-0 min-w-4.5 rounded-full px-1 text-center text-xs leading-4.5 font-semibold text-bg tabular-nums ring-2 ring-bg',
+          CORNER[tone],
+        )}
+      >
+        {count > 99 ? '99+' : count}
+      </span>
+    )
+  if (alert)
+    return (
+      <span
+        aria-hidden
+        data-component="attention badge"
+        className={cn('absolute top-1 right-1 size-2.5 rounded-full ring-2 ring-bg', CORNER[tone])}
+      />
+    )
+  return null
+}
+
+const CORNER = { attention: 'bg-state-permission', neutral: 'bg-fg-muted' } as const

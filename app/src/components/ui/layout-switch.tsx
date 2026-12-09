@@ -1,6 +1,7 @@
 import { ChevronLeft, PanelLeft } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { Button, ICON_BUTTON_SIZE, type ControlSize } from './button'
+import { CornerMark } from './indicators'
 import { focusRing } from './styles'
 
 /** A layout drawn as itself, in an icon's box: a window with `panes` columns, the first ones narrow (a
@@ -118,21 +119,7 @@ export function ShowPanesButton({
       className={cn('relative', icon)}
     >
       <Icon />
-      {count > 0 ? (
-        <span
-          aria-hidden
-          data-component="attention badge"
-          className="absolute top-0 right-0 min-w-4.5 rounded-full bg-state-permission px-1 text-center text-xs leading-4.5 font-semibold text-bg tabular-nums ring-2 ring-bg"
-        >
-          {count > 99 ? '99+' : count}
-        </span>
-      ) : alert ? (
-        <span
-          aria-hidden
-          data-component="attention badge"
-          className="absolute top-1 right-1 size-2.5 rounded-full bg-state-permission ring-2 ring-bg"
-        />
-      ) : null}
+      <CornerMark count={count} alert={alert} />
     </Button>
   )
 }

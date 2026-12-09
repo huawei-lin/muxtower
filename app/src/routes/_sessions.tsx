@@ -41,7 +41,7 @@ import { cn } from '@/lib/cn'
 import { useUnpairedDaemons } from '@/lib/daemons/store'
 import { usePanes } from '@/lib/layout-prefs'
 import { ink, look } from '@/components/ui/intents'
-import { PanesLead, ShowSidebarOver } from './-panes'
+import { HeaderLinks, PanesLead, ShowSidebarOver } from './-panes'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 
 export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSearch, component: SessionsLayout })
@@ -140,7 +140,7 @@ function SessionsLayout() {
           data-component="session list"
         >
           <PaneHeader
-            leading={panes.sidebarAlone ? <PanesLead list={false} /> : sidebarOver ? <ShowSidebarOver /> : null}
+            leading={panes.sidebarAlone ? <PanesLead list={false} daemons={false} /> : sidebarOver ? <ShowSidebarOver /> : null}
             title={
               <h1 className="truncate" title={title}>
                 {query.folder ? folderName(title) : title}
@@ -152,6 +152,8 @@ function SessionsLayout() {
             reading={panes.sidebarDocked ? null : <PlanUsageChip density="compact" />}
             actions={
               <>
+                {/* Where the sidebar is not docked, its Inbox and Daemons one tap away (each with its own mark). */}
+                {panes.sidebarDocked ? null : <HeaderLinks />}
                 <ListMenu
                   query={query}
                   unread={visible.filter((e) => e.session.unread)}

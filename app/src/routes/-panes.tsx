@@ -1,11 +1,17 @@
+import { Link } from '@tanstack/react-router'
+import { Inbox, Server } from 'lucide-react'
 import { useEffect, useRef, type ComponentProps } from 'react'
 import type { ControlSize } from '@/components/ui/button'
+import { HeaderLink } from '@/components/ui/header-link'
 import { LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
 import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
+import { useInboxItems } from '@/features/inbox/api/use-inbox'
+import { openCount } from '@/features/inbox/model/item'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { facetsOf } from '@/features/sessions/model/counts'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { LAYOUT_LABEL, layoutsFor, useLayoutPrefs, usePanes, type Layout } from '@/lib/layout-prefs'
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 
 const PANES: Record<Layout, 1 | 2 | 3> = { full: 3, list: 2, session: 1 }
 
@@ -13,19 +19,22 @@ const PANES: Record<Layout, 1 | 2 | 3> = { full: 3, list: 2, session: 1 }
  *  one drawer. "Show sessions" when the list is hidden too (with the sidebar, from `md`), else "Show the
  *  sidebar". It carries how many sessions need the owner, and a dot when a daemon wants a look. In the
  *  session header's lead zone it is touch-sized (`size="md"`), and on a phone a back chevron (`variant="back"`): the list
- *  is one level up. */
+ *  is one level up. `daemons: false` where the Daemons link beside it has the dot (`HeaderLinks`): one signal, once. */
 export function ShowPanes({
   list,
   variant,
   size,
+  daemons = true,
 }: {
   list: boolean
   variant?: ComponentProps<typeof ShowPanesButton>['variant']
   size?: ControlSize
+  daemons?: boolean
 }) {
   const { entries } = useSessionEntries()
   const needs = facetsOf(entries).views.needs
-  const look = useDaemonsNeedALook()
+  const daemonsLook = useDaemonsNeedALook()
+  const look = daemons ? daemonsLook : null
   const open = useLayoutDrawer((s) => s.open)
   const setOpen = useLayoutDrawer((s) => s.setOpen)
   const base = list ? 'Show sessions' : 'Show the sidebar'
@@ -45,9 +54,9 @@ export function ShowPanes({
 
 /** On a phone, in the list's drawer over a session: the panel-left that opens the sidebar over it, one
  *  level further left (a swipe right on the list does too). Closed again (Back, Esc, a swipe left, a tap
- *  outside), the focus comes back here rather than being lost with the inert list. */
+ *  outside), the focus comes back here rather than being lost with the inert list. The list's header has the
+ *  Daemons link beside it (`HeaderLinks`), so the dot for a daemon is there, not here. */
 export function ShowSidebarOver() {
-  const look = useDaemonsNeedALook()
   const open = useLayoutDrawer((s) => s.sidebarOpen)
   const setOpen = useLayoutDrawer((s) => s.setSidebarOpen)
   const wasOpen = useRef(open)
@@ -60,10 +69,9 @@ export function ShowSidebarOver() {
     }
     wasOpen.current = open
   }, [open])
-  const label = look ? `Show the sidebar (${look})` : 'Show the sidebar'
   return (
     <span ref={here} className="contents">
-      <ShowPanesButton label={label} alert={Boolean(look)} expanded={open} onClick={() => setOpen(true)} />
+      <ShowPanesButton label="Show the sidebar" expanded={open} onClick={() => setOpen(true)} />
     </span>
   )
 }
@@ -91,12 +99,42 @@ export function PanesSwitch({ compact = false }: { compact?: boolean }) {
 }
 
 /** The top-left of a pane's header while the layout hides panes to its left: the switch (always in the
- *  same spot, so a hidden pane is never out of reach), then the panel-left that peeks at them. */
-export function PanesLead({ list }: { list: boolean }) {
+ *  same spot, so a hidden pane is never out of reach), then the panel-left that peeks at them. `daemons`:
+ *  whether its panel-left says a daemon wants a look (not where `HeaderLinks` are beside it). */
+export function PanesLead({ list, daemons = true }: { list: boolean; daemons?: boolean }) {
   return (
     <>
       <PanesSwitch compact />
-      <ShowPanes list={list} />
+      <ShowPanes list={list} daemons={daemons} />
+    </>
+  )
+}
+
+/** In the list's header while the sidebar is not docked (a phone, a tablet): the Inbox, with its open count
+ *  (as the sidebar's Inbox entry), and the Daemons page, with a dot when a daemon wants a look (as the
+ *  sidebar's Daemons entry), one tap away instead of two. Docked, the sidebar has both. Touch-sized where
+ *  the main pointer is a finger. */
+export function HeaderLinks() {
+  const open = openCount(useInboxItems())
+  const look = useDaemonsNeedALook()
+  const size: ControlSize = useMediaQuery(TOUCH_QUERY) ? 'md' : 'sm'
+  return (
+    <>
+      <HeaderLink
+        link={<Link to="/inbox" />}
+        icon={<Inbox />}
+        label={open ? `Inbox, ${open} open` : 'Inbox'}
+        count={open}
+        tone="neutral"
+        size={size}
+      />
+      <HeaderLink
+        link={<Link to="/daemons" />}
+        icon={<Server />}
+        label={look ? 'Daemons, one wants a look' : 'Daemons'}
+        alert={Boolean(look)}
+        size={size}
+      />
     </>
   )
 }

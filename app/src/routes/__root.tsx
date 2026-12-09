@@ -100,7 +100,8 @@ function QuickAdd() {
  * The app shell: a sidebar (the layout switch; sessions by view, device and folder; daemons), docked where
  * the layout and the screen have it, else in the one drawer (alone, pushing the page aside; or beside the
  * list in the list's drawer, `_sessions`); no tab bar (Daemons is seldom needed: the sidebar, ⌘K and
- * Settings reach it, and a dot on the panel-left says when it wants a look).
+ * Settings reach it, and a dot says when it wants a look: on the list header's Daemons link where the sidebar
+ * is not docked, else on the panel-left).
  */
 function RootLayout() {
   useColorScheme()
