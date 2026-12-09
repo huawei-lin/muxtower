@@ -193,6 +193,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         # it again, as it was), under `_held_lock`.
         self._linked_unsent: dict[str, tuple[UnsentInput, SendInput]] = {}
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
+        self.steer_default: Callable[[], bool] = lambda: False  # set by the app: `[sessions] steer`
         self._listed: tuple[float, list[Session]] = (float("-inf"), [])  # the latest `list()`, and when it began
         self._listing = threading.RLock()  # one `list()` at a time: those that wait for it take its result
         # The Remote Control sessions the latest `list()` left out as an archived session's (`archived_bridges.py`)
@@ -806,12 +807,18 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def _input_lock(self, session_id: str) -> threading.Lock:
         return self._input_locks[hash(session_id) % len(self._input_locks)]
 
+    def _with_steer_default(self, body: SendInput) -> SendInput:
+        if body.text is not None and body.enter and body.steer is None:
+            return body.model_copy(update={"steer": self.steer_default()})
+        return body
+
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
         """The owner's text goes straight into a focused field, or waits through a choice dialog.
 
         With no dialog and only messages waiting for the owner held, new text goes in at once, ahead of them.
         The owner decides what to do with those held messages.
         """
+        body = self._with_steer_default(body)
         with self._input_lock(session_id):
             if body.text is not None and self._linker(session_id) is not None:
                 return self._send_or_hold_linked(session_id, body)
@@ -1037,6 +1044,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 self._clear_login_notice(session_id)
 
     def _type_into_dialog(self, session_id: str, body: SendInput) -> None:
+        if body.steer is not None:
+            body = body.model_copy(update={"steer": None})
         try:
             self.send_input(session_id, body)
         except Exception:  # noqa: BLE001 - an input error may contain the text

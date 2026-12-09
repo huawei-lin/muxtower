@@ -5,6 +5,7 @@ type Row = Omit<SettingView, 'source' | 'pending' | 'value'> & { value?: unknown
 // Each row's group on the page, as the daemon's catalog places it (`settings/catalog.py`).
 const GROUP: Record<string, string> = {
   'notify.agent_started': 'notifications.agent_started',
+  'sessions.steer': 'sessions.new',
   'recovery.mode': 'sessions.restart',
   'concierge.enabled': 'teams.concierge',
   'concierge.runtime': 'teams.concierge',
@@ -20,7 +21,7 @@ const GROUP: Record<string, string> = {
   'triggers.start_mode': 'teams.triggers',
 }
 const row = (key: string, section: string, label: string, kind: SettingView['kind'], applies: SettingView['applies'],
-  fallback: unknown, more: Partial<Row> = {}): Row => ({ key, section, label, kind, applies, default: fallback, help: '', choices: [], hub_only: /^(notify|triggers|listen|tts|plan_usage)\./.test(key),
+  fallback: unknown, more: Partial<Row> = {}): Row => ({ key, section, label, kind, applies, default: fallback, help: '', choices: [], hub_only: /^(notify|triggers|listen|tts|plan_usage)\.|^sessions\.steer$/.test(key),
   group: GROUP[key] ?? '', more: false, switch_off: null, switch_on: null, hidden: false, offer: false, switch_none: '', ...more }) // prettier-ignore
 
 /** A daemon's feature settings, as `GET /v1/settings` lists them (one set by its config file). */
@@ -31,6 +32,11 @@ const ROWS: Row[] = [
     help:
       'Set as each one starts (its menu changes it later). When it needs me: an approval, a question, a plan, an error; ' +
       'its finished turns are marked read. Silent: no notification, turns marked read',
+  }),
+  row('sessions.steer', 'Messages', 'Steer while working', 'bool', 'now', false, {
+    help:
+      "send messages into a running turn using each agent's steer shortcut (Claude Code: ctrl+x ctrl+s, " +
+      'Codex: enter), falling back to normal send; off: queue until the current step finishes (Codex: tab)',
   }),
   row('recovery.mode', 'After a restart', 'Interrupted sessions', 'choice', 'now', 'ask', {
     choices: ['ask', 'auto', 'off'],

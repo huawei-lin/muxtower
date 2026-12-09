@@ -45,7 +45,9 @@ class Field:
 
 
 RESTARTS = "Applies at once: the concierge starts again."
-HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.", "fresh_start.")
+HUB_ONLY = (
+    "notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.", "fresh_start.", "sessions.steer",
+)  # fmt: skip
 
 FIELDS: tuple[Field, ...] = (
     Field("notify.agent_started", "Notifications", "Sessions started by an agent", "choice", "now",
@@ -53,6 +55,10 @@ FIELDS: tuple[Field, ...] = (
           "an error; its finished turns are marked read. Silent: no notification, turns marked read",
           ("needs", "all", "off"), ("When it needs me", "Like any session", "Silent"),
           group="notifications.agent_started"),
+    Field("sessions.steer", "Messages", "Steer while working", "bool", "now",
+          "send messages into a running turn using each agent's steer shortcut (Claude Code: ctrl+x ctrl+s, "
+          "Codex: enter), falling back to normal send; off: queue until the current step finishes (Codex: tab)",
+          group="sessions.new"),
     Field("recovery.mode", "After a restart", "Interrupted sessions", "choice", "now",
           "ask: listed to start again; auto: started again at once; off: let go", ("ask", "auto", "off"),
           group="sessions.restart"),

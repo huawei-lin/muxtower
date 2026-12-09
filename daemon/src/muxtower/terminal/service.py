@@ -2,6 +2,8 @@ import time
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
 from muxtower.errors import BoxTaken, NotFound
+from muxtower.runtimes.models import AgentState
+from muxtower.runtimes.spec import Runtime, Step
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
@@ -18,6 +20,7 @@ MIN_ROWS = 40
 PASTE_SECONDS = 0.3  # for the agent to take a paste in before what follows
 TYPE_UP_TO = 200  # characters of a single line typed as keys; longer, or several lines, is pasted
 BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
+ENTER_STEPS = [Step(key="Enter")]
 
 
 class TerminalService:
@@ -39,9 +42,37 @@ class TerminalService:
         ansi = self.sessions.tmux.capture(record.pane, ansi=True, history=history)
         return Screen(session_id=session_id, text=text, ansi=ansi)
 
+    def _is_busy(self, record: SessionRecord, runtime: Runtime) -> bool:
+        """Re-read the pane right now to tell whether the agent is actively working."""
+        screen = self.sessions.tmux.capture(record.pane)
+        if screen is not None:
+            classified = runtime.classify(screen)
+            if classified.state == AgentState.BUSY:
+                return True
+            if classified.state != runtime.config.default_state:
+                return False
+            live = self.sessions.live_of(record.id)
+            if live.hook is not None and live.hook.state == AgentState.BUSY:
+                return self.sessions.effective(record).state == AgentState.BUSY
+            return False
+        return self.sessions.effective(record).state == AgentState.BUSY
+
+    def _submit_steps(self, record: SessionRecord, runtime: Runtime | None, steer: bool | None) -> list[Step]:
+        """The keys that submit the typed message: the runtime's busy steer/queue shortcut while working,
+        checked against live state before anything is typed; else plain Enter."""
+        if steer is None or runtime is None or runtime.config.busy_input is None:
+            return ENTER_STEPS
+        steps = runtime.config.busy_input.steer if steer else runtime.config.busy_input.queue
+        if not steps:
+            return ENTER_STEPS
+        return steps if self._is_busy(record, runtime) else ENTER_STEPS
+
     def send(self, session_id: str, body: SendInput) -> None:
         record = self.sessions.record(session_id)
         tmux = self.sessions.tmux
+        runtime = self.sessions.runtime_of(record)
+        # Re-read live state before typing so the user's own text cannot match a working rule on screen.
+        submit_steps = self._submit_steps(record, runtime, body.steer) if body.text is not None and body.enter else []
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed
         if body.text is not None and body.dialog_rule is None:
             self._box_empty(record)
@@ -60,11 +91,16 @@ class TerminalService:
             elif body.text:
                 tmux.send_text(record.pane, body.text)
             if body.enter:
-                runtime = self.sessions.runtime_of(record)
                 delay = runtime.config.enter_delay if runtime else 0.0
                 if pause := max(delay, PASTE_SECONDS if pasted else 0.0):
                     time.sleep(pause)
-                tmux.send_key(record.pane, "Enter")
+                for step in submit_steps:
+                    if step.delay:
+                        time.sleep(step.delay)
+                    if step.key:
+                        tmux.send_key(record.pane, step.key)
+                    elif step.text:
+                        tmux.send_text(record.pane, step.text)
                 if body.dialog_rule is None:  # into the input box, not a dialog's field: proof looked for
                     self.submits.expect(session_id, record.pane, runtime, body.text, len(body.images), files)
         elif body.key is not None:

@@ -39,6 +39,11 @@ class SendInput(BaseModel):
         description="files uploaded for this message (POST …/attachments), by id: each pasted as its path, ahead of "
         "the words, after any images",
     )  # fmt: skip
+    steer: bool | None = Field(
+        default=None,
+        description="while working, submit with the agent's steer shortcut (true) or queue shortcut (false); "
+        "null follows the daemon's sessions.steer setting for owner input",
+    )
 
     @model_validator(mode="after")
     def _one_of(self) -> "SendInput":
@@ -46,6 +51,8 @@ class SendInput(BaseModel):
             raise ValueError("send exactly one of text or key")
         if self.dialog_rule is not None and self.text is None:
             raise ValueError("a dialog rule goes with text")
+        if self.steer is not None and self.text is None:
+            raise ValueError("steer goes with a message (text)")
         if (self.images or self.attachments) and self.text is None:
             raise ValueError("images and files go with a message (text)")
         if self.key is not None and not KEY_RE.match(self.key):

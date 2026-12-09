@@ -41,10 +41,11 @@ SLASH_NAME = re.compile(r"[A-Za-z][\w:-]{0,63}")  # a command word an agent may 
 
 
 class Step(BaseModel):
-    """One thing to send: literal text (may contain "{option}") or a tmux key name."""
+    """One thing to send: literal text (may contain "{option}") or a tmux key name, optionally after `delay` s."""
 
     text: str | None = None
     key: str | None = None
+    delay: float = Field(default=0.0, ge=0, le=2)
 
 
 # Colours, and links (`capture-pane -e` writes each one's address), which tmux ends with ESC \\ and others with BEL.
@@ -297,6 +298,14 @@ class TrustConfig(BaseModel):
             if not name or "/" in name or name in (".", "..", ".git"):
                 raise ValueError(f"{name!r}: a folder's name")
         return names
+
+
+class BusyInputConfig(BaseModel):
+    """How a message is submitted while the agent works (`busy`), in place of plain Enter. `steer` sends it
+    into the running turn; `queue` queues it for after the current step. An empty list falls back to Enter."""
+
+    steer: Annotated[list[Step], ATOMIC] = Field(default_factory=list)
+    queue: Annotated[list[Step], ATOMIC] = Field(default_factory=list)
 
 
 class ContextConfig(BaseModel):
@@ -602,6 +611,7 @@ class RuntimeConfig(BaseModel):
     context: Annotated[ContextConfig, MERGE_TABLE] = Field(default_factory=ContextConfig)
     suggestion: Annotated[SuggestionConfig | None, MERGE_TABLE] = None
     send_queued: Annotated[SendQueuedConfig | None, MERGE_TABLE] = None
+    busy_input: Annotated[BusyInputConfig | None, SHIPPED, MERGE_TABLE] = None
     approve: Annotated[ApproveConfig, MERGE_TABLE] = Field(default_factory=ApproveConfig)
     deny: Annotated[DenyConfig, MERGE_TABLE] = Field(default_factory=DenyConfig)
     panel: Annotated[PanelConfig, MERGE_TABLE] = Field(default_factory=PanelConfig)
