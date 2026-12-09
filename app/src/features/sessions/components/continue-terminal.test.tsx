@@ -254,3 +254,17 @@ it('a lost answer for a run that never began says so', async () => {
   fireEvent.click(run.at(-1)!)
   expect(await screen.findByText('Bad Gateway', {}, { timeout: 5000 })).toBeInTheDocument()
 })
+
+it('an unsure POST whose run is not saved yet at the first read is read again before an error is said', async () => {
+  const starting = { ...ready, step: 'starting' } as Continuation
+  const done = { ...ready, step: 'done', session_id: 'build-box-pane' } as Continuation
+  // GET still says ready once after the POST (its run not saved yet), then it goes on.
+  background([ready, starting, done], () => HttpResponse.json({ detail: 'Gateway Timeout' }, { status: 504 }))
+  renderActions(desk)
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue in terminal' }))
+  const run = await screen.findAllByRole('button', { name: 'Continue in terminal' })
+  await waitFor(() => expect(run.at(-1)).toBeEnabled())
+  fireEvent.click(run.at(-1)!)
+  expect(await screen.findByText('opened build-box-pane', {}, { timeout: 8000 })).toBeInTheDocument()
+  expect(screen.queryByText('Gateway Timeout')).toBeNull()
+})

@@ -226,7 +226,11 @@ Archive = end + keep holds on every path. The session's archived entry (its view
 and its conversation as muxtower read it) is written before the Remote Control
 archive (`continuing/keeping.py`). It is removed only once the pane runs: the pane
 has the transcript, and the old id leads there. It is never removed once the
-archive was asked for. A session Remote Control still reads as active waits under
+archive was asked for (`close_requested`, saved before the request). After a stop,
+a run that never asked, whose session Remote Control reads as active, is left
+untouched and its entry is removed. A Try again goes through the same gate as a
+first run (between turns, where it runs, its start checked), on Remote Control's
+view read at that moment. A session Remote Control still reads as active waits under
 Archived until it is used (`revive` lists it again) or tried again. Whether to keep
 or drop an entry is decided by reading Remote Control now, never the poll's cache.
 When Remote Control reads the session as archived and no entry is left (a late

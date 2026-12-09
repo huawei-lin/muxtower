@@ -467,3 +467,73 @@ def test_the_post_answers_at_once_and_the_run_goes_on_in_the_background(tmp_path
     later[0]()  # type: ignore[operator]
     assert client.get("/v1/sessions/cse_desk/continue").json()["step"] == "done"
     assert len(_archives(port)) == 1 and len(_panes(tmux)) == 1
+
+
+def test_try_again_on_a_session_in_the_middle_of_a_turn_is_refused_and_nothing_is_archived(tmp_path: Path) -> None:
+    port = _port()
+    app, _ = _app(tmp_path, port)
+    archive = port.archive_session
+
+    def refused(session_id: str) -> None:
+        from muxtower.errors import Unavailable
+
+        raise Unavailable("Remote Control answered HTTP 500")
+
+    port.archive_session = refused  # type: ignore[method-assign]
+    client = _client(app)
+    assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "failed"
+    # Used on in the Claude app: it is in the middle of a turn when Try again is pressed.
+    port.sessions = [s if s["id"] != "cse_desk" else {**s, "worker_status": "running"} for s in port.sessions]
+    app.state.remote_control.tick()
+    port.archive_session = archive  # type: ignore[method-assign]
+    closes: list[str] = []
+    close = app.state.remote_control.close
+    app.state.remote_control.close = lambda sid: (closes.append(sid), close(sid))[1]
+    refusal = client.post("/v1/sessions/cse_desk/continue")
+    assert refusal.status_code == 409
+    assert refusal.json()["detail"] == "Wait until it's idle: it is in the middle of a turn"
+    assert closes == [] and _archives(port) == []
+
+
+def test_stopped_before_the_archive_was_asked_for_leaves_it_untouched(tmp_path: Path) -> None:
+    port = _port()
+    app, _ = _app(tmp_path, port)
+    continuer = app.state.continuer
+
+    def stop(job: object) -> None:
+        raise Stop
+
+    continuer._close = stop
+    _stopped(app)
+    assert _kept(app) and not continuer.store.get("cse_desk").close_requested
+    continuer.recover()
+    job = continuer.store.get("cse_desk")
+    assert job.step == ContinueStep.FAILED and not job.closed and not _kept(app)
+    assert job.reason == "muxtower stopped before it was closed: nothing changed."
+    app.state.remote_control.tick()
+    assert "cse_desk" in {s.id for s in app.state.directory.list() if not s.archived_at}
+    assert _archives(port) == []
+
+
+def test_a_post_while_a_run_is_settled_at_start_runs_nothing(tmp_path: Path) -> None:
+    port = _port()
+    app, _ = _app(tmp_path, port)
+    continuer = app.state.continuer
+
+    def stop(session_id: str) -> None:
+        raise Stop
+
+    port.archive_session = stop  # type: ignore[method-assign]
+    _stopped(app)
+    port.archive_session = FakeRemoteControl.archive_session.__get__(port)  # type: ignore[method-assign]
+    settle = continuer._recover
+    meanwhile: list[object] = []
+
+    def recovering(job: object) -> None:
+        meanwhile.append(continuer.run("cse_desk", "phone"))  # a POST in that gap
+        settle(job)
+
+    continuer._recover = recovering
+    continuer.recover()
+    assert [m.step for m in meanwhile] == [ContinueStep.CLOSING]  # said as it was, nothing run
+    assert _archives(port) == []

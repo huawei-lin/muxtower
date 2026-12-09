@@ -16,6 +16,8 @@ export const PROGRESS: Partial<Record<Continuation['step'], string>> = {
   starting: 'Starting it here…',
 }
 
+const REREAD_MS = 1500 // how long after an unsure POST it is read once more before it is said not to have begun
+
 /** The button that runs it, by how the last run ended: a pane that did not start is started again. While the
  *  Claude app has it open (and it has not been closed yet), it archives it anyway and waits for the app. */
 const runLabel = (last: Continuation | undefined, appOpen: boolean) =>
@@ -44,14 +46,28 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
   const fresh = run.submittedAt > 0 && check.dataUpdatedAt >= run.submittedAt // read since it was asked
   const followed = following && fresh && now && now.step !== 'ready' && now.step !== 'blocked' ? now : undefined
   const result = following ? followed : run.data
-  const going = run.isPending || (following && (!fresh || inFlight(now?.step)))
+  // An unsure POST that GET says never began: read once more a moment later (its run may not be saved yet)
+  // before its error is said.
+  const [rereadAt, setRereadAt] = useState(0)
+  const seemsIdle = unsure && fresh && (now?.step === 'ready' || now?.step === 'blocked')
+  const reread = rereadAt >= run.submittedAt && check.dataUpdatedAt >= rereadAt
+  useEffect(() => {
+    if (!seemsIdle || rereadAt >= run.submittedAt) return
+    const timer = setTimeout(() => {
+      setRereadAt(Date.now())
+      void check.refetch()
+    }, REREAD_MS)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seemsIdle, rereadAt, run.submittedAt])
+  const going = run.isPending || (following && (!fresh || inFlight(now?.step))) || (seemsIdle && !reread)
   const last = result?.step === 'failed' ? result : run.isIdle && now?.step === 'failed' ? now : undefined
   const blocked = now?.step === 'blocked' && !going ? now.reason : null
   const notice = result?.login_notice ?? now?.login_notice
   const appOpen = now?.step === 'ready' && !going && !result ? (now.app_open ?? null) : null
   const finished = result?.step === 'done' ? result.session_id : null
   const progress = going ? (PROGRESS[now?.step ?? 'closing'] ?? PROGRESS.closing) : null
-  const failedToAsk = !going && run.error != null && !(unsure && followed) // a refusal, or it never began
+  const failedToAsk = !going && run.error != null && !(unsure && followed) // a refusal, or it never began (read twice)
 
   const openSession = (sessionId: string) => {
     onClose()

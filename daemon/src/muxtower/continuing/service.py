@@ -217,15 +217,22 @@ class Continuer:
         return job
 
     def _recheck(self, job: Job, wait_for_app: bool) -> None:
-        """A run tried again before it was closed: its start checked again where it runs, as `blocked` does."""
+        """A run tried again before it was closed, through the same gate as a first run (`blocked`: between turns,
+        where it runs, its start checked there), on Remote Control's view of it read now, never its archived
+        entry. One Remote Control reads as archived already is not archived again (`_go`): nothing to gate."""
+        assert self.remote is not None
         try:
-            place = self.look(job.node, None, job.agent_id, job.cwd)
-        except Invalid as exc:
-            raise Conflict(f"{job.machine} cannot do this yet: update muxtower there ({exc})") from exc
-        except (Conflict, Unavailable) as exc:
-            raise Conflict(f"{job.machine} did not answer: {exc}") from exc
-        if (reason := _place_reason(place, job.machine)) is not None:
-            raise Conflict(reason)
+            if self.remote.closed(job.remote_id):
+                return
+        except FAILED as exc:
+            raise Conflict(f"Remote Control did not answer: {exc}") from exc
+        if not self.remote.owns(job.remote_id):  # active there, not listed yet (a poll away): nothing is done
+            raise Conflict("Remote Control does not list it at the moment: try again shortly")
+        self.remote.refresh(job.remote_id)  # what it does now, not at the last poll
+        reason, found = self.blocked(self.directory.live(job.remote_id))
+        if reason or found is None:
+            raise Conflict(reason or "it cannot be continued in a terminal")
+        _, place = found
         if not wait_for_app and (open_there := _app_open(place, job.machine)):
             raise Conflict(open_there)
 
@@ -273,6 +280,9 @@ class Continuer:
         assert self.remote is not None
         if not self.keeping.kept(job.remote_id):  # tried again after its entry went: read now, never the cache
             self._keep_unlisted(job)
+        if not job.close_requested:
+            job.close_requested = True  # before it is asked: from here on, its entry is never let go
+            self._save(job)
         try:
             self.remote.close(job.remote_id)
             for attempt in range(READ_BACKS):
@@ -437,10 +447,14 @@ class Continuer:
             with self._guard:
                 if job.remote_id in self._runs:
                     continue
+                self._runs.add(job.remote_id)  # a POST meanwhile says how far it got, and runs nothing
             try:
                 self._recover(job)
             except FAILED as exc:
                 logger.warning("continuing %s: not settled after a stop (%s): at the next start", job.remote_id, exc)
+            finally:
+                with self._guard:
+                    self._runs.discard(job.remote_id)
 
     def _recover(self, job: Job) -> None:
         if job.step == ContinueStep.DONE:
@@ -448,8 +462,15 @@ class Continuer:
             return
         if job.step not in (ContinueStep.CLOSING, ContinueStep.STARTING):
             return
-        # Read now: archived there, it is kept (whatever went meanwhile); still active, its entry stays (the
-        # archive may have been asked for) until it is used, or a Retry archives it. Unreadable: the next start.
+        # Read now. Never asked to archive and still active there: untouched, its entry let go. Archived there:
+        # kept (whatever went meanwhile). Asked, and still active: its entry stays (the archive may land) until it
+        # is used, or a Try again archives it. Unreadable: the next start.
+        if not job.closed and not job.close_requested and self.remote is not None:
+            if not self.remote.closed(job.remote_id):
+                self.keeping.drop(job.remote_id)
+                job.step, job.reason = ContinueStep.FAILED, "muxtower stopped before it was closed: nothing changed."
+                self._save(job)
+                return
         self._ensure_kept(job)
         why = f"muxtower stopped while it was being continued on {job.machine}."
         logger.warning("continuing %s: %s", job.remote_id, why)

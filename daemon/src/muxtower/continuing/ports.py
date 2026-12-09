@@ -59,6 +59,9 @@ class Job:
     source_email: str | None = None
     login_notice: str | None = None
     conflict: ConflictResponse | None = None
+    # Saved before Remote Control is asked to archive it: once set, its entry is never let go (the archive may land
+    # whatever was answered); unset, a run the daemon stopped in found it untouched.
+    close_requested: bool = False
 
 
 class JobStore(Protocol):

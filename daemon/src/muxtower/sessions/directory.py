@@ -313,6 +313,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     merged = None  # gone from its node: the bridge on its own
         return self._decorate(merged or source.get(session_id))
 
+    def live(self, session_id: str) -> Session:
+        """Its view from the source that lists it, as listed (decorated), never its archived entry (which `get`
+        answers first). NotFound: no source lists it."""
+        source = self.source_of(session_id)
+        if source is None:
+            raise NotFound(f"unknown session {session_id}")
+        return self._decorate(source.get(session_id))
+
     def find(self, session_id: str) -> Session | None:
         try:
             return self.get(session_id)
