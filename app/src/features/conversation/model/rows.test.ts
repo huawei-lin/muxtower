@@ -75,3 +75,15 @@ describe('Codex tool runs', () => {
     expect(toolRunSummary(run).text).toBe('Ran 2 commands, edited 1 file, updated the plan')
   })
 })
+
+describe('Multi-agent tool runs', () => {
+  it('summarizes standard tool names consistently across agents', () => {
+    const run = [
+      tool('run_command', 'npm test'),
+      tool('read_file', '/repo/a.ts'),
+      tool('edit_file', '/repo/b.ts'),
+      tool('grep_search', 'foo'),
+    ]
+    expect(toolRunSummary(run).text).toBe('Ran 1 command, read 1 file, edited 1 file, searched 1 time')
+  })
+})
