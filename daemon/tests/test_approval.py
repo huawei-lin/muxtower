@@ -73,3 +73,26 @@ def test_pending_marks_the_recommended_option(
     app.state.monitor.tick()
     pending = client.get(f"/v1/sessions/{sid}", headers=auth).json()["pending"]
     assert pending["recommended"] == "2"
+
+
+def test_back_to_back_permission_dialogs_refresh_after_busy_hook(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+) -> None:
+    sid, pane = _adopt(app, client, auth, tmux)
+    record = app.state.sessions.repo.list()[0]
+    record.hook_token_hash = hashlib.sha256(b"t").hexdigest()
+    with app.state.sessions.repo.db.connect() as conn:
+        conn.execute("UPDATE sessions SET hook_token_hash = ? WHERE id = ?", (record.hook_token_hash, record.id))
+
+    pane.screen = screens.PERMISSION
+    assert sid in app.state.monitor.tick().attention
+
+    # A BUSY hook arrives after the first prompt is approved; unchanged screen stays BUSY.
+    app.state.sessions.apply_hook(record.id, "t", HookEvent(hook_event_name="PostToolUse", tool_name="Bash"))
+    app.state.monitor.tick()
+    assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["state"] == "busy"
+
+    # A second distinct permission dialog appears without an intermediate idle/busy tick: it must surface.
+    pane.screen = screens.PERMISSION.replace("rm -rf build/", "rm -rf dist/")
+    assert sid in app.state.monitor.tick().attention
+    assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["state"] == "needs_permission"

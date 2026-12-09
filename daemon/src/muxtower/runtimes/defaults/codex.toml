@@ -28,16 +28,16 @@ option_values = [
   "-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile",
   "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--local-provider",
 ]
-# Its composer ("› " and what is typed, not a "› 1." choice). While it shows, no dialog is up.
-prompt = '^›(?!\s*\d+\.)'
-prompt_last_lines = 4
+# Its composer ("› " and what is typed, including wrapped lines, not a "› 1." choice). While it shows, no dialog is up.
+prompt = '^›(?!\s*\d+\.)[^\n]*(?:\n(?:[ \t]*$|(?![ \t]*[›>•■])[ \t]+\S[^\n]*))*\Z'
+prompt_last_lines = 25
 
 [[rules]]
 # Codex asks at startup to trust hooks it does not know yet; muxtower trusts its own, so this means a
 # hook of the owner's or one Codex hashes differently. Approving continues without trusting them.
 name = "hooks-review"
 state = "needs_trust"
-pattern = 'Hooks\s+need\s+review'
+pattern = '(?m)^[ \t]*Hooks\s+need\s+review'
 
 [[rules]]
 # The first start: how to sign in, the owner's to choose (needs_answer: never approved for them). Its last
@@ -50,34 +50,34 @@ last_lines = 30
 [[rules]]
 name = "workspace-trust"
 state = "needs_trust"
-pattern = 'Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+directory\?'
+pattern = '(?m)^[ \t]*Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+directory\?'
 
 [[rules]]
 name = "command-approval"
 state = "needs_permission"
-pattern = 'Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?'
+pattern = '(?m)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?'
 
 [[rules]]
 name = "edit-approval"
 state = "needs_permission"
-pattern = 'Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?'
+pattern = '(?m)^[ \t]*Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?'
 
 [[rules]]
 # Extra permissions for a turn or the session (a sandbox widening the agent asks for).
 name = "permissions-approval"
 state = "needs_permission"
-pattern = 'Would\s+you\s+like\s+to\s+grant\s+these\s+permissions\?'
+pattern = '(?m)^[ \t]*Would\s+you\s+like\s+to\s+grant\s+these\s+permissions\?'
 
 [[rules]]
 # A tool of an MCP server or an app, run only after the owner allows it.
 name = "tool-approval"
 state = "needs_permission"
-pattern = 'Approve\s+app\s+tool\s+call\?'
+pattern = '(?m)^[ \t]*Approve\s+app\s+tool\s+call\?'
 
 [[rules]]
 name = "network-approval"
 state = "needs_permission"
-pattern = 'Do\s+you\s+want\s+to\s+approve\s+network\s+access'
+pattern = '(?m)^[ \t]*Do\s+you\s+want\s+to\s+approve\s+network\s+access'
 
 [[rules]]
 name = "question"
@@ -88,13 +88,13 @@ pattern = 'Question\s+\d+/\d+.*\n(?s:.*)enter\s+to\s+submit\s+answer'
 # Codex offers a cheaper model near the limit and waits for the answer.
 name = "rate-limit-model"
 state = "needs_answer"
-pattern = 'Approaching\s+rate\s+limits'
+pattern = '(?m)^[ \t]*Approaching\s+rate\s+limits'
 
 [[rules]]
 # The end of a plan made in Plan mode: implement it, or go on planning.
 name = "plan-review"
 state = "plan_review"
-pattern = 'Implement\s+this\s+plan\?'
+pattern = '(?m)^[ \t]*Implement\s+this\s+plan\?'
 
 [[rules]]
 # "• Working (12s • esc to interrupt)" above the composer. Only near the bottom: the conversation may

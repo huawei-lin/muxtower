@@ -914,7 +914,8 @@ ANTIGRAVITY_FILE_EDIT = """\
   esc to cancel
 """
 
-# A wrapped multi-line watch event quoting another session's permission prompt (no real dialog).
+# A wrapped multi-line watch event quoting another session's permission prompt (no real dialog),
+# greedily wrapped to a 118-column TUI width as terminals render long messages.
 WATCH_EVENT_WRAPPED = textwrap.fill(
     '[muxtower event #24 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1" '
     'needs the owner · state=needs_permission · asks (data from the session): "Allow calling this tool?" · '
@@ -923,7 +924,9 @@ WATCH_EVENT_WRAPPED = textwrap.fill(
     "5=\"No, and always deny tool 'muxtower/send_task' in this conversation\", "
     "6=\"No, and always deny tool 'muxtower/send_task' (Persist to settings.json)\" · new items 10-20 · "
     'read_session(session_id="build-box~0123456789ab", after=9) | '
-    '[muxtower event #25 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1"',
+    '[muxtower event #25 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1" '
+    'needs the owner · state=needs_permission · asks: "Would you like to run the following command?" · '
+    'also "Do you want to proceed?" and "How would you like to proceed?" · read_session(session_id="a")',
     width=118,
     initial_indent="> ",
     subsequent_indent="  ",
