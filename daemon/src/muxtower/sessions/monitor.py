@@ -15,7 +15,7 @@ from typing import Any
 
 from muxtower.agents.home import AgentHome
 from muxtower.infra.bus import EventBus
-from muxtower.runtimes.models import AgentState, Queue
+from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.live import ScreenState
 from muxtower.sessions.names import CLAUDE, SET_IN_CLAUDE
@@ -110,9 +110,20 @@ class Monitor(Reconciler):
 
     def _unchanged(self, session_id: str, pane: PaneInfo | None, now: float) -> bool:
         """Nothing to read again: tmux says its window had no output since before the last capture (it counts
-        whole seconds, so output in that same second is read), nobody watches it, and it was read lately."""
+        whole seconds, so output in that same second is read), nobody watches it, and it was read lately.
+        Keep polling while an on-screen dialog is temporarily overruled by a recent BUSY hook so it surfaces
+        as soon as the grace period expires."""
         captured = self._captured.get(session_id)
         if captured is None or pane is None or not pane.activity or session_id in self._viewers:
+            return False
+        live = self.service.live.get(session_id)
+        if (
+            live is not None
+            and live.screen is not None
+            and live.screen.classification.state in APPROVABLE_STATES
+            and live.effective is not None
+            and live.effective.state != live.screen.classification.state
+        ):
             return False
         wall, at = captured
         return pane.activity < int(wall) and now - at < REREAD_SECONDS
@@ -144,7 +155,17 @@ class Monitor(Reconciler):
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])
             previous = live.screen
-            since = previous.since if previous and previous.classification.state == classification.state else now
+            same_state = previous is not None and previous.classification.state == classification.state
+            back_to_back = (
+                same_state
+                and previous is not None
+                and classification.state in APPROVABLE_STATES
+                and previous.text != text
+                and live.hook is not None
+                and live.hook.state == AgentState.BUSY
+                and live.hook.at >= previous.since
+            )
+            since = previous.since if same_state and previous is not None and not back_to_back else now
             ansi = None
             wanted = self._viewers.get(record.id)
             if wanted:

@@ -30,7 +30,8 @@ name_options = ["-n", "--name"]
 # Its input box between two rules (older versions: "> " over "? for shortcuts"). While it shows, a dialog
 # can only be the panel framed right above it (a tip like "Teach auto mode…"), whatever the conversation
 # above quotes.
-prompt = '^─{8,}[^\n]*\n❯[^\n]*(?:\n[^─\n][^\n]*)*\n─{8,}|^>[^\n]*\n\s*\?\s+for\s+shortcuts'
+prompt = '^─{8,}[^\n]*\n❯[^\n]*(?:\n(?![ \t]*[●⏺○✻✢✳✶✽*─])[^\n]*)*\n─{8,}[^\n]*(?:\n(?![ \t]*(?:[>❯]|Enter\s+to|Do\s+you\s+want))[^\n]*){0,5}\Z|^>[^\n]*\n[ \t]*\?\s+for\s+shortcuts[ \t]*\Z'
+prompt_last_lines = 30
 panel_rule = '^─{8,}\s*$'
 # No Stop hook comes after an interrupt (Esc, ctrl+c) or a turn a dialog ended (/login, then Esc): a "working"
 # hook is believed until the box has shown with no spinner and no "esc to interrupt" for this long. Both show
@@ -136,7 +137,7 @@ last_lines = 12
 [[rules]]
 name = "plan-review"
 state = "plan_review"
-pattern = 'How\s+would\s+you\s+like\s+to\s+proceed\?'
+pattern = '(?m)^[ \t]*How\s+would\s+you\s+like\s+to\s+proceed\?'
 last_lines = 12
 
 [[rules]]

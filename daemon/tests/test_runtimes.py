@@ -321,3 +321,85 @@ def test_parse_menu_merges_column_zero_wrapped_numbered_options() -> None:
     # A short final choice followed directly by a column-0 footer must not absorb the footer.
     short_menu = claude().parse_menu(f"{sep}\n❯ 1. Yes\n  2. No\nesc to cancel\n")
     assert short_menu is not None and [o.label for o in short_menu.options] == ["Yes", "No"]
+
+
+def test_wrapped_watch_event_never_becomes_permission_or_menu_for_any_agent() -> None:
+    """Across Claude Code and Codex: a long wrapped watch event quoting another session's permission
+    prompt must never trigger needs_permission or turn wrapped prose lines into option buttons, whether
+    it sits in a tall input box, below a markdown rule above the box, or on a screen without a box."""
+    runtimes = load_runtimes(None)
+    rule = "─" * 120
+
+    cases = [
+        (
+            "claude-code",
+            "❯ ",
+            f"{rule}\n❯ {screens.WATCH_EVENT_WRAPPED}\n{rule}\n  ? for shortcuts\n",
+            f"● Summary\n{rule}\n❯ {screens.WATCH_EVENT_WRAPPED}\n{rule}\n❯ \n{rule}\n  ? for shortcuts\n",
+        ),
+        (
+            "codex",
+            "› ",
+            f"• Done.\n\n› {screens.WATCH_EVENT_WRAPPED}\n\n  gpt-5.5 default · ~/projects/web\n",
+            f"• Done.\n\n› {screens.WATCH_EVENT_WRAPPED}\n\n"
+            "› Ask Codex to do anything\n\n  gpt-5.5 default · ~/projects/web\n",
+        ),
+    ]
+    for name, prefix, in_tall_box, above_box in cases:
+        rt = runtimes[name]
+        for label, screen in (("tall-box", in_tall_box), ("above-box", above_box)):
+            res = rt.classify(screen)
+            assert res.state == AgentState.IDLE, f"{name} ({label}) misclassified as {res.state} ({res.rule})"
+            assert res.options == [], f"{name} ({label}) produced bogus options: {res.options}"
+            assert rt.parse_menu(screen) is None, f"{name} ({label}) parsed bogus menu"
+
+        # Even without an input box on screen, a wrapped multi-line user prompt is not an unnumbered menu.
+        bare = f"{rule}\n{prefix}{screens.WATCH_EVENT_WRAPPED}\n"
+        assert rt.parse_menu(bare) is None, f"{name} (bare) parsed wrapped prose as a menu"
+        assert rt.classify(bare).state == AgentState.IDLE, f"{name} (bare) falsely matched a dialog rule"
+
+
+def test_panel_dialog_menu_ignores_multiline_draft_in_input_box() -> None:
+    """When a panel dialog sits above a multi-line draft in the input box, parse_menu reads only the panel."""
+    rt = claude()
+    sep = "─" * 48
+    screen = screens.AUTO_MODE_TIP.replace(
+        f"{sep}\n❯\n{sep}",
+        f"{sep}\n❯ first line of draft\n  second line of draft\n{sep}",
+    )
+    res = rt.classify(screen)
+    assert res.state == AgentState.NEEDS_ANSWER
+    assert [o.label for o in res.options] == ["Yes", "Not now", "Don't show again"]
+    menu = rt.parse_menu(screen)
+    assert menu is not None and [o.label for o in menu.options] == ["Yes", "Not now", "Don't show again"]
+
+
+def test_past_user_message_above_permission_dialog_never_masquerades_as_input_box() -> None:
+    """With `tmux capture-pane -J`, blank lines hold trailing spaces: a past framed user prompt above a
+    permission dialog's top divider must never match `prompt` as an input box and hide the dialog."""
+    claude_rt = claude()
+    rule = "─" * 60
+    claude_screen = (
+        f"{rule}   \n"
+        "❯ clean the build dir\n"
+        "          \n"
+        "● Bash(rm -rf build/)\n"
+        "          \n"
+        f"{rule}\n"
+        " Bash command\n"
+        "   rm -rf build/\n"
+        "\n"
+        " Do you want to proceed?\n"
+        " ❯ 1. Yes\n"
+        "   2. Yes, allow rm commands during this session\n"
+        "   3. No, and tell Claude what to do differently (esc)\n"
+    )
+    res = claude_rt.classify(claude_screen)
+    assert res.state == AgentState.NEEDS_PERMISSION
+    assert [o.key for o in res.options] == ["1", "2", "3"]
+
+    codex_rt = load_runtimes(None)["codex"]
+    codex_screen = "› run the tests\n          \n• Planning...\n          \n" + screens.CODEX_COMMAND
+    codex_res = codex_rt.classify(codex_screen)
+    assert codex_res.state == AgentState.NEEDS_PERMISSION
+    assert [o.key for o in codex_res.options] == ["1", "2", "3"]
