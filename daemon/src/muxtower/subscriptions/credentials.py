@@ -1,8 +1,9 @@
-"""The sign-ins of this machine's Claude Code and Codex CLIs, read from their own files into memory on every poll.
+"""The sign-ins of this machine's Claude Code and Codex CLIs, read from their own files into memory on every poll:
+the CLIs' own folders (Default), or a configured account's (`[[accounts]]`, its `config_dir`).
 
 Only what plan usage needs is kept, and only for the poll: the access token (never the refresh token, which this
-never uses: Claude's rotates, so a refresh here would sign Claude Code out), when it expires, the plan, and Codex's
-account id. Names and addresses in those files are not read."""
+never uses: Claude's rotates, so a refresh here would sign Claude Code out; only whether there is one), when it
+expires, the plan, and Codex's account id. Names and addresses in those files are not read."""
 
 import base64
 import json
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from muxtower.agents.home import claude_home, codex_home
-from muxtower.subscriptions.ports import ClaudeLogin, CodexLogin, Secret
+from muxtower.subscriptions.ports import ClaudeLogin, CodexLogin, NoPlan, Secret
 
 
 class Unreadable(Exception):
@@ -48,8 +49,8 @@ class CliLogins:
         self.home = home
         self.env = env
 
-    def claude(self) -> ClaudeLogin | None:
-        folder = claude_home(self.home, self.env)
+    def claude(self, root: Path | None = None) -> ClaudeLogin | None:
+        folder = root or claude_home(self.home, self.env)
         data = _load(folder / ".credentials.json")
         oauth = data.get("claudeAiOauth") if isinstance(data, dict) else None
         token = _text(oauth.get("accessToken")) if isinstance(oauth, dict) else None
@@ -59,14 +60,16 @@ class CliLogins:
         expires_at = (
             datetime.fromtimestamp(expires / 1000, UTC) if isinstance(expires, int | float) and expires > 0 else None
         )
-        return ClaudeLogin(Secret(token), expires_at, _text(oauth.get("subscriptionType")))
+        refreshable = _text(oauth.get("refreshToken")) is not None
+        return ClaudeLogin(Secret(token), expires_at, _text(oauth.get("subscriptionType")), refreshable)
 
-    def codex(self) -> CodexLogin | None:
-        folder = codex_home(self.home, self.env)
+    def codex(self, root: Path | None = None) -> CodexLogin | NoPlan | None:
+        folder = root or codex_home(self.home, self.env)
         data = _load(folder / "auth.json")
         tokens = data.get("tokens") if isinstance(data, dict) else None
         if not isinstance(tokens, dict):
-            return None  # signed in with an API key: no plan
+            # signed in with an API key: no plan
+            return NoPlan() if isinstance(data, dict) and _text(data.get("OPENAI_API_KEY")) else None
         token, account = _text(tokens.get("access_token")), _text(tokens.get("account_id"))
         if token is None or account is None:
             return None
@@ -75,4 +78,4 @@ class CliLogins:
         auth = claims.get("https://api.openai.com/auth")
         plan = _text(auth.get("chatgpt_plan_type")) if isinstance(auth, dict) else None
         expires_at = datetime.fromtimestamp(exp, UTC) if isinstance(exp, int | float) and exp > 0 else None
-        return CodexLogin(Secret(token), expires_at, account, plan)
+        return CodexLogin(Secret(token), expires_at, account, plan, _text(tokens.get("refresh_token")) is not None)

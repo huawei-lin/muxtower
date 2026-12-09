@@ -17,7 +17,8 @@ export interface NotificationRegistration {
 export const sessionTag = (ref: string, sessionId: string) => `${ref}:${sessionId}`
 
 /** The daemon's own notices (`PushPayload.kind` on the daemon): shown under `${ref}:${kind}`, or for an Inbox
- *  item or a trigger `${ref}:inbox:<id>`, `${ref}:trigger:<name>`; cleared only when the daemon names them. */
+ *  item, a trigger or a plan's account `${ref}:inbox:<id>`, `${ref}:trigger:<name>`,
+ *  `${ref}:plan_usage:<provider>:<key>`; cleared only when the daemon names them. */
 export const NOTICE_KINDS = ['login', 'recovery', 'trigger', 'inbox', 'plan_usage'] as const
 export type NoticeKind = (typeof NOTICE_KINDS)[number]
 /** A push's kind: a session's (`attention`, `done`), a notice of the daemon's own, or a clear. */
@@ -38,17 +39,21 @@ export interface PushRef {
   trigger?: string | null
   /** An Inbox item a push of kind `inbox` is about (one notification per item). */
   inbox_item?: number | null
+  /** The account a push of kind `plan_usage` is about (`<provider>:<key>`: one notification per account). A
+   *  daemon too old to say it: every account's under one tag. */
+  plan_account?: string | null
 }
 
 const inboxItemOf = (data: PushRef) => (data.kind === 'inbox' && typeof data.inbox_item === 'number' ? data.inbox_item : null)
 
-/** The tag a push is shown under: its session's; else one per Inbox item or per trigger (the newest replaces
- *  the last); else one per kind of the daemon's own news. */
+/** The tag a push is shown under: its session's; else one per Inbox item, per trigger or per plan's account
+ *  (the newest replaces the last); else one per kind of the daemon's own news. */
 export function pushTag(ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
   if (data.session_id) return sessionTag(ref, data.session_id)
   if (item !== null) return `${ref}:inbox:${item}`
   if (data.kind === 'trigger' && data.trigger) return `${ref}:trigger:${data.trigger}`
+  if (data.kind === 'plan_usage' && data.plan_account) return `${ref}:plan_usage:${data.plan_account}`
   return sessionTag(ref, data.kind ?? 'news')
 }
 

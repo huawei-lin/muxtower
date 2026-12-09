@@ -265,7 +265,7 @@ def create_app(
         SqliteSubscriptionRepository(db), sender, directory, daemon_name, tokens.exists, SqliteShownStore(db)
     )
     plan_reader, plan_book = wire_plan_usage(
-        settings, daemon_name, hub, nodes, node_api, feature_settings, push, remote_control
+        settings, daemon_name, hub, nodes, node_api, feature_settings, push, remote_control, accounts, specs
     )
     update_check = wire_update_check(settings, db, hub_store, feature_settings)
     monitor.after_tick = directory.deliver_held  # the owner's messages held for a dialog go in after it
@@ -410,7 +410,7 @@ def create_app(
 
     # When each of the daemon's own notices is settled, so a push names it for its notification to go.
     push.notices = {
-        "plan_usage": notices.plan_usage(lambda: any(a.limited_until for a in plan_book.accounts())),
+        "plan_usage": notices.plan_usage(plan_book.limited),
         "recovery": notices.recovery(lambda: len(recovery.interrupted())),
         "inbox": notices.inbox(inbox_store.get),
         "trigger": notices.trigger(triggers.by_name),

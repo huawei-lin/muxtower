@@ -2998,10 +2998,31 @@ export interface components {
             url: string | null;
         };
         /**
+         * LoginState
+         * @enum {string}
+         */
+        LoginState: "missing" | "expired" | "unreadable" | "idle";
+        /**
          * LoginStatus
          * @enum {string}
          */
         LoginStatus: "present" | "missing" | "expired" | "unreadable";
+        /**
+         * MachineLogin
+         * @description A configured account of one machine that is not read now (`PlanLogin`).
+         */
+        MachineLogin: {
+            /** Account Id */
+            account_id: string;
+            /** Account Label */
+            account_label: string;
+            /** Machine */
+            machine: string;
+            provider: components["schemas"]["Provider"];
+            /** Runtime */
+            runtime: string;
+            state: components["schemas"]["LoginState"];
+        };
         /** MachineSettings */
         MachineSettings: {
             /** Machine */
@@ -3411,6 +3432,17 @@ export interface components {
              * @description the account's key (a hash): show a short form of it, if any
              */
             account: string;
+            /**
+             * Default
+             * @description some machine reads it with its Default login; false: only through configured accounts
+             * @default true
+             */
+            default: boolean;
+            /**
+             * Label
+             * @description not Default: the label of the configured account that read it newest
+             */
+            label?: string | null;
             /** Limited Until */
             limited_until?: string | null;
             /** Machines */
@@ -3429,6 +3461,16 @@ export interface components {
         };
         /** PlanMachine */
         PlanMachine: {
+            /**
+             * Account Id
+             * @description the configured account ([[accounts]]) it was read with; null: the Default login
+             */
+            account_id?: string | null;
+            /**
+             * Account Label
+             * @description that account's label, else its id; null for Default
+             */
+            account_label?: string | null;
             /**
              * Machine
              * @description a machine signed into the account: this daemon's name or a node's
@@ -3450,6 +3492,11 @@ export interface components {
              * @description off (the setting plan_usage.enabled): no machine reads its plans
              */
             enabled: boolean;
+            /**
+             * Logins
+             * @description configured accounts some machine cannot read now, and why
+             */
+            logins?: components["schemas"]["MachineLogin"][];
         };
         /** Playbook */
         Playbook: {

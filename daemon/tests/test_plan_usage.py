@@ -63,7 +63,7 @@ def test_off_lists_nothing_and_is_the_hubs_alone(make_app: Callable[..., FastAPI
     settings = phone.patch("/v1/settings", json={"values": {"plan_usage.enabled": False}}).json()["settings"]
     (field,) = (s for s in settings if s["key"] == "plan_usage.enabled")
     assert (field["value"], field["applies"], field["hub_only"]) == (False, "now", True)
-    assert phone.get("/v1/plan-usage").json() == {"enabled": False, "accounts": []}
+    assert phone.get("/v1/plan-usage").json() == {"enabled": False, "accounts": [], "logins": []}
     name, _ = app.state.nodes.claim("mac")
     refused = phone.patch("/v1/settings", params={"node": name}, json={"values": {"plan_usage.enabled": True}})
     assert refused.status_code == 400  # a node follows its hub
@@ -72,7 +72,10 @@ def test_off_lists_nothing_and_is_the_hubs_alone(make_app: Callable[..., FastAPI
 def test_a_nodes_report_carries_no_more_than_the_contract() -> None:
     report = PlanReport(provider=Provider.CODEX, account="9b1e", observed_at=datetime.now(UTC))
     sent = PlanReports(reports=[report]).model_dump(mode="json")
-    assert set(sent["reports"][0]) == {"provider", "account", "plan", "windows", "limited_until", "observed_at"}
+    assert set(sent["reports"][0]) == {
+        "provider", "account", "plan", "windows", "limited_until", "observed_at", "account_id", "account_label",
+        "runtime",
+    }  # fmt: skip
 
 
 def _report(provider: Provider, account: str, at: datetime, until: datetime | None = None) -> PlanReport:
@@ -82,7 +85,7 @@ def _report(provider: Provider, account: str, at: datetime, until: datetime | No
 def test_exactly_one_push_per_limit_however_many_machines_say_it() -> None:
     now = clock()
     pushed: list[tuple[str, str]] = []
-    book = PlanBook(lambda title, body: pushed.append((title, body)), lambda: UTC, now)
+    book = PlanBook(lambda title, body, _: pushed.append((title, body)), lambda: UTC, now)
     until = now.at + timedelta(hours=5)
     assert book.take("laptop", [_report(Provider.CLAUDE, "a1", now.at)]) == []
     book.announce(book.take("laptop", [_report(Provider.CLAUDE, "a1", now.at, until)]))
@@ -159,7 +162,7 @@ def test_a_nodes_report_is_listed_by_its_hub_and_one_it_cannot_read_is_dropped(
 
     app = make_app()
     pushed: list[str] = []
-    app.state.plan_book.push = lambda title, body: pushed.append(title)
+    app.state.plan_book.push = lambda title, body, _: pushed.append(title)
     name, _ = app.state.nodes.claim("mac")
     at = datetime.now(UTC)
     limited = _report(Provider.CODEX, "b2", at, at + timedelta(hours=1))

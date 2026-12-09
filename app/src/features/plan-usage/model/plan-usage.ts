@@ -1,4 +1,4 @@
-import type { PlanAccount, PlanProvider, PlanUsage, UsageWindow } from '@/lib/api/types'
+import type { LoginState, MachineLogin, PlanAccount, PlanProvider, PlanUsage, UsageWindow } from '@/lib/api/types'
 
 export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex' }
 
@@ -9,8 +9,28 @@ export type Tone = 'normal' | 'warning' | 'danger'
 
 const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null)
 
-/** What the app shows: the accounts while it is on, none while off. */
-export const accountsOf = (usage: PlanUsage | undefined) => (usage?.enabled ? (usage.accounts ?? []) : [])
+/** An account some machine reads with its Default login (every account from a hub too old to say): the chip,
+ *  the island and the list show these as they always have; the others go under "Other accounts". */
+export const isDefault = (account: PlanAccount) => account.default !== false
+
+const allOf = (usage: PlanUsage | undefined) => (usage?.enabled ? (usage.accounts ?? []) : [])
+
+/** What the app shows: the Default logins' accounts while it is on, none while off. */
+export const accountsOf = (usage: PlanUsage | undefined) => allOf(usage).filter(isDefault)
+
+/** The accounts only configured accounts (`[[accounts]]`) read, one per subscription however many machines and
+ *  accounts read it (the hub joins them, as it joins machines). */
+export const otherAccountsOf = (usage: PlanUsage | undefined) => allOf(usage).filter((a) => !isDefault(a))
+
+/** Configured accounts a machine cannot read now, and why. */
+export const loginsOf = (usage: PlanUsage | undefined): MachineLogin[] => (usage?.enabled ? (usage.logins ?? []) : [])
+
+export const LOGIN_STATE: Record<LoginState, string> = {
+  missing: 'not signed in',
+  expired: 'login expired, sign in again',
+  unreadable: 'sign-in unreadable now',
+  idle: 'read once its CLI renews its sign-in',
+}
 
 export const windowsOf = (account: PlanAccount) => account.windows ?? []
 
@@ -43,7 +63,9 @@ export const planName = (account: PlanAccount) => (account.plan ? account.plan.c
 /** The account's key in short (a hash: its first characters tell accounts apart). */
 export const shortKey = (account: PlanAccount) => account.account.slice(0, 4)
 
-export const machineNames = (account: PlanAccount) => (account.machines ?? []).map((m) => m.machine)
+/** Its machines, each with the configured account it is read as there ("mac (work)"); a Default login's alone. */
+export const machineNames = (account: PlanAccount) =>
+  (account.machines ?? []).map((m) => (m.account_label ? `${m.machine} (${m.account_label})` : m.machine))
 
 export function windowTone(account: PlanAccount, w: UsageWindow, threshold: number): Tone {
   const p = percentOf(w)
@@ -69,6 +91,7 @@ export function staleMinutes(account: PlanAccount, now: number) {
  *  twice ("Claude Max", "Claude Pro"); with its short key when even the plan is the same. */
 export function accountName(account: PlanAccount, all: PlanAccount[]) {
   const name = PROVIDER_NAME[account.provider]
+  if (!isDefault(account) && account.label) return `${name} · ${account.label}`
   const same = all.filter((a) => a.provider === account.provider)
   if (same.length < 2) return name
   const plan = planName(account)
@@ -140,3 +163,17 @@ export const subjectKey = (s: IslandSubject) =>
   s.kind === 'limited'
     ? `limited:${s.account.provider}:${s.account.account}:${s.until}`
     : `high:${s.account.provider}:${s.account.account}:${s.window.id}`
+
+/** The other accounts limited or at the threshold: each said in one line even while their section is folded,
+ *  so a real limit is never hidden. */
+export const pressing = (accounts: PlanAccount[], threshold: number) => accounts.filter((a) => accountTone(a, threshold) !== 'normal')
+
+/** That line: "limited · 1h12m", else its fullest window ("5h 85%"). */
+export function pressingText(account: PlanAccount, now: number) {
+  const until = limitedUntil(account)
+  if (until !== null) return `limited · ${timeLeft(until, now)}`
+  const [w] = windowsOf(account)
+    .filter((x) => percentOf(x) !== null)
+    .sort((x, y) => percentOf(y)! - percentOf(x)!)
+  return w ? `${windowShort(w) ?? w.label} ${percentText(w)}` : ''
+}

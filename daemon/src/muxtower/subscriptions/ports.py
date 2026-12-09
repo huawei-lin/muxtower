@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Protocol
 
 
@@ -22,6 +23,7 @@ class ClaudeLogin:
     token: Secret
     expires_at: datetime | None  # None: not said
     plan: str | None  # subscriptionType
+    refreshable: bool = False  # a refresh token is there (never read further): its CLI can renew the token
 
 
 @dataclass(frozen=True)
@@ -30,14 +32,21 @@ class CodexLogin:
     expires_at: datetime | None  # the JWT's exp, read here; None: unreadable
     account_id: str
     plan: str | None  # the JWT's plan claim, if any
+    refreshable: bool = False
+
+
+@dataclass(frozen=True)
+class NoPlan:
+    """Signed in, but not with a plan (Codex with an API key): not listed, not an error."""
 
 
 class LoginPort(Protocol):
-    """The sign-ins, read again on every poll; None: not signed in (or not with a plan) on this machine."""
+    """The sign-ins, read again on every poll from `root` (a configured account's folder), else the CLI's own
+    (Default); None: not signed in there."""
 
-    def claude(self) -> ClaudeLogin | None: ...
+    def claude(self, root: Path | None = None) -> ClaudeLogin | None: ...
 
-    def codex(self) -> CodexLogin | None: ...
+    def codex(self, root: Path | None = None) -> CodexLogin | NoPlan | None: ...
 
 
 class PlanApiPort(Protocol):

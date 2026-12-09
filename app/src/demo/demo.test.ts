@@ -206,7 +206,9 @@ describe('the demo daemon over HTTP', () => {
   it('reports made-up plan usage, and turns it off', async () => {
     const { w } = world()
     const usage = await (await call(w, 'GET', '/v1/plan-usage')).json()
-    expect([usage.enabled, usage.accounts.map((a: { provider: string }) => a.provider)]).toEqual([true, ['claude', 'codex']])
+    const names = usage.accounts.map((a: { provider: string; label?: string }) => a.label ?? a.provider)
+    expect([usage.enabled, names]).toEqual([true, ['claude', 'codex', 'work']]) // "work": a second account, under Other accounts
+    expect(usage.logins.map((l: { account_id: string; state: string }) => [l.account_id, l.state])).toEqual([['personal', 'expired']])
     expect((await call(w, 'PATCH', '/v1/settings', { values: { 'plan_usage.enabled': false } })).status).toBe(200)
     expect(await (await call(w, 'GET', '/v1/plan-usage')).json()).toEqual({ enabled: false, accounts: [] })
     await call(w, 'PATCH', '/v1/settings', { values: { 'plan_usage.enabled': null } }) // back to the default for the next test

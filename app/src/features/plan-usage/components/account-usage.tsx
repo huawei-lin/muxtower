@@ -5,6 +5,7 @@ import type { PlanAccount, UsageWindow } from '@/lib/api/types'
 import {
   accountName,
   clockAt,
+  isDefault,
   limitedUntil,
   machineNames,
   mainWindows,
@@ -23,7 +24,7 @@ import {
 
 export const toneInk: Record<Tone, string> = { normal: ink.strong, warning: ink.warning, danger: ink.danger }
 
-/** One account: its provider and plan, its machines, then each window with its percent, a bar and its exact
+/** One account: its provider (a configured account's with its label: "Claude · work") and plan, its machines, then each window with its percent, a bar and its exact
  *  reset; the per-model limits after. `full` (Daemons › Plan usage) adds a short form of its key and lays the
  *  windows out in two columns from `sm`. */
 export function AccountUsage({
@@ -32,13 +33,17 @@ export function AccountUsage({
   now,
   threshold,
   full = false,
+  heading = 'h3',
 }: {
   account: PlanAccount
   accounts: PlanAccount[]
   now: number
   threshold: number
   full?: boolean
+  /** h4 under "Other accounts", whose own heading is an h3. */
+  heading?: 'h3' | 'h4'
 }) {
+  const Heading = heading
   const grid = full ? 'grid gap-3 sm:grid-cols-2' : 'flex flex-col gap-2'
   const until = limitedUntil(account)
   const stale = staleMinutes(account, now)
@@ -49,7 +54,7 @@ export function AccountUsage({
     <section className="flex flex-col gap-2" aria-label={accountName(account, accounts)}>
       <div className="flex flex-col gap-0.5">
         <div className="flex items-center gap-2">
-          <h3 className={ink.strong}>{PROVIDER_NAME[account.provider]}</h3>
+          <Heading className={ink.strong}>{isDefault(account) ? PROVIDER_NAME[account.provider] : accountName(account, accounts)}</Heading>
           {plan ? <span className={look.tag}>{plan}</span> : null}
           {full ? <span className={ink.codeMeta}>account {shortKey(account)}</span> : null}
         </div>

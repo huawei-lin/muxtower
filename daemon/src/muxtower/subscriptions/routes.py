@@ -12,4 +12,7 @@ def plan_usage(request: Request, _: CurrentDevice) -> PlanUsage:
     machines use it; read every five minutes while the setting is on. Asking costs nothing."""
     state = request.app.state
     enabled = state.settings.plan_usage.enabled
-    return PlanUsage(enabled=enabled, accounts=state.plan_book.accounts() if enabled else [])
+    book = state.plan_book
+    if not enabled:
+        return PlanUsage(enabled=False)
+    return PlanUsage(enabled=True, accounts=book.accounts(), logins=book.logins())

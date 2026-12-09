@@ -2,9 +2,9 @@
 notification to go, as a session's goes once it is seen or answered.
 
 - login: the Claude login works again (Remote Control polls without the expired error).
-- plan_usage: no Claude or Codex account is limited any more: its reset time has passed, or its usage, read
-  again, shows the limit lifted. One notification stands for every limited account, as the app shows them
-  under one tag.
+- plan_usage:<provider>:<key>: that account is no longer limited: its reset time has passed, or its usage, read
+  again, shows the limit lifted. Each account has its own notification. `plan_usage` alone, the tag an older
+  app shows every account's under, goes once no account is limited (`PushService.notify_plan` keeps both).
 - recovery: no session here waits to be started again: each interrupted one was recovered or archived.
 - inbox: the item is handled: done, deleted, its due date changed or removed, or the item changed after the
   notification came (any write of it, the owner's or the hub's).
@@ -43,8 +43,9 @@ def login(expired: Callable[[], bool]) -> NoticeSettled:
     return lambda _about, _at: not expired()
 
 
-def plan_usage(limited: Callable[[], bool]) -> NoticeSettled:
-    return lambda _about, _at: not limited()
+def plan_usage(limited: Callable[[str], bool]) -> NoticeSettled:
+    """`limited(about)`: whether that account (`<provider>:<key>`) is limited; "" any account."""
+    return lambda about, _at: not limited(about)
 
 
 def recovery(waiting: Callable[[], int]) -> NoticeSettled:

@@ -359,3 +359,22 @@ def test_a_notice_without_a_condition_or_whose_check_fails_is_never_settled() ->
     service.notices = {"inbox": broken}
     assert service.notify_login_expired() == 1 and service.notify_inbox("Due: x", "x", 3) == 1
     assert service.clear_settled() == 0  # "login" is no session gone: it has no condition here
+
+
+def test_each_plan_account_has_its_own_notice_and_an_older_apps_one_goes_once_none_is_limited() -> None:
+    sender = FakeSender()
+    service = PushService(Subscriptions(Subscribe(**SUB)), sender, Directory(asking("a")), "hub", lambda _: True)  # type: ignore[arg-type]
+    limited = {"claude:k1", "claude:k2"}
+    service.notices = {"plan_usage": lambda about, _at: not (limited if not about else limited & {about})}
+    assert service.notify_plan("Claude limited until 14:00", "…", "claude:k1") == 1
+    sent = json.loads(sender.sent[-1][1])
+    assert (sent["kind"], sent["plan_account"]) == ("plan_usage", "claude:k1")
+    assert service.notify_plan("Claude (Work) limited until 14:00", "…", "claude:k2") == 1
+    assert service.clear_settled() == 0
+    limited.discard("claude:k1")
+    assert service.clear_settled() == 1
+    assert json.loads(sender.sent[-1][1])["settled"] == ["plan_usage:claude:k1"]  # the other stays
+    limited.clear()
+    assert service.notify("a") == 1
+    named = json.loads(sender.sent[-1][1])["settled"]
+    assert {"plan_usage", "plan_usage:claude:k2"} <= set(named)  # (k1's clear is said again, as any clear is)

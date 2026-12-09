@@ -32,11 +32,13 @@ interface PushPayload {
   kind?: PushKind // plan_usage: a Claude or Codex plan is limited
   trigger?: string | null // the trigger a `trigger` push is about
   inbox_item?: number | null // the Inbox item an `inbox` push is about (due, handed, or due and not handed)
+  plan_account?: string | null // the account a `plan_usage` push is about (`<provider>:<key>`)
   title: string
   body: string
   sent_at?: number // daemon epoch seconds, shared by notifications and clears
   settled?: string[] // notifications to take away, by their tag after `client_ref`: sessions seen or answered
-  // since, and the daemon's notices settled since (`login`, `plan_usage`, `recovery`, `inbox:<id>`, `trigger:<name>`)
+  // since, and the daemon's notices settled since (`login`, `plan_usage`,
+  // `plan_usage:<provider>:<key>`, `recovery`, `inbox:<id>`, `trigger:<name>`)
 }
 
 /** The app's base path, as this registration's scope gives it. */

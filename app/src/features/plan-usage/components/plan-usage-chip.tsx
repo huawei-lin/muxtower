@@ -13,7 +13,9 @@ import {
   accountTone,
   chipWindows,
   limitedUntil,
+  loginsOf,
   nearestAccount,
+  otherAccountsOf,
   percentText,
   resetsAt,
   staleMinutes,
@@ -24,6 +26,7 @@ import {
 } from '../model/plan-usage'
 import { useIsland, usePlanUsagePrefs } from '../store'
 import { AccountUsage, toneInk } from './account-usage'
+import { OtherAccounts } from './other-accounts'
 import { ISLAND } from './plan-usage-island'
 
 /** From Tailwind `xl` the docked sidebar is 16rem: room for both windows on an account's line. */
@@ -90,6 +93,13 @@ export function PlanUsageChip({ density }: { density: 'full' | 'compact' }) {
         {accounts.map((a) => (
           <AccountUsage key={`${a.provider}:${a.account}`} account={a} accounts={accounts} now={now} threshold={threshold} />
         ))}
+        <OtherAccounts
+          id="plan-usage-chip-others"
+          accounts={otherAccountsOf(usage)}
+          logins={loginsOf(usage)}
+          now={now}
+          threshold={threshold}
+        />
         <Link to="/daemons" hash="plan-usage" className={ink.link}>
           Plan usage settings
         </Link>

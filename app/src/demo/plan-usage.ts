@@ -2,7 +2,9 @@ import type { PlanAccount, PlanUsage, UsageWindow } from '@/lib/api/types'
 import type { World } from './world'
 
 /** The demo's plan usage: a Claude Max account two of the demo's machines are signed into, near the end of
- *  neither window, and a Codex Plus one whose only machine went quiet a while ago (its reading is old). Times
+ *  neither window, and a Codex Plus one whose only machine went quiet a while ago (its reading is old); under
+ *  "Other accounts", a Claude Pro account build-box reads as its configured "work" account, near its 5-hour
+ *  limit, and a Codex "personal" account whose login expired on mini. Times
  *  are from now, so the countdowns read the same whenever the demo is opened. Made up. On and off is the
  *  hub's setting (`plan_usage.enabled`, `settings.ts`). */
 const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
@@ -29,6 +31,7 @@ function accounts(): PlanAccount[] {
       provider: 'claude',
       account: 'a7f3c09e5d21',
       plan: 'max',
+      default: true,
       limited_until: null,
       observed_at: minutes(-1),
       machines: [
@@ -46,6 +49,7 @@ function accounts(): PlanAccount[] {
       provider: 'codex',
       account: 'c21e5b4077aa',
       plan: 'plus',
+      default: true,
       limited_until: null,
       observed_at: minutes(-12),
       machines: [{ machine: 'mini', reported_at: minutes(-12) }],
@@ -54,6 +58,27 @@ function accounts(): PlanAccount[] {
   ]
 }
 
+function others(): PlanAccount[] {
+  return [
+    {
+      provider: 'claude',
+      account: 'e5d2b8a11f03',
+      plan: 'pro',
+      default: false,
+      label: 'work',
+      limited_until: null,
+      observed_at: minutes(-2),
+      machines: [{ machine: 'build-box', reported_at: minutes(-2), account_id: 'work', account_label: 'work' }],
+      windows: [w('session', 'session', '5-hour session', 86, 48), w('weekly', 'weekly', 'Week, all models', 41, 4200)],
+    },
+  ]
+}
+
 export function planUsage(_world: World, enabled: boolean): PlanUsage {
-  return { enabled, accounts: enabled ? accounts() : [] }
+  if (!enabled) return { enabled, accounts: [] }
+  return {
+    enabled,
+    accounts: [...accounts(), ...others()],
+    logins: [{ machine: 'mini', provider: 'codex', runtime: 'codex', account_id: 'personal', account_label: 'personal', state: 'expired' }],
+  }
 }

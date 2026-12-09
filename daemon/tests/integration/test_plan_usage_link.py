@@ -8,7 +8,9 @@ import httpx
 from fastapi import FastAPI
 
 from muxtower.app import create_app
+from muxtower.subscriptions.models import Provider
 from muxtower.subscriptions.reader import PlanReader
+from muxtower.subscriptions.sources import PlanSource
 from tests.fakes import FakeTmux
 from tests.integration.test_node_link import Running, _free_port, _settings, _until, hub  # noqa: F401 - fixture
 from tests.plan_fakes import FakeApi, FakeLogins
@@ -45,12 +47,18 @@ def test_a_node_reports_its_plans_to_its_hub_and_follows_its_setting(
         api.calls.clear()
         reader.tick()
         assert api.calls == [] and reader.reports() == []
-        assert phone.get("/v1/plan-usage").json() == {"enabled": False, "accounts": []}
+        assert phone.get("/v1/plan-usage").json() == {"enabled": False, "accounts": [], "logins": []}
 
         phone.patch("/v1/settings", json={"values": {"plan_usage.enabled": True}})
         _until(lambda: node.state.hub.plan_usage is True)
         reader.tick()
         assert _until(listed)
+
+        # A configured account signed out there: the hub says so, by machine and account, as no error.
+        reader.sources = (*reader.sources, PlanSource(Provider.CODEX, "personal", "personal", "codex", tmp_path / "p"))
+        reader.tick()
+        (login,) = _until(lambda: phone.get("/v1/plan-usage").json()["logins"])
+        assert (login["machine"], login["account_id"], login["state"]) == ("mac", "personal", "missing")
     finally:
         link.stop()
         phone.close()

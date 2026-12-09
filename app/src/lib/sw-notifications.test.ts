@@ -203,6 +203,16 @@ it("a plan's limit is one notification per daemon, the newest replacing the last
   expect(pushUrl('/app/', 'd1', { kind: 'plan_usage' })).toBe('/app/daemons#plan-usage')
 })
 
+it("each plan account's limit is its own notification, apart from the others and from an older daemon's one", () => {
+  const work = pushTag('d1', { kind: 'plan_usage', plan_account: 'claude:k2' })
+  expect(work).toBe('d1:plan_usage:claude:k2')
+  expect(pushTag('d1', { kind: 'plan_usage', plan_account: 'claude:k2' })).toBe(work)
+  expect(work).not.toBe(pushTag('d1', { kind: 'plan_usage', plan_account: 'claude:k1' }))
+  expect(work).not.toBe(pushTag('d1', { kind: 'plan_usage' })) // an older daemon's: every account under one tag
+  expect(isSessionTag(work)).toBe(false)
+  expect(pushUrl('/', 'd1', { kind: 'plan_usage', plan_account: 'claude:k2' })).toBe('/daemons#plan-usage')
+})
+
 it("tells a session's tag from the daemon's own notices, which every push kind names", () => {
   for (const data of [
     { kind: 'login' as const },

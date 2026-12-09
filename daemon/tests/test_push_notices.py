@@ -26,7 +26,7 @@ def test_login_plan_usage_and_recovery_settle_when_their_trouble_is_over() -> No
     assert not notices.login(lambda: expired[0])("", SHOWN)
     expired[0] = False
     assert notices.login(lambda: expired[0])("", SHOWN)
-    assert not notices.plan_usage(lambda: True)("", SHOWN) and notices.plan_usage(lambda: False)("", SHOWN)
+    assert not notices.plan_usage(lambda _: True)("", SHOWN) and notices.plan_usage(lambda _: False)("", SHOWN)
     assert not notices.recovery(lambda: 2)("", SHOWN) and notices.recovery(lambda: 0)("", SHOWN)
 
 

@@ -12,6 +12,7 @@ import pytest
 from muxtower.subscriptions.credentials import CliLogins
 from muxtower.subscriptions.models import PlanReports, Provider
 from muxtower.subscriptions.parse import account_key, claude_windows, codex_windows, rate_limit_event
+from muxtower.subscriptions.ports import NoPlan
 from muxtower.subscriptions.provider_client import CLAUDE_PROFILE, CLAUDE_USAGE, CODEX_USAGE, ProviderClient
 from muxtower.subscriptions.reader import PlanReader
 from tests.plan_fakes import CLAUDE_TOKEN, CODEX_ACCOUNT, ORG, FakeApi, FakeLogins, clock, codex_jwt
@@ -156,7 +157,7 @@ def test_the_cli_files_say_nothing_else_and_an_api_key_sign_in_has_no_plan(tmp_p
     assert claude and claude.plan == "max" and claude.expires_at and claude.expires_at > now
     assert codex and codex.account_id == CODEX_ACCOUNT and codex.plan == "plus" and codex.expires_at
     (tmp_path / ".codex" / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "sk-made-up", "tokens": None}))
-    assert logins.codex() is None
+    assert isinstance(logins.codex(), NoPlan)  # signed in, with no plan: not listed, not "missing"
     assert CliLogins(tmp_path / "nowhere", env={}).claude() is None
     moved = CliLogins(tmp_path / "nowhere", env={"CLAUDE_CONFIG_DIR": str(tmp_path / ".claude")}).claude()
     assert moved is not None

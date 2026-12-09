@@ -50,13 +50,18 @@ class PushPayload(BaseModel):
     )
     trigger: str | None = Field(default=None, description="the trigger a `trigger` push is about: one per name")
     inbox_item: int | None = Field(default=None, description="the Inbox item an `inbox` push is about: one per item")
+    plan_account: str | None = Field(
+        default=None,
+        description="the account a `plan_usage` push is about (`<provider>:<key>`): one per account, shown under "
+        "`plan_usage:<plan_account>`; an older app shows them all under `plan_usage`",
+    )
     title: str
     body: str
     settled: list[str] = Field(
         default_factory=list,
         description="notifications that can go, by their tag after the daemon's ref: sessions notified about "
         "before, seen or answered since; the daemon's own notices settled since (`login`, `plan_usage`, "
-        "`recovery`, `inbox:<id>`, `trigger:<name>`)",
+        "`plan_usage:<plan_account>`, `recovery`, `inbox:<id>`, `trigger:<name>`)",
     )
 
     def fit_settled(self, candidates: list[str]) -> str:

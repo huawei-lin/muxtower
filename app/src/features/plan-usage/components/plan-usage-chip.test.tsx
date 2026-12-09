@@ -4,7 +4,7 @@ import { beforeEach, expect, it } from 'vitest'
 import { wrapper } from '@/test/render'
 import type { PlanUsage } from '@/lib/api/types'
 import { useIsland, usePlanUsagePrefs } from '../store'
-import { claude, codex, fakeHub, minutes, win } from '../test/hub'
+import { claude, codex, fakeHub, minutes, win, workClaude } from '../test/hub'
 import { PlanUsageChip } from './plan-usage-chip'
 
 beforeEach(() => {
@@ -65,4 +65,13 @@ it('opens every window with its exact reset, and a figure it does not have as "�
   expect(within(max).getByText('—')).toBeInTheDocument()
   expect(within(details).getByText('As of 12 min ago')).toBeInTheDocument()
   expect(within(details).getByRole('link', { name: 'Plan usage settings' })).toHaveAttribute('href', '/daemons#plan-usage')
+})
+
+it('stays as it was with other accounts, which its details fold under "Other accounts"', async () => {
+  renderChip({ enabled: true, accounts: [claude(), codex(), workClaude({ windows: [win('weekly', 99, 60)] })] })
+  expect((await chip()).textContent).toMatch(/^Claudewk 68% · 2dCodexwk 31% · 4d$/)
+  fireEvent.click(await chip())
+  const details = await screen.findByRole('dialog', { name: 'Plan usage' })
+  expect(within(details).getByRole('button', { name: 'Other accounts' })).toHaveAttribute('aria-expanded', 'false')
+  expect(within(details).getByRole('list', { name: 'Accounts at a limit' })).toHaveTextContent('Claude · work wk 99%')
 })

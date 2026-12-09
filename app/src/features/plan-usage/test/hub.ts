@@ -32,7 +32,7 @@ const machines = (...names: string[]) => names.map((machine) => ({ machine, repo
 
 export function claude(more: Partial<PlanAccount> = {}): PlanAccount {
   return {
-    provider: 'claude', account: 'a7f3c09e5d21', plan: 'max', machines: machines('build-box', 'mini'), limited_until: null, observed_at: minutes(-1),
+    provider: 'claude', account: 'a7f3c09e5d21', plan: 'max', default: true, machines: machines('build-box', 'mini'), limited_until: null, observed_at: minutes(-1),
     windows: [win('session', 44, 130), win('weekly', 68, 3120), win('weekly_scoped', 61, 3120, { model: 'Opus' }), win('weekly_scoped', null, null, { model: 'Sonnet' })],
     ...more,
   } // prettier-ignore
@@ -40,10 +40,20 @@ export function claude(more: Partial<PlanAccount> = {}): PlanAccount {
 
 export function codex(more: Partial<PlanAccount> = {}): PlanAccount {
   return {
-    provider: 'codex', account: 'c21e5b4077aa', plan: 'plus', machines: machines('laptop'), limited_until: null, observed_at: minutes(-1),
+    provider: 'codex', account: 'c21e5b4077aa', plan: 'plus', default: true, machines: machines('laptop'), limited_until: null, observed_at: minutes(-1),
     windows: [win('session', 12, 220, { label: '5 hours' }), win('weekly', 31, 5880, { label: 'Week' })],
     ...more,
   } // prettier-ignore
+}
+
+/** An account only a configured account reads (`[[accounts]]`), labelled as the owner named it. */
+export function workClaude(more: Partial<PlanAccount> = {}): PlanAccount {
+  return claude({
+    account: 'e5d2b8a11f03', plan: 'pro', default: false, label: 'work',
+    machines: [{ machine: 'build-box', reported_at: minutes(-1), account_id: 'work', account_label: 'work' }],
+    windows: [win('session', 20, 90), win('weekly', 35, 4000)],
+    ...more,
+  }) // prettier-ignore
 }
 
 export function fakeHub(start: PlanUsage) {

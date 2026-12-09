@@ -4,12 +4,15 @@ import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 import { usePlanUsage, useSetPlanUsageEnabled } from '../api/use-plan-usage'
 import { useNow } from '../hooks/use-now'
+import { accountsOf, loginsOf, otherAccountsOf } from '../model/plan-usage'
 import { THRESHOLDS, usePlanUsagePrefs } from '../store'
 import { AccountUsage } from './account-usage'
+import { OtherAccounts } from './other-accounts'
 
 /** Daemons › Plan usage: every account the machines' CLIs are signed into, a row each, with its windows, its
  *  per-model limits and its machines; the owner's switch (the hub's, for every machine) and this device's
- *  threshold. Nothing from a hub that does not report it. */
+ *  threshold. The accounts only configured accounts read, folded under "Other accounts". Nothing from a hub
+ *  that does not report it. */
 export function PlanUsageSection() {
   const usage = usePlanUsage()
   const setEnabled = useSetPlanUsageEnabled()
@@ -18,7 +21,9 @@ export function PlanUsageSection() {
   const now = useNow()
   const data = usage.data
   if (!data) return null
-  const accounts = data.accounts ?? []
+  const accounts = accountsOf(data)
+  const others = otherAccountsOf(data)
+  const logins = loginsOf(data)
   return (
     <section id="plan-usage" aria-labelledby="plan-usage-title" className="flex scroll-mt-4 flex-col gap-2">
       <h2 id="plan-usage-title" className={ink.label}>
@@ -33,9 +38,10 @@ export function PlanUsageSection() {
             </li>
           ))}
         </ul>
-      ) : data.enabled ? (
+      ) : data.enabled && !others.length && !logins.length ? (
         <p className={ink.meta}>No machine has reported a signed-in Claude or Codex yet.</p>
       ) : null}
+      <OtherAccounts id="plan-usage-others" accounts={others} logins={logins} now={now} threshold={threshold} full />
       <label className={`${ink.body} flex items-start gap-2`}>
         <Checkbox
           checked={data.enabled}

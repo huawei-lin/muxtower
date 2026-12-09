@@ -30,13 +30,17 @@ NOTICES: frozenset[str] = frozenset(get_args(NoticeKind))
 NoticeSettled = Callable[[str, float], bool]
 
 
-def notice_key(kind: NoticeKind, trigger: str | None = None, inbox_item: int | None = None) -> str:
+def notice_key(
+    kind: NoticeKind, trigger: str | None = None, inbox_item: int | None = None, plan_account: str | None = None
+) -> str:
     """The key a notice of the daemon's own is remembered and named under: the tag the app shows it under,
     after the daemon's ref (`pushTag`), as a session's is its id. An older app closes it by that tag too."""
     if kind == "inbox" and inbox_item is not None:
         return f"inbox:{inbox_item}"
     if kind == "trigger" and trigger:
         return f"trigger:{trigger}"
+    if kind == "plan_usage" and plan_account:
+        return f"plan_usage:{plan_account}"
     return kind
 
 
@@ -117,15 +121,18 @@ class PushService:
         per item."""
         return self._to_all("inbox", title[:80], body[:300], inbox_item=item_id)
 
-    def notify_plan(self, title: str, body: str) -> int:
-        """A Claude or Codex plan is rate-limited (`subscriptions/`): to every device, once per limit."""
-        return self._to_all("plan_usage", title[:80], body[:300])
+    def notify_plan(self, title: str, body: str, account: str | None = None) -> int:
+        """A Claude or Codex plan is rate-limited (`subscriptions/`): to every device, once per limit, under
+        that account's notice (`plan_usage:<account>`). An older app shows it under `plan_usage` instead, so
+        that is kept as shown too, named once no account is limited (`notices.plan_usage`)."""
+        return self._to_all("plan_usage", title[:80], body[:300], plan_account=account)
 
     def _to_all(
         self, kind: NoticeKind, title: str, body: str, trigger: str | None = None, inbox_item: int | None = None,
+        plan_account: str | None = None,
     ) -> int:  # fmt: skip
         checked_at = time.time()
-        key = notice_key(kind, trigger, inbox_item)
+        key = notice_key(kind, trigger, inbox_item, plan_account)
         told: dict[str, list[str]] = {}
         for sub in self._paired():
             payload = PushPayload(
@@ -137,12 +144,15 @@ class PushService:
                 body=body,
                 trigger=trigger,
                 inbox_item=inbox_item,
+                plan_account=plan_account,
             )
             if self._deliver(sub, payload, self._settled(sub.id, checked_at, key)):
                 told[sub.id] = payload.settled
         if told:
             # Remembered as shown, like a session's, until it settles (`self.notices`) and a push names it.
             self._sent(told, key, checked_at)
+            if key != kind:  # an older app shows it under the kind's own tag: that goes once it settles too
+                self._sent({sub_id: [] for sub_id in told}, kind, checked_at)
         return len(told)
 
     def notify_login_expired(self) -> int:

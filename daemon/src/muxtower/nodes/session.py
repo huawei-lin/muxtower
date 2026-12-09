@@ -14,7 +14,6 @@ from muxtower.nodes import protocol
 from muxtower.nodes.api import CHANGES_LIST, NodeApi
 from muxtower.nodes.link import NodeLink, parse
 from muxtower.sessions.monitor import Monitor
-from muxtower.subscriptions.models import PlanReports
 
 logger = logging.getLogger("muxtower.hub")
 
@@ -108,7 +107,7 @@ class LinkSession:
         while True:
             if reader.version != sent:
                 sent = reader.version
-                reports = PlanReports(reports=reader.reports()).model_dump(mode="json")
+                reports = reader.told().model_dump(mode="json")
                 await self.ws.send(protocol.event("plan_usage", reports))
             await asyncio.sleep(PLANS_SECONDS)
 

@@ -2377,6 +2377,16 @@
         "title": "LoginStart",
         "type": "object"
       },
+      "LoginState": {
+        "enum": [
+          "missing",
+          "expired",
+          "unreadable",
+          "idle"
+        ],
+        "title": "LoginState",
+        "type": "string"
+      },
       "LoginStatus": {
         "enum": [
           "present",
@@ -2386,6 +2396,43 @@
         ],
         "title": "LoginStatus",
         "type": "string"
+      },
+      "MachineLogin": {
+        "description": "A configured account of one machine that is not read now (`PlanLogin`).",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_label": {
+            "title": "Account Label",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LoginState"
+          }
+        },
+        "required": [
+          "provider",
+          "account_id",
+          "account_label",
+          "runtime",
+          "state",
+          "machine"
+        ],
+        "title": "MachineLogin",
+        "type": "object"
       },
       "MachineSettings": {
         "properties": {
@@ -3286,6 +3333,24 @@
             "title": "Account",
             "type": "string"
           },
+          "default": {
+            "default": true,
+            "description": "some machine reads it with its Default login; false: only through configured accounts",
+            "title": "Default",
+            "type": "boolean"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "not Default: the label of the configured account that read it newest",
+            "title": "Label"
+          },
           "limited_until": {
             "anyOf": [
               {
@@ -3343,6 +3408,30 @@
       },
       "PlanMachine": {
         "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the configured account ([[accounts]]) it was read with; null: the Default login",
+            "title": "Account Id"
+          },
+          "account_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "that account's label, else its id; null for Default",
+            "title": "Account Label"
+          },
           "machine": {
             "description": "a machine signed into the account: this daemon's name or a node's",
             "title": "Machine",
@@ -3375,6 +3464,14 @@
             "description": "off (the setting plan_usage.enabled): no machine reads its plans",
             "title": "Enabled",
             "type": "boolean"
+          },
+          "logins": {
+            "description": "configured accounts some machine cannot read now, and why",
+            "items": {
+              "$ref": "#/components/schemas/MachineLogin"
+            },
+            "title": "Logins",
+            "type": "array"
           }
         },
         "required": [
