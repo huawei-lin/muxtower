@@ -3,6 +3,7 @@
 import asyncio
 import io
 import json
+import os
 import sqlite3
 import stat
 import subprocess
@@ -15,8 +16,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.agents import antigravity_processes
 from muxtower.agents.antigravity import AntigravityTranscript, last_reply_in
-from muxtower.agents.antigravity_processes import AntigravityProcesses
+from muxtower.agents.antigravity_processes import TITLE_TTL_SECONDS, AntigravityProcesses
 from muxtower.approval.auto import AutoApprover
 from muxtower.hooks import mcp_bridge, relay
 from muxtower.hooks.antigravity import (
@@ -885,3 +887,109 @@ def test_antigravity_stop_with_fully_idle_false_stays_busy_until_fully_idle(
     )
     assert live.hook is not None and live.hook.state == AgentState.IDLE
     assert app.state.directory.get(sid).state == AgentState.IDLE
+
+
+def test_antigravity_processes_caches_proc_scans_and_titles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    conv1 = "8e0cbcbb-95f0-4855-acfb-d46c3b318b84"
+    conv2 = "9f1dcdcc-06a1-4966-bd0c-e57d4c429c95"
+    home = tmp_path / ".gemini" / "antigravity-cli"
+    proc = tmp_path / "proc"
+
+    def stat_line(pid: int, parent: int, ticks: int) -> str:
+        return f"{pid} (agy) " + " ".join(["S", str(parent)] + ["0"] * 17 + [str(ticks)])
+
+    (proc / "100" / "task" / "100").mkdir(parents=True)
+    (proc / "100" / "stat").write_text(stat_line(100, 1, 1000))
+    (proc / "100" / "task" / "100" / "children").write_text("")
+    (proc / "100" / "fd").mkdir()
+
+    now = [500.0]
+    monkeypatch.setattr(antigravity_processes.time, "monotonic", lambda: now[0])
+
+    scans = 0
+    real_family = antigravity_processes.family
+
+    def counted_family(*args: object, **kwargs: object) -> object:
+        nonlocal scans
+        scans += 1
+        return real_family(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(antigravity_processes, "family", counted_family)
+
+    # Without a presence/ directory, no /proc traversal happens.
+    procs = AntigravityProcesses(antigravity_home=home, proc=proc)
+    assert procs.transcript(100) is None
+    assert procs.name(100) is None
+    assert scans == 0
+
+    # Set up lock, transcript, and conversation_summaries.db for conv1.
+    presence = home / "presence"
+    presence.mkdir(parents=True)
+    lock1 = presence / f"{conv1}.lock"
+    lock1.write_text("", encoding="utf-8")
+    os.symlink(str(lock1), proc / "100" / "fd" / "3")
+
+    t1 = home / "brain" / conv1 / ".system_generated" / "logs" / "transcript_full.jsonl"
+    t1.parent.mkdir(parents=True)
+    t1.write_text("", encoding="utf-8")
+    t2 = home / "brain" / conv2 / ".system_generated" / "logs" / "transcript_full.jsonl"
+    t2.parent.mkdir(parents=True)
+    t2.write_text("", encoding="utf-8")
+
+    db_path = home / "conversation_summaries.db"
+    with sqlite3.connect(db_path) as db:
+        db.execute("CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, title text)")
+        db.execute("INSERT INTO conversation_summaries VALUES (?, ?)", (conv1, "Initial Title"))
+        db.execute("INSERT INTO conversation_summaries VALUES (?, ?)", (conv2, "Second Title"))
+
+    queries = 0
+    real_query = procs._query
+
+    def counted_query(sql: str, args: tuple[object, ...]) -> list[tuple[object, ...]]:
+        nonlocal queries
+        queries += 1
+        return real_query(sql, args)
+
+    monkeypatch.setattr(procs, "_query", counted_query)
+
+    # First transcript() scans /proc once; subsequent transcript() and name() reuse the cached conv_id.
+    assert procs.transcript(100) == str(t1.resolve())
+    assert procs.name(100) == "Initial Title"
+    assert procs.transcript(100) == str(t1.resolve())
+    assert procs.name(100) == "Initial Title"
+    assert scans == 1
+    assert queries == 1
+
+    # Title stays cached within TITLE_TTL_SECONDS even if SQLite changes; refreshes once TTL expires.
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", ("Updated Title", conv1))
+    now[0] += TITLE_TTL_SECONDS - 1.0
+    assert procs.name(100) == "Initial Title"
+    assert queries == 1
+    now[0] += 2.0
+    assert procs.name(100) == "Updated Title"
+    assert queries == 2
+    assert scans == 1
+
+    # PID reuse (start_ticks changes in /proc/<pid>/stat) invalidates the cache and rescans.
+    (proc / "100" / "stat").write_text(stat_line(100, 1, 9999))
+    assert procs.transcript(100) == str(t1.resolve())
+    assert scans == 2
+
+    # Replacing the lock file changes presence/ mtime -> rescans and discovers conv2.
+    lock1.unlink()
+    lock2 = presence / f"{conv2}.lock"
+    lock2.write_text("", encoding="utf-8")
+    (proc / "100" / "fd" / "3").unlink()
+    os.symlink(str(lock2), proc / "100" / "fd" / "3")
+    st = presence.stat()
+    os.utime(presence, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000))
+    assert procs.transcript(100) == str(t2.resolve())
+    assert procs.name(100) == "Second Title"
+    assert scans == 3
+
+    # Removing the lock file invalidates cache even without bumping presence/ mtime explicitly.
+    lock2.unlink()
+    (proc / "100" / "fd" / "3").unlink()
+    assert procs.transcript(100) is None
+    assert scans == 4
