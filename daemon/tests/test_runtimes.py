@@ -29,6 +29,9 @@ def test_working_is_read_at_the_bottom_not_in_the_conversation() -> None:
     codex = load_runtimes(None)["codex"]
     quoted = "Codex says esc to interrupt while it works.\n" + "\n".join(f"line {n}" for n in range(45))
     assert codex.classify(quoted + "\n" + screens.CODEX_IDLE).state == AgentState.IDLE
+    # Even a short final reply mentioning "esc to interrupt" right above the composer must stay idle.
+    short_quoted = '• Fixed the rule matching "esc to interrupt" in replies.\n\n' + screens.CODEX_IDLE
+    assert codex.classify(short_quoted).state == AgentState.IDLE
 
 
 def test_options_are_parsed_and_broader_approval_preferred() -> None:
