@@ -139,6 +139,7 @@ export const stateOf = (message: Outgoing, now: number, idleSince: number | null
   if (message.sending) return 'sending'
   if (message.held && atPrompt) return 'held'
   if (idleSince !== null && now - Math.max(idleSince, message.sentAt) >= GRACE_MS) return 'undelivered'
-  if (message.queued) return 'queued'
+  // Queued only while the agent works: once it stops, a message is in the conversation or about to be.
+  if (message.queued && idleSince === null) return 'queued'
   return now - message.sentAt >= CONFIRM_MS ? 'unconfirmed' : 'waiting'
 }

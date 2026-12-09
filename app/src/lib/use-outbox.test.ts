@@ -62,7 +62,35 @@ it('queues what is sent while the agent works, confirms it when recorded, and sa
   // Then stopped (interrupted: its queue cleared) without the second.
   working = false
   rerender()
-  expect(result.current.pending.map((m) => m.state)).toEqual(['queued'])
+  expect(result.current.pending.map((m) => m.state)).toEqual(['waiting']) // never "queued" while idle
   act(() => vi.advanceTimersByTime(GRACE_MS))
   expect(result.current.pending.map((m) => m.state)).toEqual(['undelivered'])
+})
+
+it('in a long conversation, shown once whichever comes first: its prompt or its request answered', () => {
+  // Thousands of items, as an owner's long session; the prompt a short message.
+  const long: ConversationItem[] = Array.from({ length: 3000 }, (_, i) => ({ seq: (i + 1) * 16, kind: 'reply', text: `r${i}` }))
+  let items = long
+  let working = true
+  const { result, rerender } = renderHook(() => useOutgoing('nas', 's1', items, working))
+
+  // The prompt lands before the request is answered (the agent took it in at once).
+  let early!: { sent: () => void }
+  act(() => void (early = result.current.track!('ship it no')))
+  expect(result.current.pending.map((m) => m.state)).toEqual(['sending'])
+  items = [...items, { seq: 48_016, kind: 'prompt', text: 'ship it no' }]
+  rerender()
+  expect(result.current.pending).toEqual([]) // the conversation's own now
+  act(() => early.sent())
+  expect(result.current.pending).toEqual([]) // and the answer brings no bubble back
+
+  // The request is answered first, then the turn ends, then the prompt lands.
+  act(() => result.current.track!('and tag it').sent())
+  expect(result.current.pending.map((m) => m.state)).toEqual(['queued'])
+  working = false
+  rerender()
+  expect(result.current.pending.map((m) => m.state)).toEqual(['waiting']) // idle: never "queued"
+  items = [...items, { seq: 48_032, kind: 'prompt', text: 'and tag it' }, { seq: 48_048, kind: 'reply', text: 'tagged' }]
+  rerender()
+  expect(result.current.pending).toEqual([])
 })

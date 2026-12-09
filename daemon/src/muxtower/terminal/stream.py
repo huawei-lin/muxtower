@@ -219,12 +219,15 @@ class _Connection:
         if kind == "unsubscribe":
             bus.unsubscribe(f"conversation:{session_id}", self.queue)
             return
+        # Subscribed even when it cannot be read now: just after a restart (the app connects again at once,
+        # sending what it was subscribed to) the session may not be known yet, or its node not linked again;
+        # its items are carried here as soon as they come (the app reads what it missed over HTTP).
+        bus.subscribe(f"conversation:{session_id}", self.queue)
         try:
             latest = await asyncio.to_thread(self.app.state.directory.conversation, session_id, 0, 100)
         except (NotFound, Conflict, Unavailable) as exc:
             await self.send(ErrorFrame(message=str(exc)))
             return
-        bus.subscribe(f"conversation:{session_id}", self.queue)
         await self.send(ConversationFrame(session_id=session_id, items=latest.items))
 
     async def reader(self) -> None:

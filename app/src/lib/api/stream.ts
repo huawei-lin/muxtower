@@ -20,7 +20,8 @@ const MAX_BACKOFF_MS = 15000
 const BLOCKED_RETRY_MS = 60000
 export { QUERY_TOKEN } from './stream-open'
 
-const keyOf = (m: StreamSubscribe) => (m.topic === 'screen' ? `screen:${m.session_id}` : m.topic)
+// One per topic and session: a second session's conversation must not be taken for the first's.
+const keyOf = (m: StreamSubscribe) => (m.topic === 'sessions' ? m.topic : `${m.topic}:${m.session_id ?? ''}`)
 
 /**
  * One /v1/stream socket for one daemon. Auth is tried in order of safety: an HttpOnly cookie (only when

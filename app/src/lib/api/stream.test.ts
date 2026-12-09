@@ -112,4 +112,28 @@ describe('stream reconnects', () => {
     expect(first.readyState).toBe(FakeSocket.CLOSED)
     stream.stop()
   })
+
+  it('keeps one subscription per session, sends each again on reconnecting, and again when asked', async () => {
+    const stream = await connected()
+    const a = { type: 'subscribe', topic: 'conversation', session_id: 'a', history: 0 } as const
+    const b = { ...a, session_id: 'b' }
+    const offA = stream.subscribe(a)
+    stream.subscribe(b) // another session's: not taken for a's
+    const sent = (ws: FakeSocket) =>
+      ws.sent.filter((m) => m.includes('conversation')).map((m) => JSON.parse(m) as { type: string; session_id: string })
+    expect(sent(FakeSocket.made[0]).map((m) => m.session_id)).toEqual(['a', 'b'])
+    offA()
+    expect(sent(FakeSocket.made[0]).at(-1)).toEqual({ ...a, type: 'unsubscribe' })
+    FakeSocket.made[0].drop() // the daemon restarted
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(FakeSocket.made).toHaveLength(2))
+    FakeSocket.made[1].open()
+    await vi.waitFor(() => expect(statuses.at(-1)).toBe('open'))
+    expect(sent(FakeSocket.made[1]).map((m) => m.session_id)).toEqual(['b'])
+    stream.resubscribe(b) // the daemon could not take it: once more, as opening the view again would
+    expect(sent(FakeSocket.made[1]).map((m) => m.session_id)).toEqual(['b', 'b'])
+    stream.resubscribe(a) // no longer held: nothing
+    expect(sent(FakeSocket.made[1])).toHaveLength(2)
+    stream.stop()
+  })
 })

@@ -9,6 +9,7 @@ import type { ServerFrame, ConversationItem, StreamSubscribe } from './types'
 import { onResume } from '../resume'
 
 const streams = new Map<string, { stream: DaemonStream; signature: string }>()
+const opened = new Set<string>() // daemons whose stream was open before
 
 export { useStreamStatus } from './stream-status'
 
@@ -28,7 +29,13 @@ export function useDaemonStreams() {
       if (streams.has(daemon.id)) continue
       const bases = new ScreenBases() // what screen patches build on (`screen-patch.ts`)
       const stream = new DaemonStream(daemon, {
-        onStatus: (status) => setStreamStatus(daemon.id, status),
+        onStatus: (status) => {
+          // Open again: every conversation shown is read again, as what came meanwhile was never sent.
+          if (status === 'open' && opened.has(daemon.id))
+            void queryClient.refetchQueries({ queryKey: daemonKey(daemon.id, 'conversation'), type: 'active' })
+          if (status === 'open') opened.add(daemon.id)
+          setStreamStatus(daemon.id, status)
+        },
         onRejected: () => markRejected(daemon.id),
         onAuth: (method) => {
           if (daemon.streamAuth !== method) useDaemonsStore.getState().update(daemon.id, { streamAuth: method })
@@ -62,6 +69,12 @@ onResume(() => void queryClient.refetchQueries({ type: 'active' }))
 /** Subscribes to a topic on a daemon's stream for as long as the calling component is mounted. */
 /** Who takes the daemons' spoken summaries (`spoken` frames: Live's Read aloud). */
 export const spokenListeners = new Set<(daemonId: string, frame: Extract<ServerFrame, { type: 'spoken' }>) => void>()
+
+/** Sends a subscription the page holds again, as opening its view again would: the daemon could not take
+ *  it when it was sent (just after it restarted, it did not know the session yet). */
+export function resubscribe(daemonId: string, message: StreamSubscribe) {
+  streams.get(daemonId)?.stream.resubscribe(message)
+}
 
 export function useStreamSubscription(daemonId: string, message: StreamSubscribe | null) {
   const key = message ? JSON.stringify(message) : null

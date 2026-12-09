@@ -53,7 +53,8 @@ describe('confirmed', () => {
 it('is queued while the agent works, and not delivered a moment after it stopped without it', () => {
   const queued = { ...message('a', 'x', 0), sentAt: 1000, queued: true }
   expect(stateOf(queued, CONFIRM_MS * 5, null)).toBe('queued') // still working: still in its queue
-  expect(stateOf(queued, 5000, 4000)).toBe('queued') // stopped a moment ago: it may yet be recorded
+  expect(stateOf(queued, 5000, 4000)).toBe('waiting') // stopped a moment ago: no longer queued, it may yet be recorded
+  expect(stateOf(queued, CONFIRM_MS + 2000, CONFIRM_MS + 1500)).toBe('unconfirmed') // never said queued while idle
   expect(stateOf(queued, 4000 + GRACE_MS, 4000)).toBe('undelivered')
   expect(stateOf(message('a', 'x', 0), GRACE_MS, 0)).toBe('undelivered') // sent to an idle session that never took it
   expect(stateOf(message('a', 'x', 0, true), GRACE_MS * 9, 0)).toBe('sending')

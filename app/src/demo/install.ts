@@ -53,9 +53,27 @@ export function installDemo() {
   const latency = Number(new URLSearchParams(location.search).get('latency') ?? 0)
   const later = <T>(answer: () => Promise<T>) => (latency > 0 ? new Promise<T>((r) => setTimeout(() => r(answer()), latency)) : answer())
 
+  // `?restart`: `window.muxtowerRestart(ms)` restarts the hub: its sockets close, and for `ms` it knows no
+  // session yet (a conversation read or subscribed to is refused), as just after a real restart (e2e).
+  let forgetUntil = 0
+  const forgets = () => Date.now() < forgetUntil
+  const sockets = new Set<DemoSocket>()
+  if (query.has('restart'))
+    Object.assign(window, {
+      muxtowerRestart: (ms: number) => {
+        forgetUntil = Date.now() + ms
+        for (const socket of sockets) socket.close()
+        sockets.clear()
+      },
+      // Still restarting, and whether the app has connected again meanwhile.
+      muxtowerRestarting: () => ({ restarting: forgets(), connected: sockets.size > 0 }),
+    })
+  const forgotten = (request: Request) => forgets() && new URL(request.url).pathname.endsWith('/conversation')
+
   const fetchOut = globalThis.fetch.bind(globalThis)
   globalThis.fetch = (input, init) => {
     const request = new Request(input, init)
+    if (at(request.url, origin) && forgotten(request)) return Promise.resolve(Response.json({ detail: 'no such session' }, { status: 404 }))
     if (at(request.url, origin) && failing(request)) return Promise.reject(new TypeError('Failed to fetch'))
     if (at(request.url, origin)) return hubDown ? Promise.reject(new TypeError('Failed to fetch')) : later(() => respond(world, request))
     if (at(request.url, DIRECT_URL)) return respondAsNode(world, request)
@@ -69,7 +87,10 @@ export function installDemo() {
   function DemoWebSocket(url: string | URL, protocols?: string | string[]) {
     const to = String(url)
     if ((at(to, origin) && hubDown) || at(to, DIRECT_URL)) return new SocketOut('wss://nowhere.invalid') // polled instead
-    return at(to, origin) ? new DemoSocket(world, latency) : new SocketOut(url, protocols)
+    if (!at(to, origin)) return new SocketOut(url, protocols)
+    const socket = new DemoSocket(world, latency, forgets)
+    sockets.add(socket)
+    return socket
   }
   Object.assign(DemoWebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 })
   globalThis.WebSocket = DemoWebSocket as unknown as typeof WebSocket

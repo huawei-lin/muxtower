@@ -29,10 +29,14 @@ export class DemoSocket {
   private readonly stop: () => void
 
   private readonly latency: number
+  /** While true, the daemon has just restarted and knows no session yet: a conversation subscribed to is
+   *  answered with an error frame and not kept (as the hub did before 0.1.266; `?restart`, e2e). */
+  private readonly forgets: () => boolean
 
-  constructor(world: World, latency = 0) {
+  constructor(world: World, latency = 0, forgets: () => boolean = () => false) {
     this.world = world
     this.latency = latency
+    this.forgets = forgets
     this.stop = world.listen((frame) => {
       if (this.wants(frame)) this.deliver(frame)
       if (frame.type === 'sessions') this.speakEnded()
@@ -57,6 +61,10 @@ export class DemoSocket {
     const key = message.topic === 'sessions' ? 'sessions' : `${message.topic}:${message.session_id}`
     if (message.type === 'unsubscribe') {
       this.topics.delete(key)
+      return
+    }
+    if (message.topic === 'conversation' && this.forgets()) {
+      this.deliver({ type: 'error', message: 'no such session' })
       return
     }
     this.topics.add(key)
