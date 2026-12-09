@@ -64,6 +64,21 @@ def alive(pid: int) -> bool:
     return True
 
 
+def process_alive(pid: int, proc: Path = Path("/proc")) -> bool:
+    """Whether `pid` is alive; when reading a synthetic `proc` tree in tests, check that directory."""
+    if proc != Path("/proc"):
+        return (proc / str(pid)).is_dir()
+    return alive(pid)
+
+
+def start_ticks(pid: int, proc: Path = Path("/proc")) -> str | None:
+    """When `pid` started in clock ticks after boot (/proc/<pid>/stat field 22), or None outside /proc."""
+    try:
+        return (proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
 class Children:
     """Children of processes, for one search: from `/proc/<pid>/task/*/children` where the kernel keeps it,
     else (kernels built without it, or no /proc at all) from every process's parent, read once."""
