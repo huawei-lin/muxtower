@@ -92,3 +92,18 @@ def test_dialog_still_on_screen_past_busy_grace_surfaces_after_parallel_hook() -
     assert eff.pending is not None and len(eff.pending.options) == 2
     # An IDLE (Stop) hook still overrules a quoted dialog permanently.
     assert merge(HookState(AgentState.IDLE, at=10.5), dialog, now=100.0).state == AgentState.IDLE
+
+
+def test_stop_hook_ends_lingering_or_quoted_busy_screen() -> None:
+    """An IDLE (Stop) hook that arrived since the screen started matching a busy rule ends it
+    (redraw lag or a reply quoting working text), while new work starting after Stop still shows busy."""
+    busy = screen(AgentState.BUSY, 10, rule="working")
+    ended = merge(HookState(AgentState.IDLE, at=11), busy, now=12)
+    assert ended.state == AgentState.IDLE and ended.source == StateSource.HOOK
+    # Same timestamp (Stop arrives in the same instant as the screen was classified busy): Stop wins.
+    assert merge(HookState(AgentState.IDLE, at=10), busy, now=12).state == AgentState.IDLE
+    # New work visibly starting after the last Stop hook (e.g. slash command without a hook) still wins.
+    restarted = merge(HookState(AgentState.IDLE, at=9), busy, now=12)
+    assert restarted.state == AgentState.BUSY and restarted.source == StateSource.SCREEN
+    # Without hooks (adopted pane), screen busy still wins.
+    assert merge(None, busy, now=12).state == AgentState.BUSY

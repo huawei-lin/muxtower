@@ -97,11 +97,11 @@ state = "plan_review"
 pattern = '(?m)^[ \t]*Implement\s+this\s+plan\?'
 
 [[rules]]
-# "• Working (12s • esc to interrupt)" above the composer. Only near the bottom: the conversation may
-# quote it.
+# "• Working (12s • esc to interrupt)" above the composer. Anchored to the status line itself so a
+# reply that mentions "esc to interrupt" right above the composer does not keep an idle session busy.
 name = "working"
 state = "busy"
-pattern = 'esc\s+to\s+interrupt'
+pattern = '(?m)^[ \t]*[•◦⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+[^\n]*\([^)\n]*esc\s+to\s+interrupt\)'
 last_lines = 40
 
 [[rules]]
