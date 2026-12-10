@@ -12,7 +12,7 @@ from typing import Any
 
 from muxtower.agent_text import describe_tool_input
 from muxtower.claude_conversation import SLOTS
-from muxtower.sessions.inline import Finding
+from muxtower.sessions.inline import Finding, with_files
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 
 MAX_ITEMS = 2000
@@ -77,6 +77,16 @@ def _decode_args(raw: Any) -> dict[str, Any]:
     return decoded
 
 
+def _media_paths(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [
+        str(entry.get("uri"))
+        for entry in raw
+        if isinstance(entry, dict) and isinstance(entry.get("uri"), str) and entry["uri"].strip()
+    ]
+
+
 class AntigravityTranscript(Finding):
     """Antigravity transcript lines -> conversation items, in the order written."""
 
@@ -119,15 +129,23 @@ class AntigravityTranscript(Finding):
         at = _at(record.get("created_at"))
         if kind == "USER_INPUT" and record.get("source") == "USER_EXPLICIT":
             raw = record.get("content")
-            if isinstance(raw, str) and (text := _extract_user_request(raw)):
-                return [ConversationItem(seq=0, at=at, kind=ConversationItemKind.PROMPT, text=text)]
+            text = _extract_user_request(raw) if isinstance(raw, str) else ""
+            media = _media_paths(record.get("media"))
+            if text or media:
+                prompt = ConversationItem(seq=0, at=at, kind=ConversationItemKind.PROMPT, text=text or None)
+                return [with_files(prompt, media)]
             return []
         if kind != "PLANNER_RESPONSE":
             return []
         emitted: list[ConversationItem] = []
+        raw_thinking = record.get("thinking")
+        thinking: str | None = raw_thinking.strip() if isinstance(raw_thinking, str) and raw_thinking.strip() else None
         raw_content = record.get("content")
         if isinstance(raw_content, str) and (text := raw_content.strip()):
-            emitted.append(ConversationItem(seq=0, at=at, kind=ConversationItemKind.REPLY, text=text))
+            emitted.append(
+                ConversationItem(seq=0, at=at, kind=ConversationItemKind.REPLY, text=text, thinking=thinking)
+            )
+            thinking = None
         tool_calls = record.get("tool_calls")
         if isinstance(tool_calls, list):
             for call in tool_calls:
@@ -144,7 +162,9 @@ class AntigravityTranscript(Finding):
                         kind=ConversationItemKind.TOOL,
                         tool_name=name,
                         text=what,
+                        thinking=thinking,
                         status=ItemStatus.DONE,
                     )
                 )
+                thinking = None
         return emitted

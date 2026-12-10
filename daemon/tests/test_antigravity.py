@@ -247,6 +247,7 @@ def test_antigravity_transcript_agent_id_and_writes() -> None:
                 "type": "USER_INPUT",
                 "source": "USER_EXPLICIT",
                 "created_at": "2026-12-09T05:54:40Z",
+                "media": [{"mime_type": "image/jpeg", "uri": "/srv/uploaded/shot.jpg"}],
                 "content": (
                     "<USER_REQUEST>\nRun the tests\n</USER_REQUEST>\n<ADDITIONAL_METADATA>...</ADDITIONAL_METADATA>"
                 ),
@@ -257,6 +258,7 @@ def test_antigravity_transcript_agent_id_and_writes() -> None:
                 "type": "PLANNER_RESPONSE",
                 "source": "MODEL",
                 "created_at": "2026-12-09T05:54:41Z",
+                "thinking": "Run the unit tests first.",
                 "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"pytest -q"'}}],
             }
         ).encode(),
@@ -265,16 +267,18 @@ def test_antigravity_transcript_agent_id_and_writes() -> None:
                 "type": "PLANNER_RESPONSE",
                 "source": "MODEL",
                 "created_at": "2026-12-09T05:54:45Z",
+                "thinking": "Summarize the result.",
                 "content": "All tests pass.",
             }
         ).encode(),
     ]
     items = builder.feed_lines(lines)
-    assert [(i.kind, i.text, i.tool_name) for i in items] == [
-        (ConversationItemKind.PROMPT, "Run the tests", None),
-        (ConversationItemKind.TOOL, "pytest -q", "run_command"),
-        (ConversationItemKind.REPLY, "All tests pass.", None),
+    assert [(i.kind, i.text, i.tool_name, i.thinking) for i in items] == [
+        (ConversationItemKind.PROMPT, "Run the tests", None, None),
+        (ConversationItemKind.TOOL, "pytest -q", "run_command", "Run the unit tests first."),
+        (ConversationItemKind.REPLY, "All tests pass.", None, "Summarize the result."),
     ]
+    assert [m.path for m in items[0].media] == ["/srv/uploaded/shot.jpg"]
     assert builder.last_reply == "All tests pass."
     assert written_paths("edit_file", {"Path": "/repo/a.py"}, "/repo") == ["/repo/a.py"]
     assert written_paths("write_file", {"Path": "b.py"}, "/repo") == ["/repo/b.py"]
