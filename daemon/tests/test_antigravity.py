@@ -437,6 +437,34 @@ def test_antigravity_screen_rules() -> None:
     )
     bg_res = rt.classify(bg_box)
     assert bg_res.state == AgentState.BUSY and not bg_res.box_missing
+    assert rt.background_tasks_of(bg_box) == ["[12:00:00] pytest -q running"]
+    assert rt.background_tasks_of(screens.ANTIGRAVITY_BACKGROUND_WAIT) == ["[12:00:00] pytest -q running"]
+
+    multi_bg = "\n".join(
+        [
+            "  ● [09:00:00] quoted historical task running",
+            rule120,
+            ">",
+            rule120,
+            "  ● [10:08:47] for host in lightsail mac-mini m... running",
+            "  ● [10:05:45] 16m timer running",
+            rule120,
+            "? for shortcuts              auto · Gemini 4 Neon · high",
+        ]
+    )
+    assert rt.background_tasks_of(multi_bg) == [
+        "[10:08:47] for host in lightsail mac-mini m... running",
+        "[10:05:45] 16m timer running",
+    ]
+    footer_only = "\n".join(
+        [
+            rule120,
+            ">",
+            rule120,
+            "? for shortcuts                                             Gemini · low · 2 task(s) · /tasks",
+        ]
+    )
+    assert rt.background_tasks_of(footer_only) == ["2 task(s)"]
 
     # Long wrapped watch event quoting "Allow calling this tool?" must not trigger needs_permission.
     rule = "─" * 120
