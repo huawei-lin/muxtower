@@ -100,3 +100,33 @@ def test_the_refusal_keeps_its_kind_across_a_nodes_link() -> None:
     again = error_of(status_of(refused), str(refused), refused.response.model_dump(mode="json"))
     assert box_taken(again) and not box_taken(Conflict("a dialog is up"))
     assert ConflictCode.INPUT_BOX_TAKEN.value == "input_box_taken"
+
+
+def test_a_send_that_fails_otherwise_no_longer_blames_the_box(
+    app: FastAPI,
+    client: TestClient,
+    auth: dict[str, str],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token, worker, pane = team(app, client, tmux, tmp_path)
+    pane.screen = box("half a draft")
+    _tool(client, token, "send_task", to="worker", text="Add retries to the payment client.")
+    app.state.team_tasks.deliver()
+    assert client.get(f"/v1/sessions/{worker.id}/tasks", headers=auth).json()[0]["held_reason"] == "input_box"
+
+    pane.screen = box("")
+
+    def down(*_: Any) -> bool:
+        raise RuntimeError("tmux went away")
+
+    monkeypatch.setattr(app.state.directory, "send_if_no_dialog", down)
+    app.state.team_tasks.deliver()
+    [task] = client.get(f"/v1/sessions/{worker.id}/tasks", headers=auth).json()
+    assert task["status"] == "held" and task["held_reason"] is None and task["held_note"] is None
+    assert "(held)" in _tool(client, token, "my_team")  # no reason given, none known
+
+    monkeypatch.undo()
+    app.state.team_tasks.deliver()
+    assert client.get(f"/v1/sessions/{worker.id}/tasks", headers=auth).json()[0]["status"] == "delivered"

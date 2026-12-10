@@ -7,9 +7,9 @@ on Remote Control gets them at once (structured messages, queued by Claude Code)
 in, unless it waits on the owner (a permission prompt or a question), where typing would answer the
 prompt: its tasks then wait until it stops waiting, the later behind the earlier. Nor is one typed after text
 already in its input box (a draft, a message not sent), which it would join: it waits until the box is empty.
-Why a task waits is kept on it (`held_reason`) and said wherever it shows (`held_note`). A send that fails stays
-held for the next round, and a restart goes on where it stopped. Nothing here schedules work; the record
-is for seeing what was asked of whom."""
+Why a task waits is kept on it (`held_reason`, cleared when a send fails for another reason) and said wherever it
+shows (`held_note` for agents; the app words it itself). A send that fails stays held for the next round, and a
+restart goes on where it stopped. Nothing here schedules work; the record is for seeing what was asked of whom."""
 
 import asyncio
 import logging
@@ -195,17 +195,19 @@ class TaskService:
                 self._held(task, HeldReason.INPUT_BOX)
                 return "box_taken"
             logger.warning("task %s to %s not delivered yet: %s", task.id, session.id, exc)
+            self._held(task, None)  # the box (or a prompt) was not what held it this time: nothing known now
             return "failed"
         task.status, task.delivered_at, task.held_reason = "delivered", datetime.now(UTC), None
         self.repo.update(task)
         self.changed()
         return "delivered"
 
-    def _held(self, task: Task, reason: HeldReason) -> None:
-        """Kept on the task, and said once (not at every round) while the reason stays."""
+    def _held(self, task: Task, reason: HeldReason | None) -> None:
+        """Kept on the task, and said once (not at every round) while the reason stays. None: no reason known."""
         if task.held_reason == reason:
             return
-        logger.info("task %s to %s held: %s", task.id, task.to_id, reason.value)
+        if reason is not None:
+            logger.info("task %s to %s held: %s", task.id, task.to_id, reason.value)
         task.held_reason = reason
         self.repo.update(task)
         self.changed()

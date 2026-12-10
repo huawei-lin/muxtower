@@ -63,7 +63,9 @@ class TeamTask(BaseModel):
     delivered_at: datetime | None = None
     held_reason: HeldReason | None = Field(default=None, description="why it waits, while held")
     held_note: str | None = Field(
-        default=None, description="why it waits, said for a reader (its receiver's name, the cause), while held"
+        default=None,
+        description="why it waits, in English for an agent (its receiver's name, the cause), while held; an app "
+        "words it itself from `held_reason`",
     )
 
     @classmethod

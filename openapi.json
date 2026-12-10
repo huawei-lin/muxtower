@@ -6203,7 +6203,7 @@
                 "type": "null"
               }
             ],
-            "description": "why it waits, said for a reader (its receiver's name, the cause), while held",
+            "description": "why it waits, in English for an agent (its receiver's name, the cause), while held; an app words it itself from `held_reason`",
             "title": "Held Note"
           },
           "held_reason": {

@@ -88,7 +88,6 @@ it('on hover, after a moment: the whole team, on every device, with the last tas
 })
 
 it('says why the last task a member was sent is held', async () => {
-  const note = "worker's input box holds text (a draft or a message not sent): it gets the task once the box is empty"
   server.use(
     http.get(`${DAEMON_URL}/v1/tasks/latest`, () =>
       HttpResponse.json({
@@ -100,8 +99,8 @@ it('says why the last task a member was sent is held', async () => {
           to_id: 'mac~worker',
           text: 'Add retries to the client.',
           status: 'held',
-          held_reason: 'input_box',
-          held_note: note,
+          held_reason: 'prompt',
+          held_note: 'for agents',
         },
       }),
     ),
@@ -110,7 +109,8 @@ it('says why the last task a member was sent is held', async () => {
   const row = await screen.findByRole('button', { name: 'acme/muxtower' })
   fireEvent.pointerEnter(row.parentElement!, { pointerType: 'mouse' })
   const card = await screen.findByRole('menu', {}, { timeout: 2000 })
-  expect(await within(card).findByText(`Held: ${note}.`)).toBeInTheDocument()
+  expect(await within(card).findByText('worker is waiting on you (a prompt): the task goes once that is answered.')).toBeInTheDocument()
+  expect(within(card).queryByText(/for agents/)).toBeNull()
 })
 
 it('a right click shows it with its actions; Rename renames the project for all its sessions', async () => {

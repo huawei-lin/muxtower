@@ -4860,7 +4860,7 @@ export interface components {
             from_label: string;
             /**
              * Held Note
-             * @description why it waits, said for a reader (its receiver's name, the cause), while held
+             * @description why it waits, in English for an agent (its receiver's name, the cause), while held; an app words it itself from `held_reason`
              */
             held_note?: string | null;
             /** @description why it waits, while held */
