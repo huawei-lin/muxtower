@@ -101,6 +101,23 @@ def test_a_codex_0_164_rollout_reads_the_same_way() -> None:
     assert builder.last_reply == "Done."
 
 
+def test_a_rollout_attaches_reasoning_once_across_legacy_and_0_164_formats() -> None:
+    lines = (
+        rec("response_item", type="reasoning", summary=[{"type": "summary_text", "text": "Inspect the build."}])
+        + rec("event_msg", type="agent_reasoning", text="Inspect the build.")
+        + rec("event_msg", type="agent_message", message="Fixed it.")
+        + item("Reasoning", summary_text=["Verify the fix."], raw_content=[])
+        + item("AgentMessage", content=[{"type": "Text", "text": "All green."}])
+    )
+    builder = RolloutBuilder()
+    builder.feed_lines(lines.encode().split(b"\n"))
+    assert [(i.kind.value, i.text, i.thinking) for i in builder.after(0, 20)] == [
+        ("reply", "Fixed it.", "Inspect the build."),
+        ("reply", "All green.", "Verify the fix."),
+    ]
+    assert builder.last_reply == "All green."
+
+
 def test_transcripts_read_a_rollout_by_its_name(tmp_path: Path) -> None:
     path = tmp_path / f"rollout-2026-10-26T15-34-31-{THREAD}.jsonl"
     path.write_text(ROLLOUT)

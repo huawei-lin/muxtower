@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ConversationItem } from '@/lib/api/types'
-import { conversationRows, toolName, toolRunSummary } from './rows'
+import { collapseIntermediateSteps, conversationRows, stepsSummary, toolName, toolRunSummary } from './rows'
 
 let seq = 0
 const tool = (tool_name: string, text: string, extra: Partial<ConversationItem> = {}): ConversationItem => ({
@@ -85,5 +85,28 @@ describe('Multi-agent tool runs', () => {
       tool('grep_search', 'foo'),
     ]
     expect(toolRunSummary(run).text).toBe('Ran 1 command, read 1 file, edited 1 file, searched 1 time')
+  })
+})
+
+describe('collapseIntermediateSteps', () => {
+  it('collapses a multi-step turn of tool runs and progress updates into one single row above the final reply', () => {
+    const prompt: ConversationItem = { seq: ++seq, kind: 'prompt', text: 'Ship it' }
+    const rows = conversationRows([
+      prompt,
+      tool('Bash', 'git status'),
+      reply('Checking tests.'),
+      tool('Bash', 'pytest'),
+      reply('Building app.'),
+      tool('Read', '/repo/a.ts'),
+      reply('All done.'),
+    ])
+    const collapsed = collapseIntermediateSteps(rows)
+    expect(collapsed.map((r) => r.kind)).toEqual(['item', 'steps', 'item'])
+    const steps = collapsed[1]!
+    expect(steps.kind).toBe('steps')
+    if (steps.kind === 'steps') {
+      expect(steps.rows).toHaveLength(5)
+      expect(stepsSummary(steps.rows).text).toBe('Ran 2 commands, read 1 file, 2 updates')
+    }
   })
 })

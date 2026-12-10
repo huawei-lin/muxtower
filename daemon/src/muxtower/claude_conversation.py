@@ -223,13 +223,21 @@ class ConversationBuilder(Finding):
                 self._next_steps.clear()
 
         elif kind == "assistant":
-            prose = [str(b.get("text") or "") for b in _blocks(payload) if b.get("type") == "text"]
+            blocks = _blocks(payload)
+            thoughts = [str(b.get("thinking") or "") for b in blocks if b.get("type") == "thinking"]
+            thinking_text: str | None = "\n\n".join(t.strip() for t in thoughts if t.strip()).strip() or None
+            prose = [str(b.get("text") or "") for b in blocks if b.get("type") == "text"]
             prose_text = "\n".join(p for p in prose if p.strip()).strip()
             index = 0
             if prose_text:
-                out.append(ConversationItem(seq=base, at=at, kind=ConversationItemKind.REPLY, text=prose_text))
+                out.append(
+                    ConversationItem(
+                        seq=base, at=at, kind=ConversationItemKind.REPLY, text=prose_text, thinking=thinking_text
+                    )
+                )
+                thinking_text = None
                 index = 1
-            for block in _blocks(payload):
+            for block in blocks:
                 name = str(block.get("name") or "")
                 if index < SLOTS and (step := next_step(block, base + index, at)):
                     out.append(step)
@@ -247,10 +255,12 @@ class ConversationBuilder(Finding):
                         kind=ConversationItemKind.TOOL,
                         tool_name=name,
                         text=describe_tool_input(block.get("input")),
+                        thinking=thinking_text,
                         description=tool_description(block.get("input")),
                         status=ItemStatus.RUNNING,
                     )  # fmt: skip
                 )
+                thinking_text = None
 
         elif kind == "control_request" and event.source != "client":
             request = payload.get("request") or {}
