@@ -8,6 +8,7 @@ import {
   clampPaneWidth,
   layoutsFor,
   listDrawerWidthCss,
+  listHeaderCompact,
   listWidthCss,
   migrateLayout,
   shownLayout,
@@ -104,6 +105,36 @@ describe('a narrow screen', () => {
     expect(layoutsFor({ dock: true, split: true })).toEqual(['full', 'list', 'session'])
     expect(layoutsFor({ dock: false, split: true })).toEqual(['list', 'session'])
     expect(layoutsFor({ dock: false, split: false })).toEqual([])
+  })
+
+  it('folds list header links and layout switch only when the pane narrows below each mode threshold', () => {
+    // Docked sidebar: the list header has neither HeaderLinks nor PanesSwitch, so never fold.
+    const docked = { sidebarDocked: true, dock: true, split: true, sidebarAlone: false }
+    expect(listHeaderCompact(240, docked)).toEqual({ foldLinks: false, foldLayout: false })
+
+    // Desktop 2-pane (3-segment layout switch + ShowPanes + 4 actions): wide keeps all, narrow folds links, ultra-narrow folds layout too.
+    const desktop2 = { sidebarDocked: false, dock: true, split: true, sidebarAlone: true }
+    expect(listHeaderCompact(null, desktop2)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(384, desktop2)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(320, desktop2)).toEqual({ foldLinks: true, foldLayout: false })
+    expect(listHeaderCompact(284, desktop2)).toEqual({ foldLinks: true, foldLayout: false })
+    expect(listHeaderCompact(240, desktop2)).toEqual({ foldLinks: true, foldLayout: true })
+
+    // Tablet 2-pane (2-segment switch): 320px default keeps HeaderLinks directly visible; narrowing folds progressively.
+    const tablet2 = { sidebarDocked: false, dock: false, split: true, sidebarAlone: true }
+    expect(listHeaderCompact(320, tablet2)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(290, tablet2)).toEqual({ foldLinks: true, foldLayout: false })
+    expect(listHeaderCompact(240, tablet2)).toEqual({ foldLinks: true, foldLayout: true })
+
+    // Phone (no layout switch): 360px keeps HeaderLinks; drawer dragged to 240px folds links only.
+    const phone = { sidebarDocked: false, dock: false, split: false, sidebarAlone: true }
+    expect(listHeaderCompact(360, phone)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(240, phone)).toEqual({ foldLinks: true, foldLayout: false })
+
+    // Session-only drawer on md+ (sidebar sits beside the list, so no PanesLead on the list header).
+    const drawerSplit = { sidebarDocked: false, dock: true, split: true, sidebarAlone: false }
+    expect(listHeaderCompact(280, drawerSplit)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(240, drawerSplit)).toEqual({ foldLinks: true, foldLayout: false })
   })
 })
 

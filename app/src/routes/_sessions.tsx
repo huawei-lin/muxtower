@@ -3,6 +3,7 @@ import { Archive, BellOff, CheckCheck, EyeOff, Plus, RotateCcw, SearchX, Server 
 import { useEffect, useMemo, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Drawer } from '@/components/ui/drawer'
+import { DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
 import { ResizeHandle } from '@/components/ui/resize-handle'
@@ -47,10 +48,11 @@ import {
   listDrawerWidthCss,
   listWidthCss,
   useLayoutPrefs,
+  useListHeaderCompact,
   usePanes,
 } from '@/lib/layout-prefs'
 import { ink, look } from '@/components/ui/intents'
-import { HeaderLinks, PanesLead, ShowSidebarOver } from './-panes'
+import { HeaderLinkMenuItems, HeaderLinks, PanesLead, PanesSwitchMenuItems, ShowSidebarOver, useHeaderLinksMark } from './-panes'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 
 export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSearch, component: SessionsLayout })
@@ -87,6 +89,8 @@ function SessionsLayout() {
   const listPane = useRef<HTMLElement>(null)
   const listWidth = useLayoutPrefs((s) => s.listWidth)
   const setListWidth = useLayoutPrefs((s) => s.setListWidth)
+  const compactHeader = useListHeaderCompact(listPane, panes)
+  const foldedLinksMark = useHeaderLinksMark(!panes.sidebarDocked && compactHeader.foldLinks)
   const sidebarOver = panes.listInDrawer && !panes.split // a phone: the sidebar is a drawer over the list's
   useSidebarPull(listPane, panes.sidebarAlone || sidebarOver, sidebarOver) // a swipe right on the list: the sidebar, one level up
   const listRef = useRef<HTMLDivElement>(null)
@@ -174,7 +178,13 @@ function SessionsLayout() {
           data-component="session list"
         >
           <PaneHeader
-            leading={panes.sidebarAlone ? <PanesLead list={false} daemons={false} /> : sidebarOver ? <ShowSidebarOver /> : null}
+            leading={
+              panes.sidebarAlone ? (
+                <PanesLead list={false} daemons={false} showSwitch={!compactHeader.foldLayout} />
+              ) : sidebarOver ? (
+                <ShowSidebarOver />
+              ) : null
+            }
             title={
               <h1 className="truncate" title={title}>
                 {query.folder ? folderName(title) : title}
@@ -186,13 +196,24 @@ function SessionsLayout() {
             reading={panes.sidebarDocked ? null : <PlanUsageChip density="compact" />}
             actions={
               <>
-                {/* Where the sidebar is not docked, its Inbox and Daemons one tap away (each with its own mark). */}
-                {panes.sidebarDocked ? null : <HeaderLinks />}
+                {/* Where the sidebar is not docked, its Inbox and Daemons one tap away when room allows;
+                    when the pane is narrowed, they fold into the list menu with an aggregated mark. */}
+                {panes.sidebarDocked || compactHeader.foldLinks ? null : <HeaderLinks />}
                 <ListMenu
                   query={query}
                   unread={visible.filter((e) => e.session.unread)}
                   agents={facets.agents.length > 0}
                   accounts={facets.accounts.length > 0}
+                  mark={foldedLinksMark}
+                  extra={
+                    !panes.sidebarDocked && (compactHeader.foldLinks || compactHeader.foldLayout) ? (
+                      <>
+                        {compactHeader.foldLinks ? <HeaderLinkMenuItems /> : null}
+                        {compactHeader.foldLinks && compactHeader.foldLayout ? <DropdownMenuSeparator /> : null}
+                        {compactHeader.foldLayout ? <PanesSwitchMenuItems /> : null}
+                      </>
+                    ) : undefined
+                  }
                 />
                 {/* The one place to start a session, on every layout (the sidebar is often hidden). */}
                 <NewSessionDialog

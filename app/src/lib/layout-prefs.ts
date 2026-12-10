@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 import { matches } from './shortcuts'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
@@ -28,6 +28,62 @@ export const SIDEBAR_WIDTH_MAX = 420
 export const LIST_WIDTH_MIN = 240
 export const LIST_WIDTH_MAX = 560
 export const MAIN_MIN_WIDTH = 320
+
+/** Pane widths below which the session list header folds secondary controls into its menu so nothing
+ *  overflows and the title keeps room. Kept below the responsive defaults that show links directly
+ *  (320 px on tablets, 360 px on phones, 384 px at `xl`). */
+const FOLD_LINKS_WIDTH = { threePanes: 344, twoPanes: 312, phone: 284, drawer: 252 } as const
+const FOLD_LAYOUT_WIDTH = { threePanes: 284, twoPanes: 258 } as const
+
+export interface ListHeaderCompact {
+  /** Move Inbox and Daemons links from the list header into the list menu. */
+  foldLinks: boolean
+  /** Move the layout switch from the list header into the list menu. */
+  foldLayout: boolean
+}
+
+const UNCOMPACT: ListHeaderCompact = { foldLinks: false, foldLayout: false }
+
+/** Which header controls should fold into the list menu at a given list pane width. */
+export function listHeaderCompact(
+  width: number | null,
+  panes: Pick<Panes, 'sidebarDocked' | 'dock' | 'split' | 'sidebarAlone'>,
+): ListHeaderCompact {
+  if (panes.sidebarDocked || width === null || width <= 0) return UNCOMPACT
+  if (!panes.sidebarAlone) {
+    return { foldLinks: width < (panes.split ? FOLD_LINKS_WIDTH.drawer : FOLD_LINKS_WIDTH.phone), foldLayout: false }
+  }
+  if (!panes.split) return { foldLinks: width < FOLD_LINKS_WIDTH.phone, foldLayout: false }
+  const mode = panes.dock ? 'threePanes' : 'twoPanes'
+  return { foldLinks: width < FOLD_LINKS_WIDTH[mode], foldLayout: width < FOLD_LAYOUT_WIDTH[mode] }
+}
+
+/** Tracks the session list pane's width via `ResizeObserver` and only re-renders when a folding threshold
+ *  is crossed, so live dragging stays cheap. */
+export function useListHeaderCompact(
+  ref: RefObject<HTMLElement | null>,
+  panes: Pick<Panes, 'sidebarDocked' | 'dock' | 'split' | 'sidebarAlone'>,
+): ListHeaderCompact {
+  const { sidebarDocked, dock, split, sidebarAlone } = panes
+  const active = !sidebarDocked
+  const [compact, setCompact] = useState<ListHeaderCompact>(UNCOMPACT)
+  useEffect(() => {
+    if (!active) return
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      const width = Math.round(el.getBoundingClientRect().width)
+      const next = listHeaderCompact(width > 0 ? width : null, { sidebarDocked, dock, split, sidebarAlone })
+      setCompact((prev) => (prev.foldLinks === next.foldLinks && prev.foldLayout === next.foldLayout ? prev : next))
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref, active, sidebarDocked, dock, split, sidebarAlone])
+  return active ? compact : UNCOMPACT
+}
 
 /** Clamps a pane width to `[min, max]`, rounded to whole CSS pixels. */
 export function clampPaneWidth(width: number, min: number, max: number): number {

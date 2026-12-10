@@ -1,12 +1,14 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { Inbox, Server } from 'lucide-react'
 import { useEffect, useRef, type ComponentProps } from 'react'
 import type { ControlSize } from '@/components/ui/button'
+import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@/components/ui/dropdown-menu'
 import { HeaderLink } from '@/components/ui/header-link'
-import { LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
+import { LayoutGlyph, LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
 import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
 import { useInboxItems } from '@/features/inbox/api/use-inbox'
 import { openCount } from '@/features/inbox/model/item'
+import type { ListMenuMark } from '@/features/sessions/components/list-controls'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { facetsOf } from '@/features/sessions/model/counts'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
@@ -99,13 +101,74 @@ export function PanesSwitch({ compact = false }: { compact?: boolean }) {
 }
 
 /** The top-left of a pane's header while the layout hides panes to its left: the switch (always in the
- *  same spot, so a hidden pane is never out of reach), then the panel-left that peeks at them. `daemons`:
- *  whether its panel-left says a daemon wants a look (not where `HeaderLinks` are beside it). */
-export function PanesLead({ list, daemons = true }: { list: boolean; daemons?: boolean }) {
+ *  same spot, so a hidden pane is never out of reach — folded into the list menu only when the pane is
+ *  dragged ultra-narrow), then the panel-left that peeks at them. `daemons`: whether its panel-left says
+ *  a daemon wants a look (not where `HeaderLinks` or the folded menu beside it carries the dot). */
+export function PanesLead({ list, daemons = true, showSwitch = true }: { list: boolean; daemons?: boolean; showSwitch?: boolean }) {
   return (
     <>
-      <PanesSwitch compact />
+      {showSwitch ? <PanesSwitch compact /> : null}
       <ShowPanes list={list} daemons={daemons} />
+    </>
+  )
+}
+
+/** The layout switch as radio items inside the list menu when the session list pane is dragged ultra-narrow. */
+export function PanesSwitchMenuItems() {
+  const { dock, split, shown } = usePanes(false)
+  const setLayout = useLayoutPrefs((s) => s.setLayout)
+  const close = useLayoutDrawer((s) => s.setOpen)
+  if (!shown) return null
+  return (
+    <>
+      <DropdownMenuLabel>Layout</DropdownMenuLabel>
+      <DropdownMenuRadioGroup
+        value={shown}
+        onValueChange={(value) => {
+          setLayout(value as Layout)
+          close(false)
+        }}
+      >
+        {layoutsFor({ dock, split }).map((l) => (
+          <DropdownMenuRadioItem key={l} value={l}>
+            <LayoutGlyph panes={PANES[l]} />
+            {LAYOUT_LABEL[l]}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </>
+  )
+}
+
+/** Aggregated corner mark for the list menu when `HeaderLinks` are folded into it: an attention dot for a
+ *  daemon wanting a look takes priority over the quiet Inbox open tally so alerts are never masked. */
+export function useHeaderLinksMark(active: boolean): ListMenuMark | null {
+  const open = openCount(useInboxItems())
+  const look = useDaemonsNeedALook()
+  if (!active) return null
+  if (look) return { alert: true, tone: 'attention', label: open ? `${look}; Inbox, ${open} open` : look }
+  if (open > 0) return { count: open, tone: 'neutral', label: `Inbox, ${open} open` }
+  return null
+}
+
+/** Inbox and Daemons as menu items inside the list menu when the list header is too narrow for 4 trailing icons. */
+export function HeaderLinkMenuItems() {
+  const navigate = useNavigate()
+  const close = useLayoutDrawer((s) => s.setOpen)
+  const open = openCount(useInboxItems())
+  const look = useDaemonsNeedALook()
+  const go = (to: '/inbox' | '/daemons') => {
+    close(false)
+    void navigate({ to })
+  }
+  return (
+    <>
+      <DropdownMenuItem icon={Inbox} detail={open ? `${open} open` : undefined} onSelect={() => go('/inbox')}>
+        Inbox
+      </DropdownMenuItem>
+      <DropdownMenuItem icon={Server} detail={look ?? undefined} tone={look ? 'danger' : undefined} onSelect={() => go('/daemons')}>
+        Daemons
+      </DropdownMenuItem>
     </>
   )
 }
