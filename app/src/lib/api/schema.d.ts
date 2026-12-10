@@ -2447,6 +2447,8 @@ export interface components {
             /** @description shared: the file, for GET /v1/sessions/{id}/shared/{file_id} */
             shared?: components["schemas"]["SharedFile"] | null;
             status?: components["schemas"]["ItemStatus"] | null;
+            /** @description prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the owner's own. The agent's items after it, until the next prompt, are that teammate's turn */
+            team?: components["schemas"]["TeamSender"] | null;
             /** Text */
             text?: string | null;
             /** Tool Name */
@@ -4841,6 +4843,36 @@ export interface components {
             from_label: string;
             /** To Id */
             to_id: string;
+        };
+        /**
+         * TeamSender
+         * @description Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from
+         *     the sender's identity, never what the text says of itself.
+         */
+        TeamSender: {
+            /**
+             * Body At
+             * @description where the words themselves start in the prompt's `text`, past the head
+             */
+            body_at: number;
+            /**
+             * Name
+             * @description the sending session's name, or the device an agent wrote with
+             */
+            name: string;
+            /** Role */
+            role?: string | null;
+            /**
+             * Session Id
+             * @description None: an agent on a device's token, not a session
+             */
+            session_id?: string | null;
+            /**
+             * Via
+             * @description send_task or send_message
+             * @enum {string}
+             */
+            via: "task" | "message";
         };
         /** TeamTask */
         TeamTask: {

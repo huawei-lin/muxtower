@@ -26,13 +26,14 @@ from muxtower.infra.bus import EventBus
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import SessionSource
+from muxtower.teams.heads import TASK, device_label, session_label
 from muxtower.teams.ports import HeldReason, Task, TaskRepository
 from muxtower.teams.service import Member, TeamService
 from muxtower.terminal.models import SendInput
 
 logger = logging.getLogger("muxtower.teams")
 
-PREFIX = "[muxtower task from"
+PREFIX = TASK
 TEXT_CHARS = 20000
 RETRY_SECONDS = 30.0  # held tasks are tried again this often, besides on a new task and every change of state
 ANSWER_SECONDS = 3.0  # how long `send` waits for the loop to say what became of its task
@@ -40,8 +41,8 @@ ANSWER_SECONDS = 3.0  # how long `send` waits for the loop to say what became of
 
 def label(sender: Member | None, device: str) -> str:
     if sender is None:
-        return f"{device} (a device, not a session)"
-    return f"{sender.session.name} ({sender.role or 'no role'}) · {sender.session.id}"
+        return device_label(device)
+    return session_label(sender.session.name, sender.role, sender.session.id)
 
 
 def box_note(name: str, receiver: Session | None) -> str:

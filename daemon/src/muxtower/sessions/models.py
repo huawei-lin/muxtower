@@ -11,6 +11,7 @@ from muxtower.runtimes.models import AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
 from muxtower.sessions.ports import SessionSource
 from muxtower.shared.models import SharedFile
+from muxtower.teams.heads import read_head
 
 
 class StateSource(StrEnum):
@@ -492,6 +493,17 @@ class MediaRef(BaseModel):
     media_type: str | None = Field(default=None, description="inline: as the content says, e.g. image/png")
 
 
+class TeamSender(BaseModel):
+    """Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from
+    the sender's identity, never what the text says of itself."""
+
+    via: Literal["task", "message"] = Field(description="send_task or send_message")
+    name: str = Field(description="the sending session's name, or the device an agent wrote with")
+    role: str | None = None
+    session_id: str | None = Field(default=None, description="None: an agent on a device's token, not a session")
+    body_at: int = Field(description="where the words themselves start in the prompt's `text`, past the head")
+
+
 class ConversationItem(BaseModel):
     """One normalized entry of a session's conversation. `seq` orders items; an item can be sent again
     with the same `seq` when its status changes (a tool finishing, a prompt being answered)."""
@@ -522,6 +534,19 @@ class ConversationItem(BaseModel):
     shared: SharedFile | None = Field(
         default=None, description="shared: the file, for GET /v1/sessions/{id}/shared/{file_id}"
     )
+    team: TeamSender | None = Field(
+        default=None,
+        description="prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the "
+        "owner's own. The agent's items after it, until the next prompt, are that teammate's turn",
+    )
+
+    @model_validator(mode="after")
+    def _team(self) -> "ConversationItem":
+        if self.kind == ConversationItemKind.PROMPT and self.team is None and (head := read_head(self.text)):
+            self.team = TeamSender(
+                via=head.via, name=head.name, role=head.role, session_id=head.session_id, body_at=head.body_at
+            )
+        return self
 
     @model_validator(mode="after")
     def _images(self) -> "ConversationItem":

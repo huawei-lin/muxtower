@@ -1,20 +1,52 @@
 import type { ConversationItem } from '@/lib/api/types'
+import { teamGroup, teamSenders, type TeamGroup } from './team'
 
-/** What the conversation shows: items, runs of tool calls folded into one line, and the next step the
- *  agent offers (Claude desktop's box: replies to pick), last, while nobody has answered it. */
+/** What the conversation shows: items, runs of tool calls folded into one line, runs of team traffic
+ *  folded into one row (`team.ts`), and the next step the agent offers (Claude desktop's box: replies to
+ *  pick), last, while nobody has answered it. */
 export type Row =
-  { kind: 'item'; item: ConversationItem } | { kind: 'tools'; items: ConversationItem[] } | { kind: 'next'; item: ConversationItem }
+  | { kind: 'item'; item: ConversationItem }
+  | { kind: 'tools'; items: ConversationItem[] }
+  | { kind: 'next'; item: ConversationItem }
+  | { kind: 'team'; group: TeamGroup }
+
+/** Prompts, replies and tool runs as rows, tool calls in a row folded together. */
+function itemRows(items: ConversationItem[]): Row[] {
+  const out: Row[] = []
+  for (const item of items) {
+    const last = out[out.length - 1]
+    if (item.kind === 'tool' && last?.kind === 'tools') last.items.push(item)
+    else if (item.kind === 'tool') out.push({ kind: 'tools', items: [item] })
+    else out.push({ kind: 'item', item })
+  }
+  return out
+}
 
 export function conversationRows(items: ConversationItem[]): Row[] {
   const out: Row[] = []
   let next: ConversationItem | undefined
-  for (const item of items) {
-    const last = out[out.length - 1]
-    if (item.kind === 'next_step') next = item
-    else if (item.kind === 'tool' && last?.kind === 'tools') last.items.push(item)
-    else if (item.kind === 'tool') out.push({ kind: 'tools', items: [item] })
-    else if (item.kind !== 'result') out.push({ kind: 'item', item })
+  const senders = teamSenders(items)
+  let run: ConversationItem[] = []
+  const flush = (atEnd: boolean) => {
+    if (!run.length) return
+    const { group, last } = teamGroup(run, senders, atEnd, itemRows)
+    if (group) out.push({ kind: 'team', group })
+    if (last) out.push({ kind: 'item', item: last })
+    run = []
   }
+  for (const item of items) {
+    if (item.kind === 'next_step') next = item
+    else if (item.kind === 'result') continue
+    else if (senders.has(item.seq)) run.push(item)
+    else {
+      flush(false)
+      const last = out[out.length - 1]
+      if (item.kind === 'tool' && last?.kind === 'tools') last.items.push(item)
+      else if (item.kind === 'tool') out.push({ kind: 'tools', items: [item] })
+      else out.push({ kind: 'item', item })
+    }
+  }
+  flush(true)
   if (next?.status === 'pending' && next.actions?.length) out.push({ kind: 'next', item: next })
   return out
 }

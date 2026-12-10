@@ -925,6 +925,17 @@
               }
             ]
           },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamSender"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the owner's own. The agent's items after it, until the next prompt, are that teammate's turn"
+          },
           "text": {
             "anyOf": [
               {
@@ -6157,6 +6168,60 @@
           "to_id"
         ],
         "title": "TeamMessage",
+        "type": "object"
+      },
+      "TeamSender": {
+        "description": "Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from\nthe sender's identity, never what the text says of itself.",
+        "properties": {
+          "body_at": {
+            "description": "where the words themselves start in the prompt's `text`, past the head",
+            "title": "Body At",
+            "type": "integer"
+          },
+          "name": {
+            "description": "the sending session's name, or the device an agent wrote with",
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None: an agent on a device's token, not a session",
+            "title": "Session Id"
+          },
+          "via": {
+            "description": "send_task or send_message",
+            "enum": [
+              "task",
+              "message"
+            ],
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "via",
+          "name",
+          "body_at"
+        ],
+        "title": "TeamSender",
         "type": "object"
       },
       "TeamTask": {

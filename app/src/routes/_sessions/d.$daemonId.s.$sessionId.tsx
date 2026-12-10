@@ -366,6 +366,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     onSendAgain={writable ? reply : undefined}
                     queued={{ note: now.note, action: nowAction, detail: nowLine }}
                     source={{ daemonId, sessionId: session.id }}
+                    working={session.state === 'busy'}
                   />
                 </>
               ) : null}

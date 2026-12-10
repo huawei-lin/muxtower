@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import type { ConversationItem } from '@/lib/api/types'
+import { conversationRows, type Row } from './rows'
+import { teamLine, teamSenders, teamTitle, type TeamGroup } from './team'
+
+let seq = 0
+const at = (min: number) => `2026-11-16T10:${String(min).padStart(2, '0')}:00Z`
+const owner = (text: string, min = 0): ConversationItem => ({ seq: ++seq, kind: 'prompt', text, at: at(min) })
+/** A teammate's task as the daemon gives it: its head in the text, who it is from in `team`. */
+const task = (name: string, words: string, min = 0): ConversationItem => {
+  const head = `[muxtower task from ${name} (reviews) · s-${name}] `
+  return { seq: ++seq, kind: 'prompt', text: head + words, at: at(min), team: { via: 'task', name, role: 'reviews', session_id: `s-${name}`, body_at: head.length } }
+} // prettier-ignore
+const reply = (text: string, min = 0): ConversationItem => ({ seq: ++seq, kind: 'reply', text, at: at(min) })
+const tool = (min = 0): ConversationItem => ({ seq: ++seq, kind: 'tool', tool_name: 'Bash', text: 'ls', status: 'done', at: at(min) })
+const approval = (): ConversationItem => ({ seq: ++seq, kind: 'approval', tool_name: 'Bash', text: 'rm x', status: 'pending' })
+
+const shape = (rows: Row[]) =>
+  rows.map((r) => (r.kind === 'team' ? `team(${r.group.items.length})` : r.kind === 'tools' ? 'tools' : `${r.item.kind}:${r.item.text}`))
+const group = (rows: Row[]): TeamGroup => (rows.find((r) => r.kind === 'team') as { group: TeamGroup }).group
+
+describe('team traffic', () => {
+  it("is a teammate's prompt and its turn, never the owner's turn", () => {
+    const items = [owner('Plan the launch'), tool(), reply('Planned.'), task('docs', 'Review the draft'), tool(), reply('Reviewed.')]
+    const senders = teamSenders(items)
+    expect(items.map((i) => senders.get(i.seq) ?? null)).toEqual([null, null, null, 'docs', 'docs', 'docs'])
+  })
+
+  it('folds a run into one row and leaves its last reply, to the owner, under it', () => {
+    const rows = conversationRows([
+      owner('Plan the launch'),
+      reply('Planned.'),
+      task('docs', 'Review'),
+      tool(),
+      reply('mid'),
+      tool(),
+      reply('Reviewed: fine.'),
+    ])
+    expect(shape(rows)).toEqual(['prompt:Plan the launch', 'reply:Planned.', 'team(4)', 'reply:Reviewed: fine.'])
+    expect(group(rows).rows.map((r) => r.kind)).toEqual(['item', 'tools', 'item', 'tools'])
+  })
+
+  it('makes consecutive team turns one run, and an owner prompt or a card ends it', () => {
+    const rows = conversationRows([
+      task('docs', 'one', 1), reply('ok', 2), task('build', 'two', 3), reply('done two', 4),
+      owner('What now?', 5), reply('Waiting.', 6),
+      task('docs', 'three', 7), approval(), reply('after the card', 8),
+    ]) // prettier-ignore
+    expect(shape(rows)).toEqual([
+      'team(3)',
+      'reply:done two',
+      'prompt:What now?',
+      'reply:Waiting.',
+      'team(1)',
+      'approval:rm x',
+      'reply:after the card',
+    ])
+    const first = group(rows)
+    expect(teamTitle(first)).toBe('2 team messages · docs, build')
+    expect(teamLine(first, false)).toMatch(/^\d\d:\d\d–\d\d:\d\d · “one” … “two”$/)
+  })
+
+  it('says the run at the end is in progress, and shows no final reply while it ends on work', () => {
+    const rows = conversationRows([owner('Go'), reply('Going.'), task('docs', 'Check the build please now and then', 1), tool(2)])
+    expect(shape(rows).at(-1)).toBe('team(2)')
+    const g = group(rows)
+    expect(g.atEnd).toBe(true)
+    expect(teamLine(g, true)).toMatch(/“Check the build please now…” · in progress$/)
+  })
+
+  it('cuts a long gist to its first words', () => {
+    const g = group(conversationRows([task('docs', 'one two three four five six seven eight nine')]))
+    expect(g.gist).toEqual(['one two three four five…'])
+  })
+
+  it('folds nothing in a conversation with no teammates', () => {
+    const items = [
+      owner('Plan the launch'),
+      tool(),
+      reply('Planned.'),
+      owner('[muxtower task from trigger ci] build failed'),
+      reply('Fixed.'),
+    ]
+    expect(conversationRows(items).some((r) => r.kind === 'team')).toBe(false)
+  })
+})
+
+describe('the time a run took', () => {
+  it('names the days when it went past midnight', () => {
+    // Local times (no zone), so the days are the same in every zone the tests run in.
+    const local = (item: ConversationItem, at: string) => ({ ...item, at })
+    const g = group(
+      conversationRows([
+        local(task('docs', 'a'), '2026-11-16T22:58:00'),
+        local(reply('x'), '2026-11-17T09:10:00'),
+        local(tool(), '2026-11-17T09:12:00'),
+        reply('end'),
+      ]),
+    )
+    expect(teamLine(g, false, new Date('2026-11-17T12:00:00'))).toBe('Yesterday 22:58 – Today 09:12 · “a”')
+  })
+})
+
+it('cuts a gist between words', () => {
+  const g = group(conversationRows([task('docs', 'Report: migration guarded, deploy retried, green.')]))
+  expect(g.gist).toEqual(['Report: migration guarded, deploy…'])
+})
