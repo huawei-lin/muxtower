@@ -1,11 +1,19 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { wrapper } from '@/test/render'
 import { dayFromToday, dueBody } from '../model/due'
 import { fakeHub, item } from '../test/hub'
 import { InboxView } from './inbox-view'
 
 const directory = { projects: [{ name: 'acme/web', hue: 1 }], sessionName: () => undefined }
+
+// A fixed mid-day, local time, with the clock held still: the day a quick choice picks and the day expected here
+// are one day, however long the test takes (across midnight, the expected one was a day off).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 5, 15, 12, 0))
+})
+afterEach(() => vi.useRealTimers())
 
 async function openDue(text: string, name: RegExp) {
   render(<InboxView directory={directory} />, { wrapper: wrapper() })
