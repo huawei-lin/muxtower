@@ -6,6 +6,7 @@ const SCOPE = 'https://app.example/push/hub-1/'
 
 it("keeps a trigger's tag without its name, the owner's words; session tags as they are", () => {
   expect(safeTag('hub-1:trigger:deal-watch')).toBe('hub-1:trigger')
+  expect(safeTag('hub-1:trigger_approval:deal-watch')).toBe('hub-1:trigger_approval')
   expect(safeTag('hub-1:sess-42')).toBe('hub-1:sess-42')
   expect(safeTag('hub-1:build-box~sess-42')).toBe('hub-1:build-box~sess-42')
 })

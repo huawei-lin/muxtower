@@ -1,7 +1,7 @@
 import { KeyRound, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Segmented } from '@/components/ui/segmented'
 import type { Trigger } from '@/lib/api/types'
@@ -13,41 +13,6 @@ import { TestPanel } from './test-panel'
 import { TriggerForm } from './trigger-form'
 
 const WIDE = 'sm:max-w-xl'
-
-/** Asks before something that cannot be undone. */
-function Confirm({
-  title,
-  description,
-  confirm,
-  pending,
-  error,
-  onConfirm,
-  onClose,
-}: {
-  title: string
-  description: string
-  confirm: string
-  pending: boolean
-  error: Error | null
-  onConfirm: () => void
-  onClose: () => void
-}) {
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent title={title} description={description}>
-        {error ? <Banner tone="error">{error.message}</Banner> : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="danger" disabled={pending} onClick={onConfirm}>
-            {confirm}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 /** A new trigger: its settings, then (made) its secret, this once. `onShowSetting`: closes it and shows the
  *  setting a start action's mode comes from. */
@@ -161,24 +126,34 @@ export function TriggerDialog({
           </>
         )}
         {asking === 'delete' ? (
-          <Confirm
+          <ConfirmDialog
+            // its log goes, and its secret can never work again
+            weight="destructive"
             title={`Delete ${trigger.name}?`}
             description="Its secret stops working and its log goes with it. This cannot be undone."
-            confirm="Delete"
-            pending={remove.isPending}
-            error={remove.error}
+            action={
+              <>
+                <Trash2 /> Delete
+              </>
+            }
+            progress={remove}
             onConfirm={() => remove.mutate(trigger.id, { onSuccess: onClose })}
-            onClose={() => setAsking(null)}
+            onCancel={() => setAsking(null)}
           />
         ) : asking === 'rotate' ? (
-          <Confirm
+          <ConfirmDialog
+            // the old secret can never work again: whatever sends events breaks until it is given the new one
+            weight="destructive"
             title={`A new secret for ${trigger.name}?`}
             description="The old one stops working at once: whatever sends it events needs the new one."
-            confirm="Rotate"
-            pending={rotate.isPending}
-            error={rotate.error}
+            action={
+              <>
+                <KeyRound /> Rotate
+              </>
+            }
+            progress={rotate}
             onConfirm={() => rotate.mutate(trigger.id, { onSuccess: () => setAsking(null) })}
-            onClose={() => setAsking(null)}
+            onCancel={() => setAsking(null)}
           />
         ) : null}
       </DialogContent>

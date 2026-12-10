@@ -73,7 +73,7 @@ it('starts a new session of a project where most of its sessions run, in its rep
   const entries = [
     e('a', { node: 'mac', machine: 'mac', on_host: false, git: git('/Users/me/web', 'acme/web') }),
     e('b', { node: 'mac', machine: 'mac', on_host: false, git: git('/Users/me/web', 'acme/web', '/Users/me/web-ui') }),
-    e('c', { project: 'acme/web', project_source: 'git remote', git: git('/home/me/web', 'acme/web') }),
+    e('c', { project: 'acme/web', project_source: 'git remote', project_auto: true, git: git('/home/me/web', 'acme/web') }),
   ]
   expect(presetForProject(entries, ['mac'], 'acme/web')).toEqual({
     daemonId: 'hub',

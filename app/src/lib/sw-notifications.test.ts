@@ -226,3 +226,15 @@ it("tells a session's tag from the daemon's own notices, which every push kind n
   expect(isSessionTag(pushTag('d1', { session_id: 'build-box~5a6b', kind: 'attention' }))).toBe(true)
   expect(isSessionTag('no-colon')).toBe(false)
 })
+
+it("an agent's trigger waiting for approval: one notification per trigger, apart from its news and its session's, opening that session", () => {
+  const data = { kind: 'trigger_approval' as const, trigger: 'acme-web-releases', session_id: 'build-box~5a6b' }
+  const asks = pushTag('d1', data)
+  expect(asks).toBe('d1:trigger_approval:acme-web-releases')
+  expect(asks).not.toBe(pushTag('d1', { kind: 'trigger', trigger: 'acme-web-releases' }))
+  expect(asks).not.toBe(pushTag('d1', { kind: 'attention', session_id: 'build-box~5a6b' })) // its prompt's stays apart
+  expect(isSessionTag(asks)).toBe(false)
+  expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
+  expect(pushUrl('/app/', 'd1', { kind: 'trigger_approval', trigger: 'acme-web-releases' })).toBe('/app/') // nowhere in the Inbox
+  expect(alertsAgain('trigger_approval')).toBe(true)
+})

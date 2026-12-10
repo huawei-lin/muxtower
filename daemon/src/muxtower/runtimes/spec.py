@@ -162,6 +162,41 @@ class BusyInputConfig(BaseModel):
     queue: list[Step] = Field(default_factory=list)
 
 
+class SubmitConfig(BaseModel):
+    """How to tell that a message typed into the input box was sent (`terminal/submit.py`). Characters that reach
+    the agent in one read with the Enter behind them can be taken for a paste, the Enter for a new line in it
+    (Claude Code past about 64 characters, CJK or not): the message then sits in the box, unsent. Proof that it
+    went: one of `hook_events` after it was typed, or the box no longer holding it. Without proof after
+    `retry_after` seconds, while the box holds exactly what was typed (whitespace aside: the box wraps), the
+    `retry_key` is pressed once; still there `give_up_after` seconds later, the session says "typed but not sent"
+    (`Session.unsent`). A box holding anything else is never touched.
+
+    What it cannot tell: a long or multi-line message is pasted, and a box that shows it as "[Pasted text #n]"
+    (Claude Code), not as its text, never holds it exactly, so no Enter is pressed for it again (the paste's own
+    pause before its Enter stays); and a hook counts whatever prompt it is for, so a UserPromptSubmit from an
+    earlier queued message, taken in meanwhile, counts as proof too."""
+
+    # The input box at the bottom of the screen, group 1 what is typed in it (searched in the last `last_lines`).
+    box: str
+    last_lines: int = Field(default=40, ge=4)
+    # A picture pasted in shows in the box as this (Claude Code: "[Image #2]"); without it a message with
+    # pictures is not checked.
+    image: str | None = None
+    # The box's first line, with its colours, while it shows a placeholder or a suggestion (drawn faint), not
+    # typed text. A message is typed only into an empty box: one holding text (a draft, an unsent message)
+    # refuses it (409), as what is typed would join it. Without it, any text there counts as typed.
+    placeholder: str | None = None
+    hook_events: list[str] = Field(default_factory=list)
+    retry_key: str = "Enter"
+    retry_after: float = Field(default=1.5, ge=0.2, le=10)
+    give_up_after: float = Field(default=2.0, ge=0.2, le=10)
+
+    @field_validator("box", "image", "placeholder")
+    @classmethod
+    def anchored_patterns(cls, pattern: str | None) -> str | None:
+        return _anchored(pattern) if pattern else pattern
+
+
 class ContextConfig(BaseModel):
     """What a dialog asks about, read off the screen for whoever approves it elsewhere (`pending.tool_name`
     and `pending.detail`, when no hook said). Searched only where the dialog is (`Runtime.dialog_lines`),
@@ -274,6 +309,9 @@ class RuntimeConfig(BaseModel):
     # Seconds between typed text and the Enter that sends it. A TUI that takes quickly typed characters
     # for a paste (Codex) turns an Enter right behind them into a new line instead of sending.
     enter_delay: Annotated[float, SHIPPED] = Field(default=0.0, ge=0, le=2)
+    # How to tell that a typed message was sent, and send it again with one more Enter when it was not
+    # (`SubmitConfig`). None: nothing is checked (as before 0.1.273).
+    submit: Annotated[SubmitConfig | None, SHIPPED] = None
     # A hook that says "working" is believed until the screen has shown no sign of work, and its input box
     # (`prompt`, where it names one), for this many seconds (0: always). For an agent whose hooks do not report
     # every way a turn ends (Codex has no failure event; Claude Code's Stop does not come after an interrupt).
@@ -430,6 +468,10 @@ class Runtime:
         queued = config.send_queued
         self.queued_shown = one("send_queued.shown", queued.shown) if queued else None
         self.queued_box_empty = one("send_queued.box_empty", queued.box_empty) if queued else None
+        submit = config.submit
+        self.submit_box = one("submit.box", submit.box, MULTILINE) if submit else None
+        self.submit_image = maybe("submit.image", submit.image) if submit else None
+        self.submit_placeholder = maybe("submit.placeholder", submit.placeholder) if submit else None
         context = config.context
         self.context_top = maybe("context.top", context.top)
         self.context_tool = maybe("context.tool", context.tool)
@@ -561,6 +603,30 @@ class Runtime:
         if not self.queued_shown.search("\n".join(above)):
             return Queue.NONE
         return Queue.READY if self.queued_box_empty.match("\n".join(lines[box:])) else Queue.DRAFT
+
+    def typed_in(self, screen: str) -> str | None:
+        """What is typed in the input box at the bottom (`SubmitConfig.box`, group 1); None when the box does not
+        show, or that is not known."""
+        if self.config.submit is None or self.submit_box is None:
+            return None
+        lines = screen.rstrip().splitlines()[-self.config.submit.last_lines :]
+        found = self.submit_box.search("\n".join(lines))
+        return None if found is None or found is TIMED_OUT else found.group(1) or ""
+
+    def typed_text(self, ansi: str) -> str | None:
+        """What is typed in the input box, read on a capture with colours: "" when it holds nothing, or only a
+        placeholder or a suggestion (`SubmitConfig.placeholder`); None when no box shows."""
+        raw = ansi.rstrip().splitlines()
+        plain = [ANSI.sub("", line) for line in raw]
+        typed = self.typed_in("\n".join(plain))
+        if typed is None or not typed.strip():
+            return None if typed is None else ""
+        first = typed.strip().splitlines()[0].strip()
+        if self.submit_placeholder is not None:
+            at = next((i for i in range(len(plain) - 1, -1, -1) if first in plain[i]), None)
+            if at is not None and self.submit_placeholder.search(raw[at]):
+                return ""
+        return typed
 
     def context_of(
         self, dialog: list[str], details: list[ScreenPattern] | None = None
@@ -720,6 +786,16 @@ def _load_dir(
                         continue
                     kept.append(parsed)
                 data["rules"] = kept
+            if isinstance(submit := data.get("submit"), dict):
+                try:
+                    said = SubmitConfig.model_validate(submit)
+                    ScreenPattern("submit.box", said.box, MULTILINE)
+                    for field, extra in (("image", said.image), ("placeholder", said.placeholder)):
+                        if extra:
+                            ScreenPattern(f"submit.{field}", extra)
+                except ValueError:
+                    logger.error("ignoring [submit] in runtime file %s: typed messages are not checked", entry.name)
+                    data["submit"] = None  # off, not the shipped one: the owner's file meant something else
             named = data.get("name")
             default = shipped.get(named) if shipped and isinstance(named, str) else None
             if default is not None:

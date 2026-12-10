@@ -13,7 +13,10 @@ const directory: InboxDirectory = {
   sessionName: (id) => ({ s1: 'checkout page' })[id],
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 const show = () => render(<InboxView directory={directory} />, { wrapper: wrapper() })
 const rowOf = (text: string) => screen.getByText(text).closest('li')!
@@ -143,7 +146,11 @@ it('"Show done (last 30 days)" reads the done items only once shown', async () =
 })
 
 it('"Due soon" holds what is due or overdue, then the next 7 days, by date; the rest stays in the owner’s order', async () => {
-  const day = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString()
+  // Noon on fixed days, the clock held at noon: "in 3 days" counts calendar days, which a sum of 24-hour days
+  // misses when a clock change falls between (and its noon keeps it far from midnight).
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 5, 15, 12, 0))
+  const day = (d: number) => new Date(2026, 5, 15 + d, 12).toISOString()
   fakeHub([
     item(1, 'First of mine'),
     item(2, 'Due in three days', { due: day(3), due_state: 'upcoming' }),

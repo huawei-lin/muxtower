@@ -272,6 +272,9 @@ class NodeSource(PaneInputSource):
     def send_now(self, session_id: str) -> None:
         self._call(session_id, "send_now")
 
+    def resolve_unsent(self, session_id: str, unsent_id: str, *, send: bool) -> None:
+        self._call(session_id, "resolve_unsent", {"unsent_id": unsent_id, "send": send})
+
     def send_text(self, session_id: str, text: str, images: list[ImageInput] | None = None) -> None:
         self.send_input(session_id, SendInput(text=text, enter=True, images=images or []))
 
@@ -304,10 +307,14 @@ class NodeSource(PaneInputSource):
             raise Conflict(f"{name} cannot do this yet: update muxtower there ({exc})") from exc
         return self.view(self.nodes.all()[name], Session.model_validate(result))
 
-    def claude_conversation(self, name: str, remote_id: str | None, agent_id: str | None) -> Place:
-        """A Remote Control session's conversation as node `name` sees it (`continuing/place.py`). Invalid: a
-        node too old to say."""
-        found = self.call(name, "claude_conversation", {"remote_id": remote_id, "agent_id": agent_id})
+    def claude_conversation(
+        self, name: str, remote_id: str | None, agent_id: str | None, cwd: str | None = None
+    ) -> Place:
+        """A Remote Control session's conversation as node `name` sees it (`continuing/place.py`), and whether
+        its resume would start there (`Place.checked`; a node too old to check ignores `cwd` and says nothing,
+        so it reads as unchecked: an addition, no new method). Invalid: a node too old to say."""
+        params = {"remote_id": remote_id, "agent_id": agent_id, "cwd": cwd}
+        found = self.call(name, "claude_conversation", params)
         return Place.of(found)
 
     def update(self, session_id: str, patch: UpdateSession) -> Session:

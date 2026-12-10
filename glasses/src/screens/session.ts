@@ -60,6 +60,12 @@ export function layout(session: Session, draft: Draft | null = null): Layout {
     lines.push(...asking.lines, '')
     choices = asking.choices
   }
+  // A trigger its agent made, waiting for approval: said with its instruction, never approved here (in the app).
+  for (const ask of session.trigger_approvals ?? []) {
+    lines.push(...wrap(`Trigger approval: ${ask.name}`, TEXT_WIDTH))
+    if (ask.instruction) lines.push(...wrap(plain(ask.instruction), TEXT_WIDTH))
+    lines.push(...wrap('Approve or reject it in the app.', TEXT_WIDTH), '')
+  }
   if (session.pending?.takes_text)
     lines.push(...wrap(session.pending.login ? 'Enter the login code in the app.' : 'Type your answer in the app.', TEXT_WIDTH), '')
   if (session.held_inputs?.some((input) => input.delivery === 'owner'))

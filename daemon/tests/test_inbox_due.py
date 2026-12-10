@@ -9,15 +9,37 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.inbox import firing, schedule, service, store
 from muxtower.inbox.firing import InboxWork
 from muxtower.sessions.models import CreateSession
 from tests.test_push import SUB, FakeSender
 
 NEW_YORK = {"inbox.timezone": "America/New_York"}
+# "Due" or "overdue" depends on the owner's day: a test that reads the clock runs at noon there, far from midnight
+# in that zone and in UTC (16:00), whenever the suite runs.
+NOON = datetime(2026, 6, 15, 12, 0, tzinfo=ZoneInfo("America/New_York")).astimezone(UTC)
+
+
+class _Pinned(datetime):
+    at = NOON
+
+    @classmethod
+    def now(cls, tz: Any = None) -> "_Pinned":
+        return cls.at.astimezone(tz) if tz is not None else cls.at.astimezone().replace(tzinfo=None)  # type: ignore[return-value]
+
+
+@pytest.fixture
+def now(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    """The Inbox's clock pinned to NOON, in the owner's zone (New York) given to each app made here."""
+    for module in (service, store, firing, schedule):
+        monkeypatch.setattr(module, "datetime", _Pinned)
+    return NOON
 
 
 def _client(app: FastAPI, device: str = "phone") -> tuple[TestClient, dict[str, str]]:
@@ -38,12 +60,12 @@ def _pushes(app: FastAPI, client: TestClient, auth: dict[str, str]) -> FakeSende
     return sender
 
 
-def test_a_reminder_fires_once_as_a_push(make_app: Callable[..., FastAPI]) -> None:
-    app = make_app()
+def test_a_reminder_fires_once_as_a_push(make_app: Callable[..., FastAPI], now: datetime) -> None:
+    app = make_app(**NEW_YORK)
     client, auth = _client(app)
     sender = _pushes(app, client, auth)
     work: InboxWork = app.state.inbox_work
-    past = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
+    past = (now - timedelta(minutes=5)).isoformat()
     item = _add(client, auth, due=past)
     assert item["due_has_time"] and item["due_state"] == "due" and item["due_fired_at"] is None
     assert work.fire_due() == 1
@@ -52,22 +74,22 @@ def test_a_reminder_fires_once_as_a_push(make_app: Callable[..., FastAPI]) -> No
     pushed = json.loads(payload)
     assert pushed["kind"] == "inbox" and pushed["inbox_item"] == item["id"]
     assert pushed["title"] == "Due: Renew the certificate"
-    now = client.get("/v1/inbox", headers=auth).json()["items"][0]
-    assert now["due_fired_at"] and now["status"] == "open" and now["due_state"] == "due"
+    shown = client.get("/v1/inbox", headers=auth).json()["items"][0]
+    assert shown["due_fired_at"] and shown["status"] == "open" and shown["due_state"] == "due"
     assert work.next_due() is None
 
-    fresh = make_app()  # a restart: nothing fires again
+    fresh = make_app(**NEW_YORK)  # a restart: nothing fires again
     assert fresh.state.inbox_work.fire_due() == 0
 
 
-def test_a_new_due_date_is_acted_on_anew(make_app: Callable[..., FastAPI]) -> None:
-    app = make_app()
+def test_a_new_due_date_is_acted_on_anew(make_app: Callable[..., FastAPI], now: datetime) -> None:
+    app = make_app(**NEW_YORK)
     client, auth = _client(app)
     work: InboxWork = app.state.inbox_work
-    item = _add(client, auth, due=(datetime.now(UTC) - timedelta(minutes=1)).isoformat())
+    item = _add(client, auth, due=(now - timedelta(minutes=1)).isoformat())
     assert work.fire_due() == 1
     v = client.get("/v1/inbox", headers=auth).json()["items"][0]["version"]
-    again = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+    again = (now - timedelta(seconds=1)).isoformat()
     moved = client.patch(f"/v1/inbox/{item['id']}", json={"due": again, "if_version": v}, headers=auth).json()
     assert moved["due_fired_at"] is None
     assert work.fire_due() == 1
@@ -78,23 +100,23 @@ def test_a_new_due_date_is_acted_on_anew(make_app: Callable[..., FastAPI]) -> No
 
 
 async def test_a_due_date_survives_a_restart_and_what_was_missed_fires_on_start(
-    make_app: Callable[..., FastAPI],
+    make_app: Callable[..., FastAPI], now: datetime
 ) -> None:
-    app = make_app()
+    app = make_app(**NEW_YORK)
     client, auth = _client(app)
-    soon = datetime.now(UTC) + timedelta(hours=2)
+    soon = now + timedelta(hours=2)
     later = _add(client, auth, text="Later", due=soon.isoformat())
-    missed = _add(client, auth, text="Missed", due=(datetime.now(UTC) - timedelta(days=2)).isoformat())
+    missed = _add(client, auth, text="Missed", due=(now - timedelta(days=2)).isoformat())
     assert later["due_state"] == "upcoming" and missed["due_state"] == "overdue"
 
-    restarted = make_app()  # the daemon was down when "Missed" fell due
+    restarted = make_app(**NEW_YORK)  # the daemon was down when "Missed" fell due
     work: InboxWork = restarted.state.inbox_work
-    assert work.next_due() is not None and work.next_due() < datetime.now(UTC)
+    assert work.next_due() is not None and work.next_due() < now
 
     loop = asyncio.create_task(restarted.state.inbox_schedule.run_loop())  # as the daemon starts it
     for _ in range(100):
         await asyncio.sleep(0.02)
-        if (following := work.next_due()) is not None and following > datetime.now(UTC):
+        if (following := work.next_due()) is not None and following > now:
             break
     loop.cancel()
     assert work.next_due() == soon  # only "Later" is left: "Missed" went out on start
@@ -139,30 +161,32 @@ def _session(app: FastAPI, tmp_path: Path, name: str, project: str, role: str) -
     return str(made.id)
 
 
-def test_a_due_hand_off_goes_to_the_roles_holder(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:
-    app = make_app()
+def test_a_due_hand_off_goes_to_the_roles_holder(
+    make_app: Callable[..., FastAPI], tmp_path: Path, now: datetime
+) -> None:
+    app = make_app(**NEW_YORK)
     client, auth = _client(app)
     sender = _pushes(app, client, auth)
     trader = _session(app, tmp_path, "desk", "acme/fund", "Trader")
     target = {"project": "acme/fund", "role": "trader"}
-    due = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+    due = (now - timedelta(seconds=1)).isoformat()
     item = _add(client, auth, text="Window ends for XYZ: sell", due=due, on_due="hand_off", due_target=target)
     assert app.state.team_tasks.repo.held() == []  # nobody's context is touched before the day
     assert app.state.inbox_work.fire_due() == 1
     assert app.state.inbox_work.fire_due() == 0
     [task] = app.state.team_tasks.repo.held()
     assert task.to_id == trader and task.text == "Window ends for XYZ: sell" and task.from_label == "the owner's Inbox"
-    now = client.get("/v1/inbox", headers=auth).json()["items"][0]
-    assert now["status"] == "handed" and now["handed"]["task_id"] == task.id and now["id"] == item["id"]
+    shown = client.get("/v1/inbox", headers=auth).json()["items"][0]
+    assert shown["status"] == "handed" and shown["handed"]["task_id"] == task.id and shown["id"] == item["id"]
     assert json.loads(sender.sent[0][1])["title"].startswith("Handed: ")
     assert client.post("/v1/inbox", json={"text": "x", "on_due": "hand_off"}, headers=auth).status_code == 400
 
 
-def test_a_due_hand_off_whose_target_is_gone_tells_the_owner(make_app: Callable[..., FastAPI]) -> None:
-    app = make_app()
+def test_a_due_hand_off_whose_target_is_gone_tells_the_owner(make_app: Callable[..., FastAPI], now: datetime) -> None:
+    app = make_app(**NEW_YORK)
     client, auth = _client(app)
     sender = _pushes(app, client, auth)
-    due = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+    due = (now - timedelta(seconds=1)).isoformat()
     target = {"project": "acme/fund", "role": "trader"}
     _add(client, auth, due=due, on_due="hand_off", due_target=target)
     gone = {"project": "acme/fund", "session_id": "gone1"}
@@ -177,43 +201,43 @@ def test_a_due_hand_off_whose_target_is_gone_tells_the_owner(make_app: Callable[
     assert bodies[1].startswith("no session gone1")
 
 
-def _stale(app: FastAPI, days: int) -> None:
-    then = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+def _stale(app: FastAPI, days: int, now: datetime) -> None:
+    then = (now - timedelta(days=days)).isoformat()
     with app.state.inbox.db.connect() as conn:
         conn.execute("UPDATE inbox_items SET updated_at = ?", (then,))
 
 
-def test_the_weekly_nudge_to_the_concierge(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:
-    app = make_app()
+def test_the_weekly_nudge_to_the_concierge(make_app: Callable[..., FastAPI], tmp_path: Path, now: datetime) -> None:
+    app = make_app(**NEW_YORK)
     client, auth = _client(app)
     work: InboxWork = app.state.inbox_work
     assistant = _session(app, tmp_path, "assistant", "home", "assistant")
     work.concierge = lambda: assistant
     item = _add(client, auth, text="Look at the old idea", project="acme/shop")
     assert work.nudge() is False  # nothing stale
-    _stale(app, 15)
+    _stale(app, 15, now)
     assert work.nudge() is True
     [task] = app.state.team_tasks.repo.held()
     assert task.to_id == assistant and f"#{item['id']} v1 · open · acme/shop" in task.text
     assert "not touched for 14 days" in task.text
     assert work.nudge() is False  # once a week
-    assert work.nudge(datetime.now(UTC) + timedelta(days=8)) is True
+    assert work.nudge(now + timedelta(days=8)) is True
 
-    off = make_app(**{"inbox.cleanup": False})
+    off = make_app(**NEW_YORK, **{"inbox.cleanup": False})
     off.state.inbox_work.concierge = lambda: assistant
-    _stale(off, 30)
+    _stale(off, 30, now)
     assert off.state.inbox_work.nudge() is False
     held = len(app.state.team_tasks.repo.held())
     app.state.settings.inbox.cleanup = False  # changed in the app: read each time
-    assert work.nudge(datetime.now(UTC) + timedelta(days=30)) is False
+    assert work.nudge(now + timedelta(days=30)) is False
     assert len(app.state.team_tasks.repo.held()) == held
 
 
-async def test_the_loop_sleeps_until_a_change_wakes_it(make_app: Callable[..., FastAPI]) -> None:
+async def test_the_loop_sleeps_until_a_change_wakes_it(make_app: Callable[..., FastAPI], now: datetime) -> None:
     """Nothing due: it sleeps (an hour at most); an item added wakes it, and what is due goes out."""
     from muxtower.inbox.models import NewInboxItem
 
-    app = make_app()
+    app = make_app(**NEW_YORK)
     work: InboxWork = app.state.inbox_work
     rounds: list[int] = []
     fire = work.fire_due
@@ -221,7 +245,7 @@ async def test_the_loop_sleeps_until_a_change_wakes_it(make_app: Callable[..., F
     loop = asyncio.create_task(app.state.inbox_schedule.run_loop())
     await asyncio.sleep(0.1)
     assert len(rounds) == 1  # the first round, then asleep
-    due = datetime.now(UTC) - timedelta(seconds=1)
+    due = now - timedelta(seconds=1)
     await asyncio.to_thread(app.state.inbox.add, NewInboxItem(text="Now", due=due), "phone")
     for _ in range(100):
         await asyncio.sleep(0.02)

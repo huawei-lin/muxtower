@@ -112,6 +112,49 @@
         "title": "AlsoWriting",
         "type": "object"
       },
+      "Approval": {
+        "description": "The owner's word on it, apart from `enabled`: it fires only when enabled and approved. The owner's own\nare approved as made; an agent's wait (pending) until the owner approves them on a device. Bound to what was\napproved (its name, instruction and action): changed by anyone but the owner, it is pending again.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the device that approved or rejected it",
+            "title": "By"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "Approval",
+        "type": "object"
+      },
       "ApprovalResult": {
         "properties": {
           "option": {
@@ -175,6 +218,21 @@
           }
         },
         "title": "Approve",
+        "type": "object"
+      },
+      "ApproveTrigger": {
+        "properties": {
+          "content": {
+            "description": "the trigger's `content` as the owner saw it: changed since, 409",
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "ApproveTrigger",
         "type": "object"
       },
       "Attachment": {
@@ -504,7 +562,8 @@
           "agent_login_unreadable",
           "account_unavailable",
           "account_mismatch",
-          "recovery_incomplete"
+          "recovery_incomplete",
+          "input_box_taken"
         ],
         "title": "ConflictCode",
         "type": "string"
@@ -587,6 +646,18 @@
       },
       "Continuation": {
         "properties": {
+          "app_open": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ready, but the Claude app on its machine has it open: said before it is archived; POST with `wait_for_app` archives it anyway and waits a while for the app to let go",
+            "title": "App Open"
+          },
           "conflict": {
             "anyOf": [
               {
@@ -661,6 +732,18 @@
         "title": "Continuation",
         "type": "object"
       },
+      "ContinueRequest": {
+        "properties": {
+          "wait_for_app": {
+            "default": false,
+            "description": "archive it even while the Claude app has it open (`Continuation.app_open`), then wait for the app to let go; without it such a session is refused (409) and nothing is done",
+            "title": "Wait For App",
+            "type": "boolean"
+          }
+        },
+        "title": "ContinueRequest",
+        "type": "object"
+      },
       "ContinueStep": {
         "enum": [
           "ready",
@@ -689,6 +772,18 @@
           "session_id": {
             "title": "Session Id",
             "type": "string"
+          },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "which of the agent's conversations the items are of, where it starts new ones (Claude Code: on /clear, a new transcript): items of another one replace all shown (their seqs are their own, from its start)",
+            "title": "Thread"
           }
         },
         "required": [
@@ -712,6 +807,18 @@
           "session_id": {
             "title": "Session Id",
             "type": "string"
+          },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the conversation the items are of (`Conversation.thread`): another one than shown is read again, in place of all shown",
+            "title": "Thread"
           },
           "type": {
             "const": "conversation",
@@ -817,6 +924,17 @@
                 "type": "null"
               }
             ]
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamSender"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the owner's own. The agent's items after it, until the next prompt, are that teammate's turn"
           },
           "text": {
             "anyOf": [
@@ -1385,6 +1503,7 @@
               "deduped",
               "rate_limited",
               "paused",
+              "not_approved",
               "failed"
             ],
             "title": "Outcome",
@@ -1766,6 +1885,15 @@
         ],
         "title": "HeldInputView",
         "type": "object"
+      },
+      "HeldReason": {
+        "description": "Why a held task waits.",
+        "enum": [
+          "prompt",
+          "input_box"
+        ],
+        "title": "HeldReason",
+        "type": "string"
       },
       "HideSession": {
         "properties": {
@@ -3136,6 +3264,34 @@
         "title": "Option",
         "type": "object"
       },
+      "Origin": {
+        "description": "Who made it: the owner (a device), or an agent through its MCP tool (`create_trigger`), with its session.",
+        "properties": {
+          "kind": {
+            "default": "owner",
+            "enum": [
+              "owner",
+              "agent"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the session that created it, when an agent did",
+            "title": "Session Id"
+          }
+        },
+        "title": "Origin",
+        "type": "object"
+      },
       "PairCode": {
         "properties": {
           "code": {
@@ -3979,6 +4135,41 @@
         "title": "Resize",
         "type": "object"
       },
+      "RestoreContinued": {
+        "properties": {
+          "remote_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Remote Control session's id; none: each one lost",
+            "title": "Remote Id"
+          }
+        },
+        "title": "RestoreContinued",
+        "type": "object"
+      },
+      "RestoredContinued": {
+        "properties": {
+          "session_ids": {
+            "description": "kept under Archived again, each with a Retry",
+            "items": {
+              "type": "string"
+            },
+            "title": "Session Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_ids"
+        ],
+        "title": "RestoredContinued",
+        "type": "object"
+      },
       "Resume": {
         "properties": {
           "cwd": {
@@ -4695,6 +4886,12 @@
             "title": "Needs Attention",
             "type": "boolean"
           },
+          "needs_you": {
+            "description": "it waits for the owner: its agent is stopped on a prompt (`needs_attention`), or a trigger its agent made waits for approval (`trigger_approvals`). What every \"needs you\" goes by",
+            "readOnly": true,
+            "title": "Needs You",
+            "type": "boolean"
+          },
           "node": {
             "anyOf": [
               {
@@ -4992,6 +5189,14 @@
             "description": "tmux server: \"default\" or a -L socket name",
             "title": "Tmux Socket"
           },
+          "trigger_approvals": {
+            "description": "triggers its agent made that wait for the owner's approval (listed by the hub): the session needs the owner while any does, as with `needs_attention`, though its agent is not held up by it",
+            "items": {
+              "$ref": "#/components/schemas/TriggerAsk"
+            },
+            "title": "Trigger Approvals",
+            "type": "array"
+          },
           "unanswered": {
             "anyOf": [
               {
@@ -5008,6 +5213,17 @@
             "description": "finished a turn (or has news) since the owner last looked, or marked unread",
             "title": "Unread",
             "type": "boolean"
+          },
+          "unsent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnsentInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the owner's last message sits in its agent's input box, typed but not sent (its Enter was not taken, nor one more); gone once the box changes"
           },
           "updated_at": {
             "format": "date-time",
@@ -5044,6 +5260,7 @@
           "can_auto_approve",
           "created_at",
           "updated_at",
+          "needs_you",
           "listing"
         ],
         "title": "Session",
@@ -5965,6 +6182,60 @@
         "title": "TeamMessage",
         "type": "object"
       },
+      "TeamSender": {
+        "description": "Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from\nthe sender's identity, never what the text says of itself.",
+        "properties": {
+          "body_at": {
+            "description": "where the words themselves start in the prompt's `text`, past the head",
+            "title": "Body At",
+            "type": "integer"
+          },
+          "name": {
+            "description": "the sending session's name, or the device an agent wrote with",
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None: an agent on a device's token, not a session",
+            "title": "Session Id"
+          },
+          "via": {
+            "description": "send_task or send_message",
+            "enum": [
+              "task",
+              "message"
+            ],
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "via",
+          "name",
+          "body_at"
+        ],
+        "title": "TeamSender",
+        "type": "object"
+      },
       "TeamTask": {
         "properties": {
           "at": {
@@ -5999,6 +6270,29 @@
           "from_label": {
             "title": "From Label",
             "type": "string"
+          },
+          "held_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it waits, in English for an agent (its receiver's name, the cause), while held; an app words it itself from `held_reason`",
+            "title": "Held Note"
+          },
+          "held_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeldReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it waits, while held"
           },
           "id": {
             "title": "Id",
@@ -6141,6 +6435,15 @@
             ],
             "title": "Action"
           },
+          "approval": {
+            "$ref": "#/components/schemas/Approval"
+          },
+          "content": {
+            "default": "",
+            "description": "a hash of its name, instruction and action: what an approval binds to (`approve` sends it)",
+            "title": "Content",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -6174,6 +6477,19 @@
             "title": "Id",
             "type": "string"
           },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message",
+            "title": "Instruction"
+          },
           "last_fired_at": {
             "anyOf": [
               {
@@ -6197,6 +6513,7 @@
                   "deduped",
                   "rate_limited",
                   "paused",
+                  "not_approved",
                   "failed"
                 ],
                 "type": "string"
@@ -6212,6 +6529,9 @@
             "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
             "title": "Name",
             "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Origin"
           },
           "rate_per_hour": {
             "anyOf": [
@@ -6240,10 +6560,42 @@
           "name",
           "action",
           "id",
+          "approval",
           "created_at",
           "updated_at"
         ],
         "title": "Trigger",
+        "type": "object"
+      },
+      "TriggerAsk": {
+        "description": "A trigger this session's agent made, waiting for the owner's approval (`triggers/`).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what its events ask the agent to do",
+            "title": "Instruction"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TriggerAsk",
         "type": "object"
       },
       "TriggerCreated": {
@@ -6341,6 +6693,19 @@
             ],
             "title": "Filter"
           },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\"\" clears it",
+            "title": "Instruction"
+          },
           "name": {
             "anyOf": [
               {
@@ -6431,6 +6796,19 @@
             "maxItems": 8,
             "title": "Filter",
             "type": "array"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message",
+            "title": "Instruction"
           },
           "name": {
             "description": "lowercase letters, digits, - and _: what `muxtower trigger` takes",
@@ -6652,6 +7030,26 @@
         "title": "UnansweredPrompt",
         "type": "object"
       },
+      "UnsentInput": {
+        "description": "The owner's message typed into its agent's input box, still there after its Enter and one more\n(`terminal/submit.py`): typed but not sent. POST \u2026/unsent/{id}/send presses Enter alone; DELETE lets it be.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at"
+        ],
+        "title": "UnsentInput",
+        "type": "object"
+      },
       "UpdateNotice": {
         "properties": {
           "changes_url": {
@@ -6807,6 +7205,19 @@
               }
             ],
             "title": "Project"
+          },
+          "project_auto": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: its project goes back to what muxtower works out from its folder (its git repository, else the folder itself, which is no project), as for a session nobody moved; not with `project`",
+            "title": "Project Auto"
           },
           "rename_project": {
             "default": false,
@@ -7580,6 +7991,48 @@
           }
         },
         "summary": "Claude Login",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/continued/restore": {
+      "post": {
+        "description": "Owner-run, once (`muxtower restore-continued`): sessions an earlier Continue in terminal closed on the\nClaude account but did not start, before muxtower kept them, kept under Archived again (read back from Remote\nControl), each with a Retry. Nothing else changes; one active on Remote Control again is left as it is.",
+        "operationId": "restore_continued_v1_continued_restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreContinued"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredContinued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Continued",
         "tags": [
           "sessions"
         ]
@@ -9610,7 +10063,7 @@
         ]
       },
       "post": {
-        "description": "Continue in terminal: archives it on the Claude account (the desktop app lets go of it), reads that back,\nthen resumes its conversation in a muxtower pane on the machine it ran on, in its folder; the Remote Control\nentry becomes that pane session (`session_id`), with its name, project, role, note, chips and read state.\nNothing is started unless it was closed there. A second call while it runs, or after, does nothing again;\nafter a pane that did not start (`failed`, `retry`), it starts the pane again. 409: it cannot be\ncontinued (said why), and nothing was done.",
+        "description": "Continue in terminal: archives it on the Claude account (the desktop app lets go of it), reads that back,\nthen resumes its conversation in a muxtower pane on the machine it ran on, in its folder; the Remote Control\nentry becomes that pane session (`session_id`), with its name, project, role, note, chips and read state.\nNothing is archived unless its start passed every check on that machine first, and it is kept under Archived\nuntil it runs (a start that fails leaves it there, with why and a Retry). Nothing is started unless it was\nclosed there. While the Claude app has it open, it is refused unless `wait_for_app`. A second call while it\nruns, or after, does nothing again; after a pane that did not start (`failed`, `retry`), it starts the pane\nagain. 409: it cannot be continued (said why), and nothing was done.",
         "operationId": "continue_in_terminal_v1_sessions__session_id__continue_post",
         "parameters": [
           {
@@ -9623,6 +10076,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ContinueRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -11067,6 +11537,102 @@
         ]
       }
     },
+    "/v1/sessions/{session_id}/unsent/{unsent_id}": {
+      "delete": {
+        "description": "Let a message typed but not sent be: it stays in the input box, no longer reported.",
+        "operationId": "dismiss_unsent_v1_sessions__session_id__unsent__unsent_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "unsent_id",
+            "required": true,
+            "schema": {
+              "title": "Unsent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Unsent",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/unsent/{unsent_id}/send": {
+      "post": {
+        "description": "Press Enter alone for a message typed but not sent (`Session.unsent`), after reading its input box again:\nonly while the box still holds exactly that message (409 otherwise). Its sending is then checked again.",
+        "operationId": "send_unsent_v1_sessions__session_id__unsent__unsent_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "unsent_id",
+            "required": true,
+            "schema": {
+              "title": "Unsent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such message waits"
+          },
+          "409": {
+            "description": "its input box changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Unsent",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/v1/settings": {
       "get": {
         "description": "The features the app may change, with where each value comes from and when a change applies.",
@@ -11294,7 +11860,7 @@
         ]
       },
       "post": {
-        "description": "A new trigger, and its secret, shown this once.",
+        "description": "A new trigger, and its secret, shown this once. The owner's: approved as made.",
         "operationId": "create_trigger_v1_triggers_post",
         "requestBody": {
           "content": {
@@ -11477,6 +12043,7 @@
         ]
       },
       "patch": {
+        "description": "The owner's change: an approved trigger stays approved (its approval now binds to this).",
         "operationId": "update_trigger_v1_triggers__trigger_id__patch",
         "parameters": [
           {
@@ -11522,6 +12089,62 @@
           }
         },
         "summary": "Update Trigger",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/{trigger_id}/approve": {
+      "post": {
+        "description": "The owner approves it as they saw it (`content`; changed since: 409, nothing approved). An agent's trigger\nfires only once approved. Only a device: never through MCP.",
+        "operationId": "approve_trigger_v1_triggers__trigger_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveTrigger"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trigger"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "it changed since the owner saw it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Trigger",
         "tags": [
           "triggers"
         ]
@@ -11728,6 +12351,49 @@
           }
         },
         "summary": "Trigger Firings",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/{trigger_id}/reject": {
+      "post": {
+        "description": "The owner says no: its firings are logged as not_approved, and nothing is delivered.",
+        "operationId": "reject_trigger_v1_triggers__trigger_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trigger"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Trigger",
         "tags": [
           "triggers"
         ]

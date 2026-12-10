@@ -6,9 +6,11 @@
  */
 import type { SessionEntry } from './facets'
 import { shortFolderNames } from './facets'
+import { needingYou } from './counts'
 import { forksUnder } from './forks'
 import type { PlaceKind } from './places'
 import type { Group, Implied, Section } from './query'
+import { needsYou } from '@/lib/needs-you'
 
 /** A key of what can be folded (`useListPrefs.collapsed`): a grouping's group or section, or a row's forks. */
 export const foldKey = (...parts: string[]) => parts.join('\u0000')
@@ -51,7 +53,8 @@ export interface RowNode {
 }
 
 export interface Counted {
-  /** Sessions it holds (forks included, as the header counts them), and of them how many need you. */
+  /** Sessions it holds (forks included, as the sidebar's facets count them), and of them how many need you
+   *  (`needingYou`, the one count of that). */
   count: number
   needs: number
 }
@@ -88,7 +91,6 @@ export interface GroupNode extends Counted {
   children: (RowNode | SectionNode)[]
 }
 
-const needing = (entries: SessionEntry[]) => entries.filter((e) => e.session.needs_attention).length
 const withForks = (entries: SessionEntry[], forks?: Map<string, SessionEntry[]>) =>
   forks ? entries.flatMap((e) => [e, ...forksUnder(e.key, forks)]) : entries
 
@@ -104,7 +106,7 @@ export function rowOf(
   const forkEntries = held.forks?.get(entry.key) ?? []
   const under = held.forks ? forksUnder(entry.key, held.forks) : []
   const forksKey = foldKey('forks', entry.key)
-  const forksAsking = under.some((e) => e.session.needs_attention)
+  const forksAsking = under.some((e) => needsYou(e.session))
   // The forks' rails: an ancestor's goes on past them while it has more forks below (none at the top).
   const childRails = depth ? [...rails, !last] : rails
   return {
@@ -145,7 +147,7 @@ export function buildList(groups: Group[], held: Held, folds: FoldState): GroupN
       folded,
       foldable,
       count: all.length,
-      needs: folded ? needing(all) : 0,
+      needs: folded ? needingYou(all) : 0,
       children: group.sections ? sectionsOf(group, group.sections, held, folds, foldable, key) : rows(group.entries),
     }
   })
@@ -193,7 +195,7 @@ function sectionsOf(
     const holds = heldIn(node).map((r) => r.entry)
     const all = withForks(holds, held.forks)
     node.count = node.folded ? all.length : section.entries.length
-    node.needs = node.folded ? needing(all) : 0
+    node.needs = node.folded ? needingYou(all) : 0
     return node
   }
   const bySection = new Map(sections.map((s) => [s.key, s]))

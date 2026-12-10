@@ -85,5 +85,5 @@ it('removes a computer only from its ⋯ menu, after a confirm that can be cance
   fireEvent.keyDown(more, { key: 'Enter' })
   fireEvent.click(await screen.findByRole('menuitem', { name: /Remove mac/ }))
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove mac' }))
-  expect(removeNode).toHaveBeenCalledWith('mac')
+  expect(removeNode).toHaveBeenCalledWith('mac', expect.anything())
 })

@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { capsOf, chordMatches, keysOf, matches, SHORTCUTS, withKeys } from './shortcuts'
+import { ariaKeys, ariaKeysOf, capsOf, chordMatches, keysOf, matches, menuKeyChords, SHORTCUTS, withKeys } from './shortcuts'
 import { useShortcut } from './use-shortcut'
 
 type Keys = Partial<Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>>
@@ -88,5 +88,23 @@ describe('useShortcut', () => {
     rerender({ on: true })
     press({ code: 'KeyR', altKey: true })
     expect(run).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('aria-keyshortcuts', () => {
+  it("says a shortcut's chords as ARIA does: modifiers by name, each key once", () => {
+    expect(ariaKeysOf('confirm', true)).toBe('Enter') // the numpad's Enter is Enter there too
+    expect(ariaKeysOf('confirmDestructive', true)).toBe('Meta+Enter')
+    expect(ariaKeysOf('confirmDestructive', false)).toBe('Control+Enter')
+    expect(ariaKeysOf('interrupt', false)).toBe('Alt+I')
+    expect(ariaKeysOf('clear', true)).toBe('Control+U') // Ctrl everywhere
+    expect(ariaKeysOf('palette', false)).toBe('Control+K /')
+    expect(ariaKeysOf('newLine', false)).toBe('Shift+Enter')
+  })
+
+  it("says a menu item's key, X with the Delete key", () => {
+    expect(ariaKeys(menuKeyChords('r'))).toBe('R')
+    expect(ariaKeys(menuKeyChords('x'))).toBe('X Delete')
+    expect(ariaKeys(menuKeyChords('1'))).toBe('1')
   })
 })

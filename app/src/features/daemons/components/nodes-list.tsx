@@ -3,6 +3,7 @@ import { Check, Copy, MonitorSmartphone, MoreHorizontal, Settings2, Trash2 } fro
 import { type ReactNode, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { StatusDot } from '@/components/ui/status-dot'
 import { useNodes } from '@/lib/daemons/use-nodes'
@@ -137,24 +138,27 @@ export function MachinesList({ daemonId, url }: { daemonId: string; url: string 
                     <code className={`${ink.code} break-all`}>pipx install --force muxtower=={n.update}</code>
                   </span>
                 ) : null}
-                {confirm === n.name ? (
-                  <div role="alertdialog" aria-label={`Remove ${n.name}?`} className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className={`${ink.meta} basis-full`}>
-                      Remove {n.name}? Its sessions leave the lists, and it can only join again with a new code.
-                    </span>
-                    <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setConfirm(null)}>
-                      Cancel
-                    </Button>
-                    <Button variant="danger" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(n.name)}>
-                      Remove {n.name}
-                    </Button>
-                  </div>
-                ) : null}
               </>
             }
           />
         ))}
       </ul>
+      {confirm ? (
+        <ConfirmDialog
+          // its link is dropped: only a new code, run on that computer, brings it back
+          weight="destructive"
+          title={`Remove ${confirm}?`}
+          description="Its sessions leave the lists, and it can only join again with a new code."
+          action={
+            <>
+              <Trash2 /> Remove {confirm}
+            </>
+          }
+          progress={remove}
+          onConfirm={() => remove.mutate(confirm, { onSuccess: () => setConfirm(null) })}
+          onCancel={() => setConfirm(null)}
+        />
+      ) : null}
       {list.length ? null : (
         <p className={ink.hint}>Another computer running muxtower can join this one, and its sessions show here too.</p>
       )}

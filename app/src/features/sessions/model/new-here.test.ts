@@ -46,11 +46,12 @@ describe('presets for a new session', () => {
     expect(presetForDevice([entry(rcOnMac())], NODES)).toEqual({ daemonId: 'd1', node: 'mac', cwd: '' })
   })
   it('"New session here" on a Remote Control session on the Mac: the Mac, its folder, its team', () => {
-    expect(presetForSession('d1', rcOnMac({ project: 'acme/app' }), NODES)).toEqual({
+    expect(presetForSession('d1', rcOnMac({ project: 'acme/app', project_auto: false }), NODES)).toEqual({
       daemonId: 'd1',
       node: 'mac',
       cwd: '/Users/me/code/app',
       project: 'acme/app',
+      setProject: true,
     })
     expect(presetForSession('d1', cloud(), NODES)).toBeNull()
   })
@@ -58,6 +59,21 @@ describe('presets for a new session', () => {
     expect(presetForSession('d1', hub({ project: 'acme/shop', project_source: 'git remote' }), NODES)?.project).toBe('acme/shop')
     expect(presetForSession('d1', hub({ project: 'Shop', project_source: 'set' }), NODES)?.project).toBe('Shop')
     expect(presetForSession('d1', hub({ project: 'shop', project_source: 'folder' }), NODES)).not.toHaveProperty('project')
+  })
+  it('sets the new session to a project only where it was set; one worked out, it works out itself', () => {
+    const fromGit = hub({ project: 'acme/shop', project_source: 'git remote', project_auto: true })
+    expect(presetForSession('d1', fromGit, NODES)).toMatchObject({ project: 'acme/shop' })
+    expect(presetForSession('d1', fromGit, NODES)).not.toHaveProperty('setProject')
+    const folder = hub({ project: 'notes', project_source: 'folder', project_auto: true })
+    expect(presetForSession('d1', folder, NODES)).not.toHaveProperty('setProject')
+    const set = hub({ project: 'Launch', project_source: 'set', project_auto: false })
+    expect(presetForSession('d1', set, NODES)).toMatchObject({ project: 'Launch', setProject: true })
+    // A project's group: set when one of its sessions has it set, else each works out its own.
+    const auto = [entry(hub({ id: 'a', project: 'acme/shop', project_source: 'git remote', project_auto: true }))]
+    expect(presetForProject(auto, NODES, 'acme/shop')).toMatchObject({ project: 'acme/shop' })
+    expect(presetForProject(auto, NODES, 'acme/shop')).not.toHaveProperty('setProject')
+    const mixed = [...auto, entry(hub({ id: 'b', project: 'acme/shop', project_source: 'set', project_auto: false }))]
+    expect(presetForProject(mixed, NODES, 'acme/shop')).toMatchObject({ project: 'acme/shop', setProject: true })
   })
   it('in a git worktree: the worktree, not the main folder', () => {
     const s = hub({ cwd: '/w/feature/src', git: { repo: '/code/shop', worktree: '/w/feature' } as Session['git'] })

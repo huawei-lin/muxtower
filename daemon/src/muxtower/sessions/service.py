@@ -16,8 +16,9 @@ from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.account_models import AccountBinding, AccountInfo
 from muxtower.agents.account_readers import AccountReaders
 from muxtower.agents.accounts import Accounts
+from muxtower.agents.home import AgentHome
 from muxtower.continuing.login import check_login
-from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized
+from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
 from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch
@@ -81,6 +82,8 @@ class SessionService:
         self.archived_accounts: Callable[[str, str], list[AccountBinding | None]] = lambda _runtime, _agent: []
         self.live: dict[str, LiveSession] = {}
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
+        # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
+        self.prompt_submitted: Callable[[str], None] = lambda _: None
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
@@ -201,16 +204,12 @@ class SessionService:
             raise Conflict("this conversation ID is ambiguous across accounts", code=ConflictCode.ACCOUNT_MISMATCH)
         return next(iter(distinct.values()), None)
 
-    def launch(
-        self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
-        again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
-        resume: str | None = None,
-    ) -> Session:  # fmt: skip
-        """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
-        them, reporting to this daemon. `again`: an interrupted session started again under its own id
-        (its name, marks and team stay with it). `prompt`: its first message, last, after `--`: an option
-        that takes several values (Claude Code's `--mcp-config`) would take it for one more. Conflict, with
-        what it said, when it exits at once."""
+    def _launchable(
+        self, runtime: Runtime, hooks: bool, again: SessionRecord | None, account_id: str | None,
+        resume: str | None,
+    ) -> tuple[AccountBinding | None, AgentHome | None]:  # fmt: skip
+        """What `launch` checks before it starts anything: tmux and the binary here, the account and its login,
+        the transcript a resume needs in the login folder it would use. Conflict: why it would not start."""
         if not self.tmux.installed():
             raise Conflict(
                 "tmux is not installed here (not on the PATH muxtower runs with): install it, "
@@ -235,6 +234,35 @@ class SessionService:
                     raise Conflict(f"the conversation transcript is missing from {scope}")
         elif account_id is not None or (again and again.account is not None):
             raise Conflict("account selection is unavailable")
+        return binding, home
+
+    def preflight_resume(self, runtime_name: str, cwd: str, agent_id: str) -> str | None:
+        """Blocking. Why `resume` of conversation `agent_id` in `cwd` would not start here (as `create` would
+        launch it, on the Default login), else None; nothing is started (Continue in terminal checks this
+        before it archives anything)."""
+        try:
+            runtime = self.resolve_runtime(runtime_name)
+            folder = os.path.abspath(os.path.expanduser(cwd))
+            if not os.path.isdir(folder):
+                return f"its folder {folder} is not there"
+            if not runtime.config.resume:
+                return f"{runtime.name} sessions cannot be resumed from here"
+            self._launchable(runtime, True, None, None, agent_id)
+        except (Conflict, Invalid, NotFound, Unavailable) as exc:
+            return str(exc)
+        return None
+
+    def launch(
+        self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
+        again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
+        resume: str | None = None,
+    ) -> Session:  # fmt: skip
+        """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
+        them, reporting to this daemon. `again`: an interrupted session started again under its own id
+        (its name, marks and team stay with it). `prompt`: its first message, last, after `--`: an option
+        that takes several values (Claude Code's `--mcp-config`) would take it for one more. Conflict, with
+        what it said, when it exits at once."""
+        binding, home = self._launchable(runtime, hooks, again, account_id, resume)
         session_id = again.id if again else uuid.uuid4().hex[:12]
         hook_token = secrets.token_urlsafe(24)
         argv = [runtime.config.binary]
@@ -382,6 +410,8 @@ class SessionService:
             live.hook_transcript = event.transcript_path
         before = self.effective(record).state
         hooks = harness(runtime.config.hooks) if (runtime := self.runtime_of(record)) else None
+        if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
+            self.prompt_submitted(session_id)
         live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
         if live.hook is not None and live.hook.last_message:
             live.last_message = live.hook.last_message

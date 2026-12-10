@@ -87,8 +87,25 @@ export function SessionActions({
   const actions: SessionAction[] = session.interrupted_at
     ? [{ id: 'resume', label: 'Start again', icon: RotateCcw, tone: 'accent', run: () => recover.mutate([session.id]) }, archive]
     : session.archived_at
-      ? [...resumeArchived(), remove]
+      ? [...resumeArchived(), ...continued(false), remove]
       : liveActions()
+
+  /** Continue in terminal: a session only in the Claude app or on claude.ai, closed there and resumed in a
+   *  terminal on its machine; on an archived one, a continue that closed it but did not start it (Retry). */
+  function continued(menuOnly: boolean): SessionAction[] {
+    if (!session.capabilities.continue_terminal) return []
+    return [
+      {
+        id: 'continue',
+        label: 'Continue in terminal',
+        icon: SquareTerminal,
+        tone: menuOnly ? 'neutral' : 'accent',
+        menuOnly,
+        run: () => setDialog('continue'),
+        disabled: session.continue_blocked ?? undefined,
+      },
+    ]
+  }
 
   /** An archived session started again with its conversation; when it cannot be, why (another folder can
    *  be given when its own is gone). */
@@ -124,17 +141,7 @@ export function SessionActions({
     if (session.capabilities.place)
       live.push({ id: 'place', label: 'Move', icon: FolderInput, tone: 'neutral', run: () => setDialog('place'), menuOnly: true })
     live.push({ id: 'team', label: 'Team', icon: Users, tone: 'neutral', run: () => setDialog('team'), menuOnly: true })
-    // A session only in the Claude app or on claude.ai: closed there, and resumed in a terminal on its machine.
-    if (session.capabilities.continue_terminal)
-      live.push({
-        id: 'continue',
-        label: 'Continue in terminal',
-        icon: SquareTerminal,
-        tone: 'neutral',
-        menuOnly: true,
-        run: () => setDialog('continue'),
-        disabled: session.continue_blocked ?? undefined,
-      })
+    live.push(...continued(true))
     live.push(
       session.hidden
         ? { id: 'hide', label: 'Show', icon: Eye, tone: 'neutral', run: () => hide.mutate({ ...ids, hidden: false }) }

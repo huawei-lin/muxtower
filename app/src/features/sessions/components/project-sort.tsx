@@ -2,7 +2,6 @@ import {
   DndContext,
   DragOverlay,
   defaultDropAnimation,
-  useDndMonitor,
   type Announcements,
   type DragEndEvent,
   type DragStartEvent,
@@ -23,7 +22,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ProjectHuePicker } from '@/components/ui/project-hue'
-import { sortLook, useReducedMotion, useSortSensors } from '@/components/ui/sortable'
+import { sortLook, useDropClick, useReducedMotion, useSortSensors } from '@/components/ui/sortable'
 import { cn } from '@/lib/cn'
 import { useProjectHue, useSaveProjectColour } from '../api/use-project-colours'
 import { movedTo } from '../model/project-order'
@@ -48,9 +47,6 @@ export interface HeaderSort {
   up?: () => void
   down?: () => void
 }
-
-/** A click this soon after a drop is the drop's own (a finger let go on the header), not a fold. */
-const DROP_CLICK_MS = 400
 
 /**
  * The project groups of the list, put in order by hand (dnd-kit's sortable, one axis): a group's header is
@@ -144,11 +140,7 @@ export function SortableGroup({
     id,
     transition: still ? null : undefined,
   })
-  const dropped = useRef(0)
-  useDndMonitor({
-    onDragEnd: ({ active }) => void (active.id === id && (dropped.current = performance.now())),
-    onDragCancel: ({ active }) => void (active.id === id && (dropped.current = performance.now())),
-  })
+  const swallowDropClick = useDropClick(id)
   const at = ids.indexOf(id)
   // Up or down: past the next project shown, whatever the view hides between them.
   const step = (by: -1 | 1) => () => ordering.save(movedTo(ordering.stored, ids.map(labelOf), label, at + by))
@@ -160,11 +152,7 @@ export function SortableGroup({
         // A held finger is a pick-up here, not the browser's menu.
         if (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'touch') e.preventDefault()
       },
-      onClickCapture: (e) => {
-        if (performance.now() - dropped.current > DROP_CLICK_MS) return
-        e.preventDefault()
-        e.stopPropagation()
-      },
+      onClickCapture: swallowDropClick,
       className: sortLook.hold,
     },
     up: at > 0 ? step(-1) : undefined,

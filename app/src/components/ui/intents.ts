@@ -1,5 +1,4 @@
 import { cn } from '../../lib/cn'
-import { composerColumns } from './bar'
 import { box, motion, surface, text, textRole } from './styles'
 
 /**
@@ -113,6 +112,8 @@ export const look = {
   logTable: `${text({ size: 'xs', numeric: true })} w-full border-collapse text-left`,
   /** A key on the keyboard, named where it does something (a menu item's shortcut). */
   keycap: `${box({ outline: 'default', radius: 'xs' })} ${text({ mono: true, size: 'xs', tone: 'muted' })} min-w-5 px-1 text-center`,
+  /** A button's own shortcut, drawn on it ("↵" on a confirm): its text's colour, quieter. */
+  buttonKeys: `${text({ mono: true, size: 'xs' })} opacity-70`,
   /** Something waiting for an answer, in a conversation. */
   alertCard: `${box({ outline: 'warning', radius: 'md' })} ${text({ size: 'sm' })}`,
   /** The terminal's ground; `viewfinder` a camera's, rounded. */
@@ -164,17 +165,6 @@ export const listItemPlace = ({ selected = false }: { selected?: boolean }) =>
 /** A link in a tree under a row (a side chat): grounded when pointed at, and when it is the one shown. */
 export const treeLink = ({ selected = false }: { selected?: boolean }) =>
   cn(box({ radius: 'end', hover: 'muted', ground: selected ? 'muted' : undefined }), text({ size: 'sm' }))
-
-/** Live's status row: lined up with the message box, the same box in every state, its border shown only
- *  while paused. */
-export const liveRow = ({ paused }: { paused: boolean }) =>
-  cn(
-    surface.outlined,
-    'flex h-10 items-center',
-    text({ size: 'sm', tone: 'muted' }),
-    composerColumns.gap,
-    paused ? box({ ground: 'muted' }) : box({ outline: 'transparent' }),
-  )
 
 /** A message in the conversation: one the owner sent, one on its way, one that did not go in. */
 export const bubble = ({ state, focused = false }: { state: 'prompt' | 'pending' | 'undelivered'; focused?: boolean }) =>

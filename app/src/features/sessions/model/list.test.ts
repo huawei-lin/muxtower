@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import type { SessionEntry } from './facets'
+import { facetsOf, needingYou } from './counts'
 import { foldForks } from './forks'
 import { buildList, foldKey, heldIn, shownRows, type GroupNode, type SectionNode } from './list'
 import type { Group } from './query'
@@ -59,6 +60,21 @@ describe('buildList', () => {
     expect(names(shownRows([hub!]))).toEqual(['notes'])
     const open = buildList([group], held, { scope, collapsed: [] })[0]!.children[0] as SectionNode
     expect(open).toMatchObject({ folded: false, count: 1, needs: 0 }) // its own rows, as shown
+  })
+
+  it('says one count: the sidebar facet and the list header agree on a group with forks, sessions and who needs you', () => {
+    const plan = entry('plan', { project: 'acme/web' })
+    const asking = entry('budget', { project: 'acme/web', fork_of: 'plan', needs_attention: true, needs_you: true })
+    const polish = entry('polish', { project: 'acme/web', fork_of: 'plan' })
+    const waiting = entry('watcher', { project: 'acme/web', needs_you: true, trigger_approvals: [{ id: 't1', name: 'acme-web-releases' }] })
+    const all = [plan, asking, polish, waiting]
+    const { shown, forks } = foldForks(all)
+    const group: Group = { key: 'acme/web', label: 'acme/web', implies, entries: shown }
+    const [node] = buildList([group], { forks }, { scope: 'project', collapsed: [foldKey('project', 'acme/web')] })
+    const [facet] = facetsOf(all).projects
+    expect(facet).toMatchObject({ label: 'acme/web', count: 4, needs: 2 })
+    expect(node).toMatchObject({ count: facet!.count, needs: facet!.needs })
+    expect(facetsOf(all).views.needs).toBe(needingYou(all))
   })
 
   it('folds a group by its key, starts every group folded when asked, and folds nothing in a search', () => {

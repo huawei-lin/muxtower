@@ -2,6 +2,8 @@
 starts it again (`relaunch_of`, `recovery/`)."""
 
 import json
+import logging
+from collections.abc import Callable
 
 from muxtower.agents.home import AgentHome
 from muxtower.sessions.archive import SessionArchive
@@ -9,6 +11,8 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import ends_when_archived
 from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.ports import ConversationLookup, SessionRecord
+
+logger = logging.getLogger(__name__)
 
 ARCHIVED_ITEMS = 400  # of a conversation that has no transcript, kept when it is archived
 
@@ -34,6 +38,7 @@ class Archiver:
     def __init__(self, directory: SessionDirectory, archive: SessionArchive) -> None:
         self.directory = directory
         self.archive_store = archive
+        self.archived: Callable[[str], object] | None = None  # set by the app: told each session archived here
 
     def archive(self, session_id: str) -> bool:
         """On Remote Control archived there first (if that fails, nothing has changed), then ended where
@@ -70,4 +75,9 @@ class Archiver:
         if own is None:
             directory.local.close(session.id)
         self.archive_store.keep(session, transcript, items, relaunch)
+        if self.archived is not None:
+            try:
+                self.archived(session.id)
+            except Exception:  # archived all the same: what follows on it is logged, never undoes it
+                logger.exception("after archiving %s", session.id)
         return True

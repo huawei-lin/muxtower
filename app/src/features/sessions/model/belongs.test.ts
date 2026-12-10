@@ -152,3 +152,38 @@ describe('the dialog’s Other', () => {
     expect(ids(other.sessions)).not.toContain('radio')
   })
 })
+
+describe('a folder outside git on a computer, with its Remote Control sessions', () => {
+  // Its terminal sessions on the Mac's node (the folder, automatic), and the Claude desktop app's sessions
+  // there, which the hub lists from Remote Control with no project (a folder outside git: `nodes/places`
+  // gives none) or, once the folder was placed, the folder's: either way the same folder.
+  const plans = [
+    e('mac-plan', { node: 'mac', machine: 'mac', cwd: '/Users/me/plans', project: 'plans', project_source: 'folder', project_auto: true }),
+    e('desk-plan', {
+      source: 'remote_control', on_host: false, machine: undefined, cwd: '/Users/me/plans', project: 'plans',
+      project_source: 'folder', project_auto: true,
+    }), // prettier-ignore
+    e('desk-old', { source: 'remote_control', on_host: false, machine: undefined, cwd: '/Users/me/plans', project: null }),
+  ]
+
+  it('is one folder, the same in every view, never a project of its name', () => {
+    const places = belongingsOf(plans)
+    expect(new Set(plans.map((x) => JSON.stringify(places(x))))).toEqual(new Set([JSON.stringify({ kind: 'folder', name: '~/plans' })]))
+    const groups = groupEntries(plans, 'project')
+    expect(groups.map((g) => [g.kind, g.label, ids(g.entries)])).toEqual([['folder', 'plans', ['desk-old', 'desk-plan', 'mac-plan']]])
+  })
+
+  it('a session set to the folder’s name is a project apart, until put back to automatic', () => {
+    const set = e('here', {
+      node: 'mac',
+      machine: 'mac',
+      cwd: '/Users/me/plans',
+      project: 'plans',
+      project_source: 'set',
+      project_auto: false,
+    })
+    expect(belongingsOf([...plans, set])(set)).toEqual({ kind: 'project', name: 'plans' })
+    const back = e('here', { ...set.session, project_source: 'folder', project_auto: true })
+    expect(belongingsOf([...plans, back])(back)).toEqual({ kind: 'folder', name: '~/plans' })
+  })
+})

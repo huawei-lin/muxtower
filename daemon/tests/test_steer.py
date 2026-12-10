@@ -115,7 +115,9 @@ def test_codex_tui_queues_with_tab_and_steers_with_enter(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(terminal_service.time, "sleep", lambda _: None)
+    faint = lambda s: s.replace("› Ask Codex to do anything", "› \x1b[2mAsk Codex to do anything\x1b[0m")
     pane, sid = _pane(app, tmux, "codex", screens.CODEX_WORKING)
+    pane.ansi = faint(screens.CODEX_WORKING)
 
     # Default (queue): Tab queues in Codex TUI while working.
     res = client.post(f"/v1/sessions/{sid}/input", json={"text": "later", "enter": True}, headers=auth)
@@ -132,6 +134,7 @@ def test_codex_tui_queues_with_tab_and_steers_with_enter(
     # Idle: plain Enter even when global setting is queue (off).
     _set_steer(client, auth, False)
     pane.screen = screens.CODEX_IDLE
+    pane.ansi = faint(screens.CODEX_IDLE)
     pane.sent.clear()
     res = client.post(f"/v1/sessions/{sid}/input", json={"text": "start", "enter": True}, headers=auth)
     assert res.status_code == 204

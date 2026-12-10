@@ -5,7 +5,7 @@ daemon/src/muxtower/agents/codex/processes.py	return os.path.basename(argv[0]) =
 daemon/src/muxtower/builders.py	elif cfg.provider == "codex":	Selects the independently configured summary provider, whose wire values share runtime names.
 daemon/src/muxtower/builders.py	if cfg.provider == "claude-code":	Selects the independently configured summary provider, whose wire values share runtime names.
 daemon/src/muxtower/config.py	binary: str = "codex"	The default executable of the headless Codex source's own setting (codex.binary), not a runtime check.
-daemon/src/muxtower/continuing/service.py	RUNTIME = "claude-code"	Continue in terminal resumes a Claude Remote Control conversation, which only Claude Code can: it names the runtime it starts, compares nothing.
+daemon/src/muxtower/continuing/place.py	RUNTIME = "claude-code"  # what a Remote Control session's conversation is resumed with	Continue in terminal resumes a Claude Remote Control conversation, which only Claude Code can: it names the runtime it starts, compares nothing.
 daemon/src/muxtower/hooks/claude_code.py	name = "claude-code"	Registry key: the hook harness a runtime TOML names in `hooks`.
 daemon/src/muxtower/hooks/codex.py	name = "codex"	Registry key: the hook harness a runtime TOML names in `hooks`.
 daemon/src/muxtower/sessions/ports.py	CODEX = "codex"  # a Codex thread muxtower runs headless, in its own Codex app-server	SessionSource enum value; the same string as a runtime name, not a runtime.

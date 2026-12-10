@@ -39,6 +39,19 @@ def data_block(name: str, payload: Any) -> str:
     return f"{header(name)}\n{fenced(capped(payload_text(payload)))}"
 
 
+def delivered(name: str, instruction: str | None, payload: Any) -> str:
+    """A deliver action's task: the owner's approved instruction, when it has one, then the data block. The
+    instruction comes from the trigger alone, never from the event; the payload stays in its fence."""
+    if not instruction:
+        return data_block(name, payload)
+    return f"[trigger {name}] the owner's approved instruction:\n{instruction}\n\n{data_block(name, payload)}"
+
+
+def with_instruction(instruction: str | None, message: str) -> str:
+    """A start action's text: the trigger's instruction, when it has one, before its message (both the owner's)."""
+    return f"{instruction}\n\n{message}" if instruction else message
+
+
 def instruction(name: str, template: str, payload: Any) -> str:
     """A start action's first message: the owner's text, each {payload} or {a.b} in it replaced by a
     reference, then the data block with the payload (or, when only fields are named, those fields)."""

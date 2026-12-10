@@ -201,3 +201,38 @@ def test_a_node_reads_a_folder_given_from_home_and_refuses_a_relative_one(
     assert api.place("~/work/shop") == {"project": "acme/shop", "source": "git remote"}
     assert api.place("work/shop") is None
     assert api.place(str(tmp_path / "home" / "work")) is None  # in no repository
+
+
+def test_a_session_started_on_a_node_with_its_folders_own_project_stays_automatic(hub: Hub, tmp_path: Path) -> None:
+    """start_session on a node, given the project its folder works out there: the node's view as `create`
+    returns it says nothing of git yet, so the node is asked (`place`), never guessed from the folder's name."""
+    from muxtower.mcp.session_tools import StartArgs
+
+    shop = _repo(tmp_path / "work" / "shop", "git@example.com:acme/shop.git")
+    notes = tmp_path / "work" / "notes"
+    notes.mkdir()
+    node = _node(tmp_path)
+    link = _join(hub, node)
+    tools = hub.app.state.mcp.session_tools
+    teams = hub.app.state.teams
+    asked: list[tuple[str, str]] = []
+    ask = teams.ask_place
+    teams.ask_place = lambda name, cwd: asked.append((name, cwd)) or ask(name, cwd)
+    try:
+
+        def start(cwd: str, project: str) -> Any:
+            args = StartArgs(runtime="claude", cwd=cwd, machine="mac", project=project)
+            return teams.find(tools.start_as(args, "test"))
+
+        in_repo = start(shop, "acme/shop")
+        assert asked == [("mac", shop)]  # its first view had no git: the node said
+        assert (in_repo.project, in_repo.project_source) == ("acme/shop", "git remote")
+        kept = teams.kept(in_repo.session.id)
+        assert (kept.project, kept.project_auto) == ("acme/shop", True)  # follows git, not set
+
+        loose = start(str(notes), "notes")
+        assert (loose.project, loose.project_source) == ("notes", "folder")  # a folder stays a folder
+        other = start(str(notes), "Launch")
+        assert (other.project, other.project_source) == ("Launch", "set")
+    finally:
+        link.stop()

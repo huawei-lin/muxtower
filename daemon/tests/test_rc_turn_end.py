@@ -34,7 +34,7 @@ def result(seq: int, error: bool = False) -> RawEvent:
 def ended(*events: RawEvent) -> TurnEnd | None:
     builder = ConversationBuilder()
     builder.feed(list(events))
-    assert builder.turn_end == turn_end(builder.items, builder._images)
+    assert builder.turn_end == turn_end(builder.items, builder._images, builder._local)
     return builder.turn_end
 
 
@@ -69,7 +69,9 @@ def test_how_the_turn_ended_is_read_again_only_after_new_events(monkeypatch: Any
 
     reads: list[int] = []
     real = conversation.turn_end
-    monkeypatch.setattr(conversation, "turn_end", lambda items, images: reads.append(len(items)) or real(items, images))
+    monkeypatch.setattr(
+        conversation, "turn_end", lambda items, images, local: reads.append(len(items)) or real(items, images, local)
+    )
     builder = ConversationBuilder()
     builder.feed([user(1, ASKED), result(2)])
     for _ in range(3):
@@ -154,3 +156,102 @@ def test_a_screen_at_work_is_believed_over_the_log(tmp_path: Path) -> None:
     next(iter(tmux.panes.values())).screen = screens.BUSY_BOX
     Monitor(app.state.sessions, FakeProcesses({4242: "cse_1"})).tick()
     assert listed(client, auth)["state"] == "busy"
+
+
+# Claude Code's own commands (`/compact`, `/clear`, `/model`) ask the model nothing: their turn ends with no reply by
+# design, and is never "No reply". Shaped like what Claude Code writes: the command as typed (`<command-name>`), its
+# output (`<local-command-stdout>`), a compaction's boundary and summary.
+
+
+def command(seq: int, name: str, args: str = "", source: str = "worker") -> RawEvent:
+    text = f"<command-name>{name}</command-name>\n<command-message>{name[1:]}</command-message>\n"
+    return user(seq, text + f"<command-args>{args}</command-args>", source=source)
+
+
+def stdout(seq: int, text: str = "") -> RawEvent:
+    return user(seq, f"<local-command-stdout>{text}</local-command-stdout>", source="worker")
+
+
+def boundary(seq: int, trigger: str = "manual") -> RawEvent:
+    payload = {"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": trigger}}
+    return RawEvent(seq, None, "worker", payload)
+
+
+def summary(seq: int) -> RawEvent:
+    event = user(seq, "This session is being continued from a previous conversation that ran out of context…", "worker")
+    event.payload["isCompactSummary"] = True
+    return event
+
+
+BEFORE = [user(1, "Plan the launch"), said(2, "Here is the plan."), result(3)]
+
+
+def test_a_compaction_typed_in_the_terminal_is_no_unanswered_message() -> None:
+    compacted = ended(*BEFORE, boundary(4), summary(5), command(6, "/compact"), stdout(7, "Compacted"), result(8))
+    assert compacted == TurnEnd()
+    assert ended(*BEFORE, command(4, "/compact"), boundary(5), summary(6), result(7)) == TurnEnd()  # no output said
+
+
+def test_a_compaction_sent_over_remote_control_is_no_unanswered_message() -> None:
+    # The app sends the text; Claude Code runs it, and its log says the command again (the same message, not a second).
+    sent = user(4, "/compact", source="client")
+    after = [boundary(5), summary(6), command(7, "/compact"), stdout(8, "Compacted"), result(9)]
+    assert ended(*BEFORE, sent, *after) == TurnEnd()
+    assert ended(*BEFORE, user(4, "/compact"), result(5)) == TurnEnd()  # nothing at all after it
+
+
+def test_a_clear_and_other_local_commands_are_no_unanswered_message() -> None:
+    assert ended(command(1, "/clear"), stdout(2), result(3)) == TurnEnd()  # the new conversation's start
+    assert ended(*BEFORE, command(4, "/clear"), result(5)) == TurnEnd()
+    assert ended(*BEFORE, command(4, "/model", "opus"), stdout(5, "Set model to opus"), result(6)) == TurnEnd()
+    assert ended(*BEFORE, user(4, "/status", source="client"), result(5, error=True)) == TurnEnd()
+    bang = [user(4, "<bash-input>ls</bash-input>", "worker"), user(5, "<bash-stdout>a</bash-stdout><bash-stderr/>")]
+    assert ended(*BEFORE, *bang, result(6)) == TurnEnd()  # a `!` line, run in its shell
+
+
+def test_a_local_command_is_told_by_what_claude_code_wrote_of_it() -> None:
+    # Its output as a system event (Claude Code 2.1: `/clear`'s and `/model`'s), after a message sent over RC.
+    ran = {"type": "system", "subtype": "local_command", "content": "<local-command-stdout>Kept</local-command-stdout>"}
+    assert ended(*BEFORE, user(4, "/model opus"), RawEvent(5, None, "worker", ran), result(6)) == TurnEnd()
+    # Typed in the terminal, words with a slash are a message unless Claude Code wrote them as its command.
+    typed = user(4, "/review the plan", source="worker")
+    assert ended(*BEFORE, typed, result(5, error=True)) == TurnEnd(UnansweredPrompt(text="/review the plan"))
+    # A turn that ended says nothing of what comes after: a later command's output leaves it unanswered.
+    later = [RawEvent(6, None, "worker", ran)]
+    assert ended(*BEFORE, user(4, ASKED), result(5, error=True), *later) == NO_REPLY
+
+
+def test_a_command_that_expands_into_a_prompt_still_asks_for_a_reply() -> None:
+    expanded = user(5, "# Check the build every five minutes", source="worker")
+    expanded.payload["isSynthetic"] = True
+    no_reply = ended(*BEFORE, command(4, "/loop", "5m check the build"), expanded, result(6, error=True))
+    assert no_reply == TurnEnd(UnansweredPrompt(text="/loop 5m check the build"))
+
+
+def test_a_message_with_no_reply_is_still_unanswered_around_compactions() -> None:
+    assert ended(*BEFORE, user(4, ASKED), boundary(5, trigger="auto"), result(6, error=True)) == NO_REPLY
+    # After a compaction: a real message that gets no reply is said so, with Retry.
+    compacted = [boundary(4), summary(5), command(6, "/compact"), stdout(7), result(8)]
+    assert ended(*BEFORE, *compacted, user(9, ASKED), result(10, error=True)) == NO_REPLY
+    assert ended(*BEFORE, user(4, "/etc/hosts is empty, why?"), result(5)) == TurnEnd(
+        UnansweredPrompt(text="/etc/hosts is empty, why?")
+    )  # a path, not a command
+
+
+def test_a_bridged_session_that_compacted_shows_no_unanswered_message(tmp_path: Path) -> None:
+    """The owner's case: Claude Code in a tmux pane, also on Remote Control, compacted (typed in the pane, then sent
+    from the app): idle, with nothing unanswered; a real message with no reply after it is unanswered."""
+    log = [*BEFORE, boundary(4), summary(5), command(6, "/compact"), stdout(7, "Compacted"), result(8)]
+    app, client, auth, _ = bridged(tmp_path, log)
+    now = listed(client, auth)
+    assert (now["state"], now["unanswered"]) == ("idle", None)
+    port = FakeRemoteControl()
+    port.sessions = [session("cse_1", worker_status="idle", last_event_at="2026-10-18T10:00:09Z")]
+    port.events = {"cse_1": [*log, user(9, "/compact"), boundary(10), command(11, "/compact"), result(12)]}
+    app.state.remote_control.port = port
+    app.state.remote_control.tick()
+    assert listed(client, auth)["unanswered"] is None
+    port.events["cse_1"] += [user(13, ASKED), result(14, error=True)]
+    port.sessions = [session("cse_1", worker_status="idle", last_event_at="2026-10-18T10:00:14Z")]
+    app.state.remote_control.tick()
+    assert listed(client, auth)["unanswered"]["text"] == ASKED

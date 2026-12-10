@@ -41,7 +41,7 @@ from muxtower.concierge.service import ConciergeService
 from muxtower.concierge.store import FileConciergeStore
 from muxtower.config import Settings
 from muxtower.continuing.carry import CarryOver
-from muxtower.continuing.place import look
+from muxtower.continuing.place import RUNTIME, look
 from muxtower.continuing.repository import SqliteJobStore
 from muxtower.continuing.service import Continuer
 from muxtower.diagnostics.service import DiagnosticsService
@@ -93,6 +93,7 @@ from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.former_bridges import FormerBridges
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.marks import SessionMarks, SqliteMarksRepository
+from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
@@ -120,9 +121,11 @@ from muxtower.teams.tasks import TaskService
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.ports import TmuxPort
 from muxtower.terminal.service import TerminalService
+from muxtower.triggers.models import Trigger
 from muxtower.triggers.modes import StartModes
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
+from muxtower.triggers.tools import TriggerTools
 from muxtower.tts.service import TtsService
 from muxtower.updates.wiring import wire_update_check
 from muxtower.usage.sampler import UsageSampler
@@ -269,9 +272,15 @@ def create_app(
         settings, daemon_name, hub, nodes, node_api, feature_settings, push, remote_control, accounts, specs
     )
     update_check = wire_update_check(settings, db, hub_store, feature_settings)
-    monitor.after_tick = directory.deliver_held  # the owner's messages held for a dialog go in after it
+    monitor.after_tick = [
+        directory.deliver_held,  # the owner's messages held for a dialog go in after it
+        terminal.submits.check,  # a message typed and not sent gets one more Enter, else says so
+    ]
+    terminal.submits.input_lock = directory.input_lock
+    sessions.prompt_submitted = terminal.submits.submitted
 
     teams = TeamService(directory, SqliteTeamRepository(db), transcript_of=directory.local.transcript_of)
+    teams.ask_place = lambda node, cwd: node_sessions.call(node, "place", {"cwd": cwd}, 10.0)
     remote_places = RemotePlaces(teams, nodes)  # projects of sessions whose folder is on another machine
     writes = WriteTracker(lambda: settings.writes.window_minutes, teams.checkouts)
     nodes.screen_feed = monitor.screen_feed  # one numbering of screens, for the stream's patches
@@ -333,6 +342,7 @@ def create_app(
             if concierge is not None:
                 loops["concierge"] = concierge.run_loop(bus)
             if remote_control is not None:
+                loops["continue-recovery"] = asyncio.to_thread(continuer.recover)  # once: runs a stop left
                 loops["remote-control"] = remote_control.run_loop(bus, settings.remote_control.poll_seconds)
                 loops["ended-bridges"] = EndedBridges(
                     directory, archiver, processes.ended_bridges, node_sessions.ended_bridges,
@@ -400,6 +410,9 @@ def create_app(
     node_api.search_status = lambda: search.status().model_dump(mode="json")
     playbook = PlaybookStore(db)  # the owner's team playbook: kept here when this daemon is the hub
     triggers = TriggerStore(db)  # outside events that reach an agent (`triggers/`): kept on the hub
+    # A session whose agent's trigger waits for the owner's approval needs them: listed so, until it is decided.
+    directory.trigger_asks = triggers.asks
+    triggers.changed = lambda: bus.publish("sessions", None)
     chip_groups, project_order = ChipGroupStore(db), ProjectOrderStore(db)
     # The owner's Inbox: kept on the hub, its due dates acted on by the hub's own loop (`inbox/`).
     inbox_store = InboxStore(db)
@@ -415,6 +428,7 @@ def create_app(
         "recovery": notices.recovery(lambda: len(recovery.interrupted())),
         "inbox": notices.inbox(inbox_store.get),
         "trigger": notices.trigger(triggers.by_name),
+        "trigger_approval": notices.trigger_approval(triggers.by_name),
     }
     if remote_control is not None:
         push.notices["login"] = notices.login(lambda: remote_control.login_expired)
@@ -435,9 +449,12 @@ def create_app(
     )  # fmt: skip
     continuer = Continuer(
         directory, remote_control, launcher, SqliteJobStore(db),
-        lambda node, remote_id, agent_id: (
-            look(processes, remote_id, agent_id, sessions.continuation_accounts()) if node is None
-            else node_sessions.claude_conversation(node, remote_id, agent_id)
+        lambda node, remote_id, agent_id, cwd: (
+            look(
+                processes, remote_id, agent_id, sessions.continuation_accounts(), cwd,
+                lambda folder, agent: sessions.preflight_resume(RUNTIME, folder, agent),
+            ) if node is None
+            else node_sessions.claude_conversation(node, remote_id, agent_id, cwd)
         ),
         audit,
     )  # fmt: skip
@@ -445,7 +462,15 @@ def create_app(
         continuer.source_email = remote_control.port.login_email
     continuer.is_node = lambda machine: machine in nodes.all()
     continuer.online = node_sessions.online
-    continuer.carry = CarryOver(sessions.repo, marks, teams, chip_groups, lambda topic: bus.publish(topic, None))
+    carry = CarryOver(sessions.repo, marks, teams, chip_groups, lambda topic: bus.publish(topic, None))
+
+    def reaim_triggers(old: str, new: str) -> None:
+        """Continued in a terminal (done): the triggers its agent made go on with the pane session."""
+        for t in triggers.reaim(old, new):
+            audit.record("continue", "trigger_reaim", t.id, f"{t.name} {old} → {new}")
+
+    carry.reaim = reaim_triggers
+    continuer.carry = carry
     continuer.changed = lambda: bus.publish("sessions", None)
     directory.continuing = continuer.offer
     trigger_service = TriggerService(
@@ -457,6 +482,36 @@ def create_app(
         lambda runtime: settings.launch.of(runtime)[0], lambda: settings.launch.agents_may_escalate,
     )  # fmt: skip
     trigger_service.modes = start_modes
+
+    # An agent's own triggers, kept on the hub (a node's are asked of it), each waiting for the owner's approval.
+    def ask_owner(trigger: Trigger, who: str) -> None:
+        push.notify_trigger_approval(
+            trigger.name, f"Approve trigger {trigger.name}?", f"{who}: {trigger.instruction}", trigger.origin.session_id
+        )
+
+    def settle_triggers(session_id: str) -> None:
+        """A session archived: the triggers its agent made that still wait are rejected, which settles their
+        notices too. Its approved ones stay: a firing then fails to deliver, logged."""
+        for t in triggers.settle_archived(session_id):
+            audit.record("archive", "trigger_reject", t.id, f"{t.name} (its session was archived)")
+
+    archiver.archived = settle_triggers
+    told_of_list = directory.listed
+
+    def listed(found: list[Session]) -> None:
+        """Also a fallback for a session archived where it runs (a node's own daemon, never through this hub's
+        Archiver): listed archived, the triggers its agent made that still wait are rejected; once (asks: none).
+        Never one being continued in a terminal: listed archived from before its archive until it is done, and
+        its triggers go on with the pane then (`reaim`), or stay for Retry."""
+        if told_of_list is not None:
+            told_of_list(found)
+        for s in found:
+            if s.archived_at is not None and triggers.asks(s.id) and not continuer.continuing(s.id):
+                settle_triggers(s.id)
+
+    directory.listed = listed
+    trigger_tools = TriggerTools(triggers, team_tasks, audit, ask_owner, hub.team_tool)
+    mcp.tools.update({t.name: t for t in trigger_tools.tools()})
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:
         team_tools.playbook = playbook
         team_tools.machines = lambda: [

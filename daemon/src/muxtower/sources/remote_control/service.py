@@ -21,7 +21,7 @@ from muxtower.claude_conversation import SLOTS, ConversationBuilder
 from muxtower.errors import LoginExpired, NotFound, Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.sessions.endable import CLOUD
-from muxtower.sessions.models import Conversation, ConversationItem, Session
+from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, Session
 from muxtower.sessions.turn_end import TurnEnd
 from muxtower.sources.remote_control import lineage
 from muxtower.sources.remote_control.actions import EVENTS_PER_PAGE, RcActions
@@ -140,6 +140,21 @@ class RemoteControlSource(RcActions):
             if not active or not cursor:
                 break
         return found
+
+    def read_unlisted(self, session_id: str) -> tuple[Session, list[ConversationItem]]:
+        """Blocking (HTTP). A session Remote Control no longer lists (archived there) read once, not cached: its
+        view and conversation, for keeping it (`Continuer.restore`). NotFound: Remote Control has none."""
+        detail = self.port.get_session(session_id)
+        if not detail:
+            raise NotFound(f"Remote Control has no session {session_id}")
+        events = self._events_after(session_id, 0)
+        rc = RcSession(raw={**detail, "id": session_id})
+        with self._lock:
+            rc.builder.feed(events)
+            rc.folder.feed(events)
+            rc.detail = detail
+            view = self._placed(to_session(rc, self.environments))
+        return view, [rc.builder.items[seq] for seq in sorted(rc.builder.items)]
 
     def _events_after(self, session_id: str, seq: int) -> list[RawEvent]:
         events: list[RawEvent] = []
@@ -339,7 +354,7 @@ class RemoteControlSource(RcActions):
                 if result.changed:
                     bus.publish("sessions", None)
                 for session_id, items in result.conversation.items():
-                    bus.publish(f"conversation:{session_id}", items)
+                    bus.publish(f"conversation:{session_id}", ConversationNews(items))
                 for session_id in result.attention:
                     bus.publish(f"attention:{session_id}", None)
             await asyncio.sleep(interval)

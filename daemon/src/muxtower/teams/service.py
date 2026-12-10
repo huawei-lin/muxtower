@@ -14,7 +14,7 @@ from muxtower.errors import Invalid, NotFound
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.models import Session
-from muxtower.teams.checkout import CheckoutCache, checkout
+from muxtower.teams.checkout import CheckoutCache, checkout, project_of
 from muxtower.teams.ports import Checkout, TeamRecord, TeamRepository
 from muxtower.teams.renaming import ProjectRenames
 
@@ -74,6 +74,8 @@ class TeamService:
         self.transcript_of = transcript_of or (lambda _: None)
         self.taken_over: Callable[[str, str], None] = lambda old, new: None  # its names follow (`names.py`)
         self.changed: Callable[[], None] = lambda: None  # a role or project changed (the lists show them)
+        # A node's answer for a folder there (`place` over the link, `nodes/source.py`); None: no nodes.
+        self.ask_place: Callable[[str, str], object] | None = None
         self.renames = ProjectRenames()  # what else a rename reaches, in its transaction (`renaming.py`)
         self._lock = threading.Lock()
         self._writing = threading.Lock()  # one write at a time: `place` checks and writes as one step
@@ -150,8 +152,9 @@ class TeamService:
                 project = session.project
                 source: str = session.project_source or ("git" if session.project_auto else "set")
             else:
-                project = session.folder.rstrip("/").rsplit("/", 1)[-1] or session.folder or "?"
-                source = "folder"
+                elsewhere = self._elsewhere(session)
+                project = elsewhere.project if elsewhere else session.folder or "?"
+                source = elsewhere.source if elsewhere else "folder"
             return Member(
                 session, record.role if record else None, record.note if record else None, project, source, None
             )
@@ -161,6 +164,71 @@ class TeamService:
             same = found is not None and found.project == record.project
             source = ("git" if not same else found.source) if record.project_auto and found else "set"
         return Member(session, record.role, record.note, record.project, source, found)
+
+    @staticmethod
+    def _elsewhere(session: Session) -> Checkout | None:
+        """Its project worked out without git here: from what git said where it runs, else its folder's name.
+        None: no folder."""
+        git = session.git
+        found = project_of(git.repo if git else None, git.remote if git else None, session.folder or "")
+        return found if found.project else None
+
+    def derived(self, session: Session) -> Checkout | None:
+        """Blocking (git, or asking its node). The project muxtower works out for it by itself, whatever is
+        kept: what it is in when nobody sets one. None: not known (no folder, or its node did not answer)."""
+        found = self._checkout(session)
+        if found is not None:
+            return found
+        if session.node is not None:  # worked out on its node, where the folder is
+            with self._lock:
+                record = self._records.get(session.id)
+            if (record is None or record.project is None) and session.project and session.project_auto:
+                return Checkout(session.project, session.project_source or "git")
+            if session.git is None:  # its first view (just created) says nothing of git yet: never guessed
+                return self._asked(session.node, session.cwd)
+        return self._elsewhere(session)
+
+    def _asked(self, node: str, cwd: str) -> Checkout | None:
+        """The node's own answer for a folder there (`place`: git there, or none when in no repository)."""
+        if self.ask_place is None or not cwd:
+            return None
+        try:
+            answer = self.ask_place(node, cwd)
+        except Exception:  # noqa: BLE001 - offline, slow or too old: not known
+            return None
+        if isinstance(answer, dict) and isinstance(answer.get("project"), str) and answer["project"]:
+            return Checkout(answer["project"], str(answer.get("source") or "git"))
+        return project_of(None, None, cwd) if answer is None else None
+
+    def join(self, session_id: str, project: str) -> Member:
+        """A session just started, in `project` (asked by whoever started it): kept automatic when that is
+        the project its folder works out by itself, unless a project of that name was set on purpose (on
+        some other session), which it then joins as set. So a session started "here" in a folder outside git
+        stays in that folder, and one started in a repository moves with git like the others there."""
+        name = _text(project, PROJECT_CHARS, "a project name")
+        if name is None:
+            raise Invalid("a project needs a name")
+        session = self.directory.get(session_id)
+        auto = self.derived(session)
+        with self._lock:
+            chosen = any(
+                r.project == name and not r.project_auto for r in self._records.values() if r.session_id != session.id
+            )
+        if auto is None or auto.project != name or chosen:
+            return self.set_project(session_id, name)[0]
+        self.automatic(session_id)
+        if session.node is not None:  # its node's report may not say yet: kept now, as worked out there
+            self.place(session.id, auto.project, auto.source)
+        return self.member(self.directory.get(session_id))
+
+    def automatic(self, session_id: str) -> Member:
+        """Its project back to what muxtower works out (`derived`): set by nobody, it follows its folder."""
+        session = self.directory.get(session_id)
+        with self._lock:
+            record = self._records.get(session.id)
+        if record is not None and record.project is not None:
+            self._save(replace(record, project=None, project_auto=False, project_source=None))
+        return self.member(self.directory.get(session_id))  # as listed without what was kept; placed anew
 
     def place(self, session_id: str, project: str, source: str) -> bool:
         """Keeps a project worked out from Git where the session lives, when it has none kept yet."""

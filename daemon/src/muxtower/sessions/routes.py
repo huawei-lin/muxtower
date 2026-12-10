@@ -301,6 +301,25 @@ def send_now(session_id: str, device: CurrentDevice, directory: Directory, audit
     audit.record(device.name, "input", session_id, "send queued now")
 
 
+@router.post(
+    "/sessions/{session_id}/unsent/{unsent_id}/send",
+    status_code=204,
+    responses={404: {"description": "no such message waits"}, 409: {"description": "its input box changed"}},
+)
+def send_unsent(session_id: str, unsent_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> None:
+    """Press Enter alone for a message typed but not sent (`Session.unsent`), after reading its input box again:
+    only while the box still holds exactly that message (409 otherwise). Its sending is then checked again."""
+    directory.resolve_unsent(session_id, unsent_id, send=True)
+    audit.record(device.name, "input", session_id, "enter for unsent message")
+
+
+@router.delete("/sessions/{session_id}/unsent/{unsent_id}", status_code=204)
+def dismiss_unsent(session_id: str, unsent_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> None:
+    """Let a message typed but not sent be: it stays in the input box, no longer reported."""
+    directory.resolve_unsent(session_id, unsent_id, send=False)
+    audit.record(device.name, "dismissed unsent message", session_id)
+
+
 @router.post("/sessions/{session_id}/resize", status_code=204)
 def resize(session_id: str, body: Resize, _: CurrentDevice, directory: Directory) -> None:
     directory.resize(session_id, body)
