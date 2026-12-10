@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from muxtower.agents.home import AgentHome, claude_home
-from muxtower.infra.procfs import Children, alive, family, started_at
+from muxtower.infra.procfs import Children, alive, family, process_alive, start_ticks, started_at
 from muxtower.sessions.claude_files import ProcessFiles, TranscriptIndex
 from muxtower.sessions.models import GitPlace
 from muxtower.sessions.naming import AgentName
@@ -118,10 +118,7 @@ class ClaudeProcess:
 def _ticks(pid: int, proc: Path) -> str | None:
     """When a process started, in clock ticks after boot (/proc/<pid>/stat's field 22), as Claude Code
     writes it in a process file (`procStart`)."""
-    try:
-        return (proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[19]
-    except (OSError, IndexError):
-        return None
+    return start_ticks(pid, proc)
 
 
 def runs(pid: int, info: dict[str, object], proc: Path = Path("/proc"), listed: bool = False) -> bool:
@@ -160,6 +157,14 @@ class ClaudeProcesses:
         self.index = TranscriptIndex(self.projects_dir)  # transcripts by id, read again on a folder's change
         self._firsts: dict[Path, str] = {}  # each transcript's first message (never changes once written)
         self._firsts_lock = threading.Lock()
+        # pane_pid -> (claude_pid | None, sessions_dir mtime_ns, pane start_ticks)
+        self._pane_pids: dict[int, tuple[int | None, int, str | None]] = {}
+
+    def _sessions_mtime_ns(self) -> int | None:
+        try:
+            return self.sessions_dir.stat().st_mtime_ns
+        except OSError:
+            return None
 
     def stamp(self) -> object:
         """What changes when a process file or a transcript comes or goes (read now): what is known from
@@ -169,13 +174,37 @@ class ClaudeProcesses:
 
     def _info(self, pane_pid: int) -> dict[str, object] | None:
         """The process file of the pane's Claude Code, if it runs one."""
+        mtime_ns = self._sessions_mtime_ns()
+        if mtime_ns is None:
+            self._pane_pids.pop(pane_pid, None)
+            return None
+        ticks = start_ticks(pane_pid, self.proc)
+        cached = self._pane_pids.get(pane_pid)
+        if cached is not None:
+            claude_pid, cached_mtime, cached_ticks = cached
+            if cached_mtime == mtime_ns and cached_ticks == ticks and process_alive(pane_pid, self.proc):
+                if claude_pid is None:
+                    if not (self.sessions_dir / f"{pane_pid}.json").is_file():
+                        return None
+                else:
+                    info = self.files.get(f"{claude_pid}.json")
+                    if info is not None and runs(claude_pid, info, self.proc):
+                        return info
+        found_pid: int | None = None
+        found_info: dict[str, object] | None = None
         for pid in family(pane_pid, Children(self.proc), SEARCH_DEPTH):
             info = self.files.get(f"{pid}.json")
             if info is None:
                 continue
             if runs(pid, info, self.proc, listed=True):
-                return info  # else a file left from before a restart, its pid now this one's: not its own
-        return None
+                found_pid, found_info = pid, info
+                break  # else a file left from before a restart, its pid now this one's: not its own
+        if len(self._pane_pids) > 512:
+            for stale in [p for p in self._pane_pids if not process_alive(p, self.proc)]:
+                del self._pane_pids[stale]
+        if process_alive(pane_pid, self.proc):
+            self._pane_pids[pane_pid] = (found_pid, mtime_ns, ticks)
+        return found_info
 
     def _path(self, info: dict[str, object]) -> Path | None:
         """The transcript a process file names (not followed)."""

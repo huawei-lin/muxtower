@@ -79,7 +79,7 @@ STARTUP_SECONDS = 1.5  # an agent that exits within this of starting failed to s
 
 class TmuxCli:
     def __init__(self, binary: str = "tmux") -> None:
-        self.binary = binary
+        self.binary = shutil.which(binary, path=_ENV.get("PATH")) or binary if os.sep not in binary else binary
 
     def _base(self, socket: str) -> list[str]:
         return [self.binary] if socket == DEFAULT_SOCKET else [self.binary, "-L", socket]
