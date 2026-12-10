@@ -11,7 +11,7 @@ class SlashCommandStore:
         self.db = db
 
     def used(self, runtime: str, command: str, text: str, digest: str | None, at: datetime) -> None:
-        """One more use of `command`. With an argument (`digest`: the sha256 of its full `text`), `text` is offered
+        """One more use of `command`. With an argument (`digest`: an HMAC of its full `text`), `text` is offered
         only when it is the candidate already (the same full text sent before): else it becomes the candidate,
         as a digest, and what is offered stays. A new command is offered bare. Past `MAX_PER_RUNTIME`, the least
         used go."""

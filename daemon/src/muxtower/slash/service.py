@@ -2,10 +2,12 @@
 `isSlashCommand` and `claude_conversation.SLASH`), its word and an argument of at most `MAX_ARGUMENT` characters
 on one line; a longer argument is not kept, the command alone is. An argument is the owner's own words (a path, a
 note, once even a secret), so it is offered only once the same full text was sent twice: until then only its
-digest is kept, and what a command offers stays as it was. Counted per runtime, as each agent has its own
+digest is kept (HMAC-SHA256 under the hub's own key, `key.py`, so a copy of the database cannot be tried against a
+word list), and what a command offers stays as it was. Counted per runtime, as each agent has its own
 commands; what is suggested is learned from use alone."""
 
 import hashlib
+import hmac
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -29,9 +31,19 @@ def parse(text: str) -> tuple[str, str] | None:
 
 
 class SlashMemory:
-    def __init__(self, store: SlashCommandStore, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(
+        self,
+        store: SlashCommandStore,
+        key: Callable[[], bytes],
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self.store = store
+        self.key = key
         self.clock = clock
+
+    def digest(self, full: str) -> str:
+        """The candidate kept for a full text with an argument: never the text itself."""
+        return hmac.new(self.key(), full.encode(), hashlib.sha256).hexdigest()
 
     def sent(self, runtime: str, text: str) -> bool:
         """The owner sent `text` to a session of `runtime`: counted when it is a slash command. Whether it was."""
@@ -39,7 +51,7 @@ class SlashMemory:
         if found is None or not runtime:
             return False
         command, full = found
-        digest = hashlib.sha256(full.encode()).hexdigest() if full != f"/{command}" else None
+        digest = self.digest(full) if full != f"/{command}" else None
         self.store.used(runtime, command, full, digest, self.clock())
         return True
 

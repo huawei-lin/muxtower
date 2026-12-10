@@ -70,7 +70,7 @@ src/muxtower/
   slash/      the slash commands the owner sends to sessions (`/compact`, `/model opus`), counted per runtime from
               `POST …/input` alone (a device's send, never an agent's or a team's), only the word and an argument
               of 100 characters kept, that argument offered only once the same full text was sent twice (until then
-              a sha256 of it, never the text); suggested from the second use; kept on the hub (a node asks it, HUB_METHODS)
+              an HMAC of it under the hub's key, never the text); suggested from the second use; kept on the hub (a node asks it, HUB_METHODS)
   inbox/      the owner's Inbox, kept on the hub (a node asks it, HUB_METHODS): items with a version (a stale
               edit is a 409), handed as one team task, due dates acted on by the hub's own loop (schedule.py,
               firing.py: claimed in the same transaction, so exactly once), the weekly nudge to the concierge

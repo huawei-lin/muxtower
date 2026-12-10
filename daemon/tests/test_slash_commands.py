@@ -2,16 +2,18 @@
 suggested from the second use, the most used first; only the word and a short argument kept; forgotten on
 request; a node asks its hub."""
 
-import hashlib
 import json
+import stat
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.sessions.models import CreateSession
+from muxtower.slash.key import SlashKey
 from muxtower.slash.models import MAX_ARGUMENT
 from muxtower.slash.service import SlashMemory, parse
 from muxtower.slash.store import SlashCommandStore
@@ -27,7 +29,7 @@ class Clock:
 
 
 def _memory(app: FastAPI) -> SlashMemory:
-    return SlashMemory(SlashCommandStore(app.state.slash_memory.store.db), Clock())
+    return SlashMemory(SlashCommandStore(app.state.slash_memory.store.db), app.state.slash_memory.key, Clock())
 
 
 def _client(app: FastAPI) -> tuple[TestClient, dict[str, str]]:
@@ -134,12 +136,12 @@ def test_an_argument_sent_once_is_never_kept_in_plain(make_app: Callable[..., Fa
     rows = _rows(app)
     assert [(r[1], r[3]) for r in rows] == [("tmp", "/tmp")]  # noqa: S108 - offered bare
     assert not [v for r in rows for v in r if isinstance(v, str) and "hunter2" in v]  # its digest only
-    assert hashlib.sha256(secret.encode()).hexdigest() in rows[0]
+    assert memory.digest(secret) in rows[0]
 
 
 def test_a_one_off_argument_does_not_replace_a_frequent_commands_text(make_app: Callable[..., FastAPI]) -> None:
     app = make_app()
-    memory = SlashMemory(app.state.slash_memory.store, Clock())
+    memory = SlashMemory(app.state.slash_memory.store, app.state.slash_memory.key, Clock())
     app.state.slash_memory = memory
     client, auth = _client(app)
     for _ in range(9):
@@ -153,7 +155,7 @@ def test_a_one_off_argument_does_not_replace_a_frequent_commands_text(make_app: 
 
 def test_an_argument_sent_twice_becomes_the_text(make_app: Callable[..., FastAPI]) -> None:
     app = make_app()
-    memory = SlashMemory(app.state.slash_memory.store, Clock())
+    memory = SlashMemory(app.state.slash_memory.store, app.state.slash_memory.key, Clock())
     app.state.slash_memory = memory
     client, auth = _client(app)
     memory.sent("claude", "/model opus")
@@ -197,3 +199,22 @@ async def test_the_hub_answers_a_node(make_app: Callable[..., FastAPI]) -> None:
     assert isinstance(listed, dict) and [c["text"] for c in listed["commands"]] == ["/status"]
     assert (await ask(4, {"op": "forget", "runtime": "codex", "command": "status"}))["result"] == {"forgotten": True}
     assert (await ask(5, {"op": "list", "runtime": "codex"}))["result"] == {"commands": []}
+
+
+def test_a_candidate_is_keyed_by_the_hub_and_its_key_kept_private(tmp_path: Path) -> None:
+    store = SlashCommandStore.__new__(SlashCommandStore)  # no table needed: digests only
+    path = tmp_path / "state" / "slash_command_key"
+    first = SlashMemory(store, SlashKey(path))
+    full = "/model opus"
+    assert first.digest(full) == first.digest(full)  # a repeat matches under the same key
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert len(path.read_text()) == 64 and full not in path.read_text()
+    again = SlashMemory(store, SlashKey(path))  # the hub started again: the same key
+    assert again.digest(full) == first.digest(full)
+    other = SlashMemory(store, SlashKey(tmp_path / "other" / "slash_command_key"))
+    assert other.digest(full) != first.digest(full)  # another key, another digest
+    path.write_text("not a key")
+    remade = SlashMemory(store, SlashKey(path))  # unreadable: a new key, old candidates never match
+    assert remade.digest(full) != first.digest(full)
+    assert len(bytes.fromhex(path.read_text())) == 32 and stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert not [p for p in path.parent.iterdir() if p.name.startswith(".")]  # nothing left half-written

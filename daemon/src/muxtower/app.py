@@ -106,6 +106,7 @@ from muxtower.sessions.turns import TurnWatcher
 from muxtower.sessions.watches import SessionWatches
 from muxtower.settings.service import SettingsService
 from muxtower.shared.store import SharedStore
+from muxtower.slash.key import SlashKey
 from muxtower.slash.service import SlashMemory
 from muxtower.slash.store import SlashCommandStore
 from muxtower.sources.codex.service import CodexSource
@@ -529,7 +530,7 @@ def create_app(
         direct=DirectAccess(nodes, node_sessions.call), feature_settings=feature_settings,
         chip_groups=chip_groups, project_order=project_order, playbook=playbook,
         project_colours=project_colours, inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
-        slash_memory=SlashMemory(SlashCommandStore(db)),
+        slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
