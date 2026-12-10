@@ -153,6 +153,25 @@ class SendQueuedConfig(BaseModel):
         return _anchored(pattern)
 
 
+class BackgroundTasksConfig(BaseModel):
+    """Running background tasks, timers, shells, or subagents shown in the terminal's status area, surfaced in
+    the conversation view so the reader can see what is still running without switching to the terminal.
+    Each pattern in `lines` is searched across each line of the bottom status window (its group 1 becomes one
+    displayed entry); if none matches, `fallback` patterns are tried (e.g. a narrow footer count)."""
+
+    lines: list[str] = Field(default_factory=list)
+    fallback: list[str] = Field(default_factory=list)
+    last_lines: int = Field(default=10, ge=1)
+    above_prompt_lines: int = Field(default=0, ge=0)
+    require_prompt: bool = False
+    max_items: int = Field(default=8, ge=1, le=20)
+
+    @field_validator("lines", "fallback")
+    @classmethod
+    def anchored_task_patterns(cls, patterns: list[str]) -> list[str]:
+        return [_anchored(p) for p in patterns]
+
+
 class ContextConfig(BaseModel):
     """What a dialog asks about, read off the screen for whoever approves it elsewhere (`pending.tool_name`
     and `pending.detail`, when no hook said). Searched only where the dialog is (`Runtime.dialog_lines`),
@@ -316,6 +335,7 @@ class RuntimeConfig(BaseModel):
     context: ContextConfig = Field(default_factory=ContextConfig)
     suggestion: SuggestionConfig | None = None
     send_queued: SendQueuedConfig | None = None
+    background_tasks: BackgroundTasksConfig | None = None
     approve: ApproveConfig = Field(default_factory=ApproveConfig)
     deny: DenyConfig = Field(default_factory=DenyConfig)
     # The permission modes it can be started in, least to most permissive (`sessions/launch.py`).
@@ -420,6 +440,9 @@ class Runtime:
         queued = config.send_queued
         self.queued_shown = one("send_queued.shown", queued.shown) if queued else None
         self.queued_box_empty = one("send_queued.box_empty", queued.box_empty) if queued else None
+        bg = config.background_tasks
+        self.background_task_lines = each("background_tasks.lines", bg.lines) if bg else []
+        self.background_task_fallback = each("background_tasks.fallback", bg.fallback) if bg else []
         context = config.context
         self.context_top = maybe("context.top", context.top)
         self.context_tool = maybe("context.tool", context.tool)
@@ -551,6 +574,64 @@ class Runtime:
         if not self.queued_shown.search("\n".join(above)):
             return Queue.NONE
         return Queue.READY if self.queued_box_empty.match("\n".join(lines[box:])) else Queue.DRAFT
+
+    def _status_window(self, lines: list[str], box: int | None | Unfinished, cfg: BackgroundTasksConfig) -> list[str]:
+        """Lines around the bottom status area (excluding the user's input box itself) for background tasks."""
+        if box is TIMED_OUT:
+            return []
+        if isinstance(box, int):
+            above = lines[max(0, box - cfg.above_prompt_lines) : box] if cfg.above_prompt_lines else []
+            # If the prompt box is framed by horizontal rules (`─{8,}`), start below its closing rule; else
+            # skip only the prompt cursor line itself (e.g. Codex's `› ` composer line).
+            if len(lines[box]) >= 8 and set(lines[box].strip()) <= {"─", "━", "╌"}:
+                close = next(
+                    (
+                        i
+                        for i in range(box + 1, len(lines))
+                        if len(lines[i].strip()) >= 8 and set(lines[i].strip()) <= {"─", "━", "╌"}
+                    ),
+                    box,
+                )
+                below = lines[close + 1 :]
+            else:
+                below = lines[box + 1 :]
+            return [*above, *below]
+        return [] if cfg.require_prompt else lines[-cfg.last_lines :]
+
+    def background_tasks_of(self, screen: str) -> list[str]:
+        """Running background tasks, timers, shells, or subagents currently visible in the terminal status area."""
+        cfg = self.config.background_tasks
+        if cfg is None or (not self.background_task_lines and not self.background_task_fallback):
+            return []
+        lines = screen.rstrip().splitlines()
+        window = self._status_window(lines, self.box_at(lines), cfg)
+        if not window:
+            return []
+
+        def collect(patterns: list[ScreenPattern]) -> list[str]:
+            found_items: list[str] = []
+            seen: set[str] = set()
+            for line in window:
+                for pat in patterns:
+                    pos = 0
+                    while pos < len(line):
+                        matched = pat.search(line[pos:])
+                        if not matched:
+                            break
+                        raw = (matched.group(1) if matched.lastindex else matched.group(0)) or ""
+                        text = " ".join(raw.split())
+                        if text and text not in seen:
+                            seen.add(text)
+                            found_items.append(text)
+                            if len(found_items) >= cfg.max_items:
+                                return found_items
+                        pos += max(matched.end(), 1)
+            return found_items
+
+        items = collect(self.background_task_lines)
+        if not items and self.background_task_fallback:
+            items = collect(self.background_task_fallback)
+        return items
 
     def context_of(
         self, dialog: list[str], details: list[ScreenPattern] | None = None

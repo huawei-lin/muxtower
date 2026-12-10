@@ -224,6 +224,11 @@ class Session(BaseModel):
         "POST …/send-now; `draft` first needs the terminal's input box cleared (it would be sent too); always "
         "`none` for an agent without such keys",
     )
+    background_tasks: list[str] = Field(
+        default_factory=list,
+        description="running background tasks, timers, shells, or subagents currently shown in the terminal's "
+        "status area, surfaced in the conversation view",
+    )
     held_inputs: list[HeldInputView] = Field(default_factory=list, description="the owner's messages held for a dialog")
 
     login_input_notice_id: str | None = Field(default=None, description="identifies a login discard notice")

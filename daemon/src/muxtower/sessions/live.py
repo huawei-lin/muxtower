@@ -91,6 +91,7 @@ class LiveSession:
     suggestion: str | None = None  # the prompt its agent suggests in its empty input line (Claude Code)
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)
     queue: Queue = Queue.NONE  # whether a message waits in its queue, as its screen shows it (`queued.py`)
+    background_tasks: list[str] = field(default_factory=list)  # running tasks/timers/shells shown in terminal status
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -118,6 +119,7 @@ def merge(
     now: float,
     busy_stale: float = 0.0,
     busy_stale_hidden: float = 0.0,
+    has_background_tasks: bool = False,
 ) -> Effective:
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
@@ -170,8 +172,15 @@ def merge(
 
     if screen is not None and rule is not None and not overruled:
         return Effective(screen_state, StateSource.SCREEN, rule, None)
-    if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None:
+    if (
+        hook is not None
+        and hook.state == AgentState.BUSY
+        and busy_stale
+        and screen is not None
+        and not has_background_tasks
+    ):
         # Without the box the screen may hide work (a view of the agent's own): only a far longer wait ends it.
+        # While live background tasks show on screen, the hook is not stale even past busy_stale_hidden.
         wait = busy_stale_hidden if screen.classification.box_missing else busy_stale
         if wait and now - max(hook.at, screen.since) > wait:
             # No Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work.

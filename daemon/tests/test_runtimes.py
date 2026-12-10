@@ -282,3 +282,73 @@ pattern = "^Your answer:"
     assert len(rt.rules) == 1
     assert rt.classify("Your answer:").takes_text
     assert caplog.text.count("ignoring invalid rule") == 2
+
+
+def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Path) -> None:
+    cc = claude()
+    assert cc.background_tasks_of(screens.DONE_QUOTING) == ["1 shell"]
+    assert cc.background_tasks_of(screens.STATUS_BAR_ONLY) == ["1 shell"]
+    assert cc.background_tasks_of(screens.BUSY_BOX) == []
+    multi_cc = (
+        "──────────────────────────────────────────────────\n"
+        "❯ check\n"
+        "  2 tasks\n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 2 local agents · 1 shell · ↓ to manage\n"
+    )
+    assert cc.background_tasks_of(multi_cc) == ["2 local agents", "1 shell"]
+    # Text typed inside the prompt box or quoted above it is never taken as a live background task.
+    draft_only = (
+        "● Summary: 3 background tasks completed earlier.\n"
+        "──────────────────────────────────────────────────\n"
+        "❯ 2 tasks\n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on (shift+tab to cycle)\n"
+    )
+    assert cc.background_tasks_of(draft_only) == []
+
+    cx = load_runtimes(None)["codex"]
+    assert cx.background_tasks_of(screens.CODEX_IDLE) == []
+    assert cx.background_tasks_of(screens.CODEX_WORKING) == []
+    assert cx.background_tasks_of("• 1 background terminal running · /ps to view\n› \n  gpt-5 · ~/repo\n") == [
+        "1 background terminal running"
+    ]
+    assert cx.background_tasks_of("› \n  2 background terminals running · /ps to view\n") == [
+        "2 background terminals running"
+    ]
+    assert cx.background_tasks_of("1 background terminal running\n" + "\n" * 6 + "› \n  gpt-5 · ~/repo\n") == []
+
+    # Custom runtime with per-line bullet tasks and a footer count fallback.
+    (tmp_path / "tasks.toml").write_text(
+        """
+name = "tasks"
+binary = "tasks"
+prompt = '^─{8,}[^\\n]*\\n>[^\\n]*\\n─{8,}[^\\n]*(?:\\n[^\\n]*){0,12}\\Z'
+[background_tasks]
+lines = ['^[ \\t]*[●⏺○][ \\t]+((?:\\[\\d{2}:\\d{2}:\\d{2}\\][ \\t]+)?\\S[^\\n]*?\\b(?:running|waiting)\\b[^\\n]*)$']
+fallback = ['[·|][ \\t]*(\\d+[ \\t]+tasks?(?:\\(s\\))?)[ \\t]*(?:·[ \\t]*/tasks|$)']
+last_lines = 10
+"""
+    )
+    custom = load_runtimes(tmp_path)["tasks"]
+    tray = (
+        "  ● [09:00:00] quoted old task running\n"
+        "──────────────────────────────────────────────────\n"
+        ">\n"
+        "──────────────────────────────────────────────────\n"
+        "  ● [10:08:47] for host in lightsail mac-mini m... running\n"
+        "  ● [10:05:45] 16m timer running\n"
+        "──────────────────────────────────────────────────\n"
+        "? for shortcuts              auto · 2 task(s) · /tasks\n"
+    )
+    assert custom.background_tasks_of(tray) == [
+        "[10:08:47] for host in lightsail mac-mini m... running",
+        "[10:05:45] 16m timer running",
+    ]
+    collapsed_tray = (
+        "──────────────────────────────────────────────────\n"
+        ">\n"
+        "──────────────────────────────────────────────────\n"
+        "? for shortcuts              auto · 2 task(s) · /tasks\n"
+    )
+    assert custom.background_tasks_of(collapsed_tray) == ["2 task(s)"]

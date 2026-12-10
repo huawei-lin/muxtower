@@ -4656,6 +4656,14 @@
             "title": "Auto Read",
             "type": "boolean"
           },
+          "background_tasks": {
+            "description": "running background tasks, timers, shells, or subagents currently shown in the terminal's status area, surfaced in the conversation view",
+            "items": {
+              "type": "string"
+            },
+            "title": "Background Tasks",
+            "type": "array"
+          },
           "can_auto_approve": {
             "title": "Can Auto Approve",
             "type": "boolean"

@@ -4101,6 +4101,11 @@ export interface components {
              * @default false
              */
             auto_read: boolean;
+            /**
+             * Background Tasks
+             * @description running background tasks, timers, shells, or subagents currently shown in the terminal's status area, surfaced in the conversation view
+             */
+            background_tasks?: string[];
             /** Can Auto Approve */
             can_auto_approve: boolean;
             capabilities: components["schemas"]["Capabilities"];
