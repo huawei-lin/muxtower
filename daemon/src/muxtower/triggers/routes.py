@@ -16,6 +16,7 @@ from muxtower.triggers.models import (
     ANSWER_SECONDS,
     MAX_BODY,
     SECRET_HEADER,
+    ApproveTrigger,
     FireByName,
     Firing,
     TestFire,
@@ -125,11 +126,13 @@ def update_trigger(
     return trigger
 
 
-@router.post("/triggers/{trigger_id}/approve")
-def approve_trigger(trigger_id: str, request: Request, device: CurrentDevice, audit: Audit) -> Trigger:
-    """The owner approves it as it is now (an agent's trigger fires only once approved). Only a device: never
-    through MCP."""
-    trigger = _store(request).decide(trigger_id, "approved", device.name)
+@router.post("/triggers/{trigger_id}/approve", responses={409: {"description": "it changed since the owner saw it"}})
+def approve_trigger(
+    trigger_id: str, body: ApproveTrigger, request: Request, device: CurrentDevice, audit: Audit
+) -> Trigger:
+    """The owner approves it as they saw it (`content`; changed since: 409, nothing approved). An agent's trigger
+    fires only once approved. Only a device: never through MCP."""
+    trigger = _store(request).decide(trigger_id, "approved", device.name, body.content)
     audit.record(device.name, "trigger_approve", trigger_id, trigger.name)
     return trigger
 

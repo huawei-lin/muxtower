@@ -8,8 +8,8 @@ import { ink, look } from '@/components/ui/intents'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import type { Session, Trigger } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
-import { useDecideTrigger, useTriggers } from '../api/use-triggers'
-import { fireCommand } from '../model/summary'
+import { TriggerChangedError, useDecideTrigger, useTriggers } from '../api/use-triggers'
+import { fireCommand, limitsSummary } from '../model/summary'
 import { sessionsFor } from '../model/targets'
 
 /** A session said for the owner: its name, then role@project when it has them. */
@@ -17,6 +17,15 @@ function said(session: Session | undefined, fallback: string): string {
   if (!session) return fallback
   const where = session.team_role && session.project ? `${session.team_role}@${session.project}` : session.project
   return where ? `${session.name} (${where})` : session.name
+}
+
+/** Whom a deliver action reaches: a session by its id as `said`; a role as role@project, with who holds it now
+ *  ("lead@acme (currently: Planner)"), since it follows the role, not that session. */
+export function reachesText(to: string, sessions: Session[]): string {
+  const found = sessionsFor(to, sessions)
+  if (!to.includes('@')) return said(found[0], to)
+  const now = found.map((s) => s.name).join(', ')
+  return now ? `${to} (currently: ${now})` : `${to} (nobody holds it now)`
 }
 
 /** The hub's sessions, to name who made a trigger and whom it reaches. */
@@ -34,7 +43,8 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
   const decide = useDecideTrigger(daemonId)
   const [confirming, setConfirming] = useState(false)
   const to = trigger.action.kind === 'deliver' ? trigger.action.to : null
-  const target = to ? said(sessionsFor(to, sessions)[0], to) : trigger.action.kind === 'start' ? 'A new session' : 'You (a notification)'
+  const target = to ? reachesText(to, sessions) : trigger.action.kind === 'start' ? 'A new session' : 'You (a notification)'
+  const limits = limitsSummary(trigger)
   const maker = trigger.origin?.session_id
   const madeBy = maker
     ? said(
@@ -54,18 +64,14 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
       <DetailList>
         <DetailItem label="Reaches">{target}</DetailItem>
         <DetailItem label="Made by">{madeBy}</DetailItem>
+        <DetailItem label="Limits">{limits || 'none'}</DetailItem>
         <DetailItem label="Fired by" code copy={fireCommand(trigger.name)} copyLabel="Copy the command">
           {fireCommand(trigger.name)}
         </DetailItem>
       </DetailList>
       {decide.error && !confirming ? <Banner tone="error">{decide.error.message}</Banner> : null}
       <div className="flex justify-end gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={decide.isPending}
-          onClick={() => decide.mutate({ id: trigger.id, decision: 'reject' })}
-        >
+        <Button variant="outline" size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ trigger, decision: 'reject' })}>
           <X /> {rejecting ? 'Rejecting…' : 'Reject'}
         </Button>
         <Button variant="primary" size="sm" disabled={decide.isPending} onClick={() => setConfirming(true)}>
@@ -84,7 +90,16 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
             </>
           }
           progress={decide}
-          onConfirm={() => decide.mutate({ id: trigger.id, decision: 'approve' }, { onSuccess: () => setConfirming(false) })}
+          onConfirm={() =>
+            decide.mutate(
+              { trigger, decision: 'approve' },
+              {
+                onSuccess: () => setConfirming(false),
+                // Changed since it was shown: the card shows it as it is now, and says so; nothing was approved.
+                onError: (error) => error instanceof TriggerChangedError && setConfirming(false),
+              },
+            )
+          }
           onCancel={() => setConfirming(false)}
         />
       ) : null}

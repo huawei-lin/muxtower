@@ -10,8 +10,10 @@ const state = vi.hoisted(() => ({
   look: null as string | null,
   needs: 0,
   touch: false,
+  approvals: 0,
 }))
 vi.mock('@/features/inbox/api/use-inbox', () => ({ useInboxItems: () => state.items }))
+vi.mock('@/features/triggers/api/use-triggers', () => ({ usePendingApprovals: () => state.approvals }))
 vi.mock('@/features/daemons/hooks/use-daemons-need-a-look', () => ({ useDaemonsNeedALook: () => state.look }))
 vi.mock('@/features/sessions/hooks/use-session-entries', () => ({ useSessionEntries: () => ({ entries: [] }) }))
 vi.mock('@/features/sessions/model/counts', () => ({ facetsOf: () => ({ views: { needs: state.needs } }) }))
@@ -20,7 +22,7 @@ vi.mock('@/lib/use-media-query', async (actual) => ({
   useMediaQuery: (query: string) => (query === '(pointer: coarse)' ? state.touch : false),
 }))
 
-beforeEach(() => Object.assign(state, { items: [], look: null, needs: 0, touch: false }))
+beforeEach(() => Object.assign(state, { items: [], look: null, needs: 0, touch: false, approvals: 0 }))
 
 /** `ui` at `/`, with the Inbox and Daemons routes beside it, the router at `path`. */
 async function at(path: string, ui: ReactNode) {
@@ -64,6 +66,13 @@ it('the Inbox carries its open count, as the sidebar does; none at 0', async () 
   expect(mark(inbox())).toHaveTextContent('3')
   expect(inbox()).toHaveAttribute('data-badge', 'count')
   expect(mark(inbox())).toHaveAttribute('data-tone', 'neutral') // a tally, quiet as in the sidebar: not the attention tone
+})
+
+it("the Inbox's count includes the triggers waiting for the owner's approval", async () => {
+  state.items = [{ status: 'open' }]
+  state.approvals = 2
+  await at('/', <HeaderLinks />)
+  expect(inbox()).toHaveAccessibleName('Inbox, 3 open')
 })
 
 it('no badge on the Inbox with nothing open, no dot on Daemons while all is well', async () => {

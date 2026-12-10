@@ -51,12 +51,12 @@ class TriggerStore:
             state=state, by=row["approval_by"],
             at=datetime.fromisoformat(row["approval_at"]) if row["approval_at"] else None,
         )  # fmt: skip
-        kept = row["approved_hash"]
-        if state == "approved" and kept is not None and kept != _content_of(_parsed(row["name"], spec)):
+        kept, content = row["approved_hash"], _content_of(_parsed(row["name"], spec))
+        if state == "approved" and kept is not None and kept != content:
             approval = Approval(state="pending")  # changed since the owner approved it: asked again
         return Trigger(
             id=row["id"], name=row["name"], enabled=bool(row["enabled"]), **spec,
-            origin=Origin(kind=row["origin"], session_id=row["origin_session"]), approval=approval,
+            origin=Origin(kind=row["origin"], session_id=row["origin_session"]), approval=approval, content=content,
             created_at=datetime.fromisoformat(row["created_at"]), updated_at=datetime.fromisoformat(row["updated_at"]),
             last_fired_at=datetime.fromisoformat(last["at"]) if last else None,
             last_outcome=last["outcome"] if last else None,
@@ -144,11 +144,14 @@ class TriggerStore:
                 conn.execute("UPDATE triggers SET approved_hash = ? WHERE id = ?", (_content_of(spec), trigger_id))
         return self.get(trigger_id)
 
-    def decide(self, trigger_id: str, state: ApprovalState, by: str) -> Trigger:
-        """The owner approves (or rejects) it as it is now: a later change by anyone else asks again."""
-        current = self.get(trigger_id)
-        spec = TriggerSpec.model_validate(current.model_dump(include=set(TriggerSpec.model_fields)))
-        with self.db.connect() as conn:
+    def decide(self, trigger_id: str, state: ApprovalState, by: str, seen: str | None = None) -> Trigger:
+        """The owner approves (or rejects) it as it is now: a later change by anyone else asks again. `seen`: its
+        `content` as the owner saw it; changed since (Conflict), nothing is decided."""
+        with self.db.transaction() as conn:  # read and decided under one lock: nothing changes it in between
+            current = self.get(trigger_id)
+            if seen is not None and seen != current.content:
+                raise Conflict(f"{current.name} changed since you saw it: look at it again before you approve it")
+            spec = TriggerSpec.model_validate(current.model_dump(include=set(TriggerSpec.model_fields)))
             conn.execute(
                 "UPDATE triggers SET approval = ?, approval_by = ?, approval_at = ?, approved_hash = ? WHERE id = ?",
                 (state, by, _now().isoformat(), _content_of(spec), trigger_id),

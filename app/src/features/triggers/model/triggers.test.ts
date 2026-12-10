@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RuntimeInfo, Session, Trigger } from '@/lib/api/types'
+import { TRIGGER } from '../test/daemon'
 import { draftOf, EMPTY_DRAFT, patchOf, problems, specOf } from './draft'
 import { curlExample, LAN_PLACEHOLDER, lanBase } from './fire-url'
 import { actionSummary, agoText, limitsSummary } from './summary'
@@ -33,12 +34,23 @@ describe('the draft', () => {
       name: 'deals',
       enabled: true,
       action: { kind: 'deliver', to: 'buyer@acme/deals' },
+      instruction: null,
       filter: [],
       dedupe: { days: 7, field: null },
       rate_per_hour: 3,
     })
     expect(patchOf({ ...d, dedupe: false, rate: '' })).toMatchObject({ clear_dedupe: true, clear_rate: true })
     expect(patchOf({ ...d, dedupe: false, rate: '' })).not.toHaveProperty('dedupe')
+  })
+
+  it("carries the instruction: the owner's fix of an agent's, or '' to clear it; none for a notification", () => {
+    const d = { ...EMPTY_DRAFT, name: 'acme-web-releases', to: 'lead@acme/web', instruction: '  Read the notes.  ' }
+    expect(specOf(d).instruction).toBe('Read the notes.')
+    expect(patchOf(d).instruction).toBe('Read the notes.')
+    expect(patchOf({ ...d, instruction: ' ' }).instruction).toBe('')
+    expect(patchOf({ ...d, kind: 'notify' }).instruction).toBe('')
+    expect(problems({ ...d, instruction: 'x'.repeat(4001) }).instruction).toBe('At most 4000 characters.')
+    expect(draftOf({ ...TRIGGER, instruction: 'Read the notes.' }).instruction).toBe('Read the notes.')
   })
 
   it('reads a trigger back as it was written', () => {

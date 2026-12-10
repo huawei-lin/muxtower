@@ -16,9 +16,10 @@ from muxtower.config import Settings
 class DaemonError(Exception):
     """The daemon refused (`status`: its HTTP status), or could not be reached (`status` None)."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, timed_out: bool = False) -> None:
         super().__init__(message)
         self.status = status
+        self.timed_out = timed_out  # sent, and no answer came in time: the daemon may have acted on it
 
 
 class Daemon(Protocol):
@@ -59,7 +60,9 @@ class LocalDaemon:
             raise DaemonError(str(detail), exc.code) from exc
         except OSError as exc:
             if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
-                raise DaemonError(f"the daemon at {self.url} did not answer within {timeout:g} s") from exc
+                raise DaemonError(
+                    f"the daemon at {self.url} did not answer within {timeout:g} s", timed_out=True
+                ) from exc
             raise DaemonError(f"cannot reach the daemon at {self.url}: {exc}") from exc
         return json.loads(raw) if raw else None
 

@@ -16,6 +16,7 @@ from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.team_tools import Forward
 from muxtower.mcp.tool import Tool
+from muxtower.teams.service import Member
 from muxtower.teams.tasks import TaskService
 from muxtower.triggers.framing import preview
 from muxtower.triggers.models import (
@@ -33,6 +34,14 @@ from muxtower.triggers.store import TriggerStore
 logger = logging.getLogger("muxtower.triggers")
 
 DEDUPE_FIELD = "id"  # an agent's trigger drops an event whose `id` it took within a week
+RATE_PER_HOUR = 60  # an agent's trigger: more events in an hour are logged as rate_limited (the owner may change it)
+MAX_PENDING = 3  # an agent's triggers waiting for the owner's approval at once, per session
+
+
+def _project(m: Member) -> str | None:
+    """Its project, or None for a session in no project (its "project" is only its folder's name, which two
+    unrelated sessions on two machines may share)."""
+    return m.project if m.project and m.project_source != "folder" else None
 
 
 class CreateArgs(BaseModel):
@@ -107,16 +116,26 @@ class TriggerTools:
 
     def create(self, args: CreateArgs) -> str:
         me = self.tasks.receiver(self._me(), None)
-        target = me if args.to is None else self.tasks.receiver(args.to, me)
-        if target.project != me.project:
-            raise Invalid(f"{args.to} is in {target.project}, not your project {me.project}")
+        mine = _project(me)
+        if mine is None and args.to not in (None, me.session.id):
+            raise Invalid("you are in no project: a trigger of yours can deliver only to you (leave out to)")
+        target = me if args.to is None or args.to == me.session.id else self.tasks.receiver(args.to, me)
+        if target.session.id != me.session.id and _project(target) != mine:
+            raise Invalid(f"{args.to} is in {_project(target) or 'no project'}, not your project {mine}")
+        waiting = [
+            t for t in self.store.all() if t.origin.session_id == me.session.id and t.approval.state == "pending"
+        ]  # fmt: skip
+        if len(waiting) >= MAX_PENDING:
+            raise Invalid(
+                f"{MAX_PENDING} triggers are waiting for the owner's approval; wait or change_trigger delete one"
+            )
         if target.session.archived_at is not None:
             raise Invalid(f"{args.to} is archived")
         # A session by its id; a role as role@project, so it is found in this project when it fires.
         to = target.session.id if args.to in (None, target.session.id) else f"{target.role}@{target.project}"
         spec = TriggerSpec(
             name=args.name, instruction=args.instruction.strip(), action=DeliverAction(to=to),
-            dedupe=Dedupe(field=DEDUPE_FIELD),
+            dedupe=Dedupe(field=DEDUPE_FIELD), rate_per_hour=RATE_PER_HOUR,
         )  # fmt: skip
         trigger, _ = self.store.create(spec, Origin(kind="agent", session_id=me.session.id))  # its secret: never told
         caller = CALLER.get()
@@ -129,7 +148,7 @@ class TriggerTools:
         return (
             f"Trigger {trigger.name} made for {who}. It waits for the owner's approval on a device (ask them): "
             f"until then its firings are logged and dropped.\nFire it: muxtower trigger {trigger.name} --data - "
-            '(the event on stdin; an "id" field skips a repeat within 7 days)'
+            f'(the event on stdin; an "id" field skips a repeat within 7 days; at most {RATE_PER_HOUR} an hour)'
         )
 
     def listed(self, _: BaseModel) -> str:

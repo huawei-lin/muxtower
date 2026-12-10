@@ -17,6 +17,7 @@ from muxtower.triggers.models import DeliverAction
 from muxtower.triggers.tools import NoArgs, TriggerTools
 from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import _rpc, _text, _token_of
+from tests.test_triggers_approval import approve
 
 
 def _tool(client: TestClient, token: str, tool: str, arguments: dict[str, Any]) -> Any:
@@ -63,7 +64,7 @@ def test_create_makes_a_pending_trigger_for_the_caller_and_tells_no_secret(team:
     assert trigger.origin.kind == "agent" and trigger.origin.session_id == me
     assert trigger.approval.state == "pending" and trigger.instruction == INSTRUCTION
     assert isinstance(trigger.action, DeliverAction) and trigger.action.to == me
-    assert trigger.dedupe is not None and trigger.dedupe.field == "id"
+    assert trigger.dedupe is not None and trigger.dedupe.field == "id" and trigger.rate_per_hour == 60
     assert team.asked == [("acme-web-releases", "Approve trigger acme-web-releases?", f"release-watch: {INSTRUCTION}")]
     with team.app.state.audit.db.connect() as conn:
         rows = conn.execute("SELECT actor, action, session_id, detail FROM audit_log WHERE action = 'trigger_create'")
@@ -107,7 +108,7 @@ def test_change_pauses_resumes_and_deletes_only_its_own(team: Team) -> None:
     team.call(team.watcher, "create_trigger", name="acme-web-releases", instruction=INSTRUCTION)
     store = team.app.state.triggers
     tid = store.by_name("acme-web-releases").id
-    team.client.post(f"/v1/triggers/{tid}/approve", headers=team.auth)
+    approve(team.client, team.auth, tid)
     for intruder in (team.planner, team.other):
         for action in ("pause", "delete"):
             text, error = team.call(intruder, "change_trigger", name="acme-web-releases", action=action)
@@ -150,3 +151,36 @@ def test_on_a_node_the_hub_answers(make_app: Callable[..., FastAPI]) -> None:
     assert tools["list_triggers"].run(NoArgs()) == "from the hub"
     assert asked == [("list_triggers", {}, "s1")] and app.state.triggers.all() == []
     assert set(tools) == protocol.TRIGGER_TOOLS
+
+
+def test_at_most_three_wait_for_the_owner_per_session(team: Team) -> None:
+    for n in range(3):
+        assert not team.call(team.watcher, "create_trigger", name=f"watch-{n}", instruction="x")[1]
+    text, error = team.call(team.watcher, "create_trigger", name="watch-3", instruction="x")
+    assert error and text == "3 triggers are waiting for the owner's approval; wait or change_trigger delete one"
+    assert not team.call(team.planner, "create_trigger", name="planners", instruction="x")[1]  # its own count
+    approve(team.client, team.auth, team.app.state.triggers.by_name("watch-0").id)
+    assert not team.call(team.watcher, "create_trigger", name="watch-3", instruction="x")[1]
+
+
+def test_a_session_in_no_project_delivers_only_to_itself(team: Team, tmux: FakeTmux, tmp_path: Path) -> None:
+    """Two sessions in no project, in folders of one name on two machines, are no team: neither may aim a trigger
+    at the other."""
+    made = []
+    for folder, name in ((tmp_path / "a" / "work", "lone"), (tmp_path / "b" / "work", "other-work")):
+        folder.mkdir(parents=True)
+        made.append(team.app.state.sessions.create(CreateSession(runtime="claude", cwd=str(folder), name=name)))
+    lone, other = made
+    members = {m.session.id: m for m in team.app.state.teams.members()}
+    assert members[lone.id].project == members[other.id].project == "work"  # only their folders' name
+    assert members[lone.id].project_source == "folder"
+    me = (lone, _token_of(tmux, lone.tmux_session))
+    for to in (other.id, team.watcher[0].id, "release@acme/web"):
+        text, error = team.call(me, "create_trigger", name="aimed", instruction="x", to=to)
+        assert error and "you are in no project" in text
+    assert not team.call(me, "create_trigger", name="mine", instruction="x")[1]
+    assert not team.call(me, "create_trigger", name="mine-too", instruction="x", to=lone.id)[1]
+    assert [t.action.to for t in team.app.state.triggers.all()] == [lone.id, lone.id]
+    # And a session in a project cannot aim at one in none.
+    text, error = team.call(team.watcher, "create_trigger", name="at-lone", instruction="x", to=lone.id)
+    assert error and "no project" in text

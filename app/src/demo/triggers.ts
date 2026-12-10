@@ -15,11 +15,20 @@ const idOf = (name: string) =>
     .padStart(12, '0')
     .slice(-12)
 
-const trigger = (name: string, action: TriggerAction, more: Partial<Trigger>): Trigger => ({
+/** What an approval binds to, as the hub keeps it: a hash of its name, instruction and action (made up here). */
+const contentOf = (t: Pick<Trigger, 'name' | 'instruction' | 'action'>) =>
+  'c' + [...JSON.stringify([t.name, t.instruction ?? null, t.action])].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16)
+
+const trigger = (name: string, action: TriggerAction, more: Partial<Trigger>): Trigger => withContent({
   id: idOf(name), name, action, enabled: true, filter: [], dedupe: null, rate_per_hour: null, source: { kind: 'webhook' },
   instruction: null, origin: { kind: 'owner', session_id: null }, approval: { state: 'approved', by: 'Pixel', at: ago(9 * 1440) },
-  created_at: ago(9 * 1440), updated_at: ago(3 * 1440), last_fired_at: null, last_outcome: null, ...more,
+  created_at: ago(9 * 1440), updated_at: ago(3 * 1440), last_fired_at: null, last_outcome: null, content: '', ...more,
 }) // prettier-ignore
+
+function withContent(t: Trigger): Trigger {
+  t.content = contentOf(t)
+  return t
+}
 
 /** Its firings, oldest first: [minutes ago, outcome, via, target, detail]. */
 type Seed = [number, Firing['outcome'], Firing['via'], string | null, string | null]
@@ -52,7 +61,7 @@ function store(world: object): Store {
       trigger('acme-web-releases', { kind: 'deliver', to: 'release-notes' }, {
         instruction: 'A new acme/web release is out. Read its release notes and list what changes for the checkout page.',
         origin: { kind: 'agent', session_id: 'release-notes' }, approval: { state: 'pending', by: null, at: null },
-        dedupe: { field: 'id', days: 7 }, created_at: ago(8), updated_at: ago(8),
+        dedupe: { field: 'id', days: 7 }, rate_per_hour: 60, created_at: ago(8), updated_at: ago(8),
       }), // prettier-ignore
     ],
   }
@@ -193,14 +202,14 @@ export function triggers(world: World, method: string, pathname: string, body: R
     const spec = body as unknown as TriggerSpec
     if (s.triggers.some((t) => t.name === spec.name)) return json({ detail: `a trigger named ${spec.name} exists` }, 409)
     const now = new Date().toISOString()
-    const made: Trigger = {
+    const made: Trigger = withContent({
       ...trigger(spec.name, spec.action, {}),
       ...spec,
       id: idOf(spec.name),
       approval: { state: 'approved', by: 'this device', at: now },
       created_at: now,
       updated_at: now,
-    }
+    })
     s.triggers.push(made)
     return json({ trigger: made, secret: secret() }, 201)
   }
@@ -215,6 +224,7 @@ export function triggers(world: World, method: string, pathname: string, body: R
   if (m[2] === 'firings' && method === 'GET') return json(s.firings.filter((f) => f.trigger_id === id).reverse())
   if (m[2] === 'secret' && method === 'POST') return json({ secret: secret() })
   if ((m[2] === 'approve' || m[2] === 'reject') && method === 'POST') {
+    if (m[2] === 'approve' && body.content !== t.content) return json({ detail: `${t.name} changed since you saw it` }, 409)
     t.approval = { state: m[2] === 'approve' ? 'approved' : 'rejected', by: 'this device', at: new Date().toISOString() }
     return json(t)
   }
@@ -232,5 +242,6 @@ export function triggers(world: World, method: string, pathname: string, body: R
   if (clear_dedupe) t.dedupe = null
   if (clear_rate) t.rate_per_hour = null
   t.updated_at = new Date().toISOString()
+  withContent(t)
   return json(t)
 }

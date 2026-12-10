@@ -167,7 +167,7 @@ def test_list_says_a_trigger_waiting_for_approval(daemon: FakeDaemon, capsys: py
     assert lines[0].split()[:2] == ["acme-web-releases", "pending"] and lines[1].split()[:2] == ["nightly", "paused"]
 
 
-def test_it_waits_past_the_hubs_own_limit_and_says_so_when_it_gives_up(
+def test_firing_waits_past_the_hubs_own_limit_and_says_so_when_it_gives_up(
     daemon: FakeDaemon, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A node's hub may take up to ANSWER_SECONDS (a start on another machine): the CLI's 10 s default would give
@@ -185,5 +185,8 @@ def test_it_waits_past_the_hubs_own_limit_and_says_so_when_it_gives_up(
     monkeypatch.setattr(client.urllib.request, "urlopen", slow)
     assert run("deal-watch") == 2
     assert waited == [trigger.WAIT_SECONDS]
-    assert f"did not answer within {trigger.WAIT_SECONDS:g} s" in capsys.readouterr().err
-    assert run("--list") == 2 and waited[-1] == trigger.WAIT_SECONDS
+    assert capsys.readouterr().err.endswith(
+        f"did not answer within {trigger.WAIT_SECONDS:g} s; it may have been taken: resend only with --key\n"
+    )
+    assert run("--list") == 2 and waited[-1] == trigger.LIST_SECONDS == 20
+    assert "resend" not in capsys.readouterr().err

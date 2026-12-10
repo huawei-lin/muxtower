@@ -81,24 +81,34 @@ export function useUpdateTrigger(daemonId: string) {
   })
 }
 
-/** The owner's word on an agent's trigger: approved (it fires from now on) or rejected; shown at once. */
+/** Approving one that changed since the owner saw it (the hub's 409): the list is read again to show it as it is. */
+export class TriggerChangedError extends Error {}
+
+/** The owner's word on an agent's trigger: approved as they saw it (its `content`; changed since, a
+ *  `TriggerChangedError` and the list read again) or rejected; shown at once. */
 export function useDecideTrigger(daemonId: string) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   const refresh = useRefresh(daemonId)
   return useMutation({
-    mutationFn: async ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) => {
-      const path = { params: { path: { trigger_id: id } } }
-      return unwrap(
-        decision === 'approve'
-          ? await client!.POST('/v1/triggers/{trigger_id}/approve', path)
-          : await client!.POST('/v1/triggers/{trigger_id}/reject', path),
-      )
+    mutationFn: async ({ trigger, decision }: { trigger: Trigger; decision: 'approve' | 'reject' }) => {
+      const path = { params: { path: { trigger_id: trigger.id } } }
+      if (decision === 'reject') return unwrap(await client!.POST('/v1/triggers/{trigger_id}/reject', path))
+      const result = await client!.POST('/v1/triggers/{trigger_id}/approve', { ...path, body: { content: trigger.content ?? '' } })
+      if (result.response.status === 409)
+        throw new TriggerChangedError(`${trigger.name} changed since you saw it. Check it again before you approve it.`)
+      return unwrap(result)
     },
     onSuccess: (trigger) =>
       queryClient.setQueryData<Trigger[]>(triggersKey(daemonId), (list) => list?.map((t) => (t.id === trigger.id ? trigger : t))),
     onSettled: refresh,
   })
+}
+
+/** How many of the hub's triggers wait for the owner's approval (none from a hub without them). */
+export function usePendingApprovals(daemonId: string): number {
+  const triggers = useTriggers(daemonId)
+  return (triggers.data ?? []).filter((t) => t.approval.state === 'pending').length
 }
 
 export function useDeleteTrigger(daemonId: string) {

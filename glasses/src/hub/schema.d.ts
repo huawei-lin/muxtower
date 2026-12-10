@@ -1745,8 +1745,8 @@ export interface paths {
         put?: never;
         /**
          * Approve Trigger
-         * @description The owner approves it as it is now (an agent's trigger fires only once approved). Only a device: never
-         *     through MCP.
+         * @description The owner approves it as they saw it (`content`; changed since: 409, nothing approved). An agent's trigger
+         *     fires only once approved. Only a device: never through MCP.
          */
         post: operations["approve_trigger_v1_triggers__trigger_id__approve_post"];
         delete?: never;
@@ -2057,6 +2057,14 @@ export interface components {
              * @description option key to pick; default per runtime rules
              */
             option?: string | null;
+        };
+        /** ApproveTrigger */
+        ApproveTrigger: {
+            /**
+             * Content
+             * @description the trigger's `content` as the owner saw it: changed since, 409
+             */
+            content: string;
         };
         /** Attachment */
         Attachment: {
@@ -4832,6 +4840,12 @@ export interface components {
             /** Action */
             action: components["schemas"]["DeliverAction"] | components["schemas"]["StartAction"] | components["schemas"]["NotifyAction"];
             approval: components["schemas"]["Approval"];
+            /**
+             * Content
+             * @description a hash of its name, instruction and action: what an approval binds to (`approve` sends it)
+             * @default
+             */
+            content: string;
             /**
              * Created At
              * Format: date-time
@@ -8523,7 +8537,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveTrigger"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8533,6 +8551,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Trigger"];
                 };
+            };
+            /** @description it changed since the owner saw it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

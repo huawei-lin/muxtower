@@ -220,6 +220,21 @@
         "title": "Approve",
         "type": "object"
       },
+      "ApproveTrigger": {
+        "properties": {
+          "content": {
+            "description": "the trigger's `content` as the owner saw it: changed since, 409",
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "ApproveTrigger",
+        "type": "object"
+      },
       "Attachment": {
         "properties": {
           "id": {
@@ -6263,6 +6278,12 @@
           "approval": {
             "$ref": "#/components/schemas/Approval"
           },
+          "content": {
+            "default": "",
+            "description": "a hash of its name, instruction and action: what an approval binds to (`approve` sends it)",
+            "title": "Content",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -11768,7 +11789,7 @@
     },
     "/v1/triggers/{trigger_id}/approve": {
       "post": {
-        "description": "The owner approves it as it is now (an agent's trigger fires only once approved). Only a device: never\nthrough MCP.",
+        "description": "The owner approves it as they saw it (`content`; changed since: 409, nothing approved). An agent's trigger\nfires only once approved. Only a device: never through MCP.",
         "operationId": "approve_trigger_v1_triggers__trigger_id__approve_post",
         "parameters": [
           {
@@ -11781,6 +11802,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveTrigger"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -11791,6 +11822,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "it changed since the owner saw it"
           },
           "422": {
             "content": {

@@ -125,10 +125,18 @@ class Trigger(TriggerSpec):
     id: str
     origin: Origin = Field(default_factory=Origin)
     approval: Approval
+    content: str = Field(
+        default="",
+        description="a hash of its name, instruction and action: what an approval binds to (`approve` sends it)",
+    )
     created_at: datetime
     updated_at: datetime
     last_fired_at: datetime | None = None
     last_outcome: Outcome | None = None
+
+
+class ApproveTrigger(BaseModel):
+    content: str = Field(min_length=1, description="the trigger's `content` as the owner saw it: changed since, 409")
 
 
 class TriggerCreated(BaseModel):

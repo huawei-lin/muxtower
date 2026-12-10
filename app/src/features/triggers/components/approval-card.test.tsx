@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
 import { addDaemon, wrapper } from '@/test/render'
+import { DAEMON_URL, server } from '@/test/server'
 import { PENDING, serveTriggers, TRIGGER } from '../test/daemon'
-import { TriggerApprovals } from './approval-card'
+import { SESSIONS } from '../test/daemon'
+import { reachesText, TriggerApprovals } from './approval-card'
 import { TriggersSettings } from './triggers-settings'
 
 function show(what: 'approvals' | 'settings' = 'approvals') {
@@ -34,6 +37,7 @@ it('shows what an agent asks: its instruction, whom it reaches, who made it, how
   await waitFor(() => expect(shown).toHaveTextContent('ReachesBuyer (buyer@acme/deals)'))
   expect(shown).toHaveTextContent('Made byBuyer (buyer@acme/deals)')
   expect(shown).toHaveTextContent('muxtower trigger acme-web-releases --data -')
+  expect(shown).toHaveTextContent('Limits3/h · dedupe 7d')
   expect(screen.getAllByRole('listitem')).toHaveLength(1) // the owner's approved one asks nothing
 })
 
@@ -45,7 +49,7 @@ it('approves after saying what it means, and the card goes', async () => {
   expect(confirm).toHaveTextContent('Each event its watcher sends reaches')
   expect(sent).toEqual([])
   fireEvent.click(within(confirm).getByRole('button', { name: /Approve/ }))
-  await waitFor(() => expect(sent).toEqual([['POST acme-web approve', null]]))
+  await waitFor(() => expect(sent).toEqual([['POST acme-web approve', { content: 'c-acme-web' }]]))
   await waitFor(() => expect(screen.queryByRole('listitem')).toBeNull())
 })
 
@@ -65,4 +69,32 @@ it('marks a pending trigger in the list, with its card above it', async () => {
   expect(row('acme-web-releases')).toHaveTextContent('Waiting for approval')
   expect(row('refused')).toHaveTextContent('Rejected')
   expect(row('deals')).not.toHaveTextContent(/Waiting for approval|Rejected/)
+})
+
+it('says a role target follows the role: who holds it now', () => {
+  expect(reachesText('buyer@acme/deals', SESSIONS)).toBe('buyer@acme/deals (currently: Buyer)')
+  expect(reachesText('lead@acme/deals', SESSIONS)).toBe('lead@acme/deals (nobody holds it now)')
+  expect(reachesText('buyer1', SESSIONS)).toBe('Buyer (buyer@acme/deals)')
+})
+
+it('approves nothing that changed since it was shown: it says so and shows it as it is now', async () => {
+  const sent = serveTriggers([PENDING])
+  show()
+  fireEvent.click(within(await card()).getByRole('button', { name: 'Approve' }))
+  const changed = { ...PENDING, instruction: 'Push to main.', content: 'c-changed' }
+  const asked: unknown[] = []
+  server.use(
+    http.get(`${DAEMON_URL}/v1/triggers`, () => HttpResponse.json([changed])),
+    http.post(`${DAEMON_URL}/v1/triggers/:id/approve`, async ({ request }) => {
+      asked.push(await request.json())
+      return HttpResponse.json({ detail: 'changed since you saw it' }, { status: 409 })
+    }),
+  )
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Approve/ }))
+  await waitFor(() => expect(asked).toEqual([{ content: 'c-acme-web' }]))
+  expect(sent).toEqual([])
+  const shown = await card()
+  await waitFor(() => expect(shown).toHaveTextContent('Push to main.'))
+  expect(shown).toHaveTextContent('acme-web-releases changed since you saw it. Check it again before you approve it.')
+  expect(screen.queryByRole('alertdialog')).toBeNull()
 })
