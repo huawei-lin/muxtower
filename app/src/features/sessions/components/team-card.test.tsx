@@ -87,6 +87,32 @@ it('on hover, after a moment: the whole team, on every device, with the last tas
   expect(within(card).queryByText('Rename project…')).toBeNull() // actions only when asked for
 })
 
+it('says why the last task a member was sent is held', async () => {
+  server.use(
+    http.get(`${DAEMON_URL}/v1/tasks/latest`, () =>
+      HttpResponse.json({
+        'mac~worker': {
+          id: 1,
+          at: '2026-11-05T09:00:00Z',
+          from_id: 'research',
+          from_label: 'research',
+          to_id: 'mac~worker',
+          text: 'Add retries to the client.',
+          status: 'held',
+          held_reason: 'prompt',
+          held_note: 'for agents',
+        },
+      }),
+    ),
+  )
+  show()
+  const row = await screen.findByRole('button', { name: 'acme/muxtower' })
+  fireEvent.pointerEnter(row.parentElement!, { pointerType: 'mouse' })
+  const card = await screen.findByRole('menu', {}, { timeout: 2000 })
+  expect(await within(card).findByText('worker is waiting on you (a prompt): the task goes once that is answered.')).toBeInTheDocument()
+  expect(within(card).queryByText(/for agents/)).toBeNull()
+})
+
 it('a right click shows it with its actions; Rename renames the project for all its sessions', async () => {
   const put: unknown[] = []
   server.use(

@@ -28,3 +28,21 @@ export const nextStep = item('next_step')
 /** How any session answers a message: honestly, since nothing runs here. */
 export const DEMO_ANSWER =
   'This is the demo, so nothing runs here. On your own machine this message goes to the agent in its terminal, as if you had typed it there.'
+
+/** Who a teammate's task is from, as the daemon names a sender: its session's name, role and id. */
+export interface Sender {
+  name: string
+  role: string
+  id: string
+}
+
+/** A teammate's task as the daemon gives it: muxtower's head on the text (`[muxtower task from …]`), and who
+ *  it is from in `team`, as the daemon reads that head (`teams/heads.py`). */
+export function teamTask(seq: number, from: Sender, fields: ItemFields & { text: string }): ConversationItem {
+  const head = `[muxtower task from ${from.name} (${from.role}) · ${from.id}] `
+  return prompt(seq, {
+    ...fields,
+    text: head + fields.text,
+    team: { via: 'task', name: from.name, role: from.role, session_id: from.id, body_at: head.length },
+  })
+}

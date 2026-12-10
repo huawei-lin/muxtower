@@ -18,7 +18,9 @@ export default defineConfig({
   timeout: 30_000,
   fullyParallel: true,
   reporter: [['list']],
-  use: { baseURL: `http://127.0.0.1:${base}` },
+  // A click, a fill or a boundingBox waits at most this long for its element: one that is not there fails
+  // in seconds, named, instead of waiting out the test's own timeout (a call that needs longer says so).
+  use: { baseURL: `http://127.0.0.1:${base}`, actionTimeout: 10_000 },
   // `speed` measures CPU time, which other work on the machine's cores raises: one test at a time, and
   // `npm run e2e:glyphs` runs it by itself, after the others.
   projects: [

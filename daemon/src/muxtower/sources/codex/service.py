@@ -18,7 +18,7 @@ from typing import Any
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.models import Conversation, Session
+from muxtower.sessions.models import Conversation, ConversationNews, Session
 from muxtower.sources.codex.ports import AppServerPort, Message
 from muxtower.sources.codex.requests import QUESTIONS, answer, refusal
 from muxtower.sources.codex.store import FileThreadStore
@@ -148,7 +148,7 @@ class CodexSource:
             if result.changed:
                 bus.publish("sessions", None)
             if result.conversation:
-                bus.publish(f"conversation:{thread_id}", result.conversation)
+                bus.publish(f"conversation:{thread_id}", ConversationNews(result.conversation))
             if result.attention:
                 bus.publish(f"attention:{thread_id}", None)
 

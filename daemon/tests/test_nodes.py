@@ -359,3 +359,18 @@ def test_protocol_two_node_gets_teammate_tasks_when_idle(make_app: Callable[...,
         assert not tasks.repo.held()
 
     asyncio.run(run())
+
+
+def test_a_nodes_conversation_news_reach_the_hub_with_their_thread(tmp_path: Path) -> None:
+    hub, source, bus = nodes(tmp_path)
+    name, _ = hub.claim("build-box")
+    hub.on_event(name, "sessions", [report(id="a1")])
+    [view] = source.views()
+    heard: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    bus.subscribe("conversation:*", heard)
+    item = {"seq": 32, "kind": "prompt", "text": "/clear"}
+    hub.on_event(name, "conversation", {"session_id": "a1", "items": [item], "thread": "t2"})
+    hub.on_event(name, "conversation", {"session_id": "a1", "items": [item]})  # an older node tells none
+    topic, news = heard.get_nowait()
+    assert topic == f"conversation:{view.id}" and news.thread == "t2" and news.items[0].text == "/clear"
+    assert heard.get_nowait()[1].thread is None

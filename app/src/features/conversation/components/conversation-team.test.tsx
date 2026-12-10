@@ -1,0 +1,89 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { threads } from '@/lib/api/conversation'
+import type { ConversationItem } from '@/lib/api/types'
+import { wrapper } from '@/test/render'
+import { useTeamOpen } from '../team-open'
+import { ConversationView } from './conversation-view'
+
+const at = '2026-11-16T10:00:00Z'
+const task = (seq: number, name: string, words: string): ConversationItem => {
+  const head = `[muxtower task from ${name} (reviews) · s-${name}] `
+  return { seq, kind: 'prompt', text: head + words, at, team: { via: 'task', name, role: 'reviews', session_id: `s-${name}`, body_at: head.length } }
+} // prettier-ignore
+const items: ConversationItem[] = [
+  { seq: 1, kind: 'prompt', text: 'Plan the launch', at },
+  { seq: 2, kind: 'reply', text: 'Planned.', at },
+  task(3, 'docs', 'Review the draft'),
+  { seq: 4, kind: 'tool', tool_name: 'Bash', text: 'make check', status: 'done', at },
+  { seq: 5, kind: 'reply', text: 'Checking the links first.', at },
+  { seq: 6, kind: 'reply', text: 'Reviewed: two fixes, sent back.', at },
+]
+const source = { daemonId: 'd1', sessionId: 's1' }
+
+beforeEach(() => {
+  useTeamOpen.setState({ open: [] })
+  threads.clear()
+  Element.prototype.scrollTo = vi.fn()
+})
+
+it('folds team traffic by default and keeps the last reply in full', () => {
+  render(<ConversationView items={items} />)
+  const header = screen.getByRole('button', { name: /1 team message · docs/ })
+  expect(header).toHaveAttribute('aria-expanded', 'false')
+  expect(header.textContent).toContain('“Review the draft”')
+  expect(screen.getByText('Reviewed: two fixes, sent back.')).toBeInTheDocument()
+  expect(screen.queryByText('Checking the links first.')).toBeNull()
+  expect(screen.getByText('Plan the launch')).toBeInTheDocument()
+})
+
+it('opens in order, the teammate named, and closes again from the same row; kept per session', () => {
+  const { unmount } = render(<ConversationView items={items} />)
+  fireEvent.click(screen.getByRole('button', { name: /1 team message/ }))
+  const inside = [...document.querySelectorAll('[data-in-group]')].map((e) => e.textContent)
+  expect(inside[0]).toMatch(/^docs →Review the draft/)
+  expect(inside.slice(1).join('|')).toMatch(/make check|Ran make check/)
+  expect(inside.at(-1)).toContain('Checking the links first.')
+  unmount()
+  render(<ConversationView items={items} />) // opened again: as left
+  expect(screen.getByRole('button', { name: /1 team message/ })).toHaveAttribute('aria-expanded', 'true')
+  fireEvent.click(screen.getByRole('button', { name: /1 team message/ }))
+  expect(document.querySelector('[data-in-group]')).toBeNull()
+})
+
+it('says a run at the end is in progress while the agent works', () => {
+  const working = items.slice(0, 4)
+  const { rerender } = render(<ConversationView items={working} working />)
+  expect(screen.getByRole('button', { name: /team message/ }).textContent).toContain('in progress')
+  rerender(<ConversationView items={working} working={false} />)
+  expect(screen.getByRole('button', { name: /team message/ }).textContent).not.toContain('in progress')
+})
+
+it('a search into a closed group opens it at once, lands on the item, and the reader can close it', () => {
+  const scrolled = vi.fn()
+  Element.prototype.scrollTo = scrolled
+  render(<ConversationView items={items} focus={5} source={source} />, { wrapper: wrapper() })
+  const found = document.querySelector('[data-seq="5"]')!
+  expect(found).not.toBeNull()
+  expect(found.closest('[data-in-group]')).not.toBeNull()
+  expect(found.innerHTML).toMatch(/ring-accent/)
+  expect(useTeamOpen.getState().open).toEqual(['d1/s1/g3'])
+  act(() => void fireEvent.click(screen.getByRole('button', { name: /1 team message/ })))
+  expect(document.querySelector('[data-seq="5"]')).toBeNull()
+})
+
+it("is kept by the agent's conversation: after a /clear, a group at the same seq starts closed", () => {
+  threads.set('d1/s1', 'first')
+  const { unmount } = render(<ConversationView items={items} source={source} />, { wrapper: wrapper() })
+  fireEvent.click(screen.getByRole('button', { name: /1 team message/ }))
+  expect(useTeamOpen.getState().open).toEqual(['d1/s1/first/g3'])
+  unmount()
+  threads.set('d1/s1', 'second') // /clear: a new transcript, its seqs from 1 again
+  const again = items.map((i) => ({ ...i }))
+  const view = render(<ConversationView items={again} source={source} />, { wrapper: wrapper() })
+  expect(screen.getByRole('button', { name: /1 team message/ })).toHaveAttribute('aria-expanded', 'false')
+  view.unmount()
+  threads.delete('d1/s1') // a source without threads: no thread in the key
+  render(<ConversationView items={items} source={source} focus={5} />, { wrapper: wrapper() })
+  expect(useTeamOpen.getState().open).toContain('d1/s1/g3')
+})
