@@ -1,7 +1,7 @@
 import type { Scene } from '../world'
 import { HOME, NODE, ago, demoSession, nextStep, prompt, reply } from './session'
 import { heldTalk, talk } from './talk'
-import { answered, claudeInput, claudeWelcome, said } from './terminal'
+import { answered, claudeInput, claudeWelcome, gray, para, rule, said } from './terminal'
 import { bash, edit, read, says, transcript, you } from './transcript'
 
 const PLAN = 'Plan is clean: 3 to add, 0 to change, 0 to destroy. The new replica starts empty and catches up from the primary. Apply it?'
@@ -243,12 +243,23 @@ export function releasePostFork(): Scene {
   }
 }
 
-/** A session in the folder that holds the repositories: a plain folder, which nests them. */
+const UNSENT = 'Add a short README to web-app: what it is, how to run it, and how to run its tests.'
+
+/** A session in the folder that holds the repositories: a plain folder, which nests them. Its last message sits in
+ *  its input box, typed but not sent. */
 export function tidyUp(): Scene {
   return {
-    session: demoSession({ id: 'tidy-up', name: 'tidy up', cwd: `${HOME}/code`, created_at: ago(300), updated_at: ago(40) }),
+    session: demoSession({
+      id: 'tidy-up',
+      name: 'tidy up',
+      cwd: `${HOME}/code`,
+      created_at: ago(300),
+      updated_at: ago(40),
+      unsent: { id: 'tidy-up-unsent', at: ago(20) }, // its Enter was not taken: "Typed but not sent"
+    }),
     history: [...claudeWelcome('~/code'), ...said('Which repositories here have no README?'), ...answered('Only web-app.')],
-    footer: claudeInput,
+    footer: [rule(gray), para(UNSENT, '❯ ', '  '), rule(gray), gray('  ? for shortcuts')],
+    unsent: { text: UNSENT, sent: claudeInput },
     items: [prompt(1, { text: 'Which repositories here have no README?', at: ago(41) }), reply(2, { text: 'Only web-app.' })],
     reply: talk('claude', 10),
   }

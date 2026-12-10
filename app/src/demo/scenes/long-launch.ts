@@ -1,5 +1,5 @@
 import type { ConversationItem } from '@/lib/api/types'
-import { ago, prompt, reply, tool } from './session'
+import { ago, prompt, reply, teamTask, tool } from './session'
 
 // `?long=<n>`: "Plan the launch" grown to n items over 20 days, as a conversation kept for weeks is
 // (measuring how a long one opens, e2e). Made-up and deterministic: the same items on every visit.
@@ -24,6 +24,14 @@ const ASKS = [
   'Summarise what changed since yesterday.',
 ]
 
+/** Every fifth exchange is a teammate's task, not the owner's: its turn folds into one row. */
+const TEAMMATE = { name: 'pricing review', role: 'reviewer', id: 'pricing-review' }
+const TEAM_ASKS = [
+  'Proof-read the Japanese price table and report back.',
+  'Re-run the regional price audit; tell me what moved.',
+  'Check the fallback flag is off on staging, then report.',
+]
+
 /** A reply of the kinds agents write: prose, a list, a code block, a table. */
 function answer(k: number): string {
   switch (k % 4) {
@@ -46,7 +54,8 @@ export function longLaunch(n: number, last: ConversationItem[]): ConversationIte
   let k = 0
   while (out.length < extra) {
     const at = (i: number) => ago(span - Math.floor(((out.length + i) / extra) * (span - 6000)))
-    out.push(prompt(out.length + 1, { text: ASKS[k % ASKS.length]!, at: at(0) }))
+    if (k % 5 === 2) out.push(teamTask(out.length + 1, TEAMMATE, { text: TEAM_ASKS[Math.floor(k / 5) % TEAM_ASKS.length]!, at: at(0) }))
+    else out.push(prompt(out.length + 1, { text: ASKS[k % ASKS.length]!, at: at(0) }))
     for (let t = 0; t < 1 + (k % 4) && out.length < extra; t++) {
       const [name, text] = TOOLS[(k + t) % TOOLS.length]!
       out.push(tool(out.length + 1, { tool_name: name, text: text(k + t), status: (k + t) % 23 ? 'done' : 'error', at: at(0) }))

@@ -19,6 +19,8 @@ export interface Scene {
   history: Line[]
   footer: Line[]
   items: ConversationItem[]
+  /** A message typed into its input box and not sent (`session.unsent`): its text, and the footer once it went. */
+  unsent?: { text: string; sent: Line[] }
   /** Played as soon as the demo opens: an agent already at work. */
   start?: Step[]
   approve?: (option: string) => Step[]
@@ -157,6 +159,17 @@ export class World {
     ]
     if (!waiting) this.input(id, text, true)
     return waiting ? 'held' : 'delivered'
+  }
+
+  /** The owner's answer to a message typed but not sent: Send (Enter) sends it, else it stays in the box. False when
+   *  none waits. */
+  resolveUnsent(id: string, send: boolean): boolean {
+    const scene = this.scenes.get(id)
+    if (!scene?.session.unsent || !scene.unsent) return false
+    const { text, sent } = scene.unsent
+    this.apply(id, { after: 0, session: { unsent: null }, ...(send ? { footer: sent } : {}) }, false)
+    if (send) this.input(id, text, true)
+    return true
   }
 
   /** Marks set by the reader (read, hidden, pinned, archived, renamed). */

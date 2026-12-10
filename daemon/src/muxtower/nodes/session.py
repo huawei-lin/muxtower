@@ -13,6 +13,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.nodes import protocol
 from muxtower.nodes.api import CHANGES_LIST, NodeApi
 from muxtower.nodes.link import NodeLink, parse
+from muxtower.sessions.models import ConversationNews
 from muxtower.sessions.monitor import Monitor
 
 logger = logging.getLogger("muxtower.hub")
@@ -117,10 +118,10 @@ class LinkSession:
             if topic == "sessions":
                 self.dirty.set()
             elif topic.startswith("conversation:"):
-                items = [i.model_dump(mode="json") for i in payload]
-                await self.ws.send(
-                    protocol.event("conversation", {"session_id": topic.split(":", 1)[1], "items": items})
-                )
+                news: ConversationNews = payload
+                items = [i.model_dump(mode="json") for i in news.items]
+                told = {"session_id": topic.split(":", 1)[1], "items": items, "thread": news.thread}
+                await self.ws.send(protocol.event("conversation", told))  # an older hub reads no `thread`
             elif topic.startswith("screen:"):
                 ansi = payload.ansi  # a ScreenUpdate: the hub works out its own patches (`terminal/patches.py`)
                 await self.ws.send(protocol.event("screen", {"session_id": topic.split(":", 1)[1], "ansi": ansi}))

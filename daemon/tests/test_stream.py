@@ -9,7 +9,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from muxtower.auth.stream_cookie import COOKIE_NAME
 from muxtower.errors import NotFound
-from muxtower.sessions.models import Conversation, ConversationItem
+from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews
 from muxtower.terminal import stream
 
 
@@ -122,11 +122,15 @@ def test_a_conversation_not_known_yet_is_sent_once_it_is(
         directory.known = True
         ws.portal.call(lambda: app.state.bus.publish("sessions", None))
         frame = ws.receive_json()
-        assert frame == {"type": "conversation", "session_id": "later", "items": [ANY]}
+        assert frame == {"type": "conversation", "session_id": "later", "items": [ANY], "thread": None}
         assert frame["items"][0]["text"] == "hi"
-        item = {"seq": 32, "kind": "reply", "text": "hello"}
-        ws.portal.call(lambda: app.state.bus.publish("conversation:later", [item]))
+        news = ConversationNews([ConversationItem(seq=32, kind="reply", text="hello")])
+        ws.portal.call(lambda: app.state.bus.publish("conversation:later", news))
         assert [i["seq"] for i in ws.receive_json()["items"]] == [32]
+        # A transcript's news say which conversation they are of: the app reads another one again, in place of all.
+        clear = ConversationNews([ConversationItem(seq=32, kind="prompt", text="/clear")], thread="t2")
+        ws.portal.call(lambda: app.state.bus.publish("conversation:later", clear))
+        assert ws.receive_json() == {"type": "conversation", "session_id": "later", "items": [ANY], "thread": "t2"}
 
 
 def test_a_pending_conversation_is_tried_again_at_bounded_waits_and_forgotten_on_close(
@@ -195,8 +199,8 @@ def test_an_unknown_conversation_still_gets_its_items(app: FastAPI, client: Test
         assert ws.receive_json()["type"] == "error"
         ws.send_json({"type": "ping"})
         assert ws.receive_json() == {"type": "pong"}  # the subscription was handled before this
-        item = {"seq": 7, "kind": "prompt", "text": "hello"}
-        ws.portal.call(lambda: app.state.bus.publish("conversation:later", [item]))
+        news = ConversationNews([ConversationItem(seq=7, kind="prompt", text="hello")])
+        ws.portal.call(lambda: app.state.bus.publish("conversation:later", news))
         frame = ws.receive_json()
         assert frame["type"] == "conversation" and frame["session_id"] == "later"
         assert [i["seq"] for i in frame["items"]] == [7]

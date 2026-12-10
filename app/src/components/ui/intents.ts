@@ -1,5 +1,4 @@
 import { cn } from '../../lib/cn'
-import { composerColumns } from './bar'
 import { box, motion, surface, text, textRole } from './styles'
 
 /**
@@ -166,17 +165,6 @@ export const listItemPlace = ({ selected = false }: { selected?: boolean }) =>
 /** A link in a tree under a row (a side chat): grounded when pointed at, and when it is the one shown. */
 export const treeLink = ({ selected = false }: { selected?: boolean }) =>
   cn(box({ radius: 'end', hover: 'muted', ground: selected ? 'muted' : undefined }), text({ size: 'sm' }))
-
-/** Live's status row: lined up with the message box, the same box in every state, its border shown only
- *  while paused. */
-export const liveRow = ({ paused }: { paused: boolean }) =>
-  cn(
-    surface.outlined,
-    'flex h-10 items-center',
-    text({ size: 'sm', tone: 'muted' }),
-    composerColumns.gap,
-    paused ? box({ ground: 'muted' }) : box({ outline: 'transparent' }),
-  )
 
 /** A message in the conversation: one the owner sent, one on its way, one that did not go in. */
 export const bubble = ({ state, focused = false }: { state: 'prompt' | 'pending' | 'undelivered'; focused?: boolean }) =>
