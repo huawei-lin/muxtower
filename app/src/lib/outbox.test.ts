@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ConversationItem } from './api/types'
-import { CONFIRM_MS, GRACE_MS, confirmed, newestSeq, stateOf, useOutbox, type Outgoing } from './outbox'
+import { CONFIRM_MS, GRACE_MS, confirmed, newestSeq, ranCommands, stateOf, useOutbox, type Outgoing } from './outbox'
 
 const prompt = (seq: number, text: string): ConversationItem => ({ seq, kind: 'prompt', text })
 const reply = (seq: number): ConversationItem => ({ seq, kind: 'reply', text: 'ok' })
@@ -98,4 +98,12 @@ it('never takes a failed message for a prompt with its words: it was not sent', 
   const failed = { id: 'a', text: 'ok', sentAt: 0, afterSeq: 0, sending: false, failed: 'No answer from the daemon' }
   expect(confirmed([failed], [{ seq: 1, kind: 'prompt', text: 'ok' }]).size).toBe(0)
   expect(stateOf(failed, 0)).toBe('failed')
+})
+
+it('a conversation started again: the slash commands sent before went in, other messages are still waited for', () => {
+  const key = 'd/clear'
+  const { add, settle } = useOutbox.getState()
+  for (const text of ['/clear', 'and the budget?']) settle(key, add(key, text, 9000))
+  ranCommands(key)
+  expect(useOutbox.getState().sent[key]?.map((m) => m.text)).toEqual(['and the budget?'])
 })

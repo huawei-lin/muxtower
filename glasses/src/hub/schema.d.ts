@@ -2357,6 +2357,11 @@ export interface components {
             /** Session Id */
             session_id: string;
             /**
+             * Thread
+             * @description the conversation the items are of (`Conversation.thread`): another one than shown is read again, in place of all shown
+             */
+            thread?: string | null;
+            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */

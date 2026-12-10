@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { ConversationItem } from './api/types'
 import { randomId } from './id'
+import { isSlashCommand } from './slash-command'
 
 /** How long a sent message waits to show up in its conversation before it is said to be unconfirmed. */
 export const CONFIRM_MS = 60_000
@@ -147,4 +148,16 @@ export const stateOf = (message: Outgoing, now: number, idleSince: number | null
   // Queued only while the agent works: once it stops, a message is in the conversation or about to be.
   if (message.queued && idleSince === null) return 'queued'
   return now - message.sentAt >= CONFIRM_MS ? 'unconfirmed' : 'waiting'
+}
+
+/** The agent started another conversation (`Conversation.thread`: Claude Code's /clear): the slash commands sent
+ *  before went in (one of them started it), whether or not the new conversation shows them. No longer waited for. */
+export function ranCommands(key: string) {
+  const { sent, remove } = useOutbox.getState()
+  const ran = (sent[key] ?? []).filter((m) => m.seq === undefined && m.failed === undefined && isSlashCommand(m.text))
+  if (ran.length)
+    remove(
+      key,
+      ran.map((m) => m.id),
+    )
 }

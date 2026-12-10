@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { setStreamStatus } from '@/lib/api/stream-status'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
+import { useOutbox } from '@/lib/outbox'
 import { wrapper } from '@/test/render'
 import { server } from '@/test/server'
 import { CHECK_MS, useConversation } from './use-conversation'
@@ -167,9 +168,12 @@ describe('an open conversation whose stream stopped carrying it', () => {
       initialProps: { idle: false },
     })
     await waitFor(() => expect(result.current.data).toHaveLength(40))
+    const { add, settle } = useOutbox.getState()
+    for (const text of ['/clear', 'and the budget?']) settle(`${id}/cse_1`, add(`${id}/cse_1`, text, 640))
     h.items.splice(0, h.items.length, { seq: 32, kind: 'prompt', text: '/clear' }) // a new transcript
     h.state.thread = 'two'
     rerender({ idle: true })
     await waitFor(() => expect(result.current.data?.map((i) => i.text)).toEqual(['/clear']))
+    expect(useOutbox.getState().sent[`${id}/cse_1`]?.map((m) => m.text)).toEqual(['and the budget?']) // /clear ran
   })
 })

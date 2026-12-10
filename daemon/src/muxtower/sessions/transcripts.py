@@ -25,7 +25,7 @@ from muxtower.agents.codex.rollout import RolloutBuilder
 from muxtower.claude_conversation import SLOTS, ConversationBuilder, RawEvent
 from muxtower.errors import NotFound
 from muxtower.infra.bus import EventBus
-from muxtower.sessions.models import Conversation, ConversationItem, MediaSource
+from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, MediaSource
 
 logger = logging.getLogger("muxtower.transcripts")
 WARN_EVERY = 3600.0  # seconds: a transcript that stays unreadable is told of once an hour, not each read
@@ -50,6 +50,11 @@ class TranscriptFormat(Protocol):
 
     def feed_lines(self, lines: list[bytes]) -> list[ConversationItem]: ...
     def after(self, seq: int, limit: int) -> list[ConversationItem]: ...
+
+
+def thread_of(path: str) -> str:
+    """Which conversation of the agent a transcript holds (`Conversation.thread`): its file's name."""
+    return os.path.splitext(os.path.basename(path))[0]
 
 
 def builder_for(path: str) -> TranscriptFormat:
@@ -170,8 +175,7 @@ class Transcripts:
             self._read(followed)
             items = followed.builder.after(after, limit)
             latest = max(followed.builder.items, default=0)
-        thread = os.path.splitext(os.path.basename(path))[0]
-        return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread)
+        return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path))
 
     def window(self, session_id: str, path: str, seq: int, limit: int) -> Conversation:
         """The items from `seq` on, read from the transcript where they are (a search led there, further
@@ -254,17 +258,19 @@ class Transcripts:
                 if path is None:
                     del self._followed[session_id]
                     continue
-                if path != followed.path:
+                moved = path != followed.path
+                if moved:
                     followed = self._followed[session_id] = _Followed(path)
-                if items := self._read(followed):
-                    news[session_id] = items[-FIRST_ITEMS:]
+                if items := self._read(followed):  # the first read of another: its latest, as a first read is
+                    news[session_id] = items[-FIRST_ITEMS:] if moved else items
         return news
 
     async def run_loop(self, bus: EventBus, paths: Callable[[], dict[str, str]]) -> None:
         while True:
             try:
-                for session_id, items in (await asyncio.to_thread(lambda: self.poll(paths()))).items():
-                    bus.publish(f"conversation:{session_id}", items)
+                now = paths()
+                for session_id, items in (await asyncio.to_thread(self.poll, now)).items():
+                    bus.publish(f"conversation:{session_id}", ConversationNews(items, thread_of(now[session_id])))
             except Exception:
                 logger.exception("transcript poll failed")
             await asyncio.sleep(POLL_SECONDS)

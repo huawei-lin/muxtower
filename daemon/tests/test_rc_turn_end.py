@@ -209,6 +209,18 @@ def test_a_clear_and_other_local_commands_are_no_unanswered_message() -> None:
     assert ended(*BEFORE, *bang, result(6)) == TurnEnd()  # a `!` line, run in its shell
 
 
+def test_a_local_command_is_told_by_what_claude_code_wrote_of_it() -> None:
+    # Its output as a system event (Claude Code 2.1: `/clear`'s and `/model`'s), after a message sent over RC.
+    ran = {"type": "system", "subtype": "local_command", "content": "<local-command-stdout>Kept</local-command-stdout>"}
+    assert ended(*BEFORE, user(4, "/model opus"), RawEvent(5, None, "worker", ran), result(6)) == TurnEnd()
+    # Typed in the terminal, words with a slash are a message unless Claude Code wrote them as its command.
+    typed = user(4, "/review the plan", source="worker")
+    assert ended(*BEFORE, typed, result(5, error=True)) == TurnEnd(UnansweredPrompt(text="/review the plan"))
+    # A turn that ended says nothing of what comes after: a later command's output leaves it unanswered.
+    later = [RawEvent(6, None, "worker", ran)]
+    assert ended(*BEFORE, user(4, ASKED), result(5, error=True), *later) == NO_REPLY
+
+
 def test_a_command_that_expands_into_a_prompt_still_asks_for_a_reply() -> None:
     expanded = user(5, "# Check the build every five minutes", source="worker")
     expanded.payload["isSynthetic"] = True

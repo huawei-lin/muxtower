@@ -34,6 +34,10 @@ it('tells a conversation started again (/clear) from new and changed items of th
   expect(startedOver(shown, [item(32, 'done'), item(9016)])).toBe(false) // changed, and new
   expect(startedOver(undefined, [item(16)])).toBe(false)
   expect(startedOver(shown, [item(48)])).toBe(true) // a new one, older than the newest: another conversation
+  // By thread, when both name one: the seqs then say nothing.
+  expect(startedOver(shown, [item(48)], 't1', 't1')).toBe(false)
+  expect(startedOver(shown, [item(9016)], 't2', 't1')).toBe(true)
+  expect(startedOver(shown, [item(48)], null, 't1')).toBe(true) // a daemon that names none: by the seqs
   expect(otherThread('a1', 'b2')).toBe(true)
   expect(otherThread('a1', 'a1') || otherThread(undefined, 'a1') || otherThread('a1', null)).toBe(false)
 })

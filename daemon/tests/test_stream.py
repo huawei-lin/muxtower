@@ -9,7 +9,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from muxtower.auth.stream_cookie import COOKIE_NAME
 from muxtower.errors import NotFound
-from muxtower.sessions.models import Conversation, ConversationItem
+from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews
 from muxtower.terminal import stream
 
 
@@ -122,11 +122,15 @@ def test_a_conversation_not_known_yet_is_sent_once_it_is(
         directory.known = True
         ws.portal.call(lambda: app.state.bus.publish("sessions", None))
         frame = ws.receive_json()
-        assert frame == {"type": "conversation", "session_id": "later", "items": [ANY]}
+        assert frame == {"type": "conversation", "session_id": "later", "items": [ANY], "thread": None}
         assert frame["items"][0]["text"] == "hi"
         item = {"seq": 32, "kind": "reply", "text": "hello"}
         ws.portal.call(lambda: app.state.bus.publish("conversation:later", [item]))
         assert [i["seq"] for i in ws.receive_json()["items"]] == [32]
+        # A transcript's news say which conversation they are of: the app reads another one again, in place of all.
+        news = ConversationNews([ConversationItem(seq=32, kind="prompt", text="/clear")], thread="t2")
+        ws.portal.call(lambda: app.state.bus.publish("conversation:later", news))
+        assert ws.receive_json() == {"type": "conversation", "session_id": "later", "items": [ANY], "thread": "t2"}
 
 
 def test_a_pending_conversation_is_tried_again_at_bounded_waits_and_forgotten_on_close(

@@ -28,10 +28,21 @@ export function caughtUp(shown: ConversationItem[] | undefined, latest: Conversa
   return latest.concat(shown.filter((item) => item.seq > end))
 }
 
-/** A stream frame from a conversation the agent started again (Claude Code's /clear: a new transcript, whose items
- *  have seqs of their own, from its start): an item not shown, older than the newest shown. Within one
- *  conversation a new item is always newer. Not merged: the conversation is read again (`thread` says which). */
-export function startedOver(shown: ConversationItem[] | undefined, incoming: ConversationItem[]): boolean {
+/** Which of the agent's conversations each one shown is of (`Conversation.thread`), by `daemonId/sessionId`: set as
+ *  it is read over HTTP. */
+export const threads = new Map<string, string | null>()
+
+/** Whether a stream frame is from a conversation the agent started again (Claude Code's /clear: a new transcript,
+ *  whose items have seqs of their own, from its start). By its `thread`, when the frame and the one shown name one;
+ *  else (a daemon that names none, a source without threads) by an item not shown, older than the newest shown:
+ *  within one conversation a new item is always newer. Not merged: the conversation is read again. */
+export function startedOver(
+  shown: ConversationItem[] | undefined,
+  incoming: ConversationItem[],
+  thread?: string | null,
+  shownThread?: string | null,
+): boolean {
+  if (thread != null && shownThread != null) return thread !== shownThread
   const newest = shown?.at(-1)?.seq
   if (newest === undefined) return false
   const seqs = new Set(shown!.map((item) => item.seq))

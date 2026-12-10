@@ -1,14 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { unwrap } from '@/lib/api/client'
-import { caughtUp, otherThread } from '@/lib/api/conversation'
+import { caughtUp, otherThread, threads } from '@/lib/api/conversation'
 import { resubscribe, useStreamStatus, useStreamSubscription } from '@/lib/api/streams'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
+import { ranCommands } from '@/lib/outbox'
 import { daemonKey } from '@/lib/query'
-
-/** Which of the agent's conversations each one shown is of (`Conversation.thread`), by `daemonId/sessionId`. */
-const threads = new Map<string, string | null>()
 
 /** How many of the latest items are read over HTTP. */
 const LATEST = 200
@@ -49,7 +47,9 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
       )
       const before = threads.get(`${daemonId}/${sessionId}`)
       threads.set(`${daemonId}/${sessionId}`, thread ?? null)
-      return otherThread(before, thread) ? items : caughtUp(queryClient.getQueryData<ConversationItem[]>(key), items)
+      if (!otherThread(before, thread)) return caughtUp(queryClient.getQueryData<ConversationItem[]>(key), items)
+      ranCommands(`${daemonId}/${sessionId}`)
+      return items
     },
   })
 

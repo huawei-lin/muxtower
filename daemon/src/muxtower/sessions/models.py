@@ -1,8 +1,9 @@
 """API schemas for sessions (what clients see)."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
@@ -530,3 +531,16 @@ class Conversation(BaseModel):
         description="which of the agent's conversations the items are of, where it starts new ones (Claude Code: on "
         "/clear, a new transcript): items of another one replace all shown (their seqs are their own, from its start)",
     )
+
+
+@dataclass(frozen=True)
+class ConversationNews:
+    """What the bus carries on `conversation:<session id>`: new or changed items, and the thread they are of
+    (`Conversation.thread`). A plain list of items (Remote Control's, Codex's) is news of no named thread."""
+
+    items: list[ConversationItem]
+    thread: str | None = None
+
+    @staticmethod
+    def of(payload: Any) -> "ConversationNews":
+        return payload if isinstance(payload, ConversationNews) else ConversationNews(list(payload))

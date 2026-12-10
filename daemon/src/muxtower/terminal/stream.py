@@ -18,7 +18,7 @@ from muxtower.auth.stream_cookie import COOKIE_NAME, COOKIE_PATH, MAX_AGE_SECOND
 from muxtower.errors import Conflict, NotFound, Unavailable
 from muxtower.infra.tmux import TmuxError
 from muxtower.listen.service import SpokenFrame
-from muxtower.sessions.models import ConversationItem, Session
+from muxtower.sessions.models import ConversationItem, ConversationNews, Session
 from muxtower.terminal.patches import ScreenUpdate
 
 logger = logging.getLogger("muxtower.stream")
@@ -87,6 +87,11 @@ class ConversationFrame(BaseModel):
     type: Literal["conversation"] = "conversation"
     session_id: str
     items: list[ConversationItem]
+    thread: str | None = Field(
+        default=None,
+        description="the conversation the items are of (`Conversation.thread`): another one than shown is read again, "
+        "in place of all shown",
+    )
 
 
 class ErrorFrame(BaseModel):
@@ -255,7 +260,7 @@ class _Connection:
 
     async def send_latest(self, session_id: str) -> None:
         latest = await asyncio.to_thread(self.app.state.directory.conversation, session_id, 0, LATEST)
-        await self.send(ConversationFrame(session_id=session_id, items=latest.items))
+        await self.send(ConversationFrame(session_id=session_id, items=latest.items, thread=latest.thread))
 
     async def retry(self, session_id: str, changed: asyncio.Queue[tuple[str, Any]]) -> None:
         """A conversation subscribed to that could not be read: read again when the session list changes
@@ -319,7 +324,9 @@ class _Connection:
             elif topic.startswith("screen:"):
                 await self.send(self.screen_frame(topic.split(":", 1)[1], payload))
             elif topic.startswith("conversation:"):
-                await self.send(ConversationFrame(session_id=topic.split(":", 1)[1], items=payload))
+                news = ConversationNews.of(payload)
+                frame = ConversationFrame(session_id=topic.split(":", 1)[1], items=news.items, thread=news.thread)
+                await self.send(frame)
             elif topic.startswith("spoken:"):
                 await self.send(payload)
 

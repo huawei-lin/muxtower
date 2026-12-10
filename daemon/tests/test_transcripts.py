@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.sessions.claude_processes import ClaudeProcesses
-from muxtower.sessions.transcripts import TAILS, ClaudeTranscript, Transcripts
+from muxtower.sessions.transcripts import FIRST_ITEMS, TAILS, ClaudeTranscript, Transcripts
 from tests import screens
 from tests.fakes import FakeTmux
 from tests.test_linking import FakeProcesses
@@ -210,11 +210,12 @@ def test_a_compaction_and_a_clear_show_as_typed_and_ask_for_no_reply(tmp_path: P
     builder = transcripts._followed["s1"].builder
     assert isinstance(builder, ClaudeTranscript) and builder._local == {shown.items[-1].seq}
 
-    new = tmp_path / "new.jsonl"  # /clear: a new conversation, in a new transcript
+    new = tmp_path / "new.jsonl"  # /clear: a new conversation, in a new transcript, its output a system event
+    stdout = {"type": "system", "subtype": "local_command", "content": "<local-command-stdout></local-command-stdout>"}
     new.write_text(
         line("user", caveat, isMeta=True)
         + line("user", command.format("clear"))
-        + line("user", "<local-command-stdout></local-command-stdout>")
+        + json.dumps({**stdout, "level": "info", "commandRun": {"command": "clear", "args": ""}}) + "\n"
     )  # fmt: skip
     (items,) = transcripts.poll({"s1": str(new)}).values()
     assert [i.text for i in items] == ["/clear"] and items[0].seq < shown.latest_seq  # the app reads it again
@@ -227,3 +228,18 @@ def test_a_compaction_and_a_clear_show_as_typed_and_ask_for_no_reply(tmp_path: P
         f.write(line("user", "What does this screenshot show?"))
     assert [i.text for i in transcripts.poll({"s1": str(new)})["s1"]] == ["What does this screenshot show?"]
     assert builder._local == {items[0].seq}  # a real message asks for a reply
+
+
+def test_a_burst_of_items_in_one_poll_is_passed_on_whole(tmp_path: Path) -> None:
+    """Only the first read of a transcript the session moved to is cut to its latest (its earlier part is read when
+    the app reads the conversation again); what is appended to one followed is never cut."""
+    path = tmp_path / "s.jsonl"
+    path.write_text(line("user", "go"))
+    transcripts = Transcripts()
+    transcripts.conversation("s1", str(path), 0, 100)
+    with path.open("a") as f:
+        f.write("".join(line("assistant", f"step {n}") for n in range(FIRST_ITEMS + 50)))
+    assert len(transcripts.poll({"s1": str(path)})["s1"]) == FIRST_ITEMS + 50
+    moved = tmp_path / "moved.jsonl"
+    moved.write_text("".join(line("assistant", f"step {n}") for n in range(FIRST_ITEMS + 50)))
+    assert len(transcripts.poll({"s1": str(moved)})["s1"]) == FIRST_ITEMS

@@ -123,3 +123,22 @@ it('reads a conversation again, merging nothing, when its items start again (/cl
   expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(3)
   unmount()
 })
+
+it('tells a conversation started again by its thread, when the frame and the one shown name one', async () => {
+  const { useDaemonStreams } = await import('./streams')
+  const { threads } = await import('./conversation')
+  useDaemonsStore.setState({ daemons: [] })
+  const id = useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' }).id
+  const refetch = vi.spyOn(queryClient, 'refetchQueries').mockResolvedValue()
+  const key = daemonKey(id, 'conversation', 's1')
+  queryClient.setQueryData(key, [{ seq: 16, kind: 'prompt', text: 'Plan the launch' }])
+  threads.set(`${id}/s1`, 'one')
+  const { unmount } = renderHook(() => useDaemonStreams())
+  const { onFrame } = made.at(-1)!
+  act(() => onFrame({ type: 'conversation', session_id: 's1', thread: 'one', items: [{ seq: 32, kind: 'reply', text: 'ok' }] }))
+  expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(2)
+  act(() => onFrame({ type: 'conversation', session_id: 's1', thread: 'two', items: [{ seq: 48, kind: 'prompt', text: '/clear' }] }))
+  expect(refetch).toHaveBeenCalledWith({ queryKey: key, exact: true }) // newer seq, but another conversation
+  expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(2)
+  unmount()
+})

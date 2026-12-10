@@ -807,6 +807,18 @@
             "title": "Session Id",
             "type": "string"
           },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the conversation the items are of (`Conversation.thread`): another one than shown is read again, in place of all shown",
+            "title": "Thread"
+          },
           "type": {
             "const": "conversation",
             "default": "conversation",
