@@ -5,7 +5,7 @@ import type { Session } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { TAKE_MS, useSendNow } from '../hooks/use-send-now'
-import { SendNowButton, SendNowLine } from './send-now'
+import { CUTS_IN, SendNowButton, SendNowChip, SendNowLine } from './send-now'
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
 afterEach(() => vi.useRealTimers())
@@ -104,4 +104,24 @@ it('says for a moment why the daemon refused', async () => {
   await waitFor(() => expect(note()).toBe('Not sent now: no message is queued any more'))
   await act(() => vi.advanceTimersByTimeAsync(TAKE_MS + 100))
   expect(note()).toBe('')
+})
+
+function Chip({ queue, short }: { queue: Session['queue']; short: boolean }) {
+  const now = useSendNow('d', 's1', queue)
+  return <SendNowChip now={now} short={short} />
+}
+
+it('the toolbar chip: "Send now", what it does besides said to a screen reader only', () => {
+  addDaemon()
+  const { rerender } = render(<Chip queue="ready" short={false} />, { wrapper: wrapper() })
+  expect(screen.getByRole('button', { name: 'Send now' })).toHaveAccessibleDescription(CUTS_IN)
+  expect(screen.queryByText(/interrupts/)).toBeNull()
+  expect(screen.getByText(CUTS_IN)).not.toBeVisible() // hidden: the description, not words on the page
+  rerender(<Chip queue="ready" short />)
+  expect(screen.getByRole('button', { name: 'Send now' })).toHaveAccessibleDescription(CUTS_IN)
+  rerender(<Chip queue="draft" short={false} />)
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(screen.getByText('Queued · clear the terminal input')).toBeTruthy()
+  rerender(<Chip queue="none" short={false} />)
+  expect(screen.queryByText(/Queued|Send now/)).toBeNull()
 })

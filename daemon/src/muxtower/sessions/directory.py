@@ -58,6 +58,7 @@ from muxtower.summaries.service import SummaryService
 from muxtower.teams.ports import Checkout, TeamRecord
 from muxtower.terminal.models import Resize, Screen, SendInput
 from muxtower.terminal.service import TerminalService
+from muxtower.terminal.submit import GONE
 
 Capability = Literal["screen", "conversation", "resize", "terminate", "rename", "archive", "place"]
 WHAT = {
@@ -175,9 +176,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 for key, item in waiting.items()
             ]
             notice = self._login_dropped.get(session.id)
+        unsent = self.terminal.submits.unsent(session.id)
         return (
-            session.model_copy(update={"held_inputs": held, "login_input_notice_id": notice})
-            if held or notice
+            session.model_copy(update={"held_inputs": held, "login_input_notice_id": notice, "unsent": unsent})
+            if held or notice or unsent
             else session
         )
 
@@ -556,6 +558,22 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return
         send_queued(self.local, self.local.record(session_id), self.get(session_id).state)
         self.terminal.monitor.wake()
+
+    def resolve_unsent(self, session_id: str, unsent_id: str, *, send: bool) -> None:
+        """The owner's answer to a message typed but not sent (`Session.unsent`): Send presses Enter alone, after
+        reading the input box again; otherwise it is let be (`terminal/submit.py`)."""
+        if (source := self.source_of(session_id)) is not None:
+            if not isinstance(source, PaneInputSource):
+                raise NotFound(GONE)
+            source.resolve_unsent(session_id, unsent_id, send=send)
+            return
+        with self._input_lock(session_id):
+            self.terminal.submits.resolve(session_id, unsent_id, send=send)
+        self.terminal.monitor.wake()
+
+    def input_lock(self, session_id: str) -> threading.Lock:
+        """What every send and edit of a pane's input goes under (the typed-message check too)."""
+        return self._input_lock(session_id)
 
     def _input_lock(self, session_id: str) -> threading.Lock:
         return self._input_locks[hash(session_id) % len(self._input_locks)]

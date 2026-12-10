@@ -8,7 +8,7 @@ import { talk } from './talk'
 import { answered, bold, claudeInput, claudeWelcome, cyan, gray, para, rule, said } from './terminal'
 import type { Step } from '../world'
 import { prompt, reply } from './session'
-import { bash, read, says, transcript, you } from './transcript'
+import { bash, read, says, sendTask, task, transcript, you } from './transcript'
 
 const SHOP: Partial<Session> = {
   project: 'acme/shop-api',
@@ -28,12 +28,44 @@ const PLAN = transcript('claude', [
   says('The PDF renderer is merged; the download link is in review; the tax tests wait on the renderer\'s last fix. On track for Thursday.'),
 ]) // prettier-ignore
 
+// Teammates as the lead's tasks name them (name (role) · id), as in WHO below.
+const FROM_PM = { name: 'Plan 2.5', role: 'PM', id: 'pm' }
+const FROM_WORKER = { name: 'shop-api', role: 'worker', id: 'shop-api' }
+const FROM_UI = { name: 'checkout page', role: 'worker', id: `${NODE}~shop-api-ui` }
+const FROM_REVIEW = { name: 'review', role: 'reviewer', id: `${NODE}~review` }
+
+// The lead works with the team as much as with the owner: its teammates' tasks and its answers to them fold
+// into one row each run, the owner's own questions and its answers to them in between.
 const LEAD = transcript('claude', [
+  task(FROM_PM, 'Invoice PDFs for 2.5: render one as PDF, a download link on the order page, a test per tax case.', 2880),
+  read('services/payments/README.md', 64),
+  sendTask('shop-api', 'Render an invoice as PDF in the payments service: line items, tax, totals. Server side, no new service.'),
+  sendTask('checkout page', 'Add a "Download invoice" link to the order page, shown once the order is paid.'),
+  says('Split between the two workers: the renderer to shop-api, the link to checkout page. I review each before it merges.'),
   you('Who takes the invoice PDF work?', 2860),
   says('shop-api renders the PDF (server side, payments service); checkout page adds the download link on the laptop. I will review each before it merges.'),
+  task(FROM_WORKER, 'Question: which PDF library? The two candidates differ by 4 MB in the image. Going with the smaller unless you object.', 2700),
+  sendTask('shop-api', 'The smaller one is fine.'),
+  says('Told shop-api to go with the smaller library.'),
+  task(FROM_UI, 'Report: the link is in, behind the paid check; screenshots on PR 229.', 2200),
+  sendTask('review', 'Review PR 229 (invoice download link).'),
+  says('PR 229 is with review.'),
+  task(FROM_WORKER, 'Report: invoice renderer done, PR 231, 18 tests.', 1600),
+  sendTask('review', 'Review PR 231 (invoice renderer).'),
+  says('PR 231 is with review.'),
+  task(FROM_REVIEW, 'PR 231 approved after the rounding fix.', 1300),
+  bash('gh pr merge 231 --squash', 'Merge the invoice renderer', '✓ Squashed and merged pull request 231'),
+  sendTask('docs', 'Document invoice downloads for customers: where the link is, what the PDF holds.'),
+  says('Merged PR 231, the invoice renderer, and asked docs to write the customer page. The tax tests are next.'),
   you('Why did last night\'s deploy fail?', 400),
   bash('gh run view 4411 --log-failed', 'Read the failed deploy log', 'migrate: column "invoice_no" already exists'),
-  says('The deploy failed on a migration that ran twice: invoice_no was added by hand on staging. I asked the worker to make the migration skip a column that exists, and retried the deploy: green.'),
+  sendTask('shop-api', 'Make the invoice_no migration skip a column that already exists (staging has it by hand).'),
+  says('The deploy failed on a migration that ran twice: invoice_no was added by hand on staging. I asked the worker to make the migration skip a column that exists.'),
+  task(FROM_WORKER, 'Report: migration guarded, deploy retried, green.', 380),
+  says('The deploy is green again.'),
+  task(FROM_PM, 'Status for Thursday, please: what is merged, what waits.', 300),
+  sendTask('Plan 2.5', 'Renderer and link merged; tax tests wait on the rounding fix; docs in progress.'),
+  says('Sent the PM the status: the renderer and the link are merged, the tax tests wait on the rounding fix, docs are in progress.'),
   you('Anything blocked?', 20),
   says('Only the tax tests: they wait on the renderer rounding fix, which is in review now.'),
 ]) // prettier-ignore

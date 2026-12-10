@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Protocol
 
 
@@ -34,6 +35,13 @@ class Checkout:
     remote: str | None = None  # its origin, as `owner/repo`
 
 
+class HeldReason(StrEnum):
+    """Why a held task waits."""
+
+    PROMPT = "prompt"  # its receiver waits on the owner (a permission prompt, a question)
+    INPUT_BOX = "input_box"  # its receiver's input box holds text (a draft, a message not sent)
+
+
 @dataclass
 class Task:
     """Work one session sent another. `text` is whole while it is held; the record keeps its start."""
@@ -46,6 +54,7 @@ class Task:
     text: str
     status: str  # delivered | held | undeliverable
     delivered_at: datetime | None = None
+    held_reason: str | None = None  # why it waits while held (`HeldReason`); None: not known, or it went
 
 
 class TaskRepository(Protocol):

@@ -23,8 +23,8 @@ function SectionHead({ title, children }: { title: string; children?: ReactNode 
   )
 }
 
-/** A project's live sessions on a daemon, in the list's order (who leads first), and every session's name
- *  there by id (a task names archived ones too). */
+/** A project's live sessions on a daemon, in the list's order (who leads first), every session's name
+ *  there by id (a task names archived ones too), and those holding a message typed but not sent. */
 function useTeam(daemonId: string, project: string | null | undefined) {
   const { entries } = useSessionEntries()
   return useMemo(() => {
@@ -35,7 +35,8 @@ function useTeam(daemonId: string, project: string | null | undefined) {
           .sort(compareInProject)
           .map((e) => e.session)
       : []
-    return { members, names: new Map(here.map((e) => [e.session.id, e.session.name])) }
+    const unsent = new Set(here.filter((e) => e.session.unsent).map((e) => e.session.id))
+    return { members, names: new Map(here.map((e) => [e.session.id, e.session.name])), unsent }
   }, [entries, daemonId, project])
 }
 
@@ -51,12 +52,12 @@ function TeamSection({
   current?: string
   onClose: () => void
 }) {
-  const { members, names } = useTeam(daemonId, project)
+  const { members, names, unsent } = useTeam(daemonId, project)
   return (
     <section aria-label="Team" className="flex flex-col gap-3">
       <SectionHead title="Team" />
       <TeamMembers daemonId={daemonId} members={members} current={current} onOpen={onClose} />
-      <RecentTasks daemonId={daemonId} project={project} names={names} />
+      <RecentTasks daemonId={daemonId} project={project} names={names} unsent={unsent} />
     </section>
   )
 }
