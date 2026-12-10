@@ -138,11 +138,13 @@ export function MediaThumb({
   sessionId,
   media,
   gone: whenGone = null,
+  compact = false,
 }: {
   daemonId: string
   sessionId: string
   media: GalleryMedia
   gone?: ReactNode
+  compact?: boolean
 }) {
   const open = useContext(Gallery)
   const video = media.kind === 'video'
@@ -158,32 +160,48 @@ export function MediaThumb({
         className={`${look.panel} overflow-hidden`}
         onClick={() => open?.(media.key)}
       >
-        <VideoTile name={media.name} className="aspect-video h-36" />
+        <VideoTile name={media.name} className={compact ? 'aspect-video h-20' : 'aspect-video h-36'} />
       </Button>
     )
   if (!url)
     return (
-      <span className={`${look.panel} ${ink.meta} flex h-24 w-32 flex-col items-center justify-center gap-1 px-2 text-center`}>
+      <span
+        className={`${look.panel} ${ink.meta} flex flex-col items-center justify-center gap-1 text-center ${
+          compact ? 'size-16 px-1.5' : 'h-24 w-32 px-2'
+        }`}
+      >
         {failed ? <ImageOff className="size-4" aria-hidden /> : <Spinner />}
         <span className="w-full truncate">{failed ? `${media.name} not available` : media.name}</span>
       </span>
     )
   return (
     <Button variant="plain" title={media.description} className={`${look.panel} overflow-hidden`} onClick={() => open?.(media.key)}>
-      <img src={url} alt={media.name} className="block max-h-48 max-w-full object-contain" />
+      <img src={url} alt={media.name} className={compact ? 'block size-16 object-cover' : 'block max-h-48 max-w-full object-contain'} />
     </Button>
   )
 }
 
 /** The pictures and videos items show (`itemMedia`: their `media`, or an old daemon's `images`), small; one
  *  opens large when tapped, in its conversation's gallery (`ConversationGallery`), or on its own outside one. */
-export function ConversationImages({ daemonId, sessionId, media }: { daemonId: string; sessionId: string; media: GalleryMedia[] }) {
+export function ConversationImages({
+  daemonId,
+  sessionId,
+  media,
+  compact = false,
+  align = 'start',
+}: {
+  daemonId: string
+  sessionId: string
+  media: GalleryMedia[]
+  compact?: boolean
+  align?: 'start' | 'end'
+}) {
   const gallery = useContext(Gallery)
   if (!media.length) return null
   const thumbs = (
-    <div className="flex flex-wrap gap-2">
+    <div className={align === 'end' ? 'flex max-w-full flex-wrap justify-end gap-1.5' : 'flex flex-wrap gap-2'}>
       {media.map((m) => (
-        <MediaThumb key={m.key} daemonId={daemonId} sessionId={sessionId} media={m} />
+        <MediaThumb key={m.key} daemonId={daemonId} sessionId={sessionId} media={m} compact={compact} />
       ))}
     </div>
   )
