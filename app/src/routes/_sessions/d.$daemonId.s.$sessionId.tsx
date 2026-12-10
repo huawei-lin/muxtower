@@ -32,6 +32,7 @@ import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
 import { useSessionViews, type SessionView as View } from '@/features/sessions/store'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
 import { HeldInputControls } from '@/features/terminal/components/held-input-controls'
+import { UnsentNotice } from '@/features/terminal/components/unsent-notice'
 import { InputBar } from '@/features/terminal/components/input-bar'
 import { SendNowButton, SendNowLine } from '@/features/terminal/components/send-now'
 import { TerminalMenuItems } from '@/features/terminal/components/terminal-menu-items'
@@ -398,6 +399,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               <LiveBar daemonId={daemonId} sessionId={session.id} reply={session.last_message} name={session.name} />
             ) : null}
             <UnansweredNotice session={session} onRetry={writable ? reply : undefined} />
+            <UnsentNotice daemonId={daemonId} session={session} writable={writable} />
             {dictionaryWord !== null ? (
               <DictionaryQuickAdd daemonId={daemonId} word={dictionaryWord} onClose={() => setDictionaryWord(null)} />
             ) : null}

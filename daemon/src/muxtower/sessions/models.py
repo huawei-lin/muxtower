@@ -185,6 +185,14 @@ class UnansweredPrompt(BaseModel):
     images: int = Field(default=0, description="pictures sent with it, which Retry does not send again")
 
 
+class UnsentInput(BaseModel):
+    """The owner's message typed into its agent's input box, still there after its Enter and one more
+    (`terminal/submit.py`): typed but not sent. POST …/unsent/{id}/send presses Enter alone; DELETE lets it be."""
+
+    id: str
+    at: datetime
+
+
 class Session(BaseModel):
     id: str
     name: str
@@ -228,6 +236,11 @@ class Session(BaseModel):
     held_inputs: list[HeldInputView] = Field(default_factory=list, description="the owner's messages held for a dialog")
 
     login_input_notice_id: str | None = Field(default=None, description="identifies a login discard notice")
+    unsent: UnsentInput | None = Field(
+        default=None,
+        description="the owner's last message sits in its agent's input box, typed but not sent (its Enter was not "
+        "taken, nor one more); gone once the box changes",
+    )
     unanswered: UnansweredPrompt | None = Field(
         default=None, description="its last turn ended with no reply to the owner's last message: that message"
     )

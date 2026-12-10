@@ -1,0 +1,283 @@
+"""A typed message is sent, or said not to be: proof from the agent's hook or its input box, one more Enter while
+the box still holds exactly that message, then "typed but not sent" (`terminal/submit.py`). Time is a fake clock."""
+
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from muxtower.nodes.protocol import METHODS, PROTOCOL, supports
+from muxtower.runtimes.spec import load_runtimes
+from tests.fakes import FakePane, FakeTmux
+from tests.test_nodes import nodes
+
+RULE = "─" * 60
+CJK = (
+    "请帮我检查一下这个项目里面的发送逻辑是否正确，"
+    "尤其是长消息在终端里面输入之后有没有被正确提交，如果没有请告诉我原因"
+)
+ASCII = "Please check whether the upload handler retries a failed chunk, and add a test for the case where it gives up"
+
+
+def box(*lines: str, footer: str = "  ⏵⏵ bypass permissions on (shift+tab to cycle)") -> str:
+    """Claude Code's screen with its input box at the bottom holding these lines (continued ones indented)."""
+    typed = "\n".join(["❯ " + lines[0], *("  " + line for line in lines[1:])])
+    return f"● Done: the tests pass.\n\n{RULE}\n{typed}\n{RULE}\n{footer}\n"
+
+
+def wrapped(text: str, width: int) -> list[str]:
+    return [text[i : i + width] for i in range(0, len(text), width)]
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock(app: FastAPI) -> Clock:
+    fake = Clock()
+    app.state.terminal.submits.clock = fake
+    return fake
+
+
+def launch(
+    client: TestClient,
+    auth: dict[str, str],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    runtime: str = "claude-code",
+) -> tuple[str, FakePane]:
+    created = client.post("/v1/sessions", json={"runtime": runtime, "cwd": str(tmp_path)}, headers=auth)
+    assert created.status_code == 201, created.text
+    pane = next(iter(tmux.panes.values()))
+    pane.screen = box("")
+    return created.json()["id"], pane
+
+
+def send(client: TestClient, auth: dict[str, str], sid: str, text: str, **extra: object) -> None:
+    res = client.post(f"/v1/sessions/{sid}/input", json={"text": text, "enter": True, **extra}, headers=auth)
+    assert res.status_code == 204, res.text
+
+
+def after(app: FastAPI, clock: Clock, seconds: float) -> None:
+    clock.now += seconds
+    app.state.monitor.tick()  # the capture loop's tick, then the checks after it
+
+
+def unsent(client: TestClient, auth: dict[str, str], sid: str) -> dict[str, str] | None:
+    found: dict[str, str] | None = client.get(f"/v1/sessions/{sid}", headers=auth).json()["unsent"]
+    return found
+
+
+@pytest.mark.parametrize("text", [CJK, ASCII])
+def test_a_long_message_whose_enter_was_taken_gets_nothing_more(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock, text: str
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, text)
+    pane.screen = box("")  # sent: the box is empty again
+    for _ in range(5):
+        after(app, clock, 1.0)
+    assert pane.sent == [("text", text), ("key", "Enter")]
+    assert unsent(client, auth, sid) is None
+
+
+def test_the_agents_hook_is_proof_enough(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, CJK)
+    pane.screen = box(*wrapped(CJK, 40))  # an old screen, not read again since (the agent took it)
+    hook = {"Authorization": f"Bearer {pane.env['MUXTOWER_HOOK_TOKEN']}", "X-Muxtower-Session": sid}
+    assert client.post("/v1/hooks/claude-code", json={"hook_event_name": "UserPromptSubmit"}, headers=hook).is_success
+    after(app, clock, 5.0)
+    assert pane.sent == [("text", CJK), ("key", "Enter")]
+
+
+@pytest.mark.parametrize("text", [CJK, ASCII])
+def test_a_swallowed_enter_is_pressed_once_more(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock, text: str
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, text)
+    # The Enter came in the same read as the text: taken for a paste, a new line in the box (wrapped, indented).
+    pane.screen = box(*wrapped(text, 44), "")
+    after(app, clock, 1.0)
+    assert pane.sent == [("text", text), ("key", "Enter")]  # not yet: proof may still come
+    after(app, clock, 0.6)
+    assert pane.sent == [("text", text), ("key", "Enter"), ("key", "Enter")]
+    pane.screen = box("")
+    for _ in range(4):
+        after(app, clock, 1.0)
+    assert pane.sent[2:] == [("key", "Enter")] and unsent(client, auth, sid) is None
+
+
+def test_a_box_holding_anything_else_is_left_alone(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, ASCII)
+    pane.screen = box("half a draft " + ASCII[:40], ASCII[40:])  # typed in the terminal at the same moment
+    for _ in range(6):
+        after(app, clock, 1.0)
+    assert pane.sent == [("text", ASCII), ("key", "Enter")] and unsent(client, auth, sid) is None
+    pane.screen = box("")
+    send(client, auth, sid, CJK)
+    pane.screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel\n"  # no box: a dialog came up
+    for _ in range(6):
+        after(app, clock, 1.0)
+    assert pane.sent[2:] == [("text", CJK), ("key", "Enter")] and unsent(client, auth, sid) is None
+
+
+def test_nothing_is_typed_into_a_box_that_holds_text(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    """Typed after it, a message would join it: a "/rename" whose Enter was lost took a teammate's task as its
+    argument. Refused instead; a task stays held and is tried again."""
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    pane.screen = box("/rename build-check")
+    res = client.post(f"/v1/sessions/{sid}/input", json={"text": ASCII, "enter": True}, headers=auth)
+    assert res.status_code == 409 and "already holds text" in res.json()["detail"] and pane.sent == []
+    assert client.post(f"/v1/sessions/{sid}/input", json={"key": "C-u"}, headers=auth).status_code == 204  # keys go
+
+    # Empty, or showing only a faint placeholder or suggestion (Claude Code 2.1.341, Codex 0.172 draw them so):
+    # typed into.
+    for faint in ('\x1b[39m❯\u00a0 \x1b[2mTry "fix lint errors"\x1b[0m', "\x1b[39m❯\u00a0 \x1b[2madd a test\x1b[0m"):
+        pane.ansi = f"● Done.\n\n{RULE}\n{faint}\n{RULE}\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+        send(client, auth, sid, CJK)
+    assert pane.sent[1:] == [("text", CJK), ("key", "Enter")] * 2
+    pane.ansi = f"● Done.\n\n{RULE}\n\x1b[39m❯\u00a0 typed by someone\n{RULE}\n  ⏵⏵ bypass permissions on\n"
+    assert client.post(f"/v1/sessions/{sid}/input", json={"text": CJK, "enter": True}, headers=auth).status_code == 409
+
+
+def test_codex_tells_its_placeholder_from_typed_text(app: FastAPI) -> None:
+    codex = app.state.sessions.runtimes["codex"]
+    footer = "\n\n  gpt-5.5 default · ~/projects/web\n"
+    assert codex.typed_text("\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m" + footer) == ""
+    assert codex.typed_text("\x1b[1m›\x1b[0m hello there" + footer) == "hello there"
+
+
+def test_still_there_it_is_typed_but_not_sent_and_send_presses_enter_alone(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, CJK)
+    pane.screen = box(*wrapped(CJK, 30), "")
+    after(app, clock, 1.6)  # one more Enter
+    after(app, clock, 1.0)
+    assert unsent(client, auth, sid) is None  # its own wait first
+    after(app, clock, 1.1)
+    said = unsent(client, auth, sid)
+    assert said is not None and said["id"]
+    after(app, clock, 30.0)
+    assert pane.sent == [("text", CJK), ("key", "Enter"), ("key", "Enter")]  # nothing more on its own
+
+    url = f"/v1/sessions/{sid}/unsent"
+    assert client.post(f"{url}/not-that-one/send", headers=auth).status_code == 404
+    assert client.post(f"{url}/{said['id']}/send", headers=auth).status_code == 204
+    assert pane.sent[3:] == [("key", "Enter")] and unsent(client, auth, sid) is None
+    pane.screen = box("")
+    after(app, clock, 3.0)
+    assert unsent(client, auth, sid) is None and pane.sent[4:] == []
+
+
+def test_the_owners_send_refuses_a_box_that_changed_and_the_notice_goes_with_it(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, ASCII)
+    pane.screen = box(*wrapped(ASCII, 50))
+    after(app, clock, 1.6)
+    after(app, clock, 2.1)
+    said = unsent(client, auth, sid)
+    assert said is not None
+    pane.screen = box(*wrapped(ASCII, 50), "and one more thing")  # edited in the terminal meanwhile
+    assert client.post(f"/v1/sessions/{sid}/unsent/{said['id']}/send", headers=auth).status_code == 409
+    assert pane.sent == [("text", ASCII), ("key", "Enter"), ("key", "Enter")] and unsent(client, auth, sid) is None
+
+    # Sent from the terminal: the notice goes at the next capture. Dismissed: it goes, the box left as it is.
+    pane.screen = box("")
+    send(client, auth, sid, CJK)
+    pane.screen = box(*wrapped(CJK, 50))
+    after(app, clock, 1.6)
+    after(app, clock, 2.1)
+    assert unsent(client, auth, sid) is not None
+    pane.screen = box("")
+    after(app, clock, 1.0)
+    assert unsent(client, auth, sid) is None
+    send(client, auth, sid, CJK)
+    pane.screen = box(*wrapped(CJK, 50))
+    after(app, clock, 1.6)
+    after(app, clock, 2.1)
+    said = unsent(client, auth, sid)
+    assert said is not None
+    assert client.delete(f"/v1/sessions/{sid}/unsent/{said['id']}", headers=auth).status_code == 204
+    assert unsent(client, auth, sid) is None and pane.sent[-1] == ("key", "Enter") and len(pane.sent) == 9
+
+
+def test_pictures_ahead_of_the_words_count_as_the_same_message(
+    app: FastAPI,
+    client: TestClient,
+    auth: dict[str, str],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("muxtower.terminal.service.PASTE_SECONDS", 0)
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    send(client, auth, sid, ASCII, images=[{"media_type": "image/png", "data": png}])
+    pane.screen = box("[Image #3] " + ASCII[:50], ASCII[50:])
+    after(app, clock, 1.6)
+    assert pane.sent[-2:] == [("key", "Enter"), ("key", "Enter")]
+
+
+def test_a_runtime_without_submit_signals_is_typed_into_as_before(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    pane = tmux.add_pane("default", "work", "opencode")
+    app.state.monitor.tick()
+    sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
+    assert app.state.sessions.runtimes["opencode"].config.submit is None
+    send(client, auth, sid, ASCII)
+    pane.screen = box(ASCII)  # whatever it shows, nothing is checked
+    for _ in range(6):
+        after(app, clock, 1.0)
+    assert pane.sent == [("text", ASCII), ("key", "Enter")] and unsent(client, auth, sid) is None
+
+
+def test_codex_has_its_own_box_and_wait(app: FastAPI) -> None:
+    codex = app.state.sessions.runtimes["codex"]
+    screen = f"• Ran the tests\n\n› {CJK[:40]}\n  {CJK[40:]}\n\n  gpt-5.5 default · ~/projects/web\n"
+    assert codex.typed_in(screen).replace("\n  ", "") == CJK
+    assert codex.typed_in("› Ask Codex to do anything\n\n  ? for shortcuts\n") == "Ask Codex to do anything"
+    assert codex.typed_in("› 1. Yes, proceed\n  2. No\n") is None  # a choice, not its composer
+    assert codex.config.submit.retry_after > app.state.sessions.runtimes["claude-code"].config.submit.retry_after
+
+
+def test_an_owners_copy_without_submit_takes_the_shipped_one_and_a_bad_one_turns_only_it_off(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "claude-code.toml").write_text('name = "claude-code"\nbinary = "claude"\n')  # an old copy
+    (tmp_path / "codex.toml").write_text('name = "codex"\nbinary = "codex"\n[submit]\nbox = "(unclosed"\n')
+    runtimes = load_runtimes(tmp_path)
+    claude = runtimes["claude-code"].config.submit
+    assert claude is not None and claude.hook_events == ["UserPromptSubmit"]
+    assert runtimes["codex"].config.submit is None and runtimes["codex"].source.startswith("user")
+    assert "ignoring [submit] in runtime file codex.toml" in caplog.text
+
+
+def test_the_owners_answer_goes_to_its_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    hub, source, _ = nodes(tmp_path)
+    hub.claim("mac")
+    asked: list[tuple[str, str, object]] = []
+    monkeypatch.setattr(source, "_call", lambda sid, method, params=None, *_: asked.append((sid, method, params)))
+    source.resolve_unsent("mac~a1", "u1", send=True)
+    assert asked == [("mac~a1", "resolve_unsent", {"unsent_id": "u1", "send": True})]
+    assert "resolve_unsent" in METHODS and not supports(4, "resolve_unsent") and supports(PROTOCOL, "resolve_unsent")

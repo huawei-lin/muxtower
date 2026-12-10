@@ -5181,6 +5181,17 @@
             "title": "Unread",
             "type": "boolean"
           },
+          "unsent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnsentInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the owner's last message sits in its agent's input box, typed but not sent (its Enter was not taken, nor one more); gone once the box changes"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -6907,6 +6918,26 @@
           "text"
         ],
         "title": "UnansweredPrompt",
+        "type": "object"
+      },
+      "UnsentInput": {
+        "description": "The owner's message typed into its agent's input box, still there after its Enter and one more\n(`terminal/submit.py`): typed but not sent. POST \u2026/unsent/{id}/send presses Enter alone; DELETE lets it be.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at"
+        ],
+        "title": "UnsentInput",
         "type": "object"
       },
       "UpdateNotice": {
@@ -11393,6 +11424,102 @@
         "summary": "Update Team",
         "tags": [
           "teams"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/unsent/{unsent_id}": {
+      "delete": {
+        "description": "Let a message typed but not sent be: it stays in the input box, no longer reported.",
+        "operationId": "dismiss_unsent_v1_sessions__session_id__unsent__unsent_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "unsent_id",
+            "required": true,
+            "schema": {
+              "title": "Unsent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Unsent",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/unsent/{unsent_id}/send": {
+      "post": {
+        "description": "Press Enter alone for a message typed but not sent (`Session.unsent`), after reading its input box again:\nonly while the box still holds exactly that message (409 otherwise). Its sending is then checked again.",
+        "operationId": "send_unsent_v1_sessions__session_id__unsent__unsent_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "unsent_id",
+            "required": true,
+            "schema": {
+              "title": "Unsent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such message waits"
+          },
+          "409": {
+            "description": "its input box changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Unsent",
+        "tags": [
+          "sessions"
         ]
       }
     },

@@ -1564,6 +1564,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/unsent/{unsent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Dismiss Unsent
+         * @description Let a message typed but not sent be: it stays in the input box, no longer reported.
+         */
+        delete: operations["dismiss_unsent_v1_sessions__session_id__unsent__unsent_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{session_id}/unsent/{unsent_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Unsent
+         * @description Press Enter alone for a message typed but not sent (`Session.unsent`), after reading its input box again:
+         *     only while the box still holds exactly that message (409 otherwise). Its sending is then checked again.
+         */
+        post: operations["send_unsent_v1_sessions__session_id__unsent__unsent_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/settings": {
         parameters: {
             query?: never;
@@ -4338,6 +4379,8 @@ export interface components {
              * @default false
              */
             unread: boolean;
+            /** @description the owner's last message sits in its agent's input box, typed but not sent (its Enter was not taken, nor one more); gone once the box changes */
+            unsent?: components["schemas"]["UnsentInput"] | null;
             /**
              * Updated At
              * Format: date-time
@@ -5097,6 +5140,20 @@ export interface components {
             images: number;
             /** Text */
             text: string;
+        };
+        /**
+         * UnsentInput
+         * @description The owner's message typed into its agent's input box, still there after its Enter and one more
+         *     (`terminal/submit.py`): typed but not sent. POST …/unsent/{id}/send presses Enter alone; DELETE lets it be.
+         */
+        UnsentInput: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: string;
         };
         /** UpdateNotice */
         UpdateNotice: {
@@ -8210,6 +8267,80 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Session"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_unsent_v1_sessions__session_id__unsent__unsent_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                unsent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_unsent_v1_sessions__session_id__unsent__unsent_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                unsent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such message waits */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description its input box changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -1,11 +1,13 @@
 import time
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
-from muxtower.errors import NotFound
+from muxtower.errors import Conflict, NotFound
 from muxtower.sessions.monitor import Monitor
+from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.models import Resize, Screen, SendInput
+from muxtower.terminal.submit import SubmitChecks
 
 MAX_HISTORY = 5000
 # A phone's terminal view can be only a few rows tall. Width decides how text wraps and follows the
@@ -15,6 +17,7 @@ MIN_ROWS = 40
 
 PASTE_SECONDS = 0.3  # for the agent to take a paste in before what follows
 TYPE_UP_TO = 200  # characters of a single line typed as keys; longer, or several lines, is pasted
+BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
 
 
 class TerminalService:
@@ -25,6 +28,7 @@ class TerminalService:
         self.monitor = monitor
         self.images = images
         self.attachments = attachments
+        self.submits = SubmitChecks(sessions, monitor)  # whether what was typed was sent (`submit.py`)
 
     def screen(self, session_id: str, history: int) -> Screen:
         record = self.sessions.record(session_id)
@@ -39,6 +43,8 @@ class TerminalService:
         record = self.sessions.record(session_id)
         tmux = self.sessions.tmux
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed
+        if body.text is not None and body.dialog_rule is None:
+            self._box_empty(record)
         for image in body.images:  # each becomes [Image #n] in the prompt, ahead of the words
             tmux.paste(record.pane, str(self.images.save(image)))
             time.sleep(PASTE_SECONDS)
@@ -59,9 +65,22 @@ class TerminalService:
                 if pause := max(delay, PASTE_SECONDS if pasted else 0.0):
                     time.sleep(pause)
                 tmux.send_key(record.pane, "Enter")
+                if body.dialog_rule is None:  # into the input box, not a dialog's field: proof looked for
+                    self.submits.expect(session_id, record.pane, runtime, body.text, len(body.images), files)
         elif body.key is not None:
             tmux.send_key(record.pane, body.key)
         self.monitor.wake()  # what was typed shows at once, not at the next tick
+
+    def _box_empty(self, record: SessionRecord) -> None:
+        """A message is typed only into an empty input box, as the runtime reads it (`SubmitConfig`): text already
+        there (a draft, a message whose Enter was lost) would be sent with it, as one. Refused then (409): a task
+        stays held and is tried again; the owner sees why."""
+        runtime = self.sessions.runtime_of(record)
+        if runtime is None or runtime.config.submit is None:
+            return
+        ansi = self.sessions.tmux.capture(record.pane, ansi=True)
+        if ansi is not None and runtime.typed_text(ansi):
+            raise Conflict(BOX_TAKEN)
 
     def resize(self, session_id: str, body: Resize) -> None:
         """Fit the pane to a viewer. Any session may be resized because release() gives the size back."""
