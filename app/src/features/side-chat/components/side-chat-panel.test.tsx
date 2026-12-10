@@ -13,7 +13,15 @@ const SESSION_ID = 'sess-1'
 const SESSION_KEY = 'd1/sess-1'
 
 function resetStore() {
-  useSideChatStore.setState({ openByKey: {}, quoteByKey: {}, draftByKey: {}, focusTick: 0 })
+  useSideChatStore.setState({
+    openByKey: {},
+    quoteByKey: {},
+    draftByKey: {},
+    pendingByKey: {},
+    failedByKey: {},
+    focusTick: 0,
+    nextRequestId: 1,
+  })
   useLayoutPrefs.setState({ sideChatWidth: null })
 }
 
@@ -174,5 +182,183 @@ describe('SideChatPanel and SideChatButton', () => {
     fireEvent.doubleClick(handle)
     expect(useLayoutPrefs.getState().sideChatWidth).toBeNull()
     expect(panel.style.width).toBe('')
+  })
+
+  it('keeps the pending message visible across unmounting and remounting until the reply arrives', async () => {
+    const daemon = addDaemon()
+    const thread: SideChatMessage[] = []
+    let resolveAsk!: (body: { question: string; quote?: string | null }) => void
+    const askDone = new Promise<{ question: string; quote?: string | null }>((resolve) => {
+      resolveAsk = resolve
+    })
+    let inFlight: { question: string; quote?: string | null } | null = null
+
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/${SESSION_ID}/side-chat`, () =>
+        HttpResponse.json({ session_id: SESSION_ID, messages: thread, pending: inFlight }),
+      ),
+      http.post(`${DAEMON_URL}/v1/sessions/${SESSION_ID}/side-chat`, async ({ request }) => {
+        const body = (await request.json()) as { question: string; quote?: string | null }
+        inFlight = body
+        await askDone
+        inFlight = null
+        const user_message: SideChatMessage = {
+          id: 'u_1',
+          role: 'user',
+          content: body.question,
+          quote: body.quote ?? null,
+          created_at: '2026-11-02T09:00:00Z',
+        }
+        const assistant_message: SideChatMessage = {
+          id: 'a_1',
+          role: 'assistant',
+          content: 'Still here after navigating back.',
+          quote: null,
+          created_at: '2026-11-02T09:00:01Z',
+        }
+        thread.push(user_message, assistant_message)
+        return HttpResponse.json({ user_message, assistant_message, messages: [...thread] })
+      }),
+    )
+
+    useSideChatStore.getState().open(SESSION_KEY, 'selected line')
+    const Wrapper = wrapper()
+    const view = render(
+      <Wrapper>
+        <SideChatButton daemonId={daemon.id} sessionId={SESSION_ID} sessionKey={SESSION_KEY} size="md" />
+        <SideChatPanel daemonId={daemon.id} sessionId={SESSION_ID} sessionKey={SESSION_KEY} enabled />
+      </Wrapper>,
+    )
+
+    const box = await screen.findByLabelText('Side chat question')
+    fireEvent.change(box, { target: { value: 'What does this do?' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+
+    await screen.findByText('What does this do?')
+    expect(screen.getByText('Thinking…')).toBeInTheDocument()
+
+    // Navigate away (unmount panel and button) while the LLM reply is still in flight.
+    view.unmount()
+
+    // Navigate back (remount) before the reply arrives.
+    render(
+      <Wrapper>
+        <SideChatButton daemonId={daemon.id} sessionId={SESSION_ID} sessionKey={SESSION_KEY} size="md" />
+        <SideChatPanel daemonId={daemon.id} sessionId={SESSION_ID} sessionKey={SESSION_KEY} enabled />
+      </Wrapper>,
+    )
+
+    expect(screen.getByText('What does this do?')).toBeInTheDocument()
+    expect(screen.getByText('selected line')).toBeInTheDocument()
+    expect(screen.getByText('Thinking…')).toBeInTheDocument()
+    expect(screen.getByLabelText('Side chat question')).toBeDisabled()
+
+    // Once the reply finishes, Thinking… clears and the full turn appears.
+    resolveAsk({ question: 'What does this do?', quote: 'selected line' })
+    await screen.findByText('Still here after navigating back.')
+    expect(screen.queryByText('Thinking…')).toBeNull()
+    expect(screen.getByLabelText('Side chat question')).not.toBeDisabled()
+  })
+
+  it('preserves failure and Retry when the request fails while navigated away', async () => {
+    const daemon = addDaemon()
+    let failFirst!: () => void
+    const gate = new Promise<void>((resolve) => {
+      failFirst = resolve
+    })
+    let calls = 0
+
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/${SESSION_ID}/side-chat`, () =>
+        HttpResponse.json({ session_id: SESSION_ID, messages: [], pending: null }),
+      ),
+      http.post(`${DAEMON_URL}/v1/sessions/${SESSION_ID}/side-chat`, async ({ request }) => {
+        calls += 1
+        if (calls === 1) {
+          await gate
+          return HttpResponse.json({ detail: 'upstream timeout' }, { status: 503 })
+        }
+        const body = (await request.json()) as { question: string; quote?: string | null }
+        const user_message: SideChatMessage = {
+          id: 'u_1',
+          role: 'user',
+          content: body.question,
+          quote: body.quote ?? null,
+          created_at: '2026-11-02T09:00:00Z',
+        }
+        const assistant_message: SideChatMessage = {
+          id: 'a_1',
+          role: 'assistant',
+          content: 'Retried after remount.',
+          quote: null,
+          created_at: '2026-11-02T09:00:01Z',
+        }
+        return HttpResponse.json({ user_message, assistant_message, messages: [user_message, assistant_message] })
+      }),
+    )
+
+    useSideChatStore.getState().open(SESSION_KEY)
+    const Wrapper = wrapper()
+    const view = render(
+      <Wrapper>
+        <SideChatPanel daemonId={daemon.id} sessionId={SESSION_ID} sessionKey={SESSION_KEY} enabled />
+      </Wrapper>,
+    )
+
+    const box = await screen.findByLabelText('Side chat question')
+    fireEvent.change(box, { target: { value: 'Check retry' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await screen.findByText('Check retry')
+
+    view.unmount()
+    failFirst()
+
+    await waitFor(() => expect(useSideChatStore.getState().failedByKey[SESSION_KEY]?.error).toBe('upstream timeout'))
+
+    render(
+      <Wrapper>
+        <SideChatPanel daemonId={daemon.id} sessionId={SESSION_ID} sessionKey={SESSION_KEY} enabled />
+      </Wrapper>,
+    )
+
+    await screen.findByText('upstream timeout')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByText('Retried after remount.')
+  })
+
+  it('shows server-reported pending question after a fresh load without local state', async () => {
+    const daemon = addDaemon()
+    let answered = false
+    const finalMessages: SideChatMessage[] = [
+      { id: 'u_1', role: 'user', content: 'Asked before reload', quote: 'excerpt', created_at: '2026-11-02T09:00:00Z' },
+      { id: 'a_1', role: 'assistant', content: 'Loaded from server.', quote: null, created_at: '2026-11-02T09:00:01Z' },
+    ]
+
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/${SESSION_ID}/side-chat`, () =>
+        HttpResponse.json(
+          answered
+            ? { session_id: SESSION_ID, messages: finalMessages, pending: null }
+            : { session_id: SESSION_ID, messages: [], pending: { question: 'Asked before reload', quote: 'excerpt' } },
+        ),
+      ),
+    )
+
+    useSideChatStore.getState().open(SESSION_KEY)
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <SideChatPanel daemonId={daemon.id} sessionId={SESSION_ID} sessionKey={SESSION_KEY} enabled />
+      </Wrapper>,
+    )
+
+    await screen.findByText('Asked before reload')
+    expect(screen.getByText('excerpt')).toBeInTheDocument()
+    expect(screen.getByText('Thinking…')).toBeInTheDocument()
+    expect(screen.getByLabelText('Side chat question')).toBeDisabled()
+
+    answered = true
+    await screen.findByText('Loaded from server.', undefined, { timeout: 4000 })
+    expect(screen.queryByText('Thinking…')).toBeNull()
   })
 })

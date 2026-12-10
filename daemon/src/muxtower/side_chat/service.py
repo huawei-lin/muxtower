@@ -1,6 +1,7 @@
 """Per-session side chat service: gathers context, invokes the session's runtime CLI, persists history."""
 
 import logging
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -32,6 +33,8 @@ class SideChatService:
         self.runner = runner
         self._runtimes = runtimes
         self._remote_ask = remote_ask
+        self._lock = threading.Lock()
+        self._in_flight: dict[str, tuple[str, AskSideChat]] = {}
 
     def available(self, session: Session) -> bool:
         runtime = self._runtimes().get(session.runtime)
@@ -39,11 +42,18 @@ class SideChatService:
 
     def thread(self, session_id: str) -> SideChatThread:
         self.directory.get(session_id)
-        return SideChatThread(session_id=session_id, messages=self.store.list(session_id))
+        with self._lock:
+            messages = self.store.list(session_id)
+            in_flight = self._in_flight.get(session_id)
+            pending = in_flight[1] if in_flight is not None else None
+        return SideChatThread(session_id=session_id, messages=messages, pending=pending)
 
     def clear(self, session_id: str) -> None:
         self.directory.get(session_id)
-        self.store.clear(session_id)
+        with self._lock:
+            if session_id in self._in_flight:
+                raise Conflict("side chat is currently answering a question")
+            self.store.clear(session_id)
 
     def ask_local(self, session_id: str, runtime_name: str, instructions: str, payload: str) -> str:
         """Runs a side-chat prompt locally on this machine (used directly and by `NodeApi` for hub requests)."""
@@ -63,37 +73,56 @@ class SideChatService:
         quote = body.quote.strip() if body.quote else None
         quote = quote or None
 
-        history = self.store.list(session_id)
-        context = self._context_of(session)
-        payload = build_payload(
-            session_name=session.name,
-            context=context,
-            history=history,
-            quote=quote,
-            question=question,
-        )
-        answer = self._dispatch(session, INSTRUCTIONS, payload)
+        pending = AskSideChat(question=question, quote=quote)
+        token = uuid4().hex
+        with self._lock:
+            if session_id in self._in_flight:
+                raise Conflict("side chat is already answering a question")
+            self._in_flight[session_id] = (token, pending)
 
-        now = datetime.now(UTC)
-        user_msg = SideChatMessage(
-            id=f"sc_{uuid4().hex[:12]}",
-            role=SideChatRole.USER,
-            content=question,
-            quote=quote,
-            created_at=now,
-        )
-        assistant_msg = SideChatMessage(
-            id=f"sc_{uuid4().hex[:12]}",
-            role=SideChatRole.ASSISTANT,
-            content=answer,
-            created_at=datetime.now(UTC),
-        )
-        self.store.append(session_id, user_msg)
-        self.store.append(session_id, assistant_msg)
+        try:
+            history = self.store.list(session_id)
+            context = self._context_of(session)
+            payload = build_payload(
+                session_name=session.name,
+                context=context,
+                history=history,
+                quote=quote,
+                question=question,
+            )
+            answer = self._dispatch(session, INSTRUCTIONS, payload)
+
+            now = datetime.now(UTC)
+            user_msg = SideChatMessage(
+                id=f"sc_{uuid4().hex[:12]}",
+                role=SideChatRole.USER,
+                content=question,
+                quote=quote,
+                created_at=now,
+            )
+            assistant_msg = SideChatMessage(
+                id=f"sc_{uuid4().hex[:12]}",
+                role=SideChatRole.ASSISTANT,
+                content=answer,
+                created_at=datetime.now(UTC),
+            )
+            with self._lock:
+                self.store.append(session_id, user_msg)
+                self.store.append(session_id, assistant_msg)
+                current = self._in_flight.get(session_id)
+                if current is not None and current[0] == token:
+                    del self._in_flight[session_id]
+                messages = self.store.list(session_id)
+        finally:
+            with self._lock:
+                current = self._in_flight.get(session_id)
+                if current is not None and current[0] == token:
+                    del self._in_flight[session_id]
+
         return SideChatReply(
             user_message=user_msg,
             assistant_message=assistant_msg,
-            messages=self.store.list(session_id),
+            messages=messages,
         )
 
     def _dispatch(self, session: Session, instructions: str, payload: str) -> str:

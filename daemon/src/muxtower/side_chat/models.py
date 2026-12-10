@@ -21,18 +21,22 @@ class SideChatMessage(BaseModel):
     created_at: datetime
 
 
-class SideChatThread(BaseModel):
-    """Persisted side chat history for one session."""
-
-    session_id: str
-    messages: list[SideChatMessage]
-
-
 class AskSideChat(BaseModel):
     """One question sent to a session's side chat, optionally anchored to selected text."""
 
     question: str = Field(min_length=1, max_length=8000)
     quote: str | None = Field(default=None, max_length=4000)
+
+
+class SideChatThread(BaseModel):
+    """Persisted side chat history for one session, plus any in-flight question."""
+
+    session_id: str
+    messages: list[SideChatMessage]
+    pending: AskSideChat | None = Field(
+        default=None,
+        description="question currently being answered for this session, if any",
+    )
 
 
 class SideChatReply(BaseModel):

@@ -5606,7 +5606,7 @@
         "type": "string"
       },
       "SideChatThread": {
-        "description": "Persisted side chat history for one session.",
+        "description": "Persisted side chat history for one session, plus any in-flight question.",
         "properties": {
           "messages": {
             "items": {
@@ -5614,6 +5614,17 @@
             },
             "title": "Messages",
             "type": "array"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskSideChat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "question currently being answered for this session, if any"
           },
           "session_id": {
             "title": "Session Id",

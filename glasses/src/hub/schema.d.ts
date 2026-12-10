@@ -4603,11 +4603,13 @@ export interface components {
         SideChatRole: "user" | "assistant";
         /**
          * SideChatThread
-         * @description Persisted side chat history for one session.
+         * @description Persisted side chat history for one session, plus any in-flight question.
          */
         SideChatThread: {
             /** Messages */
             messages: components["schemas"]["SideChatMessage"][];
+            /** @description question currently being answered for this session, if any */
+            pending?: components["schemas"]["AskSideChat"] | null;
             /** Session Id */
             session_id: string;
         };

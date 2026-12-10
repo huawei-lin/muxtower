@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -218,7 +219,7 @@ def test_side_chat_api_multi_turn_clear_and_archive_delete_cleanup(tmp_path: Pat
 
     empty = client.get(f"/v1/sessions/{session.id}/side-chat", headers=auth)
     assert empty.status_code == 200
-    assert empty.json() == {"session_id": session.id, "messages": []}
+    assert empty.json() == {"session_id": session.id, "messages": [], "pending": None}
 
     # Empty whitespace question is rejected.
     bad = client.post(f"/v1/sessions/{session.id}/side-chat", headers=auth, json={"question": "   "})
@@ -327,3 +328,88 @@ def test_side_chat_supported_across_all_runtimes(tmp_path: Path, tmux: FakeTmux,
     assert resp.status_code == 200
     assert resp.json()["assistant_message"]["content"] == f"Reply from {runtime_name}"
     assert runner.calls[-1][0] == runtime_name
+
+
+@pytest.mark.parametrize("runtime_name", ["claude-code", "codex", "antigravity"])
+def test_side_chat_exposes_in_flight_pending_and_clears_after_completion_or_error(
+    tmp_path: Path, tmux: FakeTmux, runtime_name: str
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+
+    class BlockingRunner(FakeRunner):
+        def ask(
+            self,
+            runtime: RuntimeConfig,
+            instructions: str,
+            payload: str,
+            *,
+            account: AccountBinding | None = None,
+        ) -> str:
+            self.calls.append((runtime.name, instructions, payload, account))
+            started.set()
+            assert release.wait(timeout=5)
+            if self.error is not None:
+                raise self.error
+            return self.reply
+
+    runner = BlockingRunner(reply=f"Done from {runtime_name}")
+    app, client, auth = _make_side_chat_app(tmp_path, tmux, runner)
+    session = app.state.sessions.create(
+        CreateSession(runtime=runtime_name, cwd=str(tmp_path), name=f"{runtime_name} work")
+    )
+
+    result: dict[str, Any] = {}
+
+    def run_ask() -> None:
+        result["resp"] = client.post(
+            f"/v1/sessions/{session.id}/side-chat",
+            headers=auth,
+            json={"question": "Explain this", "quote": "selected excerpt"},
+        )
+
+    worker = threading.Thread(target=run_ask)
+    worker.start()
+    assert started.wait(timeout=5)
+
+    during = client.get(f"/v1/sessions/{session.id}/side-chat", headers=auth)
+    assert during.status_code == 200
+    assert during.json() == {
+        "session_id": session.id,
+        "messages": [],
+        "pending": {"question": "Explain this", "quote": "selected excerpt"},
+    }
+
+    # Concurrent ask and clear are rejected while a reply is in flight.
+    concurrent = client.post(f"/v1/sessions/{session.id}/side-chat", headers=auth, json={"question": "Another"})
+    assert concurrent.status_code == 409
+    assert client.delete(f"/v1/sessions/{session.id}/side-chat", headers=auth).status_code == 409
+
+    release.set()
+    worker.join(timeout=5)
+    assert result["resp"].status_code == 200
+
+    after = client.get(f"/v1/sessions/{session.id}/side-chat", headers=auth)
+    assert after.status_code == 200
+    assert after.json()["pending"] is None
+    assert len(after.json()["messages"]) == 2
+    assert after.json()["messages"][1]["content"] == f"Done from {runtime_name}"
+
+    # Failed requests also clear pending and leave persisted history intact.
+    started.clear()
+    release.clear()
+    runner.error = Unavailable("timed out")
+    worker2 = threading.Thread(target=run_ask)
+    worker2.start()
+    assert started.wait(timeout=5)
+    assert client.get(f"/v1/sessions/{session.id}/side-chat", headers=auth).json()["pending"] == {
+        "question": "Explain this",
+        "quote": "selected excerpt",
+    }
+    release.set()
+    worker2.join(timeout=5)
+    assert result["resp"].status_code == 503
+    after_err = client.get(f"/v1/sessions/{session.id}/side-chat", headers=auth)
+    assert after_err.status_code == 200
+    assert after_err.json()["pending"] is None
+    assert len(after_err.json()["messages"]) == 2

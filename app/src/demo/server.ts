@@ -250,7 +250,7 @@ const SESSION_ROUTES: Record<string, Handler> = {
   },
   'POST resize/release': (world, id) => (world.resize(id, null) ? empty() : refuse(409, 'this session has no screen')),
   'GET side-chat': (world, id) =>
-    world.session(id) ? json({ session_id: id, messages: sideChatOf(world, id) }) : refuse(404, 'no such session'),
+    world.session(id) ? json({ session_id: id, messages: sideChatOf(world, id), pending: null }) : refuse(404, 'no such session'),
   'POST side-chat': (world, id, body) => {
     const session = world.session(id)
     if (!session) return refuse(404, 'no such session')
