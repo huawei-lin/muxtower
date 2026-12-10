@@ -25,7 +25,7 @@ export const pathMedia = (path: string): GalleryMedia => ({
 })
 
 /** A media reference of item `seq` as a gallery item; none for one the daemon sent half of. */
-export function refMedia(seq: number, ref: MediaRef): GalleryMedia | null {
+export function refMedia(seq: number, ref: MediaRef, itemKind?: ConversationItem['kind']): GalleryMedia | null {
   const kind: MediaKind = ref.kind === 'video' ? 'video' : 'image'
   if (ref.source === 'file' && ref.path)
     return { key: `file:${ref.path}`, from: 'file', path: ref.path, kind, name: baseName(ref.path), description: ref.path }
@@ -36,7 +36,7 @@ export function refMedia(seq: number, ref: MediaRef): GalleryMedia | null {
       seq,
       index: ref.index,
       kind,
-      name: `Image ${ref.index + 1} of a tool's result`,
+      name: itemKind === 'prompt' ? `Image ${ref.index + 1}` : `Image ${ref.index + 1} of a tool's result`,
     }
   return null
 }
@@ -44,7 +44,7 @@ export function refMedia(seq: number, ref: MediaRef): GalleryMedia | null {
 /** What an item shows under it: its `media`, or, from a daemon too old to send them, its `images`. */
 export function itemMedia(item: ConversationItem): GalleryMedia[] {
   const refs = item.media ?? []
-  if (refs.length) return refs.flatMap((ref) => refMedia(item.seq, ref) ?? [])
+  if (refs.length) return refs.flatMap((ref) => refMedia(item.seq, ref, item.kind) ?? [])
   return (item.images ?? []).map(pathMedia)
 }
 

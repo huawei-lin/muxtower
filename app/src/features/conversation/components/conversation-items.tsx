@@ -5,12 +5,14 @@ import { CircleX, RotateCw, X } from 'lucide-react'
 import { memo, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/ui/markdown'
+import { MarkdownImageContext, type MarkdownImageRenderer } from '@/components/ui/markdown-image'
+import { inlineMarkdownImagePaths, localImagePath } from '@/components/ui/markdown-math'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import type { ShownOutgoing } from '@/lib/outbox'
-import { itemMedia } from '../model/gallery'
+import { itemMedia, type GalleryMedia } from '../model/gallery'
 import { toolName, toolRunSummary } from '../model/rows'
-import { ConversationImages } from './conversation-images'
+import { ConversationImages, MediaThumb } from './conversation-images'
 import { SharedFileItem } from './shared-file'
 import { Chevron, Spinner } from '@/components/ui/indicators'
 import { bubble, found, ink, look } from '@/components/ui/intents'
@@ -40,10 +42,41 @@ export interface Opened {
   onToggle?: (open: boolean) => void
 }
 
-/** What these items show under them (`itemMedia`), each once. */
-function Images({ source, items }: { source?: ConversationSource; items: ConversationItem[] }) {
-  const media = useMemo(() => [...new Map(items.flatMap(itemMedia).map((m) => [m.key, m])).values()], [items])
+/** What these items show under them (`itemMedia`), each once, skipping local paths already rendered inline in Markdown. */
+function Images({ source, items, skip }: { source?: ConversationSource; items: ConversationItem[]; skip?: ReadonlySet<string> }) {
+  const media = useMemo(() => {
+    const all = [...new Map(items.flatMap(itemMedia).map((m) => [m.key, m])).values()]
+    if (!skip?.size) return all
+    return all.filter((m) => !((m.from === 'file' || m.from === 'path') && skip.has(m.path)))
+  }, [items, skip])
   return source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} /> : null
+}
+
+/** A reply's Markdown with inline authenticated session images/videos, and any remaining media thumbnails below. */
+function ReplyView({ item, source, focused }: { item: ConversationItem; source?: ConversationSource; focused: boolean }) {
+  const text = item.text ?? ''
+  const inlinePaths = useMemo(() => inlineMarkdownImagePaths(text), [text])
+  const byPath = useMemo(() => {
+    const map = new Map<string, GalleryMedia>()
+    for (const m of itemMedia(item)) if (m.from === 'file' || m.from === 'path') map.set(m.path, m)
+    return map
+  }, [item])
+  const renderImage = useMemo<MarkdownImageRenderer | null>(() => {
+    if (!source || !byPath.size) return null
+    return ({ src }) => {
+      const path = localImagePath(src)
+      const matched = path ? byPath.get(path) : undefined
+      return matched ? <MediaThumb daemonId={source.daemonId} sessionId={source.sessionId} media={matched} /> : null
+    }
+  }, [source, byPath])
+  return (
+    <div className={cn('flex flex-col gap-2', found(focused))}>
+      <MarkdownImageContext.Provider value={renderImage}>
+        <Markdown>{text}</Markdown>
+      </MarkdownImageContext.Provider>
+      <Images source={source} items={[item]} skip={source ? inlinePaths : undefined} />
+    </div>
+  )
 }
 
 /** A run of tool calls as one line ("Ran 4 commands (2 failed)", or a single call's own description)
@@ -112,21 +145,17 @@ export const ItemView = memo(function ItemView({
   if (item.kind === 'prompt')
     return (
       <div className="flex flex-col items-end gap-2">
-        <div className={bubble({ state: 'prompt', focused })}>
-          <Clamp key={String(focused)} open={focused || opened} onToggle={onToggle}>
-            {item.text}
-          </Clamp>
-        </div>
+        {item.text ? (
+          <div className={bubble({ state: 'prompt', focused })}>
+            <Clamp key={String(focused)} open={focused || opened} onToggle={onToggle}>
+              {item.text}
+            </Clamp>
+          </div>
+        ) : null}
         <Images source={source} items={[item]} />
       </div>
     )
-  if (item.kind === 'reply')
-    return (
-      <div className={cn('flex flex-col gap-2', found(focused))}>
-        <Markdown>{item.text ?? ''}</Markdown>
-        <Images source={source} items={[item]} />
-      </div>
-    )
+  if (item.kind === 'reply') return <ReplyView item={item} source={source} focused={focused} />
   if (item.kind === 'shared' && item.shared)
     return (
       <div className={found(focused)}>

@@ -182,8 +182,9 @@ class ConversationBuilder(Finding):
             out += self._went_in(self._taken_in.read(payload))
 
         if kind == "user":
+            blocks = _blocks(payload)
             texts = []
-            for block in _blocks(payload):
+            for block in blocks:
                 if block.get("type") == "tool_result":
                     seq = self._tools.get(str(block.get("tool_use_id")))
                     called = self.items.get(seq) if seq is not None else None
@@ -199,18 +200,22 @@ class ConversationBuilder(Finding):
                 elif block.get("type") == "text" and not (payload.get("isSynthetic") or payload.get("isMeta")):
                     if text := _typed(str(block.get("text") or "").strip()):
                         texts.append(text)
+            prompt_images = [] if (payload.get("isSynthetic") or payload.get("isMeta")) else inline_images(blocks)
             text = "\n".join(texts)
             if texts and event.source == "worker":
                 copy = Repeated(str(payload.get("uuid")), text, at, by_words=bool(payload.get("origin")))
                 if (again := self._taken_in.repeated(copy)) is not None:  # that message: not a second one
                     return out + self._went_in(again)
-            if texts:
+            if texts or prompt_images:
                 uuid = payload.get("uuid")
                 held = event.source == "client" and bool(uuid)
                 status = ItemStatus.PENDING if held else None
-                prompt = ConversationItem(seq=base, at=at, kind=ConversationItemKind.PROMPT, text=text, status=status)
+                prompt = ConversationItem(
+                    seq=base, at=at, kind=ConversationItemKind.PROMPT, text=text or None, status=status
+                )
+                prompt = self._inline(prompt, base, prompt_images) or prompt
                 out.append(prompt)
-                if pictures := sum(1 for b in _blocks(payload) if b.get("type") == "image"):
+                if pictures := sum(1 for b in blocks if b.get("type") == "image"):
                     self._images[base] = pictures
                 if held:
                     self._taken_in.sent(str(uuid), base, text, at)

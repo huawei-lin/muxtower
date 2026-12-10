@@ -1,16 +1,25 @@
+import 'katex/dist/katex.min.css'
 import type { ComponentProps, ReactElement } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown'
+import rehypeHighlight from 'rehype-highlight'
+import rehypeKatex from 'rehype-katex'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
 import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
+import { hasHtmlTag, remarkSafeHtml } from './markdown-html'
+import { MarkdownImg } from './markdown-image'
+import { hasCodeFence, hasMathSyntax, normalizeMath } from './markdown-math'
 
-type Tag = 'h3' | 'h4' | 'h5' | 'p' | 'ul' | 'ol' | 'li' | 'blockquote' | 'th' | 'td'
+export { MarkdownImageContext, type MarkdownImageRenderer } from './markdown-image'
 
-/** An element with our classes; react-markdown's `node` prop stays off the DOM. */
+type Tag = 'h3' | 'h4' | 'h5' | 'p' | 'ul' | 'ol' | 'li' | 'blockquote' | 'th' | 'td' | 'kbd' | 'mark' | 'del' | 'u' | 'details' | 'summary'
+
+/** An element with our classes merged with any remark/rehype class (e.g. GFM task lists); `node` stays off the DOM. */
 const styled = (Tag: Tag, className: string) =>
-  function Styled({ node: _node, ...props }: ComponentProps<Tag> & { node?: unknown }) {
-    return <Tag className={className} {...(props as object)} />
+  function Styled({ node: _node, className: extra, ...props }: ComponentProps<Tag> & { node?: unknown }) {
+    return <Tag {...(props as object)} className={cn(className, extra)} />
   }
 
 const components: Components = {
@@ -21,7 +30,7 @@ const components: Components = {
   h5: styled('h5', 'font-semibold'),
   h6: styled('h5', 'font-semibold'),
   p: styled('p', 'leading-relaxed'),
-  ul: styled('ul', 'list-disc space-y-0.5 pl-5'),
+  ul: styled('ul', 'list-disc space-y-0.5 pl-5 [&.contains-task-list]:list-none [&.contains-task-list]:pl-1'),
   ol: styled('ol', 'list-decimal space-y-0.5 pl-5'),
   li: styled('li', 'pl-0.5 [&>input]:mr-1.5'),
   blockquote: styled('blockquote', 'border-l-2 border-border pl-3 text-fg-muted'),
@@ -32,12 +41,28 @@ const components: Components = {
     />
   ),
   th: styled('th', 'border border-border bg-surface-muted px-2 py-1 text-left font-medium'),
-  td: styled('td', 'border border-border px-2 py-1 align-top'),
-  a: ({ node: _node, href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer noopener" className="text-accent underline underline-offset-2">
-      {children}
-    </a>
-  ),
+  td: styled('td', 'border border-border px-2 py-1 align-top leading-relaxed'),
+  kbd: styled('kbd', 'rounded border border-border bg-surface-muted px-1 py-0.5 font-mono text-xs'),
+  mark: styled('mark', 'rounded bg-state-permission-soft px-0.5 text-fg'),
+  del: styled('del', 'text-fg-muted line-through'),
+  u: styled('u', 'underline underline-offset-2'),
+  details: styled('details', 'rounded-md border border-border bg-surface-muted px-2.5 py-1.5 [&>:not(summary)]:mt-2'),
+  summary: styled('summary', 'font-medium text-fg select-none'),
+  a: ({ node: _node, href, className, children, ...props }) => {
+    const internal = typeof href === 'string' && href.startsWith('#')
+    return (
+      <a
+        {...props}
+        href={href}
+        target={internal ? undefined : '_blank'}
+        rel={internal ? undefined : 'noreferrer noopener'}
+        className={cn('text-accent underline underline-offset-2', className)}
+      >
+        {children}
+      </a>
+    )
+  },
+  img: MarkdownImg,
   code: ({ node: _node, className, children }) => (
     <code className={cn('rounded bg-surface-muted px-1 py-0.5 font-mono', className)}>{children}</code>
   ),
@@ -49,14 +74,40 @@ const components: Components = {
   ),
 }
 
-/** Agents' replies are Markdown (GitHub flavour: tables, task lists, strikethrough). Raw HTML in them
- *  is shown as text, never rendered. Wide tables and code scroll on their own, never the page; code blocks
- *  have a Copy button. */
+/** Keeps `file:///` image URLs so `MarkdownImg` can resolve local daemon-served images, while preserving
+ *  `react-markdown`'s default URL sanitization (`javascript:`, `vbscript:`, `data:` stay blocked). */
+function urlTransform(url: string, key: string): string {
+  if (key === 'src' && url.trim().slice(0, 8).toLowerCase() === 'file:///') return url.trim()
+  return defaultUrlTransform(url)
+}
+
+/** Agents' replies are Markdown (GitHub flavour: tables, task lists, strikethrough, footnotes; KaTeX math;
+ *  highlighted code blocks; lazy Mermaid diagrams; inline images; safe inline HTML like `<br>`/`<sub>`/`<kbd>`
+ *  and `<details>`). Unsafe or unknown raw HTML is shown as text, never rendered. Wide tables, equations and
+ *  code scroll on their own, never the page; code blocks have a Copy button. */
 export function Markdown({ children, className }: { children: string; className?: ComponentProps<'div'>['className'] }) {
   return <div className={cn('flex min-w-0 flex-col gap-2 break-words', className)}>{parsed(children)}</div>
 }
 
-const PLUGINS = [remarkGfm, remarkCjkFriendly]
+const BASE_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkFriendly]
+const HTML_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkFriendly, remarkSafeHtml]
+const MATH_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkFriendly, [remarkMath, { singleDollarTextMath: false }]]
+const MATH_HTML_REMARK: NonNullable<Options['remarkPlugins']> = [
+  remarkGfm,
+  remarkCjkFriendly,
+  [remarkMath, { singleDollarTextMath: false }],
+  remarkSafeHtml,
+]
+const KATEX_PLUGIN: NonNullable<Options['rehypePlugins']>[number] = [rehypeKatex, { throwOnError: false, strict: false, trust: false }]
+const HIGHLIGHT_PLUGIN: NonNullable<Options['rehypePlugins']>[number] = [
+  rehypeHighlight,
+  { detect: false, ignoreMissing: true, plainText: ['mermaid'] },
+]
+const REHYPE_NONE: NonNullable<Options['rehypePlugins']> = []
+const REHYPE_MATH: NonNullable<Options['rehypePlugins']> = [KATEX_PLUGIN]
+const REHYPE_CODE: NonNullable<Options['rehypePlugins']> = [HIGHLIGHT_PLUGIN]
+const REHYPE_BOTH: NonNullable<Options['rehypePlugins']> = [KATEX_PLUGIN, HIGHLIGHT_PLUGIN]
+
 /** How many texts keep what they were parsed into: a long conversation's replies (400 items at most),
  *  with room for a few others. */
 const KEEP = 600
@@ -64,11 +115,26 @@ const kept = new Map<string, ReactElement>()
 
 /** A text's elements, parsed once (`ReactMarkdown` is a plain function of its text: the same text gives
  *  the same elements, which can be drawn again anywhere): a conversation opened again, or a reply scrolled
- *  back into view in a long one, is not parsed again. The latest `KEEP` texts are kept. */
+ *  back into view in a long one, is not parsed again. Math, safe HTML, and syntax highlighting only run when
+ *  the text actually contains them, keeping plain-text replies at zero extra cost. */
 function parsed(text: string): ReactElement {
   let elements = kept.get(text)
   if (elements) kept.delete(text)
-  else elements = ReactMarkdown({ children: text, remarkPlugins: PLUGINS, components })
+  else {
+    const math = hasMathSyntax(text)
+    const html = hasHtmlTag(text)
+    const code = hasCodeFence(text)
+    const source = math ? normalizeMath(text) : text
+    const remarkPlugins = math && html ? MATH_HTML_REMARK : math ? MATH_REMARK : html ? HTML_REMARK : BASE_REMARK
+    const rehypePlugins = math && code ? REHYPE_BOTH : math ? REHYPE_MATH : code ? REHYPE_CODE : REHYPE_NONE
+    elements = ReactMarkdown({
+      children: source,
+      remarkPlugins,
+      rehypePlugins,
+      urlTransform,
+      components,
+    })
+  }
   kept.set(text, elements)
   if (kept.size > KEEP) kept.delete(kept.keys().next().value!)
   return elements
