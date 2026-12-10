@@ -62,6 +62,7 @@ it.each([
     http.post(`${DAEMON_URL}/v1/sessions/${id}/resize/release`, () => new HttpResponse(null, { status: 204 })),
     http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ features: {} })),
     http.get(`${DAEMON_URL}/v1/sessions/${id}/screen`, () => HttpResponse.json({ text: '' })),
+    http.get(`${DAEMON_URL}/v1/sessions/${id}/side-chat`, () => HttpResponse.json({ session_id: id, messages: [] })),
     http.get(`${DAEMON_URL}/v1/sessions/${id}/conversation`, () =>
       HttpResponse.json({ session_id: id, latest_seq: 1, items: [{ seq: 1, kind: 'reply', text: 'Previous reply' }] }),
     ),

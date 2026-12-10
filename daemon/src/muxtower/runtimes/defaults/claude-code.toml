@@ -277,6 +277,33 @@ needs_answer = []
 [deny]
 send = [{ key = "Escape" }]
 
+# Out-of-band side chat (`side_chat/`): read-only tools + web search, no session persistence, prompt on stdin.
+# When the live session's native ID is known (`{agent_id}`), `fork_args` ephemerally forks its full context.
+[side_chat]
+args = [
+  "-p",
+  "--no-session-persistence",
+  "--setting-sources", "",
+  "--strict-mcp-config",
+  "--tools", "Read,Glob,Grep,WebSearch,WebFetch",
+  "--allowedTools", "Read,Glob,Grep,WebSearch,WebFetch",
+  "--append-system-prompt", "{instructions}",
+]
+fork_args = [
+  "-p",
+  "--resume", "{agent_id}",
+  "--fork-session",
+  "--no-session-persistence",
+  "--setting-sources", "",
+  "--strict-mcp-config",
+  "--tools", "Read,Glob,Grep,WebSearch,WebFetch",
+  "--allowedTools", "Read,Glob,Grep,WebSearch,WebFetch",
+  "--append-system-prompt", "{instructions}",
+]
+input = "stdin"
+output = "stdout"
+timeout_seconds = 120
+
 # Permission modes a session can be started in, least to most permissive (`--permission-mode`). Without
 # one, Claude Code's own settings decide (`defaultMode` in ~/.claude/settings.json).
 [[permission_modes]]

@@ -106,6 +106,10 @@ from muxtower.sessions.turns import TurnWatcher
 from muxtower.sessions.watches import SessionWatches
 from muxtower.settings.service import SettingsService
 from muxtower.shared.store import SharedStore
+from muxtower.side_chat.cli import CliSideChatRunner
+from muxtower.side_chat.ports import SideChatRunner
+from muxtower.side_chat.repository import SqliteSideChatStore
+from muxtower.side_chat.service import SideChatService
 from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.codex.shared import SharedCodexSource
 from muxtower.sources.remote_control.lineage_store import SqliteLineageStore, SqlitePlaceStore
@@ -156,6 +160,7 @@ def create_app(
     codex: CodexSource | None = None,
     codex_shared: SharedCodexSource | None = None,
     login_terminal: LoginTerminal | None = None,
+    side_chat_runner: SideChatRunner | None = None,
 ) -> FastAPI:
     runtimes = load_runtimes(settings.config_dir / "runtimes")
     accounts = valid_accounts(settings.accounts, runtimes, Path.home())
@@ -217,6 +222,15 @@ def create_app(
         sessions, terminal, approvals, sources, summaries, daemon_name, processes,
         marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
+    side_chat = SideChatService(
+        directory,
+        SqliteSideChatStore(db),
+        side_chat_runner or CliSideChatRunner(settings.state_dir / "side-chat"),
+        lambda: sessions.runtimes,
+        remote_ask=node_sessions.side_chat_ask,
+    )
+    directory.side_chat_available = side_chat.available
+    directory.side_chat_clear = side_chat.store.clear
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions
     launcher = Launcher(directory, [codex] if codex else [], node_sessions)
@@ -237,6 +251,7 @@ def create_app(
     )  # fmt: skip
     node_api = NodeApi(directory, launcher, archiver, placements, audit, processes)
     node_api.account_logins = account_logins
+    node_api.side_chat_ask = side_chat.ask_local
     node_api.usage_now = lambda: usage.current
     node_api.recover = recovery.recover
     node_api.resume_archived = recovery.resume
@@ -521,6 +536,7 @@ def create_app(
         settings=settings, daemon_name=daemon_name, tokens=tokens, origins=OriginPolicy(allowed_origins), bus=bus,
         sessions=sessions, monitor=monitor, directory=directory, remote_control=remote_control,
         placements=placements, archiver=archiver, launcher=launcher, nodes=nodes, hub=hub, summaries=summaries,
+        side_chat=side_chat,
         concierge=concierge, teams=teams, remote_places=remote_places, team_tasks=team_tasks, usage=usage,
         plan_book=plan_book, plan_reader=plan_reader, recovery=recovery, writes=writes, continuer=continuer,
         watches=watches, update_check=update_check,

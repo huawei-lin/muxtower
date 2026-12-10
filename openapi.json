@@ -235,6 +235,34 @@
         "title": "ApproveTrigger",
         "type": "object"
       },
+      "AskSideChat": {
+        "description": "One question sent to a session's side chat, optionally anchored to selected text.",
+        "properties": {
+          "question": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskSideChat",
+        "type": "object"
+      },
       "Attachment": {
         "properties": {
           "id": {
@@ -373,6 +401,12 @@
           "screen": {
             "description": "a terminal screen can be shown (GET /screen)",
             "title": "Screen",
+            "type": "boolean"
+          },
+          "side_chat": {
+            "default": false,
+            "description": "out-of-band side chat is available alongside this session (/side-chat)",
+            "title": "Side Chat",
             "type": "boolean"
           },
           "terminate": {
@@ -5497,6 +5531,113 @@
           "expires_at"
         ],
         "title": "SharedFile",
+        "type": "object"
+      },
+      "SideChatMessage": {
+        "description": "One turn in a session's side chat.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "selected text from the session attached to this question",
+            "title": "Quote"
+          },
+          "role": {
+            "$ref": "#/components/schemas/SideChatRole"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "content",
+          "created_at"
+        ],
+        "title": "SideChatMessage",
+        "type": "object"
+      },
+      "SideChatReply": {
+        "description": "The newly appended user question, assistant answer, and updated thread.",
+        "properties": {
+          "assistant_message": {
+            "$ref": "#/components/schemas/SideChatMessage"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SideChatMessage"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "user_message": {
+            "$ref": "#/components/schemas/SideChatMessage"
+          }
+        },
+        "required": [
+          "user_message",
+          "assistant_message",
+          "messages"
+        ],
+        "title": "SideChatReply",
+        "type": "object"
+      },
+      "SideChatRole": {
+        "enum": [
+          "user",
+          "assistant"
+        ],
+        "title": "SideChatRole",
+        "type": "string"
+      },
+      "SideChatThread": {
+        "description": "Persisted side chat history for one session, plus any in-flight question.",
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SideChatMessage"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskSideChat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "question currently being answered for this session, if any"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "messages"
+        ],
+        "title": "SideChatThread",
         "type": "object"
       },
       "SlowRule": {
@@ -11219,6 +11360,134 @@
         "summary": "Get Shared",
         "tags": [
           "shared"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/side-chat": {
+      "delete": {
+        "description": "Clears the persisted side-chat history for this session.",
+        "operationId": "clear_side_chat_v1_sessions__session_id__side_chat_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Side Chat",
+        "tags": [
+          "side-chat"
+        ]
+      },
+      "get": {
+        "description": "Returns the persisted side-chat messages for this session.",
+        "operationId": "get_side_chat_v1_sessions__session_id__side_chat_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SideChatThread"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Side Chat",
+        "tags": [
+          "side-chat"
+        ]
+      },
+      "post": {
+        "description": "Asks an out-of-band side-chat question using the session's runtime CLI and recent context.",
+        "operationId": "ask_side_chat_v1_sessions__session_id__side_chat_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskSideChat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SideChatReply"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask Side Chat",
+        "tags": [
+          "side-chat"
         ]
       }
     },

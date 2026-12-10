@@ -145,6 +145,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
+        # set by the app: whether out-of-band side chat is available for a session (`side_chat/`)
+        self.side_chat_available: Callable[[Session], bool] | None = None
+        # set by the app: clears persisted side chat history when an archived session is deleted
+        self.side_chat_clear: Callable[[str], None] | None = None
         self._held: dict[str, dict[str, HeldInput]] = {}
         self._held_login: set[str] = set()
         self._login_dropped: dict[str, str] = {}
@@ -254,7 +258,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         archived = self.archive_store.views() if self.archive_store else []
         listed_as = formers | {s.remote_id: s.id for s in locals_ if s.remote_id}
         decorated = [self._decorate(_as_listed(s, listed_as)) for s in locals_ + kept]
-        archived = [_as_listed(self._continuable(s), listed_as) for s in archived]
+        archived = [self._with_side_chat(_as_listed(self._continuable(s), listed_as)) for s in archived]
         spelling = self.folder_paths.choose(s.cwd for s in decorated + archived if self.owns_folder(s))
         self._folder_spelling = spelling
         live = self.anchors.apply(self._folder_paths(s, spelling) for s in decorated)
@@ -298,9 +302,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             found = _as_listed(found, formers | {s.remote_id: s.id for s in self.local.list() if s.remote_id})
         return found
 
+    def _with_side_chat(self, s: Session) -> Session:
+        if self.side_chat_available and not s.capabilities.side_chat and self.side_chat_available(s):
+            return s.model_copy(update={"capabilities": s.capabilities.model_copy(update={"side_chat": True})})
+        return s
+
     def _get(self, session_id: str) -> Session:
         if self.archive_store and (archived := self.archive_store.get(session_id)):
-            return self._continuable(archived)
+            return self._with_side_chat(self._continuable(archived))
         source = self.source_of(session_id)
         if source is None:
             try:
@@ -430,6 +439,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if self.archive_store and self.archive_store.get(session_id):
             self.archive_store.delete(session_id)
             self.forget_input(session_id)
+            if self.side_chat_clear:
+                self.side_chat_clear(session_id)
             return
         if self.source_of(session_id) is not None:
             self.require(session_id, "terminate")  # no source stops sessions yet

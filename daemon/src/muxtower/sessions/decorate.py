@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from muxtower.sessions.merged import deeper
-from muxtower.sessions.models import GitPlace, NotifyLevel, Placement, Session, SessionRole
+from muxtower.sessions.models import Capabilities, GitPlace, NotifyLevel, Placement, Session, SessionRole
 from muxtower.sessions.ports import SessionSource
 
 if TYPE_CHECKING:
@@ -74,6 +74,10 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
             caps = update.get("capabilities", session.capabilities)
             update["capabilities"] = caps.model_copy(update={"continue_terminal": True})  # type: ignore[attr-defined]
             update["continue_blocked"] = why
+    if d.side_chat_available and (session.node is None or session.archived_at) and not session.offline:
+        caps = update.get("capabilities", session.capabilities)
+        if isinstance(caps, Capabilities) and not caps.side_chat and d.side_chat_available(session):
+            update["capabilities"] = caps.model_copy(update={"side_chat": True})
     return session.model_copy(update=update) if update else session
 
 
