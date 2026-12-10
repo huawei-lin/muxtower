@@ -1,0 +1,151 @@
+"""The slash commands the owner sends, kept on the hub per runtime: counted from the owner's own sends only,
+suggested from the second use, the most used first; only the word and a short argument kept; forgotten on
+request; a node asks its hub."""
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from muxtower.sessions.models import CreateSession
+from muxtower.slash.models import MAX_ARGUMENT
+from muxtower.slash.service import SlashMemory, parse
+from muxtower.slash.store import SlashCommandStore
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        self.now += timedelta(seconds=1)
+        return self.now
+
+
+def _memory(app: FastAPI) -> SlashMemory:
+    return SlashMemory(SlashCommandStore(app.state.slash_memory.store.db), Clock())
+
+
+def _client(app: FastAPI) -> tuple[TestClient, dict[str, str]]:
+    _, token = app.state.tokens.create("phone")
+    return TestClient(app), {"Authorization": f"Bearer {token}"}
+
+
+def _commands(client: TestClient, auth: dict[str, str], runtime: str) -> list[tuple[str, str, int]]:
+    got = client.get("/v1/slash-commands", params={"runtime": runtime}, headers=auth)
+    assert got.status_code == 200
+    return [(c["command"], c["text"], c["uses"]) for c in got.json()["commands"]]
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("/compact", ("compact", "/compact")),
+        ("  /model   opus  ", ("model", "/model opus")),
+        ("/clear\n", ("clear", "/clear")),
+        ("/review " + "x" * MAX_ARGUMENT, ("review", "/review " + "x" * MAX_ARGUMENT)),
+        ("/review " + "x" * (MAX_ARGUMENT + 1), ("review", "/review")),  # a longer argument is not kept
+        ("/plan first line\nsecond line", ("plan", "/plan")),  # nor one over lines: that is a message
+        ("hello /compact", None),
+        ("/usr/bin/env", None),  # a path
+        ("/", None),
+        ("", None),
+        ("please /clear", None),
+    ],
+)  # fmt: skip
+def test_only_a_slash_command_is_kept_with_a_short_argument(text: str, kept: tuple[str, str] | None) -> None:
+    assert parse(text) == kept
+
+
+def test_counted_per_runtime_and_suggested_from_the_second_use(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app()
+    memory = _memory(app)
+    app.state.slash_memory = memory
+    client, auth = _client(app)
+    assert memory.sent("claude", "/compact")
+    assert _commands(client, auth, "claude") == []  # once is not yet a habit
+    memory.sent("claude", "/compact")
+    memory.sent("claude", "/model sonnet")
+    memory.sent("claude", "/model opus")  # its last text is kept
+    memory.sent("claude", "/model opus")
+    memory.sent("claude", "/review")
+    memory.sent("claude", "/review")  # as used as /compact, but later
+    memory.sent("codex", "/compact")
+    memory.sent("codex", "/compact")
+    assert not memory.sent("claude", "fix the build")
+    assert _commands(client, auth, "claude") == [
+        ("model", "/model opus", 3), ("review", "/review", 2), ("compact", "/compact", 2),
+    ]  # fmt: skip
+    assert _commands(client, auth, "codex") == [("compact", "/compact", 2)]  # another runtime's own count
+    assert _commands(client, auth, "generic") == []
+
+
+def test_forget_one(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app()
+    memory = _memory(app)
+    app.state.slash_memory = memory
+    client, auth = _client(app)
+    for runtime in ("claude", "codex"):
+        memory.sent(runtime, "/clear")
+        memory.sent(runtime, "/clear")
+    assert client.delete("/v1/slash-commands/claude/clear", headers=auth).status_code == 204
+    assert _commands(client, auth, "claude") == []
+    assert _commands(client, auth, "codex") == [("clear", "/clear", 2)]  # only that runtime's
+    assert client.delete("/v1/slash-commands/claude/clear", headers=auth).status_code == 404
+    memory.sent("claude", "/clear")
+    assert _commands(client, auth, "claude") == []  # counts from nothing again
+
+
+def test_it_needs_a_device_token(make_app: Callable[..., FastAPI]) -> None:
+    client = TestClient(make_app())
+    assert client.get("/v1/slash-commands", params={"runtime": "claude"}).status_code == 401
+    assert client.delete("/v1/slash-commands/claude/clear").status_code == 401
+
+
+def test_the_owners_send_is_counted_and_nothing_else_is_kept(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app()
+    client, auth = _client(app)
+    created = app.state.sessions.create(CreateSession(runtime="claude", cwd="/tmp"))  # noqa: S108
+    send = f"/v1/sessions/{created.id}/input"
+    for text in ("/model opus", "/model opus", "/compact", "please look at /compact", "/clear"):
+        assert client.post(send, json={"text": text, "enter": True}, headers=auth).status_code == 204
+    assert client.post(send, json={"text": "/clear", "enter": False}, headers=auth).status_code == 204  # not sent
+    assert _commands(client, auth, created.runtime) == [("model", "/model opus", 2)]
+    with app.state.slash_memory.store.db.connect() as conn:
+        kept = [tuple(r) for r in conn.execute("SELECT command, text FROM slash_commands ORDER BY command")]
+    assert kept == [("clear", "/clear"), ("compact", "/compact"), ("model", "/model opus")]  # no other text
+
+
+def test_an_agents_send_is_not_counted(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app()
+    client, auth = _client(app)
+    created = app.state.sessions.create(CreateSession(runtime="claude", cwd="/tmp"))  # noqa: S108
+    call = {"name": "send_message", "arguments": {"session_id": created.id, "text": "/compact"}}
+    for i in range(2):
+        body = {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": call}
+        sent = client.post("/v1/mcp", json=body, headers=auth).json()
+        assert sent["result"]["content"][0]["text"].startswith("Typed into")
+    with app.state.slash_memory.store.db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM slash_commands").fetchone()[0] == 0
+
+
+async def test_the_hub_answers_a_node(make_app: Callable[..., FastAPI]) -> None:
+    from muxtower.nodes import asked
+
+    app = make_app()
+    memory = app.state.slash_memory
+
+    async def ask(i: int, params: dict[str, object]) -> dict[str, object]:
+        frame = {"id": i, "method": "slash_commands", "params": params}
+        reply: dict[str, object] = json.loads(await asked.answer(app.state.mcp, "mac", frame, slash=memory))
+        return reply
+
+    for i in range(2):
+        assert (await ask(i, {"op": "record", "runtime": "codex", "text": "/status"}))["result"] == {"recorded": True}
+    listed = (await ask(3, {"op": "list", "runtime": "codex"}))["result"]
+    assert isinstance(listed, dict) and [c["text"] for c in listed["commands"]] == ["/status"]
+    assert (await ask(4, {"op": "forget", "runtime": "codex", "command": "status"}))["result"] == {"forgotten": True}
+    assert (await ask(5, {"op": "list", "runtime": "codex"}))["result"] == {"commands": []}

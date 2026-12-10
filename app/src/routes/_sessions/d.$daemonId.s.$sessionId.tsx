@@ -16,6 +16,7 @@ import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
 import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
+import { useSlashSource } from '@/features/slash-commands/hooks/use-slash-source'
 import { SessionActionsMenu } from '@/features/sessions/components/session-actions-menu'
 import { SessionSkeleton } from '@/features/sessions/components/session-skeleton'
 import { ContinueLink } from '@/features/sessions/components/continue-dialog'
@@ -126,6 +127,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const { screen, conversation: hasConversation } = session.capabilities
   // `@` in the message box: the sessions to mention, from the same list the page already has.
   const mention = useMentionSource(daemonId, session, useDaemonSessions(daemonId).data)
+  const commands = useSlashSource(session?.runtime)
   // While Live is on, a word selected on screen can be added to the voice dictionary (`DictionaryQuickAdd`).
   const liveOn = useLive((s) => s.phase !== 'off' && s.phase !== 'error')
   const liveBusyNow = useLive((s) => s.speaking || s.pending > 0) // hearing or writing what is said
@@ -442,6 +444,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               }
               cover={!textDialog && dictation.active ? <VoiceBar dictation={dictation} /> : null}
               mention={textDialog ? undefined : mention}
+              commands={commands}
               guard={guardKey}
               note={composerNote(session)}
               noteAction={<ContinueLink daemonId={daemonId} session={session} />}

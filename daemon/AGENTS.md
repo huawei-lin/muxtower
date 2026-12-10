@@ -67,6 +67,9 @@ src/muxtower/
               a node asks its hub (HUB_METHODS)
   mcp/        MCP over HTTP at /v1/mcp (JSON-RPC, JSON responses): tools to list, read, message, approve sessions;
               `McpTools.listed`: the concierge alone also gets `concierge_tools` (the Inbox's, and `flag_tools.py`: read, pinned, hidden); no other list changes
+  slash/      the slash commands the owner sends to sessions (`/compact`, `/model opus`), counted per runtime from
+              `POST …/input` alone (a device's send, never an agent's or a team's), only the word and an argument
+              of 100 characters kept; suggested from the second use; kept on the hub (a node asks it, HUB_METHODS)
   inbox/      the owner's Inbox, kept on the hub (a node asks it, HUB_METHODS): items with a version (a stale
               edit is a 409), handed as one team task, due dates acted on by the hub's own loop (schedule.py,
               firing.py: claimed in the same transaction, so exactly once), the weekly nudge to the concierge
