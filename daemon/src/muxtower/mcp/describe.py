@@ -23,6 +23,10 @@ def named(s: Session) -> str:
     return f"{s.name} · concierge (the owner's assistant)" if s.role == SessionRole.CONCIERGE else s.name
 
 
+# Another agent's tool aimed at the concierge (it is the owner's, run by muxtower): what it may do instead.
+NOT_THE_CONCIERGE = 'that is the concierge: hand it work with send_task(to="concierge")'
+
+
 def owner_mark(s: Session) -> str:
     """What waits for the owner, said beside its state: its agent's prompt (it is stopped), or only a trigger its
     agent made, to approve (it works on)."""

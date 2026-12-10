@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from muxtower.concierge.service import ConciergeService
 from muxtower.errors import Invalid
 from muxtower.mcp.caller import CALLER, Caller
-from muxtower.mcp.describe import line
+from muxtower.mcp.describe import NOT_THE_CONCIERGE, line
 from muxtower.mcp.reach import events_everywhere, listing_everywhere, reaching, starting_anywhere
 from muxtower.mcp.sender import headed, sender_label
 from muxtower.mcp.session_tools import SessionTools
@@ -144,7 +144,9 @@ class McpTools:
     def _target(self, session_id: str) -> Session:
         session = self.directory.get(session_id)
         if self.concierge and session.id == self.concierge.session_id:
-            raise Invalid("that is the concierge itself")
+            if CALLER.get().session_id == session.id:
+                raise Invalid("that is you, the concierge")
+            raise Invalid(NOT_THE_CONCIERGE)
         return session
 
     def list_sessions(self, args: ListArgs) -> str:

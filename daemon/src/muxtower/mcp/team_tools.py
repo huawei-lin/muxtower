@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from muxtower.errors import Invalid, Unavailable
 from muxtower.mcp.caller import CALLER
-from muxtower.mcp.describe import device, named, owner_mark
+from muxtower.mcp.describe import NOT_THE_CONCIERGE, device, named, owner_mark
 from muxtower.mcp.tool import Tool
 from muxtower.playbook.service import INLINE, PlaybookStore, render
 from muxtower.sessions.models import Session
@@ -193,6 +193,9 @@ class TeamTools:
         target = session_id or CALLER.get().session_id
         if target is None:
             raise Invalid("whose? muxtower cannot tell which session you are: pass session_id")
+        concierge = self.teams.directory.concierge_id
+        if concierge and target == concierge and CALLER.get().session_id != concierge:
+            raise Invalid(NOT_THE_CONCIERGE)  # its role and project are its own, as muxtower runs it
         return target
 
     def my_team(self, _: TeamArgs) -> str:

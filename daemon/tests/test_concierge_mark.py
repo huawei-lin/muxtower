@@ -93,3 +93,21 @@ def test_a_node_session_reaches_the_hubs_concierge(
     assert concierge_id in sent, sent
     (task,) = app.state.team_tasks.repo.involving(concierge_id, 5)
     assert task.to_id == concierge_id and task.from_id == "build-box~s1"
+
+
+def test_other_agents_hand_the_concierge_work_rather_than_change_or_drive_it(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux
+) -> None:
+    app, worker, concierge_id = _with_concierge(make_app, tmp_path, tmux)
+    client = TestClient(app)
+    refused = 'ERROR that is the concierge: hand it work with send_task(to="concierge")'
+    assert _tool(client, worker, "set_role", role="helper", session_id=concierge_id) == refused
+    assert _tool(client, worker, "set_project", project="elsewhere", session_id=concierge_id) == refused
+    assert _tool(client, worker, "set_project", automatic=True, session_id=concierge_id) == refused
+    assert _tool(client, worker, "read_session", session_id=concierge_id) == refused
+    kept = app.state.teams.find(concierge_id)
+    assert (kept.role, kept.project) == (None, "home")  # nothing changed
+    own = _token_of(tmux, app.state.directory.get(concierge_id).tmux_session)
+    assert _tool(client, own, "read_session", session_id=concierge_id) == "ERROR that is you, the concierge"
+    assert _tool(client, own, "set_role", role="the owner's assistant").endswith("role the owner's assistant.")
+    assert _tool(client, own, "set_role", role="", session_id=concierge_id).endswith("no role now.")  # its own
