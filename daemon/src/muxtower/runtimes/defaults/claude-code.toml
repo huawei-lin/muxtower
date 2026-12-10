@@ -249,6 +249,14 @@ keys = [{ key = "C-x" }, { key = "C-s" }]
 # While working, Enter queues the message; ctrl+x ctrl+s sends queued messages in at once.
 steer = [{ key = "Enter" }, { key = "C-x", delay = 0.2 }, { key = "C-s" }]
 
+[background_tasks]
+# Running background shells, tasks, agents, or monitors shown in the status bar under the prompt box
+# (e.g. "⏵⏵ auto mode on · 1 shell · ↓ to manage", "2 local agents · 1 shell · ↓ to manage").
+lines = [
+  '(?i)(?:^|·)[ \t]*(\d+[ \t]+(?:background[ \t]+tasks?|local[ \t]+agents?|remote[ \t]+agents?|agents?|shells?|bash(?:es)?|monitors?|tasks?)(?:[ \t]+running)?)[ \t]*(?=·|$|\()',
+]
+last_lines = 4
+
 [menu]
 # The glyph that marks the highlighted choice. Change it if your theme draws something else.
 cursor = "❯"

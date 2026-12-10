@@ -184,3 +184,15 @@ it('keeps thinking and tool work collapsed while busy unless clicked, and never 
   expect(screen.getByText('Inspect the loss curve.')).toBeInTheDocument()
   expect(screen.getByText('Compare epoch 1 metrics carefully.')).toBeInTheDocument()
 })
+
+it('shows running background tasks from the terminal status area at the bottom of the conversation', () => {
+  const items = [{ seq: 1, kind: 'reply' as const, text: 'Started the checks.' }]
+  const { rerender } = render(
+    <ConversationView items={items} backgroundTasks={['[10:08:47] for host in lightsail... running', '[10:05:45] 16m timer running']} />,
+  )
+  const status = screen.getByRole('status', { name: 'Running in background' })
+  expect(status.textContent).toContain('[10:08:47] for host in lightsail... running')
+  expect(status.textContent).toContain('[10:05:45] 16m timer running')
+  rerender(<ConversationView items={items} backgroundTasks={[]} />)
+  expect(screen.queryByRole('status', { name: 'Running in background' })).toBeNull()
+})

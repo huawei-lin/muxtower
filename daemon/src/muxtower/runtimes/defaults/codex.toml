@@ -148,6 +148,14 @@ send = [{ key = "Escape" }]
 queue = [{ key = "Tab" }]
 steer = [{ key = "Enter" }]
 
+[background_tasks]
+# Running background terminals, agents, or tasks shown around the composer (e.g. "1 background terminal running · /ps to view").
+lines = [
+  '(?i)(?:^|[·•◦])[ \t]*(\d+[ \t]+(?:background[ \t]+(?:terminals?|agents?|tasks?|commands?|shells?)|subagents?)[ \t]+running)[ \t]*(?=·|$|\()',
+]
+above_prompt_lines = 4
+last_lines = 6
+
 # Out-of-band side chat (`side_chat/`): ephemeral read-only exec, prompt on stdin, reply read from output file.
 [side_chat]
 args = [

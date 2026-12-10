@@ -46,6 +46,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         in_background=live.in_background,
         suggestion=live.suggestion,
         queue=live.queue if eff.state == AgentState.BUSY else Queue.NONE,
+        background_tasks=list(live.background_tasks),
         capabilities=Capabilities(
             screen=True,
             conversation=live.transcript is not None,  # read from its transcript

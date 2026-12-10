@@ -105,6 +105,7 @@ class LiveSession:
     suggestion: str | None = None  # the prompt its agent suggests in its empty input line (Claude Code)
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)
     queue: Queue = Queue.NONE  # whether a message waits in its queue, as its screen shows it (`queued.py`)
+    background_tasks: list[str] = field(default_factory=list)  # running tasks/timers/shells shown in terminal status
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 

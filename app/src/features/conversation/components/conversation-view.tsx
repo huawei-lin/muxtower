@@ -11,6 +11,7 @@ import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, Tool
 import { NextStepCard } from './next-step-card'
 import { ink, look } from '@/components/ui/intents'
 import { Banner } from '@/components/ui/banner'
+import { Spinner } from '@/components/ui/indicators'
 import { useHoldSelection } from '@/components/ui/use-hold-selection'
 import { TimeCard } from '@/components/ui/time-card'
 import { TimeDivider } from '@/components/ui/time-divider'
@@ -56,6 +57,7 @@ export function ConversationView({
   onSendAgain,
   queued,
   working = false,
+  backgroundTasks = [],
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -77,6 +79,8 @@ export function ConversationView({
   queued?: QueuedOffer
   /** Whether the agent is actively working on the latest turn (shows a spinner on trailing work without expanding). */
   working?: boolean
+  /** Running background tasks, timers, shells, or subagents read from the terminal's status area. */
+  backgroundTasks?: string[]
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -194,46 +198,60 @@ export function ConversationView({
   // any opens it there).
   const allMedia = useMemo(() => byItems(mediaOf, items, conversationMedia), [items])
   const view = (
-    <div className={`${look.surface} relative flex min-h-0 flex-1 flex-col overflow-hidden`}>
-      <div
-        ref={scroller}
-        role="log"
-        aria-label="Conversation"
-        data-component="conversation"
-        data-bounded // its items are kept to a bound (diagnostics measure growth without them)
-        tabIndex={0}
-        className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3`}
-      >
-        {entries.length === 0 ? <p className={`${ink.quiet} py-3`}>No messages yet.</p> : null}
-        <VirtualRows
-          scroller={scroller}
-          handle={list}
-          count={entries.length}
-          keyOf={keyOf}
-          estimate={estimate}
-          render={render}
-          keep={keep}
-          atEnd={focus === undefined}
-          endSlack={BOTTOM_SLACK}
-          follow={following}
-          onReachEnd={reachedEnd}
-        />
-        <TimeCard scroller={scroller} describe={fullTime} />
-      </div>
-      {behind ? (
-        <Button
-          size="sm"
-          variant="secondary"
-          floating
-          className="absolute right-3 bottom-3"
-          onClick={() => {
-            release()
-            list.current?.scrollToEnd()
-            setBehind(false)
-          }}
+    <div className={`${look.surface} flex min-h-0 flex-1 flex-col overflow-hidden`}>
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          ref={scroller}
+          role="log"
+          aria-label="Conversation"
+          data-component="conversation"
+          data-bounded // its items are kept to a bound (diagnostics measure growth without them)
+          tabIndex={0}
+          className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3`}
         >
-          <ArrowDown /> New messages
-        </Button>
+          {entries.length === 0 ? <p className={`${ink.quiet} py-3`}>No messages yet.</p> : null}
+          <VirtualRows
+            scroller={scroller}
+            handle={list}
+            count={entries.length}
+            keyOf={keyOf}
+            estimate={estimate}
+            render={render}
+            keep={keep}
+            atEnd={focus === undefined}
+            endSlack={BOTTOM_SLACK}
+            follow={following}
+            onReachEnd={reachedEnd}
+          />
+          <TimeCard scroller={scroller} describe={fullTime} />
+        </div>
+        {behind ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            floating
+            className="absolute right-3 bottom-3"
+            onClick={() => {
+              release()
+              list.current?.scrollToEnd()
+              setBehind(false)
+            }}
+          >
+            <ArrowDown /> New messages
+          </Button>
+        ) : null}
+      </div>
+      {backgroundTasks.length ? (
+        <div role="status" aria-label="Running in background" className={`${look.bar.top} shrink-0 px-3 py-2`}>
+          <ul className="flex flex-col gap-1">
+            {backgroundTasks.map((task) => (
+              <li key={task} className={`${ink.codeMeta} flex items-center gap-2`}>
+                <Spinner className="size-3 shrink-0" />
+                <span className="min-w-0 truncate">{task}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </div>
   )
