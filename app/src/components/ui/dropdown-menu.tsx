@@ -2,6 +2,7 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import { Check, type LucideIcon } from 'lucide-react'
 import { createContext, useContext, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { ariaKeys, menuKeyChords } from '@/lib/shortcuts'
 import { PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { look } from './intents'
 import { Truncated } from './truncated'
@@ -170,7 +171,7 @@ export function DropdownMenuItem({
     <Menu.Item
       className={cn(item, tone === 'danger' && 'text-danger [&_svg]:text-danger', className)}
       data-shortcut={shortcut}
-      aria-keyshortcuts={shortcut === 'x' ? 'X Delete' : shortcut?.toUpperCase()}
+      aria-keyshortcuts={shortcut ? ariaKeys(menuKeyChords(shortcut)) : undefined}
       {...props}
     >
       {Icon ? <Icon /> : null}

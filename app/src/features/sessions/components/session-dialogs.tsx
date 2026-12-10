@@ -1,61 +1,48 @@
 import { Archive, EyeOff, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Banner } from '@/components/ui/banner'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { ConfirmDialog, type ConfirmWeight } from '@/components/ui/confirm-dialog'
 import type { Session } from '@/lib/api/types'
 import { useArchiveSession, useTerminateSession } from '../api/use-session-mutations'
 import { useHideSession } from '../api/use-session-marks'
-import { inDesktopApp } from '../model/facets'
+import { inDesktopApp, statusOf } from '../model/facets'
 
 /** The confirmations of a session's actions (`session-actions.tsx`). */
 interface Mutation {
   mutate: (variables: undefined, options: { onSuccess: () => void }) => void
   isPending: boolean
   error: Error | null
+  reset: () => void
 }
 
-/** Asks before something that cannot be undone, then runs it: `onDone` after it worked. */
-function ConfirmDialog({
-  title,
-  description,
-  confirm,
+/** Asks before a session's action, then runs it: `onDone` after it worked. */
+function SessionConfirm({
   mutation,
   onClose,
   onDone,
+  ...rest
 }: {
+  weight: ConfirmWeight
   title: string
   description: string
-  confirm: ReactNode
+  action: ReactNode
   mutation: Mutation
   onClose: () => void
   onDone?: () => void
 }) {
   return (
-    <Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent title={title} description={description}>
-        {mutation.error ? <Banner tone="error">{mutation.error.message}</Banner> : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            disabled={mutation.isPending}
-            onClick={() =>
-              mutation.mutate(undefined, {
-                onSuccess: () => {
-                  onClose()
-                  onDone?.()
-                },
-              })
-            }
-          >
-            {confirm}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      {...rest}
+      progress={mutation}
+      onCancel={onClose}
+      onConfirm={() =>
+        mutation.mutate(undefined, {
+          onSuccess: () => {
+            onClose()
+            onDone?.()
+          },
+        })
+      }
+    />
   )
 }
 
@@ -78,12 +65,27 @@ function archiveEffect(session: Session): string {
   return `This archives it on Remote Control, which ends the agent. ${kept}`
 }
 
+/** What a session is in the middle of, said before archiving it: working, or waiting on a question or an
+ *  approval (`statusOf`, as the list says it); null when idle (or anything else), or nothing runs any more. */
+function midTask(session: Session): string | null {
+  if (session.interrupted_at) return null
+  const status = statusOf(session)
+  if (status === 'working') return 'is working'
+  if (status === 'needs') return 'is waiting on you'
+  return null
+}
+
+/** Archive: `normal` while idle; while it works or waits on the owner, archiving cuts a task off, so it is
+ *  `destructive` (Cancel first, ⌘↵), and says so. Read from the live session: a session that starts working
+ *  while the dialog is open turns it destructive at once (the focus stays where it is). */
 export function ArchiveDialog({ daemonId, session, ...rest }: DialogProps) {
+  const busy = midTask(session)
   return (
-    <ConfirmDialog
+    <SessionConfirm
+      weight={busy ? 'destructive' : 'normal'}
       title={`Archive ${session.name}?`}
-      description={archiveEffect(session)}
-      confirm={
+      description={busy ? `${session.name} ${busy}. Archiving stops its agent mid-task. ${archiveEffect(session)}` : archiveEffect(session)}
+      action={
         <>
           <Archive /> Archive
         </>
@@ -104,12 +106,15 @@ export function HideInsteadDialog({ daemonId, session, ...rest }: DialogProps) {
     mutate: (_, options) => hide.mutate({ daemonId, sessionId: session.id, hidden: true }, options),
     isPending: hide.isPending,
     error: hide.error,
+    reset: hide.reset,
   }
   return (
-    <ConfirmDialog
+    <SessionConfirm
+      // recoverable: Show brings it back
+      weight="normal"
       title={`Hide ${session.name}?`}
       description={`It runs in ${runsIn(session)}, which muxtower cannot end: it stays there, and may go on working. Here it can only be hidden; to end it, archive it there.`}
-      confirm={
+      action={
         <>
           <EyeOff /> Hide
         </>
@@ -122,10 +127,12 @@ export function HideInsteadDialog({ daemonId, session, ...rest }: DialogProps) {
 
 export function DeleteDialog({ daemonId, session, ...rest }: DialogProps) {
   return (
-    <ConfirmDialog
+    <SessionConfirm
+      // muxtower's copy of its history goes for good
+      weight="destructive"
       title={`Delete ${session.name}?`}
       description="It deletes muxtower's copy: it leaves the archive, and its conversation is no longer shown here. Claude Code's own transcript on disk is not touched."
-      confirm={
+      action={
         <>
           <Trash2 /> Delete
         </>

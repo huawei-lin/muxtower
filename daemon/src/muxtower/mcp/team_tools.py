@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from muxtower.errors import Invalid, Unavailable
 from muxtower.mcp.caller import CALLER
-from muxtower.mcp.describe import device
+from muxtower.mcp.describe import device, owner_mark
 from muxtower.mcp.tool import Tool
 from muxtower.playbook.service import INLINE, PlaybookStore, render
 from muxtower.teams.ports import Task
@@ -46,6 +46,8 @@ muxtower runs the owner's coding agent sessions, on this machine and others, and
   on, send a slash command, or pass on the owner's words; it can cut in or be taken as their answer.
 - Only this machine shown, or a machine missing? This machine's link to its hub may be down for a moment
   (the tools say so with a NOTE): try again shortly. Never conclude another machine has no muxtower.
+- Watch something for the owner: create_trigger, then your own script runs `muxtower trigger NAME --data -`
+  when it finds something; the event comes back here with your instruction.
 - "also writing in <worktree>" means another session changes files in your checkout: agree with it
   (send_task) or ask the owner. If no file is changed by both, go on, but commit only your own changes."""
 
@@ -74,7 +76,8 @@ class TaskArgs(BaseModel):
 
 
 class ProjectArgs(BaseModel):
-    project: str = Field(
+    project: str | None = Field(
+        default=None,
         min_length=1,
         description=(
             "the project's name, exactly as my_team prints it (e.g. owner/repo); any other spelling makes a new project"
@@ -82,6 +85,10 @@ class ProjectArgs(BaseModel):
     )
     session_id: str | None = Field(default=None, description="which session; default: yours")
     rename: bool = Field(default=False, description="rename its project, for every session in it, instead")
+    automatic: bool = Field(
+        default=False,
+        description="true, no project: back to what its folder works out (git, else the folder: no project)",
+    )
 
 
 def _who(m: Member) -> str:
@@ -92,7 +99,7 @@ def _who(m: Member) -> str:
         where += f" · worktree {s.git.worktree}" + (f" on {s.git.branch}" if s.git.branch else "")
     elif m.checkout and m.checkout.root:
         where += f" · worktree {m.checkout.root}" + (f" on {m.checkout.branch}" if m.checkout.branch else "")
-    state = s.state.value + (" · NEEDS THE OWNER" if s.needs_attention else "")
+    state = s.state.value + owner_mark(s)
     return f"{s.id} · {s.name} · {role} · @{device(s)} · {state} · {where}"
 
 
@@ -169,7 +176,8 @@ class TeamTools:
             Tool("set_role", "Set what a session is for (free text, a few words, plus an optional note): yours, "
                  "or a teammate's by session_id. An empty role clears it.", RoleArgs, self.set_role),
             Tool("set_project", "Move a session (yours by default) to a project, a new name making a new one; "
-                 "or, with rename, rename its project for all its sessions.", ProjectArgs, self.set_project),
+                 "rename renames its project for all its sessions; automatic puts it back to its folder's.",
+                 ProjectArgs, self.set_project),
         ]  # fmt: skip
         if self.tasks is not None:
             found.append(
@@ -244,6 +252,15 @@ class TeamTools:
         return f"{m.session.name} ({m.session.id}): " + (f"role {m.role}." if m.role else "no role now.")
 
     def set_project(self, args: ProjectArgs) -> str:
+        if args.automatic:
+            if args.project or args.rename:
+                raise Invalid("automatic takes no project and no rename")
+            m = self.teams.automatic(self._target(args.session_id))
+            if m.project_source == "folder":
+                return f"{m.session.name} ({m.session.id}) is in its folder {m.project} now, no project (automatic)."
+            return f"{m.session.name} ({m.session.id}) is in project {m.project} now, from git (automatic)."
+        if not args.project:
+            raise Invalid("give a project, or automatic=true")
         m, moved = self.teams.set_project(self._target(args.session_id), args.project, args.rename)
         if args.rename:
             return f"Project renamed to {m.project} for {moved} session{'s' if moved != 1 else ''}."

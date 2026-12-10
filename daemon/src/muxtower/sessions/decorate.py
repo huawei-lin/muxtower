@@ -63,6 +63,8 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         update["project_source"] = _guessed_source(str(update.get("project")), session.cwd)
     if d.writing and session.node is None and not session.archived_at and (writing := d.writing(session.id)):
         update["also_writing"] = writing
+    if d.trigger_asks and not session.archived_at and (asks := d.trigger_asks(session.id)):
+        update["trigger_approvals"] = asks  # kept on the hub, which lists a node's sessions too
     if d.concierge_id and session.id == d.concierge_id:
         update["role"] = SessionRole.CONCIERGE
         update["capabilities"] = session.capabilities.model_copy(update={"archive": False})  # it is restarted

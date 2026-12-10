@@ -1,14 +1,14 @@
 """Starting a session: in a tmux session of muxtower's own, or without a terminal in a source that runs
 its runtime so (`HeadlessStarter`: Codex in muxtower's own app-server)."""
 
-import os
 import shutil
 from typing import Protocol
 
-from muxtower.errors import Conflict, ConflictCode, Invalid
+from muxtower.errors import Conflict, ConflictCode
 from muxtower.runtimes.models import ModeInfo, RuntimeInfo
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.folders import complete_folders
+from muxtower.sessions.launch import prepare_cwd
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.sessions.ports import HeadlessStarter
 
@@ -67,7 +67,5 @@ class Launcher:
         starter = self.starters.get(runtime)
         if starter is None:
             raise Conflict(f"{runtime} cannot run headless here")
-        cwd = os.path.abspath(os.path.expanduser(request.cwd or self.directory.local.default_folder()))
-        if not os.path.isdir(cwd):
-            raise Invalid(f"not a directory: {cwd}")
+        cwd = prepare_cwd(request.cwd or self.directory.local.default_folder(), create=bool(request.create_cwd))
         return self.directory.get(starter.start(cwd, request.name).id)

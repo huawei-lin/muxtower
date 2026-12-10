@@ -79,7 +79,23 @@ it('a preset fills the folder; the first message is focused, and Enter starts it
   expect(sent[0]).toMatchObject({ cwd: '/home/me/code/shop', prompt: 'Fix the flaky test' })
 })
 
-it("started from a session, the new one is set to that session's project", async () => {
+it("started from a session, the new one is set to that session's project when it was set", async () => {
+  const teams: Record<string, unknown>[] = []
+  server.use(
+    http.put(`${DAEMON_URL}/v1/sessions/new1/team`, async ({ request }) => {
+      teams.push((await request.json()) as Record<string, unknown>)
+      return HttpResponse.json({})
+    }),
+  )
+  const sent = show((daemonId) => ({ daemonId, node: null, cwd: '/home/me/code/shop', project: 'acme/shop', setProject: true }))
+  expect(await screen.findByText(/Role in acme\/shop/)).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(teams).toHaveLength(1))
+  expect(sent).toHaveLength(1)
+  expect(teams[0]).toEqual({ project: 'acme/shop', rename_project: false })
+})
+
+it('started from a session whose project was worked out: no project is set on it', async () => {
   const teams: Record<string, unknown>[] = []
   server.use(
     http.put(`${DAEMON_URL}/v1/sessions/new1/team`, async ({ request }) => {
@@ -88,11 +104,10 @@ it("started from a session, the new one is set to that session's project", async
     }),
   )
   const sent = show((daemonId) => ({ daemonId, node: null, cwd: '/home/me/code/shop', project: 'acme/shop' }))
-  expect(await screen.findByText(/Role in acme\/shop/)).toBeInTheDocument()
   fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
-  await waitFor(() => expect(teams).toHaveLength(1))
-  expect(sent).toHaveLength(1)
-  expect(teams[0]).toEqual({ project: 'acme/shop', rename_project: false })
+  await waitFor(() => expect(sent).toHaveLength(1))
+  await new Promise((r) => setTimeout(r, 50))
+  expect(teams).toEqual([]) // it works out its own project: the same, from git, and a folder stays a folder
 })
 
 it('from a session working deeper than it started: both folders, where it works now first and picked', async () => {
@@ -242,7 +257,7 @@ it('drops the preset team project when Directory is edited to another folder, an
       return HttpResponse.json({})
     }),
   )
-  const sent = show((daemonId) => ({ daemonId, node: null, cwd: '/home/me/code/shop', project: 'acme/shop' }))
+  const sent = show((daemonId) => ({ daemonId, node: null, cwd: '/home/me/code/shop', project: 'acme/shop', setProject: true }))
   const folder = await screen.findByRole('combobox')
   expect(screen.getByText(/Role in acme\/shop/)).toBeInTheDocument()
 
@@ -360,4 +375,121 @@ it('resets form fields between launches when opened through NewSessionHost', asy
   await waitFor(() => expect(nextFolder).toHaveValue('~/code/api'))
   expect(screen.getByRole('textbox', { name: /^Name/ })).toHaveValue('')
   expect(screen.getByRole('textbox', { name: /First message/ })).toHaveValue('')
+})
+
+it('prompts to create a missing directory and retries with create_cwd across runtimes and nodes', async () => {
+  const sent: Record<string, unknown>[] = []
+  show(
+    undefined,
+    [],
+    [
+      {
+        name: 'build-box',
+        online: true,
+        home_folder: '/Users/dev',
+        default_folder: '/Users/dev/code',
+        runtimes: [
+          { name: 'claude-code', binary: 'claude', available: true, headless: false, has_hooks: true, default_mode: 'agent' },
+          { name: 'codex', binary: 'codex', available: true, headless: true, has_hooks: true, default_mode: 'agent' },
+          { name: 'antigravity', binary: 'agy', available: true, headless: false, has_hooks: true, default_mode: 'agent' },
+        ],
+      },
+    ],
+  )
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>
+      sent.push(body)
+      if (!body.create_cwd) {
+        return HttpResponse.json(
+          { detail: 'directory does not exist: /Users/dev/code/brand-new', code: 'directory_missing' },
+          { status: 409 },
+        )
+      }
+      return HttpResponse.json({ id: 'created-1', name: 'brand-new' }, { status: 201 })
+    }),
+  )
+
+  fireEvent.click(await screen.findByRole('button', { name: 'build-box' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Codex' }))
+  const folder = screen.getByRole('combobox', { name: 'Directory' })
+  fireEvent.change(folder, { target: { value: '~/code/brand-new' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+
+  expect(await screen.findByText(/does not exist\. Create it and start the session\?/)).toBeInTheDocument()
+  expect(screen.getByText('~/code/brand-new')).toBeInTheDocument()
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).not.toHaveProperty('create_cwd')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create directory & start' }))
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[1]).toMatchObject({ runtime: 'codex', node: 'build-box', cwd: '~/code/brand-new', create_cwd: true })
+})
+
+it('dismisses the missing-directory prompt on Cancel, editing Directory, or switching Computer', async () => {
+  show(
+    undefined,
+    [],
+    [
+      {
+        name: 'build-box',
+        online: true,
+        runtimes: [{ name: 'claude-code', binary: 'claude', available: true, headless: false, has_hooks: true, default_mode: 'agent' }],
+      },
+    ],
+  )
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions`, () =>
+      HttpResponse.json({ detail: 'directory does not exist: /tmp/missing-a', code: 'directory_missing' }, { status: 409 }),
+    ),
+  )
+
+  const folder = await screen.findByRole('combobox', { name: 'Directory' })
+  fireEvent.change(folder, { target: { value: '/tmp/missing-a' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  expect(await screen.findByRole('button', { name: 'Create directory & start' })).toBeInTheDocument()
+
+  // Cancel dismisses the prompt.
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Create directory & start' })).toBeNull())
+
+  // Editing the directory hides a stale prompt.
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  expect(await screen.findByRole('button', { name: 'Create directory & start' })).toBeInTheDocument()
+  fireEvent.change(folder, { target: { value: '/tmp/missing-b' } })
+  expect(screen.queryByRole('button', { name: 'Create directory & start' })).toBeNull()
+
+  // Switching computer hides a stale prompt.
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  expect(await screen.findByRole('button', { name: 'Create directory & start' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'build-box' }))
+  expect(screen.queryByRole('button', { name: 'Create directory & start' })).toBeNull()
+})
+
+it('shows a plain error without a create prompt for non-directory paths or creation failures', async () => {
+  show()
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>
+      if (body.cwd === '/tmp/regular-file') {
+        return HttpResponse.json({ detail: 'not a directory: /tmp/regular-file' }, { status: 400 })
+      }
+      if (!body.create_cwd) {
+        return HttpResponse.json({ detail: 'directory does not exist: /root/forbidden', code: 'directory_missing' }, { status: 409 })
+      }
+      return HttpResponse.json({ detail: 'cannot create directory /root/forbidden: Permission denied' }, { status: 409 })
+    }),
+  )
+
+  const folder = await screen.findByRole('combobox', { name: 'Directory' })
+  fireEvent.change(folder, { target: { value: '/tmp/regular-file' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  expect(await screen.findByText('not a directory: /tmp/regular-file')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Create directory & start' })).toBeNull()
+
+  fireEvent.change(folder, { target: { value: '/root/forbidden' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Create directory & start' }))
+  expect(await screen.findByText('cannot create directory /root/forbidden: Permission denied')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Create directory & start' })).toBeNull()
 })

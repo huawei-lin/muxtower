@@ -17,6 +17,14 @@ ORIGINS = (
 PLATFORMS = {"darwin": "a Mac", "win32": "a Windows PC"}
 
 
+def owner_mark(s: Session) -> str:
+    """What waits for the owner, said beside its state: its agent's prompt (it is stopped), or only a trigger its
+    agent made, to approve (it works on)."""
+    if s.needs_attention:
+        return " · NEEDS THE OWNER"
+    return " · NEEDS THE OWNER (a trigger to approve)" if s.needs_you else ""
+
+
 def device(s: Session) -> str:
     if s.machine:
         return s.machine
@@ -60,7 +68,7 @@ def line(s: Session, hub: str) -> str:
         ("offline", s.offline),
     )
     flags = [f for f, on in marks if on]
-    state = " ".join([s.state.value, *flags]) + (" · NEEDS THE OWNER" if s.needs_attention else "")
+    state = " ".join([s.state.value, *flags]) + owner_mark(s)
     where = f"in {s.folder}" if s.folder else "folder unknown"
     if s.fork_of:
         where += f" · {'side chat' if s.side_chat else 'fork'} of {s.fork_of}"

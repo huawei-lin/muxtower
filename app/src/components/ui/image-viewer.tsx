@@ -46,7 +46,7 @@ export function ImageViewer({
   const at = Math.min(Math.max(index ?? 0, 0), Math.max(count - 1, 0))
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null)
   const gesture = useRef<{ x: number; y: number; dx: number; dy: number; from: { x: number; y: number } } | null>(null)
-  const lastTap = useRef(0)
+  const lastTap = useRef(Number.NEGATIVE_INFINITY)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const stage = useRef<HTMLDivElement>(null)
   const pause = () => stage.current?.querySelectorAll('video').forEach((v) => v.pause())
@@ -88,7 +88,7 @@ export function ImageViewer({
         const box = e.currentTarget.getBoundingClientRect()
         setZoom(zoom ? null : { x: e.clientX - box.left, y: e.clientY - box.top })
         setPan({ x: 0, y: 0 })
-        lastTap.current = 0
+        lastTap.current = Number.NEGATIVE_INFINITY
       } else lastTap.current = now
       return
     }

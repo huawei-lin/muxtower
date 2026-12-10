@@ -25,6 +25,7 @@ from muxtower.cli.recover import offer, sessions_of, start_again
 from muxtower.cli.serve import add_serve_parser
 from muxtower.cli.trigger import add_trigger_parser
 from muxtower.config import load_settings
+from muxtower.continuing.models import RestoredContinued
 from muxtower.infra.db import Database
 from muxtower.nodes.protocol import OLDEST, PROTOCOL
 from muxtower.sessions.models import Listing, Session
@@ -144,6 +145,17 @@ def cmd_forget_lineage(args: argparse.Namespace, _: LocalDaemon) -> int:
     return 0
 
 
+def cmd_restore_continued(args: argparse.Namespace, daemon: Daemon) -> int:
+    """Asks the running daemon (nothing is written behind its back): see `Continuer.restore`."""
+    found = daemon.request("POST", "/v1/continued/restore", {"remote_id": args.session_id})
+    restored = RestoredContinued.model_validate(found).session_ids
+    for session_id in restored:
+        print(f"kept under Archived again: {session_id} (Continue in terminal there retries it)")
+    if not restored:
+        print("nothing to restore: no failed Continue in terminal left a session unlisted")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="muxtower", description="Approve and drive coding agents from your phone.")
     links = str(PROTOCOL) if OLDEST == PROTOCOL else f"{OLDEST}..{PROTOCOL}"
@@ -176,6 +188,13 @@ def main(argv: list[str] | None = None) -> None:
     forget.add_argument("session_id", nargs="?", help="its id (cse_…)")
     forget.add_argument("--all", action="store_true", help="every session's")
     forget.set_defaults(func=cmd_forget_lineage)
+
+    restore = sub.add_parser(
+        "restore-continued",
+        help="keep under Archived again a session a failed Continue in terminal left unlisted (with a Retry)",
+    )
+    restore.add_argument("session_id", nargs="?", help="its Remote Control id (cse_…); none: each such one")
+    restore.set_defaults(func=cmd_restore_continued)
 
     add_expose_parser(sub)
 

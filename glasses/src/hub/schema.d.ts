@@ -179,6 +179,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/continued/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Continued
+         * @description Owner-run, once (`muxtower restore-continued`): sessions an earlier Continue in terminal closed on the
+         *     Claude account but did not start, before muxtower kept them, kept under Archived again (read back from Remote
+         *     Control), each with a Retry. Nothing else changes; one active on Remote Control again is left as it is.
+         */
+        post: operations["restore_continued_v1_continued_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/devices": {
         parameters: {
             query?: never;
@@ -1029,9 +1051,11 @@ export interface paths {
          * @description Continue in terminal: archives it on the Claude account (the desktop app lets go of it), reads that back,
          *     then resumes its conversation in a muxtower pane on the machine it ran on, in its folder; the Remote Control
          *     entry becomes that pane session (`session_id`), with its name, project, role, note, chips and read state.
-         *     Nothing is started unless it was closed there. A second call while it runs, or after, does nothing again;
-         *     after a pane that did not start (`failed`, `retry`), it starts the pane again. 409: it cannot be
-         *     continued (said why), and nothing was done.
+         *     Nothing is archived unless its start passed every check on that machine first, and it is kept under Archived
+         *     until it runs (a start that fails leaves it there, with why and a Retry). Nothing is started unless it was
+         *     closed there. While the Claude app has it open, it is refused unless `wait_for_app`. A second call while it
+         *     runs, or after, does nothing again; after a pane that did not start (`failed`, `retry`), it starts the pane
+         *     again. 409: it cannot be continued (said why), and nothing was done.
          */
         post: operations["continue_in_terminal_v1_sessions__session_id__continue_post"];
         delete?: never;
@@ -1657,7 +1681,7 @@ export interface paths {
         put?: never;
         /**
          * Create Trigger
-         * @description A new trigger, and its secret, shown this once.
+         * @description A new trigger, and its secret, shown this once. The owner's: approved as made.
          */
         post: operations["create_trigger_v1_triggers_post"];
         delete?: never;
@@ -1723,8 +1747,32 @@ export interface paths {
         delete: operations["delete_trigger_v1_triggers__trigger_id__delete"];
         options?: never;
         head?: never;
-        /** Update Trigger */
+        /**
+         * Update Trigger
+         * @description The owner's change: an approved trigger stays approved (its approval now binds to this).
+         */
         patch: operations["update_trigger_v1_triggers__trigger_id__patch"];
+        trace?: never;
+    };
+    "/v1/triggers/{trigger_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Trigger
+         * @description The owner approves it as they saw it (`content`; changed since: 409, nothing approved). An agent's trigger
+         *     fires only once approved. Only a device: never through MCP.
+         */
+        post: operations["approve_trigger_v1_triggers__trigger_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/triggers/{trigger_id}/fire": {
@@ -1783,6 +1831,26 @@ export interface paths {
         get: operations["trigger_firings_v1_triggers__trigger_id__firings_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/triggers/{trigger_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Trigger
+         * @description The owner says no: its firings are logged as not_approved, and nothing is delivered.
+         */
+        post: operations["reject_trigger_v1_triggers__trigger_id__reject_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1969,6 +2037,26 @@ export interface components {
             /** Worktree */
             worktree: string;
         };
+        /**
+         * Approval
+         * @description The owner's word on it, apart from `enabled`: it fires only when enabled and approved. The owner's own
+         *     are approved as made; an agent's wait (pending) until the owner approves them on a device. Bound to what was
+         *     approved (its name, instruction and action): changed by anyone but the owner, it is pending again.
+         */
+        Approval: {
+            /** At */
+            at?: string | null;
+            /**
+             * By
+             * @description the device that approved or rejected it
+             */
+            by?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "approved" | "rejected";
+        };
         /** ApprovalResult */
         ApprovalResult: {
             /** Option */
@@ -1989,6 +2077,14 @@ export interface components {
              * @description option key to pick; default per runtime rules
              */
             option?: string | null;
+        };
+        /** ApproveTrigger */
+        ApproveTrigger: {
+            /**
+             * Content
+             * @description the trigger's `content` as the owner saw it: changed since, 409
+             */
+            content: string;
         };
         /** Attachment */
         Attachment: {
@@ -2191,7 +2287,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "directory_missing";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -2209,6 +2305,11 @@ export interface components {
         };
         /** Continuation */
         Continuation: {
+            /**
+             * App Open
+             * @description ready, but the Claude app on its machine has it open: said before it is archived; POST with `wait_for_app` archives it anyway and waits a while for the app to let go
+             */
+            app_open?: string | null;
             conflict?: components["schemas"]["ConflictResponse"] | null;
             /**
              * Login Notice
@@ -2237,6 +2338,15 @@ export interface components {
              */
             session_id?: string | null;
             step: components["schemas"]["ContinueStep"];
+        };
+        /** ContinueRequest */
+        ContinueRequest: {
+            /**
+             * Wait For App
+             * @description archive it even while the Claude app has it open (`Continuation.app_open`), then wait for the app to let go; without it such a session is refused (409) and nothing is done
+             * @default false
+             */
+            wait_for_app: boolean;
         };
         /**
          * ContinueStep
@@ -2346,6 +2456,11 @@ export interface components {
              * @description extra arguments for the agent binary
              */
             args?: string[];
+            /**
+             * Create Cwd
+             * @description create `cwd` (and missing parents) when it does not exist yet
+             */
+            create_cwd?: boolean | null;
             /**
              * Cwd
              * @description its folder; none: the machine's default ([sessions] default_cwd)
@@ -2577,7 +2692,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "delivered" | "started" | "notified" | "filtered" | "deduped" | "rate_limited" | "paused" | "failed";
+            outcome: "delivered" | "started" | "notified" | "filtered" | "deduped" | "rate_limited" | "paused" | "not_approved" | "failed";
             /**
              * Target
              * @description the session it went to, or was started
@@ -3363,6 +3478,23 @@ export interface components {
             /** Label */
             label: string;
         };
+        /**
+         * Origin
+         * @description Who made it: the owner (a device), or an agent through its MCP tool (`create_trigger`), with its session.
+         */
+        Origin: {
+            /**
+             * Kind
+             * @default owner
+             * @enum {string}
+             */
+            kind: "owner" | "agent";
+            /**
+             * Session Id
+             * @description the session that created it, when an agent did
+             */
+            session_id?: string | null;
+        };
         /** PairCode */
         PairCode: {
             /**
@@ -3736,6 +3868,22 @@ export interface components {
             /** Rows */
             rows: number;
         };
+        /** RestoreContinued */
+        RestoreContinued: {
+            /**
+             * Remote Id
+             * @description the Remote Control session's id; none: each one lost
+             */
+            remote_id?: string | null;
+        };
+        /** RestoredContinued */
+        RestoredContinued: {
+            /**
+             * Session Ids
+             * @description kept under Archived again, each with a Retry
+             */
+            session_ids: string[];
+        };
         /** Resume */
         Resume: {
             /**
@@ -4073,6 +4221,11 @@ export interface components {
             /** Needs Attention */
             needs_attention: boolean;
             /**
+             * Needs You
+             * @description it waits for the owner: its agent is stopped on a prompt (`needs_attention`), or a trigger its agent made waits for approval (`trigger_approvals`). What every "needs you" goes by
+             */
+            readonly needs_you: boolean;
+            /**
              * Node
              * @description the node (another daemon joined to this one) it is reached through
              */
@@ -4202,6 +4355,11 @@ export interface components {
              * @description tmux server: "default" or a -L socket name
              */
             tmux_socket?: string | null;
+            /**
+             * Trigger Approvals
+             * @description triggers its agent made that wait for the owner's approval (listed by the hub): the session needs the owner while any does, as with `needs_attention`, though its agent is not held up by it
+             */
+            trigger_approvals?: components["schemas"]["TriggerAsk"][];
             /** @description its last turn ended with no reply to the owner's last message: that message */
             unanswered?: components["schemas"]["UnansweredPrompt"] | null;
             /**
@@ -4731,6 +4889,13 @@ export interface components {
         Trigger: {
             /** Action */
             action: components["schemas"]["DeliverAction"] | components["schemas"]["StartAction"] | components["schemas"]["NotifyAction"];
+            approval: components["schemas"]["Approval"];
+            /**
+             * Content
+             * @description a hash of its name, instruction and action: what an approval binds to (`approve` sends it)
+             * @default
+             */
+            content: string;
             /**
              * Created At
              * Format: date-time
@@ -4747,15 +4912,21 @@ export interface components {
             filter?: components["schemas"]["Condition"][];
             /** Id */
             id: string;
+            /**
+             * Instruction
+             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message
+             */
+            instruction?: string | null;
             /** Last Fired At */
             last_fired_at?: string | null;
             /** Last Outcome */
-            last_outcome?: ("delivered" | "started" | "notified" | "filtered" | "deduped" | "rate_limited" | "paused" | "failed") | null;
+            last_outcome?: ("delivered" | "started" | "notified" | "filtered" | "deduped" | "rate_limited" | "paused" | "not_approved" | "failed") | null;
             /**
              * Name
              * @description lowercase letters, digits, - and _: what `muxtower trigger` takes
              */
             name: string;
+            origin?: components["schemas"]["Origin"];
             /**
              * Rate Per Hour
              * @description more in an hour: rate_limited
@@ -4767,6 +4938,21 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * TriggerAsk
+         * @description A trigger this session's agent made, waiting for the owner's approval (`triggers/`).
+         */
+        TriggerAsk: {
+            /** Id */
+            id: string;
+            /**
+             * Instruction
+             * @description what its events ask the agent to do
+             */
+            instruction?: string | null;
+            /** Name */
+            name: string;
         };
         /** TriggerCreated */
         TriggerCreated: {
@@ -4796,6 +4982,11 @@ export interface components {
             enabled?: boolean | null;
             /** Filter */
             filter?: components["schemas"]["Condition"][] | null;
+            /**
+             * Instruction
+             * @description "" clears it
+             */
+            instruction?: string | null;
             /** Name */
             name?: string | null;
             /** Rate Per Hour */
@@ -4822,6 +5013,11 @@ export interface components {
             enabled: boolean;
             /** Filter */
             filter?: components["schemas"]["Condition"][];
+            /**
+             * Instruction
+             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message
+             */
+            instruction?: string | null;
             /**
              * Name
              * @description lowercase letters, digits, - and _: what `muxtower trigger` takes
@@ -4995,6 +5191,11 @@ export interface components {
             note?: string | null;
             /** Project */
             project?: string | null;
+            /**
+             * Project Auto
+             * @description true: its project goes back to what muxtower works out from its folder (its git repository, else the folder itself, which is no project), as for a session nobody moved; not with `project`
+             */
+            project_auto?: true | null;
             /**
              * Rename Project
              * @description rename its project, for every session in it
@@ -5387,6 +5588,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoginStart"];
+                };
+            };
+        };
+    };
+    restore_continued_v1_continued_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreContinued"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoredContinued"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6967,7 +7201,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ContinueRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8387,6 +8625,48 @@ export interface operations {
             };
         };
     };
+    approve_trigger_v1_triggers__trigger_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveTrigger"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trigger"];
+                };
+            };
+            /** @description it changed since the owner saw it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     fire_v1_triggers__trigger_id__fire_post: {
         parameters: {
             query?: {
@@ -8493,6 +8773,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Firing"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_trigger_v1_triggers__trigger_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trigger"];
                 };
             };
             /** @description Validation Error */

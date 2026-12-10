@@ -47,7 +47,10 @@ src/muxtower/
               frames between them; routes.py
   continuing/ Continue in terminal: a Remote Control session only (the Claude app's) archived on the account, read
               back so, then resumed (`claude --resume`) in a pane on its machine, here or on a node (asked
-              `claude_conversation` for its transcript and whether a process still holds it); the Remote Control entry
+              `claude_conversation` for its transcript, whether a process still holds it, and whether the start would pass
+              there: checked before anything is archived); kept under Archived first (`keeping.py`: never gone, a failed
+              start leaves it there with why and a Retry; `recover` after a stop; the run itself in the background,
+              followed by GET); the Remote Control entry
               folds into the pane session, its marks, team, names and chips carried (`carry.py`); each run kept
               (`continued_sessions`), so a second click or a Retry never archives or starts twice
   shared/     files agents share with the owner (`share_file`, a session's own MCP tool): copied into the session's
@@ -98,6 +101,8 @@ src/muxtower/
 Each domain folder keeps four roles in separate files: `routes.py` (parse, call service, shape response), `service.py` (logic; never imports FastAPI request/response or a concrete driver), `ports.py` (Protocols), and adapters (`repository.py` / `*_client.py`, the only code touching SQLite, tmux or the network). Services get their ports injected through FastAPI dependencies built in `app.py`; no module-level mutable state (no global `enabled` flags, no module-level caches), so tests can build an isolated app.
 
 Split a file past 250 lines or once it mixes two domains.
+
+Before muxtower drops an entry or skips keeping one, it reads the source's current state, never a cache or memory.
 
 Whether a session shows in a list (listed, hidden, archived) is decided once, by `Session.listing`; code that lists or counts sessions for the owner (CLI, MCP) uses it. `archived_at` still answers "has it ended?". The CLI reads the API's responses into their models (`cli/recover.py` `sessions_of`), not raw dicts.
 

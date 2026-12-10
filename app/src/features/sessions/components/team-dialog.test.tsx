@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session, TeamTask } from '@/lib/api/types'
@@ -129,6 +129,29 @@ describe('TeamDialog', () => {
     fireEvent.click(screen.getByRole('option', { name: /acme\/docs/ }))
     expect(mutate).toHaveBeenCalledExactlyOnceWith({ rename_project: false, project: 'acme/docs' }, expect.anything())
     expect(project).toHaveValue('acme/docs')
+  })
+
+  it('puts a set project back to what its folder works out, and says what that is', () => {
+    open(session('lead', 'billing lead', { project: 'Launch', project_auto: false }))
+    fireEvent.click(screen.getByRole('button', { name: 'Automatic (from its folder)' }))
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({ rename_project: false, project_auto: true }, expect.anything())
+    const done = mutate.mock.calls[0]![1] as { onSuccess: (s: Session) => void }
+    act(() => done.onSuccess(session('lead', 'billing lead', { project: 'billing', project_auto: true, project_source: 'folder' })))
+    expect(screen.getByRole('combobox', { name: /^Project/ })).toHaveValue('billing') // not among the projects: "new project"
+  })
+
+  it('says to update muxtower when the daemon answers without doing it', () => {
+    open(session('lead', 'billing lead', { project: 'Launch', project_auto: false }))
+    fireEvent.click(screen.getByRole('button', { name: 'Automatic (from its folder)' }))
+    const done = mutate.mock.calls[0]![1] as { onSuccess: (s: Session) => void }
+    act(() => done.onSuccess(session('lead', 'billing lead', { project: 'Launch', project_auto: false })))
+    expect(screen.getByText('Update muxtower on hub to do this')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /^Project/ })).toHaveValue('Launch')
+  })
+
+  it('offers no way back for a project muxtower worked out', () => {
+    open(session('lead', 'billing lead', { project: 'acme/billing', project_auto: true, project_source: 'git remote' }))
+    expect(screen.queryByRole('button', { name: 'Automatic (from its folder)' })).toBeNull()
   })
 
   it('saves a typed project on Enter, marked "new project" when no session has it', () => {

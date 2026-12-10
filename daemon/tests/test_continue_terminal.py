@@ -4,6 +4,7 @@ gave it. Remote Control is a fake (`rc_fakes.py`), the pane a fake tmux; where i
 machine (`continuing/place.py`) is faked per test. Made-up sessions and folders."""
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from muxtower.continuing.models import ContinueStep
 from muxtower.continuing.ports import Place
 from muxtower.errors import Invalid, Unavailable
 from muxtower.sources.remote_control.service import RemoteControlSource
+from muxtower.triggers.models import DeliverAction, Origin, TriggerSpec
 from tests.fakes import FakeTmux
 from tests.rc_fakes import FakeRemoteControl, session
 
@@ -30,24 +32,29 @@ class Where:
 
     def __init__(self, folder: str) -> None:
         self.place = Place(AGENT, folder, True, False)
+        self.checked = True  # its machine checks the start (False: a node too old to)
+        self.unready: str | None = None  # why the start would fail there
         self.live_after_close = 0  # looks that still find a process holding it, once closed
         self.error: Exception | None = None
         self.asked: list[tuple[str | None, str | None, str | None]] = []
+        self.folders: list[str | None] = []  # the folder each look was told the start is in
         self.hold: threading.Event | None = None  # a look for the start waits on it
         self.starting = threading.Event()
 
-    def __call__(self, node: str | None, remote_id: str | None, agent_id: str | None) -> Place:
+    def __call__(self, node: str | None, remote_id: str | None, agent_id: str | None, cwd: str | None) -> Place:
         self.asked.append((node, remote_id, agent_id))
+        self.folders.append(cwd)
         if self.error:
             raise self.error
+        found = replace(self.place, checked=self.checked, unready=self.unready)
         if agent_id is not None:  # the start's look
             self.starting.set()
             if self.hold:
                 self.hold.wait(5)
             if self.live_after_close:
                 self.live_after_close -= 1
-                return Place(AGENT, self.place.cwd, True, True, "claude-desktop")
-        return self.place
+                return replace(found, live=True, holder="claude-desktop")
+        return found
 
 
 def _port(**over: Any) -> FakeRemoteControl:
@@ -76,6 +83,7 @@ def _app(tmp_path: Path, port: FakeRemoteControl, tmux: FakeTmux | None = None) 
     app.state.continuer.look = where
     app.state.continuer.source_email = lambda: None
     app.state.continuer.sleep = lambda seconds: None
+    app.state.continuer.spawn = lambda run: run()  # the run at once, so its POST answers how it ended
     return app, where
 
 
@@ -191,6 +199,15 @@ def test_only_no_holder_or_the_claude_app_alone_lets_it_be_continued(
     checked = client.get("/v1/sessions/cse_desk/continue").json()
     if blocked_by is None:
         assert checked["step"] == "ready" and checked["reason"] is None
+        if live:  # the app's: said first, and archived only when asked to wait for it
+            assert checked["app_open"].startswith("The Claude app on build-box has this conversation open")
+            refused = client.post("/v1/sessions/cse_desk/continue")
+            said = "The Claude app on build-box has this conversation open: close it there first."
+            assert refused.status_code == 409 and refused.json()["detail"] == said  # what an older app shows
+            assert checked["app_open"].startswith(said) and "waits up to 90 s" in checked["app_open"]
+            assert _archives(port) == []
+        else:
+            assert checked["app_open"] is None
         archive = port.archive_session
         let_go = Place(AGENT, where.place.cwd, True, False)
 
@@ -199,7 +216,8 @@ def test_only_no_holder_or_the_claude_app_alone_lets_it_be_continued(
             where.place = let_go
 
         port.archive_session = archived  # type: ignore[method-assign]
-        assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "done"
+        done = client.post("/v1/sessions/cse_desk/continue", json={"wait_for_app": True}).json()
+        assert done["step"] == "done"
         assert len(_archives(port)) == 1
         return
     how = f" ({blocked_by})" if blocked_by else ""
@@ -267,7 +285,10 @@ def test_nothing_starts_when_the_archive_cannot_be_read_back(tmp_path: Path) -> 
     failed = client.post("/v1/sessions/cse_desk/continue").json()
     assert failed["step"] == "failed" and "Remote Control still lists it as active" in failed["reason"]
     assert _panes(tmux) == []
-    assert client.get("/v1/sessions/cse_desk/continue").json() == failed  # no longer listed: said as it stopped
+    # The archive was asked for: kept under Archived (it may yet land), never let go; offered again there.
+    app.state.remote_control.tick()
+    kept = app.state.directory.get("cse_desk")
+    assert kept.archived_at and kept.capabilities.continue_terminal
     # Tried again once Remote Control has it archived: it goes on.
     port.archive_session = FakeRemoteControl.archive_session.__get__(port)  # type: ignore[method-assign]
     assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "done"
@@ -432,3 +453,61 @@ def test_retry_rechecks_the_target_login(tmp_path: Path) -> None:
     denied = client.post("/v1/sessions/cse_desk/continue").json()
     assert denied["step"] == "failed" and denied["conflict"]["code"] == "account_mismatch"
     assert len(_archives(port)) == 1 and not tmux.panes
+
+
+def test_the_triggers_its_agent_made_go_on_with_the_pane_once_it_is_done(tmp_path: Path) -> None:
+    """Continued in a terminal, its agent's triggers deliver to the pane session and are its own, approved or
+    waiting as they were (a carry, never a change that asks again). Listed archived from before its archive
+    until it is done, it is no archive that settles them (`listed`): not while it runs, nor once it failed
+    (Retry may continue it), which leaves them as they are."""
+    port, tmux = _port(), FakeTmux()
+    tmux.exits_with = "Error: something went wrong"
+    app, _ = _app(tmp_path, port, tmux)
+    store, directory = app.state.triggers, app.state.directory
+    made = {}
+    for name in ("acme-web-releases", "acme-web-prices"):
+        spec = TriggerSpec(name=name, instruction="Read it", action=DeliverAction(to="cse_desk"))
+        made[name] = store.create(spec, Origin(kind="agent", session_id="cse_desk"))[0].id
+    store.decide(made["acme-web-prices"], "approved", "phone")
+    before = [store.get(t) for t in made.values()]
+    seen: list[bool] = []
+
+    def listing() -> None:  # a list made now, as every change makes one (the hub's `listed` hook runs)
+        directory._listed = (float("-inf"), [])
+        seen.append(any(s.id == "cse_desk" and s.archived_at for s in directory.list()))
+
+    create = app.state.launcher.create
+    app.state.launcher.create = lambda request, **context: (listing(), create(request, **context))[1]
+    client = _client(app)
+
+    assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "failed"
+    listing()  # after it failed, Retry offered
+    assert seen == [True, True]  # listed archived both times: the fallback was asked, and settled nothing
+    assert [store.get(t) for t in made.values()] == before
+    assert store.asks("cse_desk") and not _reaimed(app) and not _rejected(app)
+
+    done = client.post("/v1/sessions/cse_desk/continue").json()  # Retry, listed during it too
+    pane = done["session_id"]
+    assert done["step"] == "done" and seen == [True, True, True]
+    waiting, approved = (store.get(t) for t in made.values())
+    for t in (waiting, approved):
+        assert t.origin.session_id == pane and isinstance(t.action, DeliverAction) and t.action.to == pane
+    assert (waiting.approval.state, approved.approval.state) == ("pending", "approved")
+    assert [a.name for a in store.asks(pane)] == ["acme-web-releases"] and not store.asks("cse_desk")
+    assert sorted(_reaimed(app)) == sorted((t, f"{name} cse_desk → {pane}") for name, t in made.items())
+    listing()  # done: its archived entry is gone (it leads to the pane), and nothing is rejected
+    assert not _rejected(app)
+
+
+def _rejected(app: FastAPI) -> list[str | None]:
+    with app.state.audit.db.connect() as conn:
+        return [
+            r["session_id"] for r in conn.execute("SELECT session_id FROM audit_log WHERE action = 'trigger_reject'")
+        ]
+
+
+def _reaimed(app: FastAPI) -> list[tuple[str | None, str | None]]:
+    with app.state.audit.db.connect() as conn:
+        rows = conn.execute("SELECT actor, session_id, detail FROM audit_log WHERE action = 'trigger_reaim'").fetchall()
+    assert all(r["actor"] == "continue" for r in rows)
+    return [(r["session_id"], r["detail"]) for r in rows]

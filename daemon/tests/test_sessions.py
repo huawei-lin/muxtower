@@ -30,7 +30,66 @@ def test_create_list_rename_terminate(client: TestClient, auth: dict[str, str], 
 
 def test_create_rejects_unknown_runtime_and_bad_cwd(client: TestClient, auth: dict[str, str], tmp_path: Path) -> None:
     assert client.post("/v1/sessions", json={"runtime": "vim", "cwd": str(tmp_path)}, headers=auth).status_code == 400
-    assert client.post("/v1/sessions", json={"runtime": "claude", "cwd": "/no/such"}, headers=auth).status_code == 400
+    regular_file = tmp_path / "not-a-dir"
+    regular_file.write_text("hi")
+    assert (
+        client.post("/v1/sessions", json={"runtime": "claude", "cwd": str(regular_file)}, headers=auth).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/v1/sessions",
+            json={"runtime": "claude", "cwd": str(regular_file / "nested"), "create_cwd": True},
+            headers=auth,
+        ).status_code
+        == 400
+    )
+    missing = client.post("/v1/sessions", json={"runtime": "claude", "cwd": str(tmp_path / "missing")}, headers=auth)
+    assert missing.status_code == 409
+    assert missing.json()["code"] == "directory_missing"
+    assert not (tmp_path / "missing").exists()
+
+
+def test_create_missing_directory_when_confirmed_across_runtimes(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for runtime in sorted(app.state.sessions.runtimes):
+        target = tmp_path / runtime / "nested" / "workspace"
+        first = client.post("/v1/sessions", json={"runtime": runtime, "cwd": str(target)}, headers=auth)
+        assert first.status_code == 409
+        assert first.json()["code"] == "directory_missing"
+        assert str(target) in first.json()["detail"]
+        assert not target.exists()
+
+        # Invalid options must not create a directory on disk.
+        bad = client.post(
+            "/v1/sessions",
+            json={"runtime": runtime, "cwd": str(target), "create_cwd": True, "permission_mode": "no-such-mode"},
+            headers=auth,
+        )
+        assert bad.status_code == 400
+        assert not target.exists()
+
+        created = client.post(
+            "/v1/sessions", json={"runtime": runtime, "cwd": str(target), "create_cwd": True}, headers=auth
+        )
+        assert created.status_code == 201
+        assert target.is_dir()
+        assert created.json()["cwd"] == str(target)
+
+    # A filesystem error while creating returns a plain 409 (no directory_missing loop).
+    def deny(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("os.makedirs", deny)
+    denied = client.post(
+        "/v1/sessions",
+        json={"runtime": "claude-code", "cwd": str(tmp_path / "denied"), "create_cwd": True},
+        headers=auth,
+    )
+    assert denied.status_code == 409
+    assert denied.json().get("code") is None
+    assert "cannot create directory" in denied.json()["detail"]
 
 
 def test_an_agent_that_is_not_installed_is_not_started(

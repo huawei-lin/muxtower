@@ -48,10 +48,10 @@ export interface PushLogRecord {
   keepOne: boolean
 }
 
-/** A tag as it may be kept: a trigger's carries the trigger's name, which is the owner's words. */
+/** A tag as it may be kept: a trigger's (and an approval's) carries the trigger's name, which is the owner's words. */
 export function safeTag(tag: string): string {
   const parts = tag.split(':')
-  return parts[1] === 'trigger' ? `${parts[0]}:trigger` : tag
+  return parts[1] === 'trigger' || parts[1] === 'trigger_approval' ? `${parts[0]}:${parts[1]}` : tag
 }
 
 /** The daemon id a push registration's scope names (`<base>push/<id>/`), if it is one. */

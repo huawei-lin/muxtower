@@ -54,7 +54,7 @@ class StartArgs(BaseModel):
     project: str | None = Field(
         default=None,
         description="default: yours; another: its exact name as list_sessions shows it (any other spelling: a new "
-        "project)",
+        "project). Its folder's own project (git, or the folder's name) stays automatic unless set elsewhere",
     )
     permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
     idempotency_key: str | None = Field(default=None, description="same key within 2 minutes: the same session")
@@ -311,7 +311,7 @@ class SessionTools:
                 notes.append(f"its role was not set ({exc}): set_role")
         if args.project:
             try:
-                teams.set_project(created.id, args.project)
+                teams.join(created.id, args.project)
             except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
                 notes.append(f"its project was not set ({exc}): set_project")
         try:

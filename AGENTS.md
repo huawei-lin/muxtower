@@ -32,6 +32,7 @@ The machine you work on may run the real hub (port 8731) and other projects' ser
 - A failure that is only a timeout while the machine's load is high (vitest workers that can't start, a 30 s
   Playwright timeout) is load: rerun at a quieter moment. A failed assertion with a wrong value is real, even
   when it shows up only on CI: find the cause, don't widen a margin to hide it.
+- A test whose result depends on the day, the time or the zone pins the clock and the zone (`vi.setSystemTime` with `toFake: ['Date']`; in the daemon an injected `clock`, as `updates/service.py` takes, or a fixed `now`), never times relative to the real now: such a test passes all day and fails near midnight, or across a clock change.
 - Run Prettier from the package that owns the file (`app/`, `glasses/` and `site/` have their own configs). Each package's lint (or `check`) runs `prettier --check`, so `make check` enforces it: a new package with a config adds the check too.
 
 ## Rules for every change

@@ -147,3 +147,46 @@ def test_list_says_each_trigger_and_its_last_outcome(daemon: FakeDaemon, capsys:
     assert lines[0].split() == ["deal-watch", "enabled", "deliver", "to", "buyer@deals", "-"]
     assert lines[1].split() == ["nightly", "paused", "notify", "paused"]
     assert run() == 2  # neither a name nor --list
+
+
+def test_not_approved_is_taken_and_says_the_owner_approves_it(
+    daemon: FakeDaemon, capsys: pytest.CaptureFixture[str]
+) -> None:
+    daemon.fires("not_approved", detail="waiting for approval")
+    assert run("acme-web-releases") == 0
+    assert capsys.readouterr().out == (
+        "acme-web-releases: not_approved (waiting for approval: the owner approves it in the app)\n"
+    )
+
+
+def test_list_says_a_trigger_waiting_for_approval(daemon: FakeDaemon, capsys: pytest.CaptureFixture[str]) -> None:
+    pending = {**LISTED[0], "name": "acme-web-releases", "approval": {"state": "pending"}}
+    daemon.replies[("GET", "/v1/triggers")] = (200, [pending, {**LISTED[1], "approval": {"state": "approved"}}])
+    assert run("--list") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split()[:2] == ["acme-web-releases", "pending"] and lines[1].split()[:2] == ["nightly", "paused"]
+
+
+def test_firing_waits_past_the_hubs_own_limit_and_says_so_when_it_gives_up(
+    daemon: FakeDaemon, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A node's hub may take up to ANSWER_SECONDS (a start on another machine): the CLI's 10 s default would give
+    up on an event the hub then takes, and the script would send it again."""
+    from muxtower.cli import client, trigger
+    from muxtower.triggers.models import ANSWER_SECONDS
+
+    assert trigger.WAIT_SECONDS > ANSWER_SECONDS > client.REQUEST_SECONDS
+    waited: list[float] = []
+
+    def slow(req: object, timeout: float) -> object:
+        waited.append(timeout)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(client.urllib.request, "urlopen", slow)
+    assert run("deal-watch") == 2
+    assert waited == [trigger.WAIT_SECONDS]
+    assert capsys.readouterr().err.endswith(
+        f"did not answer within {trigger.WAIT_SECONDS:g} s; it may have been taken: resend only with --key\n"
+    )
+    assert run("--list") == 2 and waited[-1] == trigger.LIST_SECONDS == 20
+    assert "resend" not in capsys.readouterr().err

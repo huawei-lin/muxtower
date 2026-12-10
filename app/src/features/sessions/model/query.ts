@@ -30,6 +30,7 @@ import {
   type Place,
   type SessionEntry,
 } from './facets'
+import { needsYou } from '@/lib/needs-you'
 
 /** What the list shows; hidden and archived sessions are only in their own view, and counted nowhere else. */
 export const VIEWS = ['all', 'needs', 'unread', 'working', 'hidden', 'archived', 'interrupted'] as const
@@ -145,8 +146,8 @@ export { filterEntries }
 
 /** What needs you first (longest waiting first), then the most recently active. */
 export function compareEntries(a: SessionEntry, b: SessionEntry): number {
-  const aNeeds = a.session.needs_attention
-  const bNeeds = b.session.needs_attention
+  const aNeeds = needsYou(a.session)
+  const bNeeds = needsYou(b.session)
   if (aNeeds !== bNeeds) return aNeeds ? -1 : 1
   const time = (e: SessionEntry) => Date.parse(e.session.updated_at)
   return aNeeds ? time(a) - time(b) : time(b) - time(a)

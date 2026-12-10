@@ -187,3 +187,22 @@ def test_a_codex_app_server_thread_attaches_reasoning_to_next_reply() -> None:
     reply = thread.item({"type": "agentMessage", "id": "a1", "text": "Done."}, True)
     assert reply is not None and reply.kind.value == "reply" and reply.thinking == "Plan the refactor."
     assert thread.last_reply == "Done."
+
+
+def test_headless_create_prompts_then_creates_missing_directory(tmp_path: Path) -> None:
+    server = FakeAppServer()
+    client, _source, auth = _client(tmp_path, server)
+    target = tmp_path / "new-headless" / "sub"
+    missing = client.post("/v1/sessions", headers=auth, json={"runtime": "codex", "cwd": str(target), "headless": True})
+    assert missing.status_code == 409
+    assert missing.json()["code"] == "directory_missing"
+    assert not target.exists()
+
+    created = client.post(
+        "/v1/sessions",
+        headers=auth,
+        json={"runtime": "codex", "cwd": str(target), "headless": True, "create_cwd": True},
+    )
+    assert created.status_code == 201
+    assert target.is_dir()
+    assert created.json()["cwd"] == str(target)

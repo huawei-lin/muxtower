@@ -113,6 +113,8 @@ export const look = {
   logTable: `${text({ size: 'xs', numeric: true })} w-full border-collapse text-left`,
   /** A key on the keyboard, named where it does something (a menu item's shortcut). */
   keycap: `${box({ outline: 'default', radius: 'xs' })} ${text({ mono: true, size: 'xs', tone: 'muted' })} min-w-5 px-1 text-center`,
+  /** A button's own shortcut, drawn on it ("↵" on a confirm): its text's colour, quieter. */
+  buttonKeys: `${text({ mono: true, size: 'xs' })} opacity-70`,
   /** Something waiting for an answer, in a conversation. */
   alertCard: `${box({ outline: 'warning', radius: 'md' })} ${text({ size: 'sm' })}`,
   /** The terminal's ground; `viewfinder` a camera's, rounded. */

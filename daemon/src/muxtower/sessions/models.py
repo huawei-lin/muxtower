@@ -29,6 +29,14 @@ class NotifyLevel(StrEnum):
     OFF = "off"  # none
 
 
+class TriggerAsk(BaseModel):
+    """A trigger this session's agent made, waiting for the owner's approval (`triggers/`)."""
+
+    id: str
+    name: str
+    instruction: str | None = Field(default=None, description="what its events ask the agent to do")
+
+
 class PendingAction(BaseModel):
     """What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen."""
 
@@ -322,6 +330,11 @@ class Session(BaseModel):
     matched_rule: str | None
     needs_attention: bool
     pending: PendingAction | None
+    trigger_approvals: list[TriggerAsk] = Field(
+        default_factory=list,
+        description="triggers its agent made that wait for the owner's approval (listed by the hub): the session "
+        "needs the owner while any does, as with `needs_attention`, though its agent is not held up by it",
+    )
     last_message: str | None
     auto_approve: bool
     can_auto_approve: bool
@@ -342,6 +355,14 @@ class Session(BaseModel):
             ]
         return value
 
+    @computed_field(  # type: ignore[prop-decorator]
+        description="it waits for the owner: its agent is stopped on a prompt (`needs_attention`), or a trigger "
+        'its agent made waits for approval (`trigger_approvals`). What every "needs you" goes by'
+    )
+    @property
+    def needs_you(self) -> bool:
+        return self.needs_attention or bool(self.trigger_approvals)
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def listing(self) -> Listing:
@@ -360,6 +381,9 @@ class CreateSession(BaseModel):
     )
     cwd: str | None = Field(
         default=None, description="its folder; none: the machine's default ([sessions] default_cwd)"
+    )
+    create_cwd: bool | None = Field(
+        default=None, description="create `cwd` (and missing parents) when it does not exist yet"
     )
     name: str | None = None
     args: list[str] = Field(default_factory=list, description="extra arguments for the agent binary")

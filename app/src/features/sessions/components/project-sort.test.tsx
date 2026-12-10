@@ -128,6 +128,13 @@ it('a click on the handle without moving is no drag, and a header still folds on
   expect(puts).toEqual([])
 })
 
+it('a header folds on a click in a page younger than the drop window: no drop yet swallows no click', async () => {
+  vi.spyOn(performance, 'now').mockReturnValue(100) // a page (or a test file) just started
+  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  fireEvent.click(await screen.findByRole('button', { name: /^acme\/api/, expanded: true }))
+  expect(useListPrefs.getState().collapsed).toHaveLength(1)
+})
+
 it('by keyboard: Space lifts it (announced by name), the arrows move it, Space puts it down and keeps it', async () => {
   const rect = stack()
   render(<Harness entries={sessions} />, { wrapper: wrapper() })

@@ -1,5 +1,6 @@
 import { listingOf } from '@/lib/api/listing'
 import type { Session } from '@/lib/api/types'
+import { needsYou } from '@/lib/needs-you'
 
 /**
  * Mentioning a session in a message (`@`): what starts one, what it inserts, and what it may point at.
@@ -53,7 +54,7 @@ const mentionable = (s: Session, current: Session) => s.id !== current.id && lis
 
 /** Order within a group: those that need the owner, then the most recently active. */
 const byActivity = (a: Session, b: Session) =>
-  Number(b.needs_attention) - Number(a.needs_attention) || (b.updated_at ?? '').localeCompare(a.updated_at ?? '')
+  Number(needsYou(b)) - Number(needsYou(a)) || (b.updated_at ?? '').localeCompare(a.updated_at ?? '')
 
 /**
  * What `@` offers in `current`'s box. With a query: every session it matches, across projects, best first.
@@ -72,7 +73,7 @@ export function rowsFor(
   if (query) return search(pool, query).map((session) => ({ kind: 'session', session }))
   const assistant = current.role === 'concierge' // the assistant: no team of its own
   const first = assistant
-    ? pool.filter((s) => s.needs_attention).sort(byActivity)
+    ? pool.filter((s) => needsYou(s)).sort(byActivity)
     : pool.filter((s) => current.project != null && s.project === current.project).sort(byActivity)
   const shown = new Set(first.map((s) => s.id))
   const lately = recent

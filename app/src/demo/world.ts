@@ -1,6 +1,7 @@
 import { listingFrom } from '@/lib/api/listing'
 import type { ConversationItem, PendingAction, ServerFrame, Session, TeamTask } from '@/lib/api/types'
 import { type Line, WIDTH, render } from './scenes/terminal'
+import { asksOf } from './triggers'
 
 /** One moment of a scripted story: after `after` ms, the session changes, the screen gains lines (and a
  *  new footer: the prompt box, a dialog, a spinner) and the conversation gains or updates items. */
@@ -60,11 +61,24 @@ export class World {
   }
 
   sessions(): Session[] {
-    return [...this.scenes.values()].map((s) => s.session)
+    return [...this.scenes.values()].map((s) => this.listed(s.session))
   }
 
   session(id: string): Session | undefined {
-    return this.scenes.get(id)?.session
+    const scene = this.scenes.get(id)
+    return scene && this.listed(scene.session)
+  }
+
+  /** As the hub lists it: a trigger its agent made waiting for the owner's approval named, and whether it needs
+   *  the owner (its prompt, or such a trigger). */
+  private listed(session: Session): Session {
+    const asks = asksOf(this, session.id)
+    return Object.assign(session, { trigger_approvals: asks, needs_you: session.needs_attention || asks.length > 0 })
+  }
+
+  /** Something the lists show changed outside a scene (a trigger decided): they are sent again. */
+  sessionsChanged() {
+    this.emit({ type: 'sessions', sessions: this.sessions() })
   }
 
   tasks(id: string): TeamTask[] {

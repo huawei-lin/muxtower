@@ -34,6 +34,10 @@ export interface NewSessionPreset {
   runtime?: string
   account?: string
   headless?: boolean
+  /** The project was set (by the owner or an agent), so the new session is set to it too. Otherwise it is
+   *  left to work out its own (`project_auto`): the same project for one started where its git is, and a
+   *  folder outside git stays a folder, never a set project of the folder's name. */
+  setProject?: true
   /** The folders to pick from when there is more than one (`cwd` is the first): where its agent works now,
    *  then where it started. */
   places?: NewSessionPlace[]
@@ -65,7 +69,8 @@ export function computerOf(session: Session, nodes: readonly string[]): string |
 const folderOfSession = (s: Session) => s.git?.worktree ?? folderPath(s)
 
 /** "New session here", on a session: its machine, its folder, and its project (set, or from git), which the
- *  new one is set to; none for one whose project is only its folder's name (no project). Null where its
+ *  new one joins (set to it only when it was set: `joins`); none for one whose project is only its folder's
+ *  name (no project). Null where its
  *  computer cannot start one. Its folder is where its agent works now (`working_dir`, a folder inside the one
  *  it started in), offered with the one it started in; else that one alone. */
 export function presetForSession(daemonId: string, session: Session, nodes: readonly string[]): NewSessionPreset | null {
@@ -81,7 +86,13 @@ export function presetForSession(daemonId: string, session: Session, nodes: read
           { label: 'Where it started', cwd: started },
         ]
       : null
-  return { daemonId, node, cwd: places ? now! : started, ...(project ? { project } : {}), ...(places ? { places } : {}) }
+  return { daemonId, node, cwd: places ? now! : started, ...joins(project, [session]), ...(places ? { places } : {}) }
+}
+
+/** The project a new session joins (none: no project), set on it only where one of `members` has it set. */
+function joins(project: string | null | undefined, members: Session[]): Pick<NewSessionPreset, 'project' | 'setProject'> {
+  if (!project) return {}
+  return members.some((s) => s.project === project && !s.project_auto) ? { project, setProject: true } : { project }
 }
 
 /** The first of `entries` whose computer can start a session, with that computer. */
@@ -128,8 +139,8 @@ export function presetForProject(entries: SessionEntry[], nodes: readonly string
     folders.set(folder, (folders.get(folder) ?? 0) + 1)
   }
   const cwd = [...folders].sort((x, y) => y[1] - x[1])[0]?.[0] ?? ''
-  const inTeam = team && entries.some((e) => e.session.project === project)
-  return { daemonId: there[0]!.entry.daemon.id, node: there[0]!.node, cwd, ...(inTeam ? { project } : {}) }
+  const members = entries.map((e) => e.session).filter((s) => s.project === project)
+  return { daemonId: there[0]!.entry.daemon.id, node: there[0]!.node, cwd, ...(team && members.length ? joins(project, members) : {}) }
 }
 
 const byRecent = (a: SessionEntry, b: SessionEntry) => (Date.parse(b.session.updated_at) || 0) - (Date.parse(a.session.updated_at) || 0)

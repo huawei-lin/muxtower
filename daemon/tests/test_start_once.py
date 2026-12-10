@@ -131,6 +131,9 @@ class Teams:
     def set_project(self, _id: str, project: str) -> None:
         self.project = project
 
+    def join(self, _id: str, project: str) -> None:  # set or kept automatic: this store keeps it either way
+        self.project = project
+
     def member(self, _: Any) -> SimpleNamespace:
         return SimpleNamespace(role=self.role[0] if self.role else None, project=self.project or "crawler")
 

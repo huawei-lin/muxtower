@@ -24,7 +24,7 @@ NOTIFIED_KEPT = 64  # sessions remembered as notified about, for telling devices
 NOTIFIED_SECONDS = 86_400
 CLEAR_LOG_SECONDS = 600.0  # a device's clearing decision is logged when it changes, else this often
 
-NoticeKind = Literal["login", "recovery", "trigger", "inbox", "plan_usage"]
+NoticeKind = Literal["login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage"]
 NOTICES: frozenset[str] = frozenset(get_args(NoticeKind))
 # Whether a notice of the daemon's own is settled: (what it is about, after `kind:`; when it was shown, epoch s).
 NoticeSettled = Callable[[str, float], bool]
@@ -37,8 +37,8 @@ def notice_key(
     after the daemon's ref (`pushTag`), as a session's is its id. An older app closes it by that tag too."""
     if kind == "inbox" and inbox_item is not None:
         return f"inbox:{inbox_item}"
-    if kind == "trigger" and trigger:
-        return f"trigger:{trigger}"
+    if kind in ("trigger", "trigger_approval") and trigger:
+        return f"{kind}:{trigger}"
     if kind == "plan_usage" and plan_account:
         return f"plan_usage:{plan_account}"
     return kind
@@ -46,7 +46,7 @@ def notice_key(
 
 def _safe(keys: list[str]) -> str:
     """Keys for a log line: a trigger's without its name (the owner's words)."""
-    return ", ".join("trigger" if k.startswith("trigger:") else k for k in keys) or "none"
+    return ", ".join(k.split(":")[0] if k.startswith(("trigger:", "trigger_approval:")) else k for k in keys) or "none"
 
 
 class PushService:
@@ -116,6 +116,12 @@ class PushService:
         """A trigger's news (its event, or trouble with it): to every device; its newest replaces its last."""
         return self._to_all("trigger", f"Trigger {name}"[:80], body[:300], trigger=name)
 
+    def notify_trigger_approval(self, name: str, title: str, body: str, session_id: str | None = None) -> int:
+        """An agent made a trigger that waits for the owner's approval: to every device, one per trigger, opening
+        the session that made it (`session_id`), where it is approved; it goes once the owner approved or rejected
+        it, or it is gone (`notices.trigger_approval`)."""
+        return self._to_all("trigger_approval", title[:80], body[:300], trigger=name, session_id=session_id)
+
     def notify_inbox(self, title: str, body: str, item_id: int) -> int:
         """An Inbox item fell due (a reminder, or a hand-off that went out or could not): to every device; one
         per item."""
@@ -129,7 +135,7 @@ class PushService:
 
     def _to_all(
         self, kind: NoticeKind, title: str, body: str, trigger: str | None = None, inbox_item: int | None = None,
-        plan_account: str | None = None,
+        plan_account: str | None = None, session_id: str | None = None,
     ) -> int:  # fmt: skip
         checked_at = time.time()
         key = notice_key(kind, trigger, inbox_item, plan_account)
@@ -140,6 +146,7 @@ class PushService:
                 daemon_name=self.daemon_name,
                 sent_at=checked_at,
                 kind=kind,
+                session_id=session_id,
                 title=title,
                 body=body,
                 trigger=trigger,

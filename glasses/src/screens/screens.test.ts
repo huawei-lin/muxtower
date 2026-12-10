@@ -85,3 +85,13 @@ it('directs the owner to the app for a held message that needs a decision', () =
   const held = session('a', { held_inputs: [{ id: 'h1', delivery: 'owner' }] })
   expect(layout(held).lines.join(' ')).toContain('A held message is waiting for you in the app.')
 })
+
+it('a trigger its agent made waiting for approval: it needs you, said with its instruction, approved only in the app', () => {
+  const ask = { id: 't1', name: 'acme-web-releases', instruction: 'Read the acme/web release notes.' }
+  const asking = session('a', { state: 'busy', needs_you: true, trigger_approvals: [ask] })
+  const state = appState([asking, session('b')])
+  expect(homeRows(state, NOW).map((r) => r.id)[0]).toBe('s:a')
+  const { lines, choices } = layout(asking)
+  expect(lines.join(' ')).toContain('Trigger approval: acme-web-releases Read the acme/web release notes. Approve or reject it in the app.')
+  expect(choices).toEqual([]) // nothing to pick here
+})

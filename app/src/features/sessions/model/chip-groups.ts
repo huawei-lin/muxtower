@@ -7,6 +7,7 @@ import { inProjectOrder } from './project-order'
  */
 import { OTHER, OTHER_PLACE, chipKeyOf, belongingsOf, type Belongings } from './belongs'
 import { placeOf, roleKeyOf, type SessionEntry } from './facets'
+import { needsYou } from '@/lib/needs-you'
 
 export { OTHER }
 export const OTHER_LABEL = OTHER_PLACE
@@ -53,7 +54,7 @@ export function projectsByActivity(entries: SessionEntry[]): string[] {
     if (placeOf(session) !== 'listed') continue
     const project = chipProjectOf(entry, places)
     const seen = best.get(project) ?? { needs: false, at: 0 }
-    best.set(project, { needs: seen.needs || session.needs_attention, at: Math.max(seen.at, Date.parse(session.updated_at) || 0) })
+    best.set(project, { needs: seen.needs || needsYou(session), at: Math.max(seen.at, Date.parse(session.updated_at) || 0) })
   }
   return [...best.entries()]
     .sort(([a, x], [b, y]) => Number(a === OTHER) - Number(b === OTHER) || Number(y.needs) - Number(x.needs) || y.at - x.at)

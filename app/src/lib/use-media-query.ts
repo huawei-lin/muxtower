@@ -53,3 +53,7 @@ export const PHONE_QUERY = '(max-width: 39.99rem)'
  *  screen. Touch target sizes follow it, never the width (app/AGENTS.md › Spacing). In classes it is Tailwind's
  *  `pointer-coarse:`, the same query. */
 export const TOUCH_QUERY = '(pointer: coarse)'
+
+/** A mouse or a trackpad is there, beside a finger or not (a laptop, a tablet with a trackpad): keyboard
+ *  hints are worth showing (`useKeyHints`). */
+export const FINE_POINTER_QUERY = '(any-pointer: fine)'

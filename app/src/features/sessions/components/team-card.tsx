@@ -201,6 +201,7 @@ export function TeamPanel({
             node: start.entry.session.id.includes('~') ? (start.entry.session.machine ?? null) : null,
             cwd: start.cwd,
             project,
+            ...(members.some((m) => !m.session.project_auto) ? { setProject: true as const } : {}),
           }}
         />
       ) : null}

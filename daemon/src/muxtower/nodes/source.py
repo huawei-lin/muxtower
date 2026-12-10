@@ -304,10 +304,14 @@ class NodeSource(PaneInputSource):
             raise Conflict(f"{name} cannot do this yet: update muxtower there ({exc})") from exc
         return self.view(self.nodes.all()[name], Session.model_validate(result))
 
-    def claude_conversation(self, name: str, remote_id: str | None, agent_id: str | None) -> Place:
-        """A Remote Control session's conversation as node `name` sees it (`continuing/place.py`). Invalid: a
-        node too old to say."""
-        found = self.call(name, "claude_conversation", {"remote_id": remote_id, "agent_id": agent_id})
+    def claude_conversation(
+        self, name: str, remote_id: str | None, agent_id: str | None, cwd: str | None = None
+    ) -> Place:
+        """A Remote Control session's conversation as node `name` sees it (`continuing/place.py`), and whether
+        its resume would start there (`Place.checked`; a node too old to check ignores `cwd` and says nothing,
+        so it reads as unchecked: an addition, no new method). Invalid: a node too old to say."""
+        params = {"remote_id": remote_id, "agent_id": agent_id, "cwd": cwd}
+        found = self.call(name, "claude_conversation", params)
         return Place.of(found)
 
     def update(self, session_id: str, patch: UpdateSession) -> Session:
@@ -341,6 +345,8 @@ class NodeSource(PaneInputSource):
 
     def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         excluded = {field for field in ("account_id", "resume") if getattr(request, field) is None}
+        if not request.create_cwd:
+            excluded.add("create_cwd")
         body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
         if continuation_source:
             link = self.nodes.link_of(name)

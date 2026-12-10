@@ -61,6 +61,7 @@ import { directPlace, useFallback } from '@/lib/daemons/fallback'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { FooterBar } from '@/components/ui/bar'
 import { ink, look } from '@/components/ui/intents'
+import { SessionTriggerApprovals } from '@/features/triggers/components/approval-card'
 
 /** States in which an agent shows a dialog of its own instead of its prompt. */
 const DIALOG_STATES = new Set(['needs_permission', 'needs_answer', 'needs_trust', 'plan_review'])
@@ -289,9 +290,13 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         }
       />
 
-      {session.needs_attention && session.pending ? (
-        <div className={`${look.bar.bottom} max-h-[45%] shrink-0 overflow-y-auto p-3 sm:px-4`}>
-          <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} />
+      {(session.needs_attention && session.pending) || session.trigger_approvals?.length ? (
+        // What it waits on the owner for, over both its views: its agent's prompt, and triggers its agent made.
+        <div className={`${look.bar.bottom} flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3 sm:px-4`}>
+          {session.needs_attention && session.pending ? (
+            <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} />
+          ) : null}
+          {session.trigger_approvals?.length ? <SessionTriggerApprovals daemonId={daemonId} session={session} /> : null}
         </div>
       ) : null}
 

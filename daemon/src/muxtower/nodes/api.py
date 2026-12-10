@@ -10,7 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.auth.service import TokenService
-from muxtower.continuing.place import look
+from muxtower.continuing.place import RUNTIME, look
 from muxtower.errors import Invalid
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.attachments import NodeUploads
@@ -192,11 +192,12 @@ class NodeApi:
                     {"name": n.name, "source": n.source, "last_seen": n.last_seen.isoformat()} for n in d.names(sid)
                 ]
             case "claude_conversation":  # a Remote Control session's conversation here (`continuing/place.py`)
-                remote_id, agent_id = params.get("remote_id"), params.get("agent_id")
+                remote_id, agent_id, cwd = params.get("remote_id"), params.get("agent_id"), params.get("cwd")
                 return look(
                     self.processes, remote_id if isinstance(remote_id, str) else None,
                     agent_id if isinstance(agent_id, str) else None,
-                    accounts=d.local.continuation_accounts(),
+                    accounts=d.local.continuation_accounts(), cwd=cwd if isinstance(cwd, str) else None,
+                    preflight=lambda folder, agent: d.local.preflight_resume(RUNTIME, folder, agent),
                 ).as_json()  # fmt: skip
             case "place":  # where a folder here sits in git, for a session the hub lists itself
                 return self.place(str(params.get("cwd") or ""))

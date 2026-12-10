@@ -29,7 +29,15 @@ from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.marks import SessionMarks
 from muxtower.sessions.media_reading import MediaReading
 from muxtower.sessions.merged import merged
-from muxtower.sessions.models import AlsoWriting, Conversation, HeldInputDelivery, HeldInputView, Session, UpdateSession
+from muxtower.sessions.models import (
+    AlsoWriting,
+    Conversation,
+    HeldInputDelivery,
+    HeldInputView,
+    Session,
+    TriggerAsk,
+    UpdateSession,
+)
 from muxtower.sessions.names import CODEX, REMOTE_CONTROL, NameSeen, SessionNames
 from muxtower.sessions.naming import AgentName, as_seen, chosen
 from muxtower.sessions.owner_marks import OwnerMarks
@@ -133,6 +141,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.team: Callable[[str], TeamRecord | None] | None = None  # set by the team service: a session's role
         self.checkout: Callable[[str], Checkout] | None = None  # set by the team service: git, per folder here
         self.writing: Callable[[str], list[AlsoWriting]] | None = None  # set by the app: `writes/`
+        self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
         self._held: dict[str, dict[str, HeldInput]] = {}
@@ -244,12 +253,23 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         archived = self.archive_store.views() if self.archive_store else []
         listed_as = formers | {s.remote_id: s.id for s in locals_ if s.remote_id}
         decorated = [self._decorate(_as_listed(s, listed_as)) for s in locals_ + kept]
-        archived = [_as_listed(s, listed_as) for s in archived]
+        archived = [_as_listed(self._continuable(s), listed_as) for s in archived]
         spelling = self.folder_paths.choose(s.cwd for s in decorated + archived if self.owns_folder(s))
         self._folder_spelling = spelling
         live = self.anchors.apply(self._folder_paths(s, spelling) for s in decorated)
         self._note_bridges(live)
         return live + [self._folder_paths(s, spelling) for s in archived]
+
+    def _continuable(self, archived: Session) -> Session:
+        """An archived Remote Control session whose Continue in terminal closed it but did not start it: offered
+        again (Retry), from its archived entry."""
+        if not self.continuing or archived.source != SessionSource.REMOTE_CONTROL:
+            return archived
+        offered, why = self.continuing(archived)
+        if not offered:
+            return archived
+        caps = archived.capabilities.model_copy(update={"continue_terminal": True})
+        return archived.model_copy(update={"capabilities": caps, "continue_blocked": why})
 
     def owns_folder(self, s: Session) -> bool:
         # A node's on_host refers to its own machine. Placement can name another filesystem.
@@ -279,7 +299,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _get(self, session_id: str) -> Session:
         if self.archive_store and (archived := self.archive_store.get(session_id)):
-            return archived
+            return self._continuable(archived)
         source = self.source_of(session_id)
         if source is None:
             try:
@@ -302,6 +322,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 except NotFound:
                     merged = None  # gone from its node: the bridge on its own
         return self._decorate(merged or source.get(session_id))
+
+    def live(self, session_id: str) -> Session:
+        """Its view from the source that lists it, as listed (decorated), never its archived entry (which `get`
+        answers first). NotFound: no source lists it. Only Continue in terminal's between-turns gate reads it
+        (`continuing/`); everything else asks `get`."""
+        source = self.source_of(session_id)
+        if source is None:
+            raise NotFound(f"unknown session {session_id}")
+        return self._decorate(source.get(session_id))
 
     def find(self, session_id: str) -> Session | None:
         try:

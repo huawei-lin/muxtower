@@ -39,6 +39,8 @@ const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
 
 beforeEach(() => {
   vi.useFakeTimers()
+  // A fixed mid-morning, local time: a limit an hour or two away never crosses midnight ("until tomorrow …").
+  vi.setSystemTime(new Date(2026, 0, 15, 10, 0))
   usePlanUsagePrefs.setState({ threshold: 80, seen: [] })
   useIsland.setState({ shown: null })
 })

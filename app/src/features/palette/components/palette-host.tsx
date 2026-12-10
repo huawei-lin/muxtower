@@ -28,6 +28,7 @@ import { useTextSearch, type SearchHit } from '../api/use-text-search'
 import { useJump } from '@/features/conversation/jump'
 import { usePalette, useRecentSessions, useShortcutSheet } from '../store'
 import { ShortcutSheet } from './shortcut-sheet'
+import { needsYou } from '@/lib/needs-you'
 
 export const PALETTE_KEYS = paletteKeys('palette')
 
@@ -277,7 +278,7 @@ function SessionItem({ session, place }: { session: Session; place: Belonging })
       <StatusIcon state={session.state} assistant={isAssistant(session)} unread={session.unread} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className={`${session.unread || session.needs_attention ? ink.emphasis : ink.strong} min-w-0 flex-1 truncate`}>
+          <span className={`${session.unread || needsYou(session) ? ink.emphasis : ink.strong} min-w-0 flex-1 truncate`}>
             {session.name}
           </span>
           {session.archived_at ? <span className={`${look.tag} shrink-0`}>Archived</span> : null}

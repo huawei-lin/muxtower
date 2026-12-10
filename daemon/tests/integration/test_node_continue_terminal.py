@@ -75,7 +75,10 @@ def hub(tmp_path: Path, app_process: subprocess.Popen[bytes]) -> Iterator[tuple[
 
 
 def test_the_node_resumes_the_claude_app_s_session_and_the_hub_lists_it_once(
-    hub: tuple[FastAPI, str, FakeRemoteControl], tmp_path: Path, app_process: subprocess.Popen[bytes]
+    hub: tuple[FastAPI, str, FakeRemoteControl],
+    tmp_path: Path,
+    app_process: subprocess.Popen[bytes],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hub_app, hub_url, port = hub
     _, token = hub_app.state.tokens.create("phone")
@@ -85,7 +88,8 @@ def test_the_node_resumes_the_claude_app_s_session_and_the_hub_lists_it_once(
 
     folder = tmp_path / "work" / "shop"
     folder.mkdir(parents=True)
-    claude = tmp_path / "mac-claude"
+    monkeypatch.setenv("HOME", str(tmp_path / "mac-home"))  # its Default login folder: made up, never the real one
+    claude = tmp_path / "mac-home" / ".claude"
     _claude_files(claude, folder, app_process.pid)
     node_tmux = FakeTmux()
     node = create_app(_settings(tmp_path, "mac", _free_port()), tmux=node_tmux, run_loops=False)
@@ -96,10 +100,18 @@ def test_the_node_resumes_the_claude_app_s_session_and_the_hub_lists_it_once(
         assert node.state.hub.join(hub_url, code).name == "mac"
         _until(lambda: hub_app.state.node_sessions.online("mac"))
 
-        # The node is asked where the conversation is: there, its transcript too, still open in the app.
-        assert phone.get("/v1/sessions/cse_DESK/continue").json()["step"] == "ready"
+        # The node is asked where the conversation is: there, its transcript too, still open in the app; the
+        # start is checked there (its folder, the binary, the transcript in its Default login folder).
+        checked = phone.get("/v1/sessions/cse_DESK/continue").json()
+        assert checked["step"] == "ready" and checked["app_open"], checked
+        assert phone.post("/v1/sessions/cse_DESK/continue").status_code == 409  # said first: nothing archived
+        assert ("archive", "cse_DESK") not in port.calls
 
-        done = phone.post("/v1/sessions/cse_DESK/continue").json()
+        posted = phone.post("/v1/sessions/cse_DESK/continue", json={"wait_for_app": True}).json()
+        assert posted["step"] in ("closing", "starting", "done"), posted  # answered at once; it goes on
+        done = _until(
+            lambda: (c := phone.get("/v1/sessions/cse_DESK/continue").json())["step"] in ("done", "failed") and c
+        )
         assert done["step"] == "done" and done["machine"] == "mac", done
         assert done["session_id"].startswith("mac~")
         assert ("archive", "cse_DESK") in port.calls
