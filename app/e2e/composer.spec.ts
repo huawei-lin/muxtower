@@ -130,6 +130,26 @@ test('360×520, keyboard up, a question card: one row while empty, the conversat
   expect((await log.boundingBox())!.height).toBeGreaterThanOrEqual(96)
 })
 
+test('360×520, keyboard up, a message typed but not sent: its banner just over the box, the conversation keeps room', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 520 }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  await page.goto(`${DEMO}#/d/demo/s/tidy-up`)
+  await expect(text(page)).toBeVisible({ timeout: 20_000 })
+  await page.getByRole('radio', { name: 'Conversation' }).click()
+  await text(page).focus()
+  expect(await rows(page)).toBe('one')
+  const banner = page.locator('[data-unsent]')
+  await expect(banner).toContainText('Typed but not sent')
+  const [b, box] = [(await banner.boundingBox())!, (await composer(page).boundingBox())!]
+  expect(b.y + b.height).toBeLessThanOrEqual(box.y) // over the box, in its slot
+  expect(box.y - (b.y + b.height)).toBeLessThan(16) // nothing between them
+  const log = page.getByRole('log', { name: 'Conversation' })
+  await expect(log).toBeVisible()
+  expect((await log.boundingBox())!.height).toBeGreaterThanOrEqual(96)
+})
+
 test('typing past a line turns it into two rows: the same field, the caret where it was', async ({ browser }) => {
   const page = await open(browser, 390, true, { live: false, queued: false })
   const field = text(page)
@@ -200,8 +220,12 @@ test('touch 880: photos are one tap in the toolbar; camera and file are in the +
   const keys = page.getByRole('toolbar', { name: 'Keys' })
   await expect(keys.getByRole('button', { name: 'Escape' })).toBeVisible()
   for (const name of ['Camera', 'File']) await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
-  const [pad, camera] = [(await keys.boundingBox())!, (await page.getByRole('button', { name: 'Camera', exact: true }).boundingBox())!]
-  expect(camera.y).toBeGreaterThanOrEqual(pad.y + pad.height - 0.5) // under the key pad
+  // Both read in one frame: the panel is still opening, and moves them together.
+  const [padBottom, cameraTop] = await keys.evaluate((pad) => {
+    const camera = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Camera')!
+    return [pad.getBoundingClientRect().bottom, camera.getBoundingClientRect().top]
+  })
+  expect(cameraTop).toBeGreaterThanOrEqual(padBottom - 0.5) // under the key pad
   const cameraPicker = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Camera', exact: true }).click()
   expect(await (await cameraPicker).element().getAttribute('capture')).toBe('environment')

@@ -400,7 +400,6 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               <LiveBar daemonId={daemonId} sessionId={session.id} reply={session.last_message} name={session.name} />
             ) : null}
             <UnansweredNotice session={session} onRetry={writable ? reply : undefined} />
-            <UnsentNotice daemonId={daemonId} session={session} writable={writable} />
             {dictionaryWord !== null ? (
               <DictionaryQuickAdd daemonId={daemonId} word={dictionaryWord} onClose={() => setDictionaryWord(null)} />
             ) : null}
@@ -424,15 +423,14 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                 ) : null
               }
               above={
-                queuedShown ? null : (
-                  <>
-                    {now.note ? (
-                      <Banner tone="warning" aligned>
-                        {now.note}
-                      </Banner>
-                    ) : null}
-                  </>
-                )
+                <>
+                  {!queuedShown && now.note ? (
+                    <Banner tone="warning" aligned>
+                      {now.note}
+                    </Banner>
+                  ) : null}
+                  <UnsentNotice daemonId={daemonId} session={session} writable={writable} />
+                </>
               }
               extra={
                 dictation.available ? (
