@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDrafts } from '../store'
 import type { TokenSource } from '@/components/ui/token-menu'
 import { InputBar } from './input-bar'
+import { attachChoices } from './composer-controls'
 import { draftBox } from '../draft-box'
 
 const mutate = vi.fn((_body: unknown, options?: { onSuccess?: () => void; onError?: (error: Error) => void }) => options?.onSuccess?.())
@@ -227,15 +228,26 @@ describe('InputBar', () => {
     expect(screen.queryByRole('status')).toBeNull() // a hint, not a banner
   })
 
-  it('shows what the note’s action does besides under it, in full', () => {
+  it('holds everything in one box: the note, the words and the toolbar with its chips, nothing beside it', () => {
     device(false)
-    const { rerender } = render(
-      <InputBar daemonId="nas" sessionId="s1" note="A message is queued" noteAction={<button>Send now</button>} noteDetail="Cuts in now" />,
+    render(
+      <InputBar
+        daemonId="nas"
+        sessionId="s1"
+        note="Messages wait for Deliver there"
+        noteAction={<button>Continue in terminal</button>}
+        chips={<button>Send now · interrupts</button>}
+        extra={<button>Speak</button>}
+      />,
     )
-    expect(screen.getByRole('button', { name: 'Send now' })).toBeInTheDocument()
-    expect(screen.getByText('Cuts in now').closest('.truncate')).toBeNull()
-    rerender(<InputBar daemonId="nas" sessionId="s1" noteDetail="Cuts in now" />)
-    expect(screen.queryByText('Cuts in now')).toBeNull()
+    const composer = document.querySelector('[data-component="composer"]')!
+    for (const name of ['Show keys and files', 'Send now · interrupts', 'Speak', 'Send', 'Continue in terminal'])
+      expect(composer.contains(screen.getByRole('button', { name }))).toBe(true)
+    expect(composer.contains(box())).toBe(true)
+    // The toolbar comes after the words: it stays at the box's bottom as the words grow.
+    const toolbar = composer.querySelector('[data-component="composer toolbar"]')!
+    expect(box().compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(composer.lastElementChild).toBe(toolbar)
   })
 
   it('takes pasted pictures where the session does, shows them over the words and sends them along', async () => {
@@ -258,21 +270,38 @@ describe('InputBar', () => {
     expect(screen.queryByRole('list', { name: 'Pictures' })).toBeNull()
   })
 
-  it('offers pictures or files everywhere; a phone keeps its picture choices only where the session takes them', () => {
-    device(false)
-    const { unmount } = render(<InputBar daemonId="nas" sessionId="s1" />)
-    expect(screen.getByRole('button', { name: 'Add pictures or files' })).toBeTruthy()
-    unmount()
-    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} })) // a phone
-    const phone = render(<InputBar daemonId="nas" sessionId="s1" />)
+  it('photos are one tap in the toolbar at any width; camera (touch) and file are in the + panel', () => {
+    const wide = (touch: boolean) =>
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        // a wide screen: never a phone's width; the pointer a finger or a mouse
+        matches: query.includes('coarse') ? touch : query.includes('max-width') ? false : true,
+        addEventListener() {},
+        removeEventListener() {},
+      }))
+    wide(true) // an unfolded foldable, a tablet
+    const touch = render(<InputBar daemonId="nas" sessionId="s1" images />)
+    const photos = screen.getByRole('button', { name: 'Add photos' })
+    const library = document.querySelector<HTMLInputElement>('input[data-picker="photos"]')!
+    expect(library.accept).toBe('image/*')
+    const opened = vi.spyOn(library, 'click')
+    fireEvent.click(photos)
+    expect(opened).toHaveBeenCalledTimes(1) // no menu: the picker itself
+    expect(screen.queryByRole('button', { name: 'Add pictures or files' })).toBeNull() // no paperclip swap
+    fireEvent.click(screen.getByRole('button', { name: 'Show keys, camera and files' }))
+    expect(screen.getByRole('button', { name: 'Camera' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'File' })).toBeTruthy()
+    expect(document.querySelector<HTMLInputElement>('input[data-picker="camera"]')!.getAttribute('capture')).toBe('environment')
+    expect(screen.getByRole('button', { name: 'Escape' })).toBeTruthy() // the key pad as it was
+    touch.unmount()
+    wide(false) // a mouse: photos still one tap, the panel has File only
+    const mouse = render(<InputBar daemonId="nas" sessionId="s1" images />)
+    expect(screen.getByRole('button', { name: 'Add photos' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Show keys and files' }))
-    expect(screen.getByRole('button', { name: 'Add files' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Add pictures' })).toBeNull()
-    phone.unmount()
-    render(<InputBar daemonId="nas" sessionId="s1" images />)
-    fireEvent.click(screen.getByRole('button', { name: 'Show keys, pictures and files' }))
-    expect(screen.getByRole('button', { name: 'Add pictures' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Add files' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Camera' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'File' })).toBeTruthy()
+    mouse.unmount()
+    render(<InputBar daemonId="nas" sessionId="s1" />) // a session that takes no pictures: files only
+    expect(screen.queryByRole('button', { name: 'Add photos' })).toBeNull()
   })
 
   it('shows a placeholder at once while a pasted picture is made small, and Send waits for it', async () => {
@@ -503,5 +532,13 @@ describe("the agent's suggested prompt", () => {
       render(<InputBar daemonId="nas" sessionId="pad6" />)
       expect(screen.getByRole('button', { name: /^Show keys/ }).title).toContain('Keyboard drives these keys while the box is empty')
     })
+  })
+})
+
+describe('attachChoices', () => {
+  it('decides by the pointer and what the session takes, never the width', () => {
+    expect(attachChoices({ touch: true, images: true })).toEqual({ photos: true, camera: true, file: true })
+    expect(attachChoices({ touch: false, images: true })).toEqual({ photos: true, camera: false, file: true })
+    expect(attachChoices({ touch: true, images: false })).toEqual({ photos: false, camera: false, file: true })
   })
 })

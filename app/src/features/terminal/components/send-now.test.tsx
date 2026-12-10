@@ -5,7 +5,7 @@ import type { Session } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { TAKE_MS, useSendNow } from '../hooks/use-send-now'
-import { SendNowButton, SendNowLine } from './send-now'
+import { CUTS_IN, SendNowButton, SendNowChip, SendNowLine, SendNowTip } from './send-now'
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
 afterEach(() => vi.useRealTimers())
@@ -104,4 +104,41 @@ it('says for a moment why the daemon refused', async () => {
   await waitFor(() => expect(note()).toBe('Not sent now: no message is queued any more'))
   await act(() => vi.advanceTimersByTimeAsync(TAKE_MS + 100))
   expect(note()).toBe('')
+})
+
+function Chip({ queue, short }: { queue: Session['queue']; short: boolean }) {
+  const now = useSendNow('d', 's1', queue)
+  return (
+    <>
+      <SendNowTip now={now} short={short} />
+      <SendNowChip now={now} short={short} />
+    </>
+  )
+}
+
+it('the toolbar chip: its effect in its words where there is room, said to a screen reader on a phone', () => {
+  addDaemon()
+  const { rerender } = render(<Chip queue="ready" short={false} />, { wrapper: wrapper() })
+  expect(screen.getByRole('button', { name: 'Send now · interrupts' })).toHaveAccessibleDescription(CUTS_IN)
+  expect(screen.queryByText(/Send now cuts in/)).toBeNull() // no tip where the words say it
+  rerender(<Chip queue="ready" short />)
+  expect(screen.getByRole('button', { name: 'Send now' })).toHaveAccessibleDescription(CUTS_IN)
+  rerender(<Chip queue="draft" short={false} />)
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(screen.getByText('Queued · clear the terminal input')).toBeTruthy()
+  rerender(<Chip queue="none" short={false} />)
+  expect(screen.queryByText(/Queued|Send now/)).toBeNull()
+})
+
+it('on a phone, says once what Send now does besides, the first time it shows', () => {
+  localStorage.clear()
+  addDaemon()
+  const { unmount } = render(<Chip queue="ready" short />, { wrapper: wrapper() })
+  expect(screen.getByText(/Send now cuts in: a reply being written stops/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
+  expect(screen.queryByText(/Send now cuts in/)).toBeNull()
+  unmount()
+  render(<Chip queue="ready" short />, { wrapper: wrapper() })
+  expect(screen.queryByText(/Send now cuts in/)).toBeNull()
+  localStorage.clear()
 })

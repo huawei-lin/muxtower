@@ -1,6 +1,6 @@
 // Small text buttons (Send now, Resend, Retry: Button size="xs") keep their small look but are 40 px targets
 // for a finger, whatever the width (`SMALL_HIT` in components/ui/button.tsx), and their hit boxes reach no other control. On the
-// demo's made-up hub: `?queued=<id>` (a working session with its queue in use: Send now over the message box,
+// demo's made-up hub: `?queued=<id>` (a working session with its queue in use: Send now in the composer's toolbar,
 // and under a message sent meanwhile), `?fail=input` (a message that fails on its way: Retry).
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { DEMO } from './demo'
@@ -67,12 +67,16 @@ async function expectTarget(button: Locator) {
   expect(await under(button)).toEqual([])
 }
 
-const overNote = (page: Page) => page.locator('[data-component="composer note"]').getByRole('button', { name: 'Send now' })
+/** Send now in the composer's toolbar: a chip as tall as the toolbar's controls (40 px for a finger), not a small button. */
+const inToolbar = (page: Page) => page.locator('[data-component="composer toolbar"]').getByRole('button', { name: /^Send now/ })
 
 // A phone, and an unfolded foldable (the list and the session side by side): the pointer decides, not the width.
 for (const width of [390, 880]) {
-  test(`touch ${width}: Send now over the message box is a 40 px target, over nothing else`, async ({ browser }) => {
-    await expectTarget(overNote(await start(browser, width, true, '?queued=web-app')))
+  test(`touch ${width}: Send now in the toolbar is a 40 px target, over nothing else`, async ({ browser }) => {
+    const now = inToolbar(await start(browser, width, true, '?queued=web-app'))
+    await expect(now).toBeVisible({ timeout: 15_000 })
+    expect((await now.boundingBox())!.height).toBeCloseTo(40, 0)
+    expect(await tapsAround(now)).toEqual(all)
   })
 
   test(`touch ${width}: Send now under a queued message does not reach the message`, async ({ browser }) => {
@@ -120,10 +124,11 @@ for (const width of [390, 880]) {
 
 // With a mouse a small button's target is its own size, on a narrow window too.
 for (const width of [1280, 390]) {
-  test(`mouse ${width}: Send now keeps its own size as its target`, async ({ browser }) => {
-    const now = overNote(await start(browser, width, false, '?queued=web-app'))
-    await expect(now).toBeVisible()
+  test(`mouse ${width}: Send now in the toolbar is the toolbar's 34 px, its own size as its target`, async ({ browser }) => {
+    const now = inToolbar(await start(browser, width, false, '?queued=web-app'))
+    await expect(now).toBeVisible({ timeout: 15_000 })
+    expect((await now.boundingBox())!.height).toBeCloseTo(34, 0)
     const around = await tapsAround(now)
-    expect(around.up || around.down).toBe(false) // 19 px above or below a 24 px button: not it
+    expect(around.up || around.down).toBe(false) // 19 px above or below a 34 px button: not it
   })
 }

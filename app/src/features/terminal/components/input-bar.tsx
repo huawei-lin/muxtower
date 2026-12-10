@@ -19,16 +19,16 @@ import { withQuotes, type Quote } from '../quotes'
 import { draftKey as keyOf, useDrafts } from '../store'
 import { ImageCards } from './image-cards'
 import { AttachmentRow, FileCards } from './file-cards'
-import { AttachPickers, PanelAttach, SendButton } from './composer-controls'
+import { AttachPickers, PanelAttach, PhotoButton, SendButton, attachChoices, type AttachRefs } from './composer-controls'
 import { KeyPad, PAD_KEYS } from './key-pad'
 import { QuoteCards } from './quote-cards'
 import { submitters } from '../draft-box'
 import { useTokenMenu, type TokenSource } from '@/components/ui/token-menu'
-import { composerField, composerText } from '@/components/ui/composer-field'
-import { ink, look } from '@/components/ui/intents'
+import { composerField, composerNoteLine, composerText } from '@/components/ui/composer-field'
+import { ComposerToolbar, ToolbarButton, useComposerSize } from '@/components/ui/composer-toolbar'
+import { look } from '@/components/ui/intents'
 import { Fold } from '@/components/ui/fold'
 import { keepFocus } from '@/components/ui/gesture'
-import { composerColumns } from '@/components/ui/bar'
 import { useAttachPickers } from '@/lib/attach-picker'
 
 const NO_QUOTES: Quote[] = []
@@ -80,7 +80,8 @@ export function InputBar({
   keySends = true,
   note,
   noteAction,
-  noteDetail,
+  chips,
+  above,
 }: {
   daemonId: string
   sessionId: string
@@ -101,8 +102,10 @@ export function InputBar({
   note?: string | null
   /** What can be done about the note: a link after it (e.g. Continue in terminal). */
   noteAction?: ReactNode
-  /** More about the note's action, under it, never cut short (what Send now does besides). */
-  noteDetail?: ReactNode
+  /** Chips of the toolbar, after + and photos (Live while on, Send now while a message is queued). */
+  chips?: ReactNode
+  /** Notices over the box, with its own (a tip shown once). */
+  above?: ReactNode
 }) {
   const send = useSendInput(daemonId, sessionId)
   // A message the conversation shows on its way (`track`): its failure is said there, not in a banner.
@@ -158,11 +161,15 @@ export function InputBar({
   const [open, setOpen] = useComposerPanel(draftKey)
   const composer = useRef<HTMLDivElement>(null)
   usePanelSwipe(composer, open, setOpen)
-  const narrow = useMediaQuery(PHONE_QUERY) // a phone's row: pictures go to the + panel
+  const narrow = useMediaQuery(PHONE_QUERY) // a phone's toolbar: Uploading… as its spinner alone
+  const size = useComposerSize()
+  const choices = attachChoices({ touch, images: images && !textDialog })
   const guarded = useGuardedKeys(guard ?? (() => null), (key) => send.mutate({ key }))
   const guardedKeys = guard ? PAD_KEYS.filter((k) => guard(k)) : []
-  const picker = useRef<HTMLInputElement>(null) // any file
-  const picturePicker = useRef<HTMLInputElement>(null) // a phone's own picture choices (camera, photos)
+  const picker = useRef<HTMLInputElement>(null) // any file (also ⌘K's)
+  const photoPicker = useRef<HTMLInputElement>(null) // the photo library
+  const cameraPicker = useRef<HTMLInputElement>(null)
+  const pickers: AttachRefs = { photos: photoPicker, camera: cameraPicker, file: picker }
   const setPicker = useAttachPickers((s) => s.set)
   useEffect(() => {
     setPicker(draftKey, () => picker.current?.click()) // ⌘K's "Attach a file…"
@@ -357,6 +364,7 @@ export function InputBar({
     }
   }
 
+  const panelLabel = textDialog ? 'keys' : choices.camera ? 'keys, camera and files' : 'keys and files'
   return (
     <div ref={composer} className="flex flex-col gap-2">
       {send.isError ? (
@@ -379,45 +387,35 @@ export function InputBar({
           {files.notice}
         </Banner>
       ) : null}
-      {note ? (
-        // Quiet, lined up with what is typed: the lead column of the + left empty.
-        // On a touch screen at least 24 px high, so its small button's hit box (`SMALL_HIT`) ends where Send begins.
-        <div className="flex flex-col gap-0.5">
-          <p
-            data-component="composer note"
-            className={cn('flex items-center pointer-coarse:min-h-6', composerColumns.gap, ink.meta)}
-            title={note}
-          >
-            <span aria-hidden className={composerColumns.lead} />
-            <span className={cn('min-w-0 flex-1 truncate', composerColumns.inset)}>{note}</span>
-            {noteAction ? <span className="shrink-0">{noteAction}</span> : null}
-          </p>
-          {noteDetail ? (
-            <div className={cn('flex', composerColumns.gap)}>
-              <span aria-hidden className={composerColumns.lead} />
-              <div className={cn('min-w-0 flex-1', composerColumns.inset)}>{noteDetail}</div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {/* The + panel, the swap for the row while speaking, and the row: no gap of their own, so the panel's
-          fold (its own padding below) is all that moves; the row never jumps. */}
+      {above}
+      {/* The + panel, the swap for the box while speaking, and the box: no gap of their own, so the panel's
+          fold (its own padding below) is all that moves; the box never jumps. */}
       <div className="flex flex-col">
         <Fold open={open}>
           <div className="flex flex-col gap-2 pb-2">
-            {narrow && !textDialog ? <PanelAttach any={picker} pictures={images ? picturePicker : undefined} /> : null}
             {guarded.hint ? (
               <Banner tone="warning" aligned>
                 {guarded.hint}
               </Banner>
             ) : null}
             <KeyPad keys={keys} guarded={guardedKeys} onKey={guarded.press} held={held} />
+            {textDialog ? null : <PanelAttach refs={pickers} camera={choices.camera} />}
           </div>
         </Fold>
         {cover ? <div className="flex items-end">{cover}</div> : null}
+        {/* One box holds it all: the pictures and what the message quotes, then what is typed, then the
+            toolbar at its bottom (it grows upward with the text). Nothing of the composer is outside it. */}
         <form
           hidden={!!cover}
-          className="flex items-end gap-1.5"
+          data-component="composer"
+          data-landed={glow || undefined}
+          className={composerField({ glow })}
+          onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return
+            e.preventDefault()
+            attach(e.dataTransfer.files)
+          }}
           onSubmit={(e) => {
             e.preventDefault()
             if (takeRef.current()) return // the box empty: Send takes the agent's suggestion
@@ -425,104 +423,105 @@ export function InputBar({
             submit()
           }}
         >
-          <Button
-            variant={open ? 'secondary' : 'ghost'}
-            size="icon"
-            aria-label={`${open ? 'Hide' : 'Show'} keys${narrow && !textDialog ? (images ? ', pictures and files' : ' and files') : ''}`}
-            aria-expanded={open}
-            title={`${open ? 'Hide keys' : 'Keys: esc, ^C, ^U, ⇧tab, arrows, enter'}${touch ? '' : `\n${DRIVES}`}`}
-            className="shrink-0"
-            onPointerDown={keepFocus} // keep the phone keyboard as it is
-            onClick={() => setOpen(!open)}
-          >
-            <Plus className={cn(look.turning, open && 'rotate-45')} />
-          </Button>
-          {/* One box: the pictures and what the message quotes on top, then what is typed. */}
-          <div
-            data-landed={glow || undefined}
-            className={composerField({ glow })}
-            onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
-            onDrop={(e) => {
-              if (!e.dataTransfer.files.length) return
-              e.preventDefault()
-              attach(e.dataTransfer.files)
-            }}
-          >
-            {pictures.items.length || pictures.pending || files.items.length ? (
-              <AttachmentRow>
-                {pictures.items.length || pictures.pending ? (
-                  <ImageCards items={pictures.items} pending={pictures.pending} onRemove={pictures.remove} />
-                ) : null}
-                {files.items.length ? <FileCards items={files.items} onRetry={files.retry} onRemove={files.remove} /> : null}
-              </AttachmentRow>
-            ) : null}
-            {quotes.length ? (
-              <QuoteCards
-                quotes={quotes}
-                onChange={(list) => setQuotes(draftKey, list)}
-                onKeyDown={replyKeyDown}
-                replied={replied}
-                mention={mention}
-                draftKey={draftKey}
-              />
-            ) : null}
-            <Textarea
-              ref={textarea}
-              data-component="message box"
-              rows={1}
-              enterKeyHint={touch ? 'enter' : 'send'}
-              value={draft}
-              autoComplete={textDialog?.login ? 'off' : undefined}
-              spellCheck={textDialog?.login ? false : undefined}
-              placeholder={
-                offered
-                  ? touch || !keySends
-                    ? `Send takes: ${offered}`
-                    : `${SEND_KEYS} or Send: ${offered}`
-                  : !quotes.length
-                    ? textDialog?.login
-                      ? 'Login code'
-                      : 'Message the agent'
-                    : armed && !touch
-                      ? 'Add a message, or Enter again to send'
-                      : 'Add a message'
-              }
-              aria-label={textDialog?.login ? 'Login code' : 'Message the agent'}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={keyDown}
-              onKeyUp={() => setHeld(null)}
-              onSelect={mentions.sync}
-              onBlur={() => {
-                setHeld(null)
-                mentions.close()
-              }}
-              onPaste={(e) => {
-                if (!e.clipboardData.files.length) return
-                e.preventDefault() // a screenshot or a copied file: attached, not its file name typed
-                attach(e.clipboardData.files)
-              }}
-              bare
-              className={composerText}
+          {note ? (
+            // Quiet: what happens to every message here, with what can be done about it.
+            <p data-component="composer note" className={composerNoteLine} title={note}>
+              <span className="min-w-0 flex-1 truncate">{note}</span>
+              {noteAction ? <span className="shrink-0">{noteAction}</span> : null}
+            </p>
+          ) : null}
+          {pictures.items.length || pictures.pending || files.items.length ? (
+            <AttachmentRow>
+              {pictures.items.length || pictures.pending ? (
+                <ImageCards items={pictures.items} pending={pictures.pending} onRemove={pictures.remove} />
+              ) : null}
+              {files.items.length ? <FileCards items={files.items} onRetry={files.retry} onRemove={files.remove} /> : null}
+            </AttachmentRow>
+          ) : null}
+          {quotes.length ? (
+            <QuoteCards
+              quotes={quotes}
+              onChange={(list) => setQuotes(draftKey, list)}
+              onKeyDown={replyKeyDown}
+              replied={replied}
+              mention={mention}
+              draftKey={draftKey}
             />
-            {mentions.menu}
-          </div>
+          ) : null}
+          <Textarea
+            ref={textarea}
+            data-component="message box"
+            rows={1}
+            enterKeyHint={touch ? 'enter' : 'send'}
+            value={draft}
+            autoComplete={textDialog?.login ? 'off' : undefined}
+            spellCheck={textDialog?.login ? false : undefined}
+            placeholder={
+              offered
+                ? touch || !keySends
+                  ? `Send takes: ${offered}`
+                  : `${SEND_KEYS} or Send: ${offered}`
+                : !quotes.length
+                  ? textDialog?.login
+                    ? 'Login code'
+                    : 'Message the agent'
+                  : armed && !touch
+                    ? 'Add a message, or Enter again to send'
+                    : 'Add a message'
+            }
+            aria-label={textDialog?.login ? 'Login code' : 'Message the agent'}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={keyDown}
+            onKeyUp={() => setHeld(null)}
+            onSelect={mentions.sync}
+            onBlur={() => {
+              setHeld(null)
+              mentions.close()
+            }}
+            onPaste={(e) => {
+              if (!e.clipboardData.files.length) return
+              e.preventDefault() // a screenshot or a copied file: attached, not its file name typed
+              attach(e.clipboardData.files)
+            }}
+            bare
+            className={composerText}
+          />
+          {mentions.menu}
           <AttachPickers
-            any={picker}
-            pictures={picturePicker}
-            narrow={narrow}
+            refs={pickers}
             onPicked={(list) => {
               attach(list)
               setOpen(false) // added: the panel has done its part
             }}
           />
-          {extra}
-          <SendButton
-            offered={offered}
-            uploading={files.uploading > 0}
-            waiting={waiting}
-            narrow={narrow}
-            disabled={offered ? accept.isPending : send.isPending || pictures.pending > 0 || (!message && !attached)}
-          />
+          <ComposerToolbar
+            size={size}
+            end={
+              <>
+                {extra}
+                <SendButton
+                  offered={offered}
+                  uploading={files.uploading > 0}
+                  waiting={waiting}
+                  narrow={narrow}
+                  disabled={offered ? accept.isPending : send.isPending || pictures.pending > 0 || (!message && !attached)}
+                />
+              </>
+            }
+          >
+            <ToolbarButton
+              variant={open ? 'secondary' : 'ghost'}
+              aria-label={`${open ? 'Hide' : 'Show'} ${panelLabel}`}
+              aria-expanded={open}
+              title={`${open ? 'Hide keys' : `Keys: esc, ^C, ^U, ⇧tab, arrows, enter${textDialog ? '' : choices.camera ? '; camera, files' : '; files'}`}${touch ? '' : `\n${DRIVES}`}`}
+              onPointerDown={keepFocus} // keep the phone keyboard as it is
+              onClick={() => setOpen(!open)}
+            >
+              <Plus className={cn(look.turning, open && 'rotate-45')} />
+            </ToolbarButton>
+            {choices.photos ? <PhotoButton picker={photoPicker} /> : null}
+            {chips}
+          </ComposerToolbar>
         </form>
       </div>
     </div>
