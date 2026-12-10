@@ -857,18 +857,19 @@ def test_antigravity_stop_with_fully_idle_false_stays_busy_until_fully_idle(
     assert live.hook is not None and live.hook.state == AgentState.BUSY and live.hook.background is True
     assert app.state.directory.get(sid).state == AgentState.BUSY
 
-    # Background wait survives past busy_stale_seconds (60s) on an idle-looking prompt screen, up to busy_stale_hidden.
+    # Background wait stays BUSY past busy_stale and busy_stale_hidden while live background tasks show on screen,
+    # and expires on busy_stale once the tray clears on an idle prompt box (e.g. if a Stop hook was missed).
     rt = load_runtimes(None)["antigravity"]
     stale, hidden = rt.config.busy_stale_seconds, rt.config.busy_stale_hidden
     bg_screen = ScreenState(rt.classify(screens.ANTIGRAVITY_BACKGROUND_WAIT), screens.ANTIGRAVITY_BACKGROUND_WAIT, 1.0)
     hook = HookState(AgentState.BUSY, at=0.0, background=True)
-    waiting = merge(hook, bg_screen, now=1.0 + stale + 10, busy_stale=stale, busy_stale_hidden=hidden)
-    assert waiting.state == AgentState.BUSY
     still_running = merge(
         hook, bg_screen, now=1.0 + hidden + 1, busy_stale=stale, busy_stale_hidden=hidden, has_background_tasks=True
     )
     assert (still_running.state, still_running.source) == (AgentState.BUSY, StateSource.HOOK)
-    expired = merge(hook, bg_screen, now=1.0 + hidden + 1, busy_stale=stale, busy_stale_hidden=hidden)
+    expired = merge(
+        hook, bg_screen, now=1.0 + stale + 1, busy_stale=stale, busy_stale_hidden=hidden, has_background_tasks=False
+    )
     assert (expired.state, expired.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
 
     # HookState.dump/load preserves background (and defaults missing field to False for older rows).

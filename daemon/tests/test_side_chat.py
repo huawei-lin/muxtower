@@ -319,7 +319,10 @@ def test_side_chat_remote_dispatch_and_outdated_fallback(tmp_path: Path, tmux: F
 
 
 @pytest.mark.parametrize("runtime_name", ["claude-code", "codex", "antigravity"])
-def test_side_chat_supported_across_all_runtimes(tmp_path: Path, tmux: FakeTmux, runtime_name: str) -> None:
+def test_side_chat_supported_across_all_runtimes(
+    tmp_path: Path, tmux: FakeTmux, runtime_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
     runner = FakeRunner(reply=f"Reply from {runtime_name}")
     app, client, auth = _make_side_chat_app(tmp_path, tmux, runner)
     session = app.state.sessions.create(
@@ -341,8 +344,9 @@ def test_side_chat_supported_across_all_runtimes(tmp_path: Path, tmux: FakeTmux,
 
 @pytest.mark.parametrize("runtime_name", ["claude-code", "codex", "antigravity"])
 def test_side_chat_exposes_in_flight_pending_and_clears_after_completion_or_error(
-    tmp_path: Path, tmux: FakeTmux, runtime_name: str
+    tmp_path: Path, tmux: FakeTmux, runtime_name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
     started = threading.Event()
     release = threading.Event()
 
@@ -469,8 +473,9 @@ def test_cli_runner_uses_session_cwd_and_fork_args(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("runtime_name", ["claude-code", "codex", "antigravity"])
 def test_side_chat_forks_when_configured_and_passes_session_cwd(
-    tmp_path: Path, tmux: FakeTmux, runtime_name: str
+    tmp_path: Path, tmux: FakeTmux, runtime_name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
     project_dir = tmp_path / f"proj-{runtime_name}"
     project_dir.mkdir()
     agent_uuid = "11111111-2222-3333-4444-555555555555"

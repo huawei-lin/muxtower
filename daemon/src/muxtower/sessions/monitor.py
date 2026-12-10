@@ -167,7 +167,10 @@ class Monitor(Reconciler):
                 and live.hook.state == AgentState.BUSY
                 and live.hook.at >= previous.since
             )
-            since = previous.since if same_state and previous is not None and not back_to_back else now
+            if first_sight and classification.rule is None and pane and pane.activity:
+                since = now - max(0.0, wall - pane.activity)
+            else:
+                since = previous.since if same_state and previous is not None and not back_to_back else now
             ansi = None
             wanted = self._viewers.get(record.id)
             if wanted:
