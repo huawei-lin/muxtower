@@ -46,14 +46,28 @@ export interface Opened {
   onToggle?: (open: boolean) => void
 }
 
-/** What these items show under them (`itemMedia`), each once, skipping local paths already rendered inline in Markdown. */
-function Images({ source, items, skip }: { source?: ConversationSource; items: ConversationItem[]; skip?: ReadonlySet<string> }) {
+/** What these items show (`itemMedia`), each once, skipping local paths already rendered inline in Markdown. */
+function Images({
+  source,
+  items,
+  skip,
+  compact = false,
+  align = 'start',
+}: {
+  source?: ConversationSource
+  items: ConversationItem[]
+  skip?: ReadonlySet<string>
+  compact?: boolean
+  align?: 'start' | 'end'
+}) {
   const media = useMemo(() => {
     const all = [...new Map(items.flatMap(itemMedia).map((m) => [m.key, m])).values()]
     if (!skip?.size) return all
     return all.filter((m) => !((m.from === 'file' || m.from === 'path') && skip.has(m.path)))
   }, [items, skip])
-  return source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} /> : null
+  return source ? (
+    <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} compact={compact} align={align} />
+  ) : null
 }
 
 /** A reply's Markdown with inline authenticated session images/videos, optional collapsed thought, and media below. */
@@ -200,7 +214,8 @@ export const ItemView = memo(function ItemView({
 } & Opened) {
   if (item.kind === 'prompt')
     return (
-      <div className="flex flex-col items-end gap-2">
+      <div className="flex flex-col items-end gap-1.5">
+        <Images source={source} items={[item]} compact align="end" />
         {item.text ? (
           <div className={bubble({ state: 'prompt', focused })}>
             <Clamp key={String(focused)} open={focused || opened} onToggle={onToggle}>
@@ -208,7 +223,6 @@ export const ItemView = memo(function ItemView({
             </Clamp>
           </div>
         ) : null}
-        <Images source={source} items={[item]} />
       </div>
     )
   if (item.kind === 'reply')
