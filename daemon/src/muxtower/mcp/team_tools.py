@@ -46,6 +46,8 @@ muxtower runs the owner's coding agent sessions, on this machine and others, and
   on, send a slash command, or pass on the owner's words; it can cut in or be taken as their answer.
 - Only this machine shown, or a machine missing? This machine's link to its hub may be down for a moment
   (the tools say so with a NOTE): try again shortly. Never conclude another machine has no muxtower.
+- Watch something for the owner: create_trigger, then your own script runs `muxtower trigger NAME --data -`
+  when it finds something; the event comes back here with your instruction.
 - "also writing in <worktree>" means another session changes files in your checkout: agree with it
   (send_task) or ask the owner. If no file is changed by both, go on, but commit only your own changes."""
 

@@ -1,0 +1,110 @@
+import { Check, ShieldQuestionMark, X } from 'lucide-react'
+import { useState } from 'react'
+import { Banner } from '@/components/ui/banner'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { DetailItem, DetailList } from '@/components/ui/detail-list'
+import { ink, look } from '@/components/ui/intents'
+import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
+import type { Session, Trigger } from '@/lib/api/types'
+import { cn } from '@/lib/cn'
+import { useDecideTrigger, useTriggers } from '../api/use-triggers'
+import { fireCommand } from '../model/summary'
+import { sessionsFor } from '../model/targets'
+
+/** A session said for the owner: its name, then role@project when it has them. */
+function said(session: Session | undefined, fallback: string): string {
+  if (!session) return fallback
+  const where = session.team_role && session.project ? `${session.team_role}@${session.project}` : session.project
+  return where ? `${session.name} (${where})` : session.name
+}
+
+/** The hub's sessions, to name who made a trigger and whom it reaches. */
+function useHubSessions(daemonId: string): Session[] {
+  const { entries } = useSessionEntries()
+  return entries.filter((e) => e.daemon.id === daemonId).map((e) => e.session)
+}
+
+/**
+ * One trigger an agent made, waiting for the owner: its instruction (what the agent will do with each event),
+ * whom it reaches, which session made it and the command its watcher fires it with; Approve (after a word of
+ * what it means) or Reject. Until approved its events are logged and dropped.
+ */
+export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId: string; trigger: Trigger; sessions: Session[] }) {
+  const decide = useDecideTrigger(daemonId)
+  const [confirming, setConfirming] = useState(false)
+  const to = trigger.action.kind === 'deliver' ? trigger.action.to : null
+  const target = to ? said(sessionsFor(to, sessions)[0], to) : trigger.action.kind === 'start' ? 'A new session' : 'You (a notification)'
+  const maker = trigger.origin?.session_id
+  const madeBy = maker
+    ? said(
+        sessions.find((s) => s.id === maker),
+        maker,
+      )
+    : 'You'
+  const rejecting = decide.isPending && decide.variables?.decision === 'reject'
+  return (
+    <li className={`${look.alertCard} flex flex-col gap-2 p-3`} data-component="trigger-approval" aria-label={`Trigger ${trigger.name}`}>
+      <div className="flex items-center gap-1.5">
+        <ShieldQuestionMark aria-hidden className="size-4" />
+        <span className={ink.strong}>Approve trigger {trigger.name}?</span>
+      </div>
+      <p className={ink.hint}>An agent made it. Until you approve it, its events are logged and dropped.</p>
+      {trigger.instruction ? <p className={`${look.panel} ${ink.body} p-2 whitespace-pre-wrap`}>{trigger.instruction}</p> : null}
+      <DetailList>
+        <DetailItem label="Reaches">{target}</DetailItem>
+        <DetailItem label="Made by">{madeBy}</DetailItem>
+        <DetailItem label="Fired by" code copy={fireCommand(trigger.name)} copyLabel="Copy the command">
+          {fireCommand(trigger.name)}
+        </DetailItem>
+      </DetailList>
+      {decide.error && !confirming ? <Banner tone="error">{decide.error.message}</Banner> : null}
+      <div className="flex justify-end gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={decide.isPending}
+          onClick={() => decide.mutate({ id: trigger.id, decision: 'reject' })}
+        >
+          <X /> {rejecting ? 'Rejecting…' : 'Reject'}
+        </Button>
+        <Button variant="primary" size="sm" disabled={decide.isPending} onClick={() => setConfirming(true)}>
+          <Check /> Approve
+        </Button>
+      </div>
+      {confirming ? (
+        <ConfirmDialog
+          // it can be undone: rejected or paused at any time
+          weight="normal"
+          title={`Approve ${trigger.name}?`}
+          description={`Each event its watcher sends reaches ${target} with this instruction. You can pause or reject it later.`}
+          action={
+            <>
+              <Check /> Approve
+            </>
+          }
+          progress={decide}
+          onConfirm={() => decide.mutate({ id: trigger.id, decision: 'approve' }, { onSuccess: () => setConfirming(false) })}
+          onCancel={() => setConfirming(false)}
+        />
+      ) : null}
+    </li>
+  )
+}
+
+/** Every trigger of the hub's that waits for the owner's approval, as cards; nothing when none does. */
+export function TriggerApprovals({ daemonId, className }: { daemonId: string; className?: string }) {
+  const triggers = useTriggers(daemonId)
+  const sessions = useHubSessions(daemonId)
+  const pending = (triggers.data ?? []).filter((t) => t.approval.state === 'pending')
+  if (!pending.length) return null
+  return (
+    <section aria-label="Triggers to approve" className={cn('flex flex-col gap-2', className)}>
+      <ul className="flex flex-col gap-2">
+        {pending.map((t) => (
+          <TriggerApprovalCard key={t.id} daemonId={daemonId} trigger={t} sessions={sessions} />
+        ))}
+      </ul>
+    </section>
+  )
+}

@@ -112,6 +112,49 @@
         "title": "AlsoWriting",
         "type": "object"
       },
+      "Approval": {
+        "description": "The owner's word on it, apart from `enabled`: it fires only when enabled and approved. The owner's own\nare approved as made; an agent's wait (pending) until the owner approves them on a device. Bound to what was\napproved (its name, instruction and action): changed by anyone but the owner, it is pending again.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the device that approved or rejected it",
+            "title": "By"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "Approval",
+        "type": "object"
+      },
       "ApprovalResult": {
         "properties": {
           "option": {
@@ -1409,6 +1452,7 @@
               "deduped",
               "rate_limited",
               "paused",
+              "not_approved",
               "failed"
             ],
             "title": "Outcome",
@@ -3158,6 +3202,34 @@
           "label"
         ],
         "title": "Option",
+        "type": "object"
+      },
+      "Origin": {
+        "description": "Who made it: the owner (a device), or an agent through its MCP tool (`create_trigger`), with its session.",
+        "properties": {
+          "kind": {
+            "default": "owner",
+            "enum": [
+              "owner",
+              "agent"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the session that created it, when an agent did",
+            "title": "Session Id"
+          }
+        },
+        "title": "Origin",
         "type": "object"
       },
       "PairCode": {
@@ -6188,6 +6260,9 @@
             ],
             "title": "Action"
           },
+          "approval": {
+            "$ref": "#/components/schemas/Approval"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -6221,6 +6296,19 @@
             "title": "Id",
             "type": "string"
           },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message",
+            "title": "Instruction"
+          },
           "last_fired_at": {
             "anyOf": [
               {
@@ -6244,6 +6332,7 @@
                   "deduped",
                   "rate_limited",
                   "paused",
+                  "not_approved",
                   "failed"
                 ],
                 "type": "string"
@@ -6259,6 +6348,9 @@
             "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
             "title": "Name",
             "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Origin"
           },
           "rate_per_hour": {
             "anyOf": [
@@ -6287,6 +6379,7 @@
           "name",
           "action",
           "id",
+          "approval",
           "created_at",
           "updated_at"
         ],
@@ -6388,6 +6481,19 @@
             ],
             "title": "Filter"
           },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\"\" clears it",
+            "title": "Instruction"
+          },
           "name": {
             "anyOf": [
               {
@@ -6478,6 +6584,19 @@
             "maxItems": 8,
             "title": "Filter",
             "type": "array"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message",
+            "title": "Instruction"
           },
           "name": {
             "description": "lowercase letters, digits, - and _: what `muxtower trigger` takes",
@@ -11413,7 +11532,7 @@
         ]
       },
       "post": {
-        "description": "A new trigger, and its secret, shown this once.",
+        "description": "A new trigger, and its secret, shown this once. The owner's: approved as made.",
         "operationId": "create_trigger_v1_triggers_post",
         "requestBody": {
           "content": {
@@ -11596,6 +11715,7 @@
         ]
       },
       "patch": {
+        "description": "The owner's change: an approved trigger stays approved (its approval now binds to this).",
         "operationId": "update_trigger_v1_triggers__trigger_id__patch",
         "parameters": [
           {
@@ -11641,6 +11761,49 @@
           }
         },
         "summary": "Update Trigger",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/{trigger_id}/approve": {
+      "post": {
+        "description": "The owner approves it as it is now (an agent's trigger fires only once approved). Only a device: never\nthrough MCP.",
+        "operationId": "approve_trigger_v1_triggers__trigger_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trigger"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Trigger",
         "tags": [
           "triggers"
         ]
@@ -11847,6 +12010,49 @@
           }
         },
         "summary": "Trigger Firings",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/{trigger_id}/reject": {
+      "post": {
+        "description": "The owner says no: its firings are logged as not_approved, and nothing is delivered.",
+        "operationId": "reject_trigger_v1_triggers__trigger_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trigger"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Trigger",
         "tags": [
           "triggers"
         ]

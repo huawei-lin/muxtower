@@ -13,6 +13,7 @@ from muxtower.auth.routes import Audit
 from muxtower.errors import Invalid, NotFound
 from muxtower.infra.audit import AuditLog
 from muxtower.triggers.models import (
+    ANSWER_SECONDS,
     MAX_BODY,
     SECRET_HEADER,
     FireByName,
@@ -42,7 +43,7 @@ def _service(request: Request) -> TriggerService:
 
 
 # On the hub, a node's request takes this long at most: a start may wait on another machine.
-HUB_ASK_SECONDS = 60.0
+HUB_ASK_SECONDS = ANSWER_SECONDS
 
 
 def _hubs(request: Request, params: dict[str, Any]) -> Any:
@@ -103,8 +104,8 @@ def list_triggers(request: Request, _: CurrentDevice) -> list[Trigger]:
 
 @router.post("/triggers", status_code=201)
 def create_trigger(body: TriggerSpec, request: Request, device: CurrentDevice, audit: Audit) -> TriggerCreated:
-    """A new trigger, and its secret, shown this once."""
-    trigger, secret = _store(request).create(body)
+    """A new trigger, and its secret, shown this once. The owner's: approved as made."""
+    trigger, secret = _store(request).create(body, approved_by=device.name)
     audit.record(device.name, "trigger_create", trigger.id, trigger.name)
     return TriggerCreated(trigger=trigger, secret=secret)
 
@@ -118,8 +119,26 @@ def get_trigger(trigger_id: str, request: Request, _: CurrentDevice) -> Trigger:
 def update_trigger(
     trigger_id: str, body: TriggerPatch, request: Request, device: CurrentDevice, audit: Audit
 ) -> Trigger:
-    trigger = _store(request).update(trigger_id, body)
+    """The owner's change: an approved trigger stays approved (its approval now binds to this)."""
+    trigger = _store(request).update(trigger_id, body, owner=True)
     audit.record(device.name, "trigger_update", trigger_id, trigger.name)
+    return trigger
+
+
+@router.post("/triggers/{trigger_id}/approve")
+def approve_trigger(trigger_id: str, request: Request, device: CurrentDevice, audit: Audit) -> Trigger:
+    """The owner approves it as it is now (an agent's trigger fires only once approved). Only a device: never
+    through MCP."""
+    trigger = _store(request).decide(trigger_id, "approved", device.name)
+    audit.record(device.name, "trigger_approve", trigger_id, trigger.name)
+    return trigger
+
+
+@router.post("/triggers/{trigger_id}/reject")
+def reject_trigger(trigger_id: str, request: Request, device: CurrentDevice, audit: Audit) -> Trigger:
+    """The owner says no: its firings are logged as not_approved, and nothing is delivered."""
+    trigger = _store(request).decide(trigger_id, "rejected", device.name)
+    audit.record(device.name, "trigger_reject", trigger_id, trigger.name)
     return trigger
 
 

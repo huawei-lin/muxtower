@@ -6,8 +6,17 @@ import { DAEMON_URL, server } from '@/test/server'
 export const TRIGGER: Trigger = {
   id: 'deals', name: 'deals', enabled: true, action: { kind: 'deliver', to: 'buyer@acme/deals' },
   filter: [{ field: 'deal.price', op: 'regex', value: '^[0-9]\\.' }], dedupe: { days: 7, field: null }, rate_per_hour: 3,
+  origin: { kind: 'owner', session_id: null }, approval: { state: 'approved', by: 'phone', at: '2026-11-01T00:00:00Z' },
   created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-02T00:00:00Z',
   last_fired_at: new Date(Date.now() - 12 * 60_000).toISOString(), last_outcome: 'failed',
+} // prettier-ignore
+
+/** One an agent (the session `buyer1`) made, waiting for the owner's approval. */
+export const PENDING: Trigger = {
+  ...TRIGGER, id: 'acme-web', name: 'acme-web-releases', action: { kind: 'deliver', to: 'buyer1' },
+  instruction: 'Read the acme/web release notes and say what breaks for us.',
+  origin: { kind: 'agent', session_id: 'buyer1' }, approval: { state: 'pending', by: null, at: null },
+  last_fired_at: null, last_outcome: null,
 } // prettier-ignore
 
 export const firing = (id: number, outcome: Firing['outcome'], more: Partial<Firing> = {}): Firing => ({
@@ -67,6 +76,14 @@ export function serveTriggers(given: Trigger[] = [TRIGGER], firings: Firing[] = 
     http.delete(`${DAEMON_URL}/v1/triggers/:id`, ({ params }) => {
       sent.push([`DELETE ${String(params.id)}`, null])
       return new HttpResponse(null, { status: 204 })
+    }),
+    http.post(`${DAEMON_URL}/v1/triggers/:id/:decision`, ({ params }) => {
+      const decision = String(params.decision)
+      if (decision !== 'approve' && decision !== 'reject') return undefined
+      sent.push([`POST ${String(params.id)} ${decision}`, null])
+      const t = triggers.find((x) => x.id === params.id)!
+      t.approval = { state: decision === 'approve' ? 'approved' : 'rejected', by: 'phone', at: new Date().toISOString() }
+      return HttpResponse.json(t)
     }),
     http.get(`${DAEMON_URL}/v1/triggers/:id/firings`, () => HttpResponse.json(firings)),
     http.post(`${DAEMON_URL}/v1/triggers/:id/secret`, () => HttpResponse.json({ secret: 'made-up-secret-2' })),

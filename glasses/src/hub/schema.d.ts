@@ -1661,7 +1661,7 @@ export interface paths {
         put?: never;
         /**
          * Create Trigger
-         * @description A new trigger, and its secret, shown this once.
+         * @description A new trigger, and its secret, shown this once. The owner's: approved as made.
          */
         post: operations["create_trigger_v1_triggers_post"];
         delete?: never;
@@ -1727,8 +1727,32 @@ export interface paths {
         delete: operations["delete_trigger_v1_triggers__trigger_id__delete"];
         options?: never;
         head?: never;
-        /** Update Trigger */
+        /**
+         * Update Trigger
+         * @description The owner's change: an approved trigger stays approved (its approval now binds to this).
+         */
         patch: operations["update_trigger_v1_triggers__trigger_id__patch"];
+        trace?: never;
+    };
+    "/v1/triggers/{trigger_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Trigger
+         * @description The owner approves it as it is now (an agent's trigger fires only once approved). Only a device: never
+         *     through MCP.
+         */
+        post: operations["approve_trigger_v1_triggers__trigger_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/triggers/{trigger_id}/fire": {
@@ -1787,6 +1811,26 @@ export interface paths {
         get: operations["trigger_firings_v1_triggers__trigger_id__firings_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/triggers/{trigger_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Trigger
+         * @description The owner says no: its firings are logged as not_approved, and nothing is delivered.
+         */
+        post: operations["reject_trigger_v1_triggers__trigger_id__reject_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1972,6 +2016,26 @@ export interface components {
             session_id: string;
             /** Worktree */
             worktree: string;
+        };
+        /**
+         * Approval
+         * @description The owner's word on it, apart from `enabled`: it fires only when enabled and approved. The owner's own
+         *     are approved as made; an agent's wait (pending) until the owner approves them on a device. Bound to what was
+         *     approved (its name, instruction and action): changed by anyone but the owner, it is pending again.
+         */
+        Approval: {
+            /** At */
+            at?: string | null;
+            /**
+             * By
+             * @description the device that approved or rejected it
+             */
+            by?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "approved" | "rejected";
         };
         /** ApprovalResult */
         ApprovalResult: {
@@ -2590,7 +2654,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "delivered" | "started" | "notified" | "filtered" | "deduped" | "rate_limited" | "paused" | "failed";
+            outcome: "delivered" | "started" | "notified" | "filtered" | "deduped" | "rate_limited" | "paused" | "not_approved" | "failed";
             /**
              * Target
              * @description the session it went to, or was started
@@ -3370,6 +3434,23 @@ export interface components {
             key: string;
             /** Label */
             label: string;
+        };
+        /**
+         * Origin
+         * @description Who made it: the owner (a device), or an agent through its MCP tool (`create_trigger`), with its session.
+         */
+        Origin: {
+            /**
+             * Kind
+             * @default owner
+             * @enum {string}
+             */
+            kind: "owner" | "agent";
+            /**
+             * Session Id
+             * @description the session that created it, when an agent did
+             */
+            session_id?: string | null;
         };
         /** PairCode */
         PairCode: {
@@ -4750,6 +4831,7 @@ export interface components {
         Trigger: {
             /** Action */
             action: components["schemas"]["DeliverAction"] | components["schemas"]["StartAction"] | components["schemas"]["NotifyAction"];
+            approval: components["schemas"]["Approval"];
             /**
              * Created At
              * Format: date-time
@@ -4766,15 +4848,21 @@ export interface components {
             filter?: components["schemas"]["Condition"][];
             /** Id */
             id: string;
+            /**
+             * Instruction
+             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message
+             */
+            instruction?: string | null;
             /** Last Fired At */
             last_fired_at?: string | null;
             /** Last Outcome */
-            last_outcome?: ("delivered" | "started" | "notified" | "filtered" | "deduped" | "rate_limited" | "paused" | "failed") | null;
+            last_outcome?: ("delivered" | "started" | "notified" | "filtered" | "deduped" | "rate_limited" | "paused" | "not_approved" | "failed") | null;
             /**
              * Name
              * @description lowercase letters, digits, - and _: what `muxtower trigger` takes
              */
             name: string;
+            origin?: components["schemas"]["Origin"];
             /**
              * Rate Per Hour
              * @description more in an hour: rate_limited
@@ -4815,6 +4903,11 @@ export interface components {
             enabled?: boolean | null;
             /** Filter */
             filter?: components["schemas"]["Condition"][] | null;
+            /**
+             * Instruction
+             * @description "" clears it
+             */
+            instruction?: string | null;
             /** Name */
             name?: string | null;
             /** Rate Per Hour */
@@ -4841,6 +4934,11 @@ export interface components {
             enabled: boolean;
             /** Filter */
             filter?: components["schemas"]["Condition"][];
+            /**
+             * Instruction
+             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message
+             */
+            instruction?: string | null;
             /**
              * Name
              * @description lowercase letters, digits, - and _: what `muxtower trigger` takes
@@ -8416,6 +8514,37 @@ export interface operations {
             };
         };
     };
+    approve_trigger_v1_triggers__trigger_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trigger"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     fire_v1_triggers__trigger_id__fire_post: {
         parameters: {
             query?: {
@@ -8522,6 +8651,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Firing"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_trigger_v1_triggers__trigger_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trigger"];
                 };
             };
             /** @description Validation Error */

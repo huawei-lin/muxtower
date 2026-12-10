@@ -120,9 +120,11 @@ from muxtower.teams.tasks import TaskService
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.ports import TmuxPort
 from muxtower.terminal.service import TerminalService
+from muxtower.triggers.models import Trigger
 from muxtower.triggers.modes import StartModes
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
+from muxtower.triggers.tools import TriggerTools
 from muxtower.tts.service import TtsService
 from muxtower.updates.wiring import wire_update_check
 from muxtower.usage.sampler import UsageSampler
@@ -416,6 +418,7 @@ def create_app(
         "recovery": notices.recovery(lambda: len(recovery.interrupted())),
         "inbox": notices.inbox(inbox_store.get),
         "trigger": notices.trigger(triggers.by_name),
+        "trigger_approval": notices.trigger_approval(triggers.by_name),
     }
     if remote_control is not None:
         push.notices["login"] = notices.login(lambda: remote_control.login_expired)
@@ -461,6 +464,13 @@ def create_app(
         lambda runtime: settings.launch.of(runtime)[0], lambda: settings.launch.agents_may_escalate,
     )  # fmt: skip
     trigger_service.modes = start_modes
+
+    # An agent's own triggers, kept on the hub (a node's are asked of it), each waiting for the owner's approval.
+    def ask_owner(trigger: Trigger, who: str) -> None:
+        push.notify_trigger_approval(trigger.name, f"Approve trigger {trigger.name}?", f"{who}: {trigger.instruction}")
+
+    trigger_tools = TriggerTools(triggers, team_tasks, audit, ask_owner, hub.team_tool)
+    mcp.tools.update({t.name: t for t in trigger_tools.tools()})
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:
         team_tools.playbook = playbook
         team_tools.machines = lambda: [

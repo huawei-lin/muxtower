@@ -17,9 +17,10 @@ export interface NotificationRegistration {
 export const sessionTag = (ref: string, sessionId: string) => `${ref}:${sessionId}`
 
 /** The daemon's own notices (`PushPayload.kind` on the daemon): shown under `${ref}:${kind}`, or for an Inbox
- *  item, a trigger or a plan's account `${ref}:inbox:<id>`, `${ref}:trigger:<name>`,
- *  `${ref}:plan_usage:<provider>:<key>`; cleared only when the daemon names them. */
-export const NOTICE_KINDS = ['login', 'recovery', 'trigger', 'inbox', 'plan_usage'] as const
+ *  item, a trigger, a trigger waiting for approval or a plan's account `${ref}:inbox:<id>`,
+ *  `${ref}:trigger:<name>`, `${ref}:trigger_approval:<name>`, `${ref}:plan_usage:<provider>:<key>`; cleared only
+ *  when the daemon names them. */
+export const NOTICE_KINDS = ['login', 'recovery', 'trigger', 'trigger_approval', 'inbox', 'plan_usage'] as const
 export type NoticeKind = (typeof NOTICE_KINDS)[number]
 /** A push's kind: a session's (`attention`, `done`), a notice of the daemon's own, or a clear. */
 export type PushKind = 'attention' | 'done' | NoticeKind | 'clear'
@@ -52,17 +53,18 @@ export function pushTag(ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
   if (data.session_id) return sessionTag(ref, data.session_id)
   if (item !== null) return `${ref}:inbox:${item}`
-  if (data.kind === 'trigger' && data.trigger) return `${ref}:trigger:${data.trigger}`
+  if ((data.kind === 'trigger' || data.kind === 'trigger_approval') && data.trigger) return `${ref}:${data.kind}:${data.trigger}`
   if (data.kind === 'plan_usage' && data.plan_account) return `${ref}:plan_usage:${data.plan_account}`
   return sessionTag(ref, data.kind ?? 'news')
 }
 
-/** Where a tap on it goes, under the app's base path: the session; the Inbox, with that item shown; a plan's
- *  limit, Daemons › Plan usage; else the app. */
+/** Where a tap on it goes, under the app's base path: the session; the Inbox, with that item shown (or, for a
+ *  trigger waiting for approval, its card at the top); a plan's limit, Daemons › Plan usage; else the app. */
 export function pushUrl(base: string, ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
   if (data.session_id) return `${base}d/${encodeURIComponent(ref)}/s/${encodeURIComponent(data.session_id)}`
   if (item !== null) return `${base}inbox?item=${item}`
+  if (data.kind === 'trigger_approval') return `${base}inbox`
   if (data.kind === 'plan_usage') return `${base}daemons#plan-usage`
   return base
 }
@@ -199,4 +201,4 @@ export async function clearTags(
 /** Whether a notification that replaces one of the same session alerts again: only when the owner is
  *  needed (a finished turn after a finished turn updates it quietly). */
 export const alertsAgain = (kind: string | undefined) =>
-  kind === 'attention' || kind === 'trigger' || kind === 'inbox' || kind === 'plan_usage'
+  kind === 'attention' || kind === 'trigger' || kind === 'trigger_approval' || kind === 'inbox' || kind === 'plan_usage'

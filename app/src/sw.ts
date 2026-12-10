@@ -30,7 +30,7 @@ interface PushPayload {
   session_id?: string | null // none for news of the daemon itself (its Claude login expired)
   session_name?: string | null
   kind?: PushKind // plan_usage: a Claude or Codex plan is limited
-  trigger?: string | null // the trigger a `trigger` push is about
+  trigger?: string | null // the trigger a `trigger` (or `trigger_approval`) push is about
   inbox_item?: number | null // the Inbox item an `inbox` push is about (due, handed, or due and not handed)
   plan_account?: string | null // the account a `plan_usage` push is about (`<provider>:<key>`)
   title: string
@@ -38,7 +38,7 @@ interface PushPayload {
   sent_at?: number // daemon epoch seconds, shared by notifications and clears
   settled?: string[] // notifications to take away, by their tag after `client_ref`: sessions seen or answered
   // since, and the daemon's notices settled since (`login`, `plan_usage`,
-  // `plan_usage:<provider>:<key>`, `recovery`, `inbox:<id>`, `trigger:<name>`)
+  // `plan_usage:<provider>:<key>`, `recovery`, `inbox:<id>`, `trigger:<name>`, `trigger_approval:<name>`)
 }
 
 /** The app's base path, as this registration's scope gives it. */

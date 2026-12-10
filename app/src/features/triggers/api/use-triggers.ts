@@ -81,6 +81,26 @@ export function useUpdateTrigger(daemonId: string) {
   })
 }
 
+/** The owner's word on an agent's trigger: approved (it fires from now on) or rejected; shown at once. */
+export function useDecideTrigger(daemonId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  const refresh = useRefresh(daemonId)
+  return useMutation({
+    mutationFn: async ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) => {
+      const path = { params: { path: { trigger_id: id } } }
+      return unwrap(
+        decision === 'approve'
+          ? await client!.POST('/v1/triggers/{trigger_id}/approve', path)
+          : await client!.POST('/v1/triggers/{trigger_id}/reject', path),
+      )
+    },
+    onSuccess: (trigger) =>
+      queryClient.setQueryData<Trigger[]>(triggersKey(daemonId), (list) => list?.map((t) => (t.id === trigger.id ? trigger : t))),
+    onSettled: refresh,
+  })
+}
+
 export function useDeleteTrigger(daemonId: string) {
   const client = useDaemonClient(daemonId)
   const refresh = useRefresh(daemonId)

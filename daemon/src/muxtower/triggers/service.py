@@ -1,8 +1,9 @@
-"""Firing a trigger: paused? → filter → dedupe → rate → its action → logged (`store.record`).
+"""Firing a trigger: approved? → paused? → filter → dedupe → rate → its action → logged (`store.record`).
 
 Every firing is taken and logged with what became of it (models.Outcome), a paused trigger's too, so the
-owner sees what was missed. The owner hears of trouble by push, at most once an hour per trigger and kind
-(over the rate limit; a deliver target gone)."""
+owner sees what was missed. One the owner has not approved (an agent's, waiting; or rejected) is logged as
+not_approved and nothing more: not queued, so approving it later never replays old outside data. The owner
+hears of trouble by push, at most once an hour per trigger and kind (over the rate limit; a deliver target gone)."""
 
 import logging
 import threading
@@ -54,6 +55,9 @@ class TriggerService:
         return self.store.record(firing)
 
     def _decide(self, trigger: Trigger, payload: Any, key: str | None) -> tuple[Outcome, str | None, str]:
+        if trigger.approval.state != "approved":
+            state = trigger.approval.state
+            return "not_approved", None, "rejected by the owner" if state == "rejected" else "waiting for approval"
         if not trigger.enabled:
             return "paused", None, "paused"
         if (why := why_filtered(trigger.filter, payload)) is not None:
@@ -94,7 +98,7 @@ class TriggerService:
             if receiver.session.archived_at is not None:
                 raise NotFound(f"{action.to} is archived")
             _, receiver, _ = self.tasks.send(
-                None, "", receiver.session.id, framing.data_block(trigger.name, payload),
+                None, "", receiver.session.id, framing.delivered(trigger.name, trigger.instruction, payload),
                 from_label=f"trigger {trigger.name}", wait=False,
             )  # fmt: skip
         except (NotFound, Conflict, Invalid) as exc:
@@ -109,9 +113,10 @@ class TriggerService:
         if len(running) >= MAX_STARTED:
             return "failed", None, f"{MAX_STARTED} started sessions still running"
         mode = self.modes.of(action.runtime) if self.modes else None
+        text = framing.with_instruction(trigger.instruction, action.message)
         args = StartArgs(
             cwd=action.cwd, machine=action.machine, role=action.role, project=action.project,
-            runtime=action.runtime, prompt=framing.instruction(trigger.name, action.message, payload),
+            runtime=action.runtime, prompt=framing.instruction(trigger.name, text, payload),
             permission_mode=None if mode is None or mode.mode == AGENTS_OWN else mode.mode,
         )  # fmt: skip
         try:

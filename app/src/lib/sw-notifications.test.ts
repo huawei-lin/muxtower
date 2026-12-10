@@ -226,3 +226,12 @@ it("tells a session's tag from the daemon's own notices, which every push kind n
   expect(isSessionTag(pushTag('d1', { session_id: 'build-box~5a6b', kind: 'attention' }))).toBe(true)
   expect(isSessionTag('no-colon')).toBe(false)
 })
+
+it("an agent's trigger waiting for approval: one notification per trigger, apart from its news, opening the Inbox", () => {
+  const asks = pushTag('d1', { kind: 'trigger_approval', trigger: 'acme-web-releases' })
+  expect(asks).toBe('d1:trigger_approval:acme-web-releases')
+  expect(asks).not.toBe(pushTag('d1', { kind: 'trigger', trigger: 'acme-web-releases' }))
+  expect(isSessionTag(asks)).toBe(false)
+  expect(pushUrl('/app/', 'd1', { kind: 'trigger_approval', trigger: 'acme-web-releases' })).toBe('/app/inbox')
+  expect(alertsAgain('trigger_approval')).toBe(true)
+})

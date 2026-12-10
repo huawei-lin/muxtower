@@ -32,12 +32,15 @@ class Daemon(Protocol):
     def running(self) -> bool: ...
 
 
+REQUEST_SECONDS = 10.0  # how long a request waits for the daemon's answer, unless it says otherwise
+
+
 class LocalDaemon:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.url = settings.local_url
 
-    def request(self, method: str, path: str, body: Any = None) -> Any:
+    def request(self, method: str, path: str, body: Any = None, timeout: float = REQUEST_SECONDS) -> Any:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(  # noqa: S310 - local daemon URL from settings
             self.url + path,
@@ -46,7 +49,7 @@ class LocalDaemon:
             headers={"Authorization": f"Bearer {local_cli_token(self.settings)}", "Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=10) as res:  # noqa: S310
+            with urllib.request.urlopen(req, timeout=timeout) as res:  # noqa: S310
                 raw = res.read()
         except urllib.error.HTTPError as exc:
             try:
@@ -55,6 +58,8 @@ class LocalDaemon:
                 detail = exc.reason  # not the daemon's JSON (a proxy's page)
             raise DaemonError(str(detail), exc.code) from exc
         except OSError as exc:
+            if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+                raise DaemonError(f"the daemon at {self.url} did not answer within {timeout:g} s") from exc
             raise DaemonError(f"cannot reach the daemon at {self.url}: {exc}") from exc
         return json.loads(raw) if raw else None
 
