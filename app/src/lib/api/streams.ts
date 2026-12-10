@@ -4,7 +4,7 @@ import { daemonKey, queryClient } from '@/lib/query'
 import { ScreenBases } from './screen-patch'
 import { DaemonStream } from './stream'
 import { setStreamStatus } from './stream-status'
-import { mergeItems } from './conversation'
+import { mergeItems, startedOver } from './conversation'
 import type { ServerFrame, ConversationItem, StreamSubscribe } from './types'
 import { onResume } from '../resume'
 
@@ -61,9 +61,10 @@ export function useDaemonStreams() {
             else queryClient.setQueryData(daemonKey(daemon.id, 'screen', frame.session_id), ansi)
           } else if (frame.type === 'conversation') {
             settled(`${daemon.id}/${frame.session_id}`)
-            queryClient.setQueryData<ConversationItem[]>(daemonKey(daemon.id, 'conversation', frame.session_id), (shown) =>
-              mergeItems(shown, frame.items),
-            )
+            const key = daemonKey(daemon.id, 'conversation', frame.session_id)
+            if (startedOver(queryClient.getQueryData<ConversationItem[]>(key), frame.items))
+              void queryClient.refetchQueries({ queryKey: key, exact: true })
+            else queryClient.setQueryData<ConversationItem[]>(key, (shown) => mergeItems(shown, frame.items))
           } else if (frame.type === 'error' && frame.topic === 'conversation' && frame.session_id) {
             const sessionId = frame.session_id
             const key = `${daemon.id}/${sessionId}`

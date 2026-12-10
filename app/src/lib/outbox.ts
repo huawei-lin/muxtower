@@ -115,15 +115,20 @@ export const newestSeq = (items: ConversationItem[] | undefined) => (items ?? []
  *  what it is sent in order, so each prompt after a message was sent confirms the oldest message still
  *  waiting that it says (spacing, the tags around pasted text and placeholders for it aside). A prompt
  *  that says none of them was typed some other way (in the terminal): it confirms nothing. A prompt that
- *  confirmed a message confirms no other. */
+ *  confirmed a message confirms no other. A conversation started again since a message was sent (its items all older
+ *  than what it was sent after: Claude Code's /clear) is looked through from its start. */
 export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<string, number> {
   const prompts = items.filter((i) => i.kind === 'prompt').sort((a, b) => a.seq - b.seq)
   const used = new Set(sent.flatMap((m) => (m.seq === undefined ? [] : [m.seq])))
   const done = new Map<string, number>()
   const open = sent.filter((m) => m.seq === undefined && m.failed === undefined) // a failed one is in no conversation
+  // Sent before the conversation it went in was started again (`/clear`: a new one, with seqs from its start, all below
+  // what it was sent after): any of that one's prompts may be it.
+  const newest = newestSeq(items)
+  const after = (m: Outgoing) => (m.afterSeq > newest ? -1 : m.afterSeq)
   for (const prompt of prompts) {
     if (used.has(prompt.seq)) continue
-    const message = open.find((m) => !done.has(m.id) && prompt.seq > m.afterSeq && same(m.text, prompt.text ?? ''))
+    const message = open.find((m) => !done.has(m.id) && prompt.seq > after(m) && same(m.text, prompt.text ?? ''))
     if (message) {
       used.add(prompt.seq)
       done.set(message.id, prompt.seq)

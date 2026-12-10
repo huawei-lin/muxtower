@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { caughtUp, mergeItems } from './conversation'
+import { caughtUp, mergeItems, otherThread, startedOver } from './conversation'
 import type { ConversationItem } from './types'
 
 const item = (seq: number, status?: ConversationItem['status']): ConversationItem => ({ seq, kind: 'tool', status: status ?? null })
@@ -27,4 +27,13 @@ it('reads the latest again in place of what lay before a gap, keeping newer ones
   expect(caughtUp([...shown, item(64)], [item(32), item(48)]).map((i) => i.seq)).toEqual([32, 48, 64])
   expect(caughtUp(undefined, [item(16)]).map((i) => i.seq)).toEqual([16])
   expect(caughtUp(shown, [])).toBe(shown)
+})
+
+it('tells a conversation started again (/clear) from new and changed items of the one shown', () => {
+  const shown = [item(16), item(32), item(9000)]
+  expect(startedOver(shown, [item(32, 'done'), item(9016)])).toBe(false) // changed, and new
+  expect(startedOver(undefined, [item(16)])).toBe(false)
+  expect(startedOver(shown, [item(48)])).toBe(true) // a new one, older than the newest: another conversation
+  expect(otherThread('a1', 'b2')).toBe(true)
+  expect(otherThread('a1', 'a1') || otherThread(undefined, 'a1') || otherThread('a1', null)).toBe(false)
 })

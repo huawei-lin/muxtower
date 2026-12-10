@@ -771,6 +771,18 @@
           "session_id": {
             "title": "Session Id",
             "type": "string"
+          },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "which of the agent's conversations the items are of, where it starts new ones (Claude Code: on /clear, a new transcript): items of another one replace all shown (their seqs are their own, from its start)",
+            "title": "Thread"
           }
         },
         "required": [

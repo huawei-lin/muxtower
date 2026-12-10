@@ -27,3 +27,18 @@ export function caughtUp(shown: ConversationItem[] | undefined, latest: Conversa
   const end = latest.at(-1)!.seq
   return latest.concat(shown.filter((item) => item.seq > end))
 }
+
+/** A stream frame from a conversation the agent started again (Claude Code's /clear: a new transcript, whose items
+ *  have seqs of their own, from its start): an item not shown, older than the newest shown. Within one
+ *  conversation a new item is always newer. Not merged: the conversation is read again (`thread` says which). */
+export function startedOver(shown: ConversationItem[] | undefined, incoming: ConversationItem[]): boolean {
+  const newest = shown?.at(-1)?.seq
+  if (newest === undefined) return false
+  const seqs = new Set(shown!.map((item) => item.seq))
+  return incoming.some((item) => item.seq < newest && !seqs.has(item.seq))
+}
+
+/** Whether a conversation read is of another one than was read before (`Conversation.thread`): shown in place of
+ *  all, never with what was shown (`caughtUp`), as seqs of two conversations say nothing of their order. */
+export const otherThread = (before: string | null | undefined, now: string | null | undefined) =>
+  before != null && now != null && before !== now

@@ -102,3 +102,24 @@ it('forgets a refused conversation once it is no longer subscribed: not sent aga
     vi.useRealTimers()
   }
 })
+
+it('reads a conversation again, merging nothing, when its items start again (/clear: a new transcript)', async () => {
+  const { useDaemonStreams } = await import('./streams')
+  useDaemonsStore.setState({ daemons: [] })
+  const id = useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' }).id
+  const refetch = vi.spyOn(queryClient, 'refetchQueries').mockResolvedValue()
+  const key = daemonKey(id, 'conversation', 's1')
+  queryClient.setQueryData(key, [
+    { seq: 16, kind: 'prompt', text: 'Plan the launch' },
+    { seq: 9000, kind: 'reply', text: 'Here is the plan.' },
+  ])
+  const { unmount } = renderHook(() => useDaemonStreams())
+  const { onFrame } = made.at(-1)!
+  act(() => onFrame({ type: 'conversation', session_id: 's1', items: [{ seq: 9016, kind: 'prompt', text: 'and the budget?' }] }))
+  expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(3)
+  expect(refetch).not.toHaveBeenCalled()
+  act(() => onFrame({ type: 'conversation', session_id: 's1', items: [{ seq: 32, kind: 'prompt', text: '/clear' }] }))
+  expect(refetch).toHaveBeenCalledWith({ queryKey: key, exact: true })
+  expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(3)
+  unmount()
+})

@@ -44,6 +44,14 @@ describe('confirmed', () => {
     )
   })
 
+  it('after /clear, finds a message in the new conversation, whose seqs start again', () => {
+    const before = [prompt(16, 'Plan the launch'), reply(32), prompt(9000, 'and the budget?'), reply(9016)]
+    const sent = [message('a', '/clear', newestSeq(before))]
+    expect(confirmed(sent, before)).toEqual(new Map())
+    expect(confirmed(sent, [prompt(32, '/clear')])).toEqual(new Map([['a', 32]])) // no "not sent" left from before
+    expect(confirmed([message('a', 'hi', 0)], [prompt(32, '/clear')])).toEqual(new Map()) // a later message waits
+  })
+
   it('does not take a prompt that confirmed one message for another', () => {
     const sent = [{ ...message('a', 'hi', 1), seq: 2 }, message('b', 'again', 1)]
     expect(confirmed(sent, [prompt(1, 'hi'), prompt(2, 'hi')])).toEqual(new Map())

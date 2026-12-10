@@ -2341,6 +2341,11 @@ export interface components {
             latest_seq: number;
             /** Session Id */
             session_id: string;
+            /**
+             * Thread
+             * @description which of the agent's conversations the items are of, where it starts new ones (Claude Code: on /clear, a new transcript): items of another one replace all shown (their seqs are their own, from its start)
+             */
+            thread?: string | null;
         };
         /**
          * ConversationFrame

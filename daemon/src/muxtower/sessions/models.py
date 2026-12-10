@@ -525,3 +525,8 @@ class Conversation(BaseModel):
     session_id: str
     items: list[ConversationItem]
     latest_seq: int
+    thread: str | None = Field(
+        default=None,
+        description="which of the agent's conversations the items are of, where it starts new ones (Claude Code: on "
+        "/clear, a new transcript): items of another one replace all shown (their seqs are their own, from its start)",
+    )
