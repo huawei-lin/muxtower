@@ -5,6 +5,7 @@ import dataclasses
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
@@ -132,7 +133,8 @@ def _agy_cmd(command: str, cwd: str | None = None) -> str:
     return json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": args}]}) + "\n"
 
 
-def test_antigravity_tracks_cd_in_transcript_and_hook_cwd(tmp_path: Path) -> None:
+def test_antigravity_tracks_cd_in_transcript_and_hook_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
     t = tmp_path / "transcript_full.jsonl"
     t.write_text(_agy_cmd("cd sub/app && pytest"))
     cwds = TranscriptCwds()
