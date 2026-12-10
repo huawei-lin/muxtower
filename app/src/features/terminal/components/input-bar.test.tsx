@@ -4,6 +4,7 @@ import { useDrafts } from '../store'
 import type { TokenSource } from '@/components/ui/token-menu'
 import { InputBar } from './input-bar'
 import { attachChoices } from './composer-controls'
+import { SLACK, nextRows } from '../composer-rows'
 import { draftBox } from '../draft-box'
 
 const mutate = vi.fn((_body: unknown, options?: { onSuccess?: () => void; onError?: (error: Error) => void }) => options?.onSuccess?.())
@@ -244,10 +245,26 @@ describe('InputBar', () => {
     for (const name of ['Show keys and files', 'Send now · interrupts', 'Speak', 'Send', 'Continue in terminal'])
       expect(composer.contains(screen.getByRole('button', { name }))).toBe(true)
     expect(composer.contains(box())).toBe(true)
-    // The toolbar comes after the words: it stays at the box's bottom as the words grow.
-    const toolbar = composer.querySelector('[data-component="composer toolbar"]')!
-    expect(box().compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(composer.lastElementChild).toBe(toolbar)
+    // A chip shows: two rows, the words on top (first in order), the toolbar's sides under them.
+    expect(composer.getAttribute('data-rows')).toBe('two')
+  })
+
+  it('is one row while the words take a line and no chip shows; two once they need more, back to one when cleared', async () => {
+    device(false)
+    render(<InputBar daemonId="nas" sessionId="s1" />)
+    const composer = document.querySelector('[data-component="composer"]')!
+    expect(composer.getAttribute('data-rows')).toBe('one') // empty, focused or not
+    act(() => box().focus())
+    expect(composer.getAttribute('data-rows')).toBe('one')
+    const field = box()
+    fireEvent.change(field, { target: { value: 'first line\nsecond line' } })
+    expect(composer.getAttribute('data-rows')).toBe('two')
+    expect(box()).toBe(field) // the same element: focus and caret untouched
+    expect(field).toHaveFocus()
+    fireEvent.change(field, { target: { value: '' } })
+    expect(composer.getAttribute('data-rows')).toBe('two') // emptied (a send): not in the frame the message lands
+    await act(() => new Promise((done) => requestAnimationFrame(() => done(undefined))))
+    expect(composer.getAttribute('data-rows')).toBe('one')
   })
 
   it('takes pasted pictures where the session does, shows them over the words and sends them along', async () => {
@@ -532,6 +549,19 @@ describe("the agent's suggested prompt", () => {
       render(<InputBar daemonId="nas" sessionId="pad6" />)
       expect(screen.getByRole('button', { name: /^Show keys/ }).title).toContain('Keyboard drives these keys while the box is empty')
     })
+  })
+})
+
+describe('nextRows', () => {
+  it('goes to two rows at a second line, and back only well short of where it wrapped, or empty', () => {
+    const one = { rows: 'one' as const, wrappedAt: 0 }
+    expect(nextRows(one, 1, 30)).toBe(one)
+    const two = nextRows(one, 2, 31)
+    expect(two).toEqual({ rows: 'two', wrappedAt: 31 })
+    expect(nextRows(two, 1, 30)).toBe(two) // one line at the wider width, but not short enough: stays
+    expect(nextRows(two, 1, 31 - SLACK)).toEqual({ rows: 'one', wrappedAt: 31 })
+    expect(nextRows(two, 2, 10)).toBe(two) // still two lines
+    expect(nextRows({ rows: 'two', wrappedAt: 1 }, 1, 0)).toEqual({ rows: 'one', wrappedAt: 1 }) // cleared
   })
 })
 

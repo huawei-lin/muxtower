@@ -22,8 +22,8 @@ export function SessionSkeleton() {
         <Skeleton className="w-2/3" />
       </div>
       <FooterBar>
-        {/* The composer's box: a line of text over its toolbar (40 px controls with a finger, 34 with a mouse). */}
-        <Skeleton shape="block" className="h-[5.375rem] w-full pointer-coarse:h-[5.75rem]" />
+        {/* The composer in one row: its controls and a line of text (40 px with a finger, 34 with a mouse). */}
+        <Skeleton shape="block" className="h-12 w-full pointer-coarse:h-[3.375rem]" />
       </FooterBar>
     </Pane>
   )

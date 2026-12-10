@@ -68,7 +68,7 @@ async function expectTarget(button: Locator) {
 }
 
 /** Send now in the composer's toolbar: a chip as tall as the toolbar's controls (40 px for a finger), not a small button. */
-const inToolbar = (page: Page) => page.locator('[data-component="composer toolbar"]').getByRole('button', { name: /^Send now/ })
+const inToolbar = (page: Page) => page.locator('[data-component="composer"]').getByRole('button', { name: /^Send now/ })
 
 // A phone, and an unfolded foldable (the list and the session side by side): the pointer decides, not the width.
 for (const width of [390, 880]) {

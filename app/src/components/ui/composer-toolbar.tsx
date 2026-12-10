@@ -1,11 +1,10 @@
 import { cva } from 'class-variance-authority'
 import { createContext, useContext, type HTMLAttributes, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { Button, type ButtonProps, type ControlSize } from './button'
 
 /**
- * The composer's toolbar (the row at the bottom of the message box): every control in it is one height, the
+ * The composer's toolbar (beside the text in one row, or under it in two): every control in it is one height, the
  * height of its `ControlSize`, buttons and chips alike: 40 px where the main pointer is a finger (`md`), 34 px
  * with a mouse (`sm`, a little taller here than elsewhere's 32: the box's own row). The size is the toolbar's,
  * given to what is inside it (`useToolbarSize`), so no control takes a height of its own and none can drift.
@@ -16,23 +15,39 @@ const SQUARE = { md: 'size-10', sm: 'size-[2.125rem]' } as const satisfies Recor
 
 const ToolbarSize = createContext<ControlSize>('md')
 
-/** The toolbar's size where it is: the control size for the main pointer (a finger `md`, a mouse `sm`). */
-export function useComposerSize(): ControlSize {
-  return useMediaQuery(TOUCH_QUERY) ? 'md' : 'sm'
-}
-
 /** The size the toolbar gives what is in it. */
 export const useToolbarSize = () => useContext(ToolbarSize)
 
-/** The toolbar row: its controls left (`children`) and right (`end`), the room between them empty. */
-export function ComposerToolbar({ size, children, end }: { size: ControlSize; children?: ReactNode; end?: ReactNode }) {
+/** The composer's rows: `one`, every control and the text side by side; `two`, the text on top and the toolbar
+ *  under it (the text needs more than a line, or a chip shows). */
+export type ComposerRows = 'one' | 'two'
+
+/** Gives what is inside it (the composer's controls) the toolbar's size. */
+export function ComposerSize({ size, children }: { size: ControlSize; children: ReactNode }) {
+  return <ToolbarSize.Provider value={size}>{children}</ToolbarSize.Provider>
+}
+
+const group = cva('flex min-w-0 items-center gap-1', {
+  variants: {
+    side: { lead: '', end: 'shrink-0' },
+    rows: { one: 'order-2', two: 'order-3' },
+  },
+  compoundVariants: [
+    { side: 'lead', rows: 'two', className: 'flex-1' }, // the chips' room: they shrink, the end stays whole
+    { side: 'lead', rows: 'one', className: 'shrink-0' },
+    { side: 'end', rows: 'one', className: 'order-4' },
+    { side: 'end', rows: 'two', className: 'order-4 ml-auto' },
+  ],
+})
+
+/** One side of the toolbar: `lead` (+, photos, the chips) or `end` (dictate, Live, Send). In one row they stand
+ *  either side of the text, in two under it, at the box's bottom: the same elements either way (`order`), so
+ *  nothing is mounted anew. */
+export function ToolbarGroup({ side, rows, children }: { side: 'lead' | 'end'; rows: ComposerRows; children?: ReactNode }) {
   return (
-    <ToolbarSize.Provider value={size}>
-      <div data-component="composer toolbar" className="flex min-w-0 items-center gap-1">
-        <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>
-        <div className="flex shrink-0 items-center gap-1">{end}</div>
-      </div>
-    </ToolbarSize.Provider>
+    <div data-toolbar-group={side} className={group({ side, rows })}>
+      {children}
+    </div>
   )
 }
 
