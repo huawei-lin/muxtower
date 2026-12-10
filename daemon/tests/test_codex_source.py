@@ -176,3 +176,22 @@ def test_a_headless_thread_starts_the_way_the_config_says(tmp_path: Path) -> Non
     source.start(str(tmp_path), None)
     assert server.calls[0] == ("thread/start", {"cwd": str(tmp_path), "approvalPolicy": "untrusted",
                                                 "sandbox": "danger-full-access", "model": "gpt-x"})  # fmt: skip
+
+
+def test_headless_create_prompts_then_creates_missing_directory(tmp_path: Path) -> None:
+    server = FakeAppServer()
+    client, _source, auth = _client(tmp_path, server)
+    target = tmp_path / "new-headless" / "sub"
+    missing = client.post("/v1/sessions", headers=auth, json={"runtime": "codex", "cwd": str(target), "headless": True})
+    assert missing.status_code == 409
+    assert missing.json()["code"] == "directory_missing"
+    assert not target.exists()
+
+    created = client.post(
+        "/v1/sessions",
+        headers=auth,
+        json={"runtime": "codex", "cwd": str(target), "headless": True, "create_cwd": True},
+    )
+    assert created.status_code == 201
+    assert target.is_dir()
+    assert created.json()["cwd"] == str(target)

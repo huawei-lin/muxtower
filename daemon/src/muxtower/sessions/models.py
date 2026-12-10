@@ -382,6 +382,9 @@ class CreateSession(BaseModel):
     cwd: str | None = Field(
         default=None, description="its folder; none: the machine's default ([sessions] default_cwd)"
     )
+    create_cwd: bool | None = Field(
+        default=None, description="create `cwd` (and missing parents) when it does not exist yet"
+    )
     name: str | None = None
     args: list[str] = Field(default_factory=list, description="extra arguments for the agent binary")
     prompt: str | None = Field(

@@ -2267,7 +2267,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "directory_missing";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -2431,6 +2431,11 @@ export interface components {
              * @description extra arguments for the agent binary
              */
             args?: string[];
+            /**
+             * Create Cwd
+             * @description create `cwd` (and missing parents) when it does not exist yet
+             */
+            create_cwd?: boolean | null;
             /**
              * Cwd
              * @description its folder; none: the machine's default ([sessions] default_cwd)

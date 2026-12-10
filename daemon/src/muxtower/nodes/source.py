@@ -337,6 +337,8 @@ class NodeSource(PaneInputSource):
 
     def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         excluded = {field for field in ("account_id", "resume") if getattr(request, field) is None}
+        if not request.create_cwd:
+            excluded.add("create_cwd")
         body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
         if continuation_source:
             link = self.nodes.link_of(name)

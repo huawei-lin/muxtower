@@ -12,6 +12,7 @@ class ConflictCode(StrEnum):
     ACCOUNT_UNAVAILABLE = "account_unavailable"
     ACCOUNT_MISMATCH = "account_mismatch"
     RECOVERY_INCOMPLETE = "recovery_incomplete"
+    DIRECTORY_MISSING = "directory_missing"
 
 
 class LoginConflict(BaseModel):

@@ -231,7 +231,35 @@ def test_default_resume_uses_runtime_flags_on_an_older_node(tmp_path: Path, monk
     method, request = sent[0]
     assert method == "create"
     assert request["args"] == ["--model", "example", "resume", "thread"]
-    assert "resume" not in request and "account_id" not in request
+    assert "resume" not in request and "account_id" not in request and "create_cwd" not in request
+
+
+def test_node_create_omits_default_create_cwd_and_forwards_true(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from muxtower.errors import Conflict, ConflictCode
+    from muxtower.nodes.protocol import error_of, failure
+
+    hub, source, _ = nodes(tmp_path)
+    name, _ = hub.claim("build-box")
+    sent: list[dict[str, Any]] = []
+
+    def call(_name: str, method: str, params: dict[str, Any], _timeout: float) -> dict[str, Any]:
+        assert method == "create"
+        sent.append(params["request"])
+        return report(id="worker")
+
+    monkeypatch.setattr(source, "call", call)
+    source.create(name, CreateSession(runtime="claude-code", cwd="/srv/new"))
+    source.create(name, CreateSession(runtime="claude-code", cwd="/srv/new", create_cwd=True))
+    assert "create_cwd" not in sent[0]
+    assert sent[1]["create_cwd"] is True
+
+    # Missing-directory conflict code round-trips over the hub/node protocol.
+    frame = json.loads(failure(7, Conflict("directory does not exist: /srv/new", code=ConflictCode.DIRECTORY_MISSING)))
+    err = frame["error"]
+    decoded = error_of(err["status"], err["message"], err.get("data"))
+    assert isinstance(decoded, Conflict) and decoded.response.code == ConflictCode.DIRECTORY_MISSING
 
 
 def test_owner_input_uses_the_nodes_live_dialog(

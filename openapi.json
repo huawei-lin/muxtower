@@ -562,7 +562,8 @@
           "agent_login_unreadable",
           "account_unavailable",
           "account_mismatch",
-          "recovery_incomplete"
+          "recovery_incomplete",
+          "directory_missing"
         ],
         "title": "ConflictCode",
         "type": "string"
@@ -989,6 +990,18 @@
             },
             "title": "Args",
             "type": "array"
+          },
+          "create_cwd": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "create `cwd` (and missing parents) when it does not exist yet",
+            "title": "Create Cwd"
           },
           "cwd": {
             "anyOf": [
