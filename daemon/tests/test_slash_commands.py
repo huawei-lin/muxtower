@@ -3,6 +3,7 @@ suggested from the second use, the most used first; only the word and a short ar
 request; a node asks its hub."""
 
 import json
+import logging
 import stat
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -218,3 +219,25 @@ def test_a_candidate_is_keyed_by_the_hub_and_its_key_kept_private(tmp_path: Path
     assert remade.digest(full) != first.digest(full)
     assert len(bytes.fromhex(path.read_text())) == 32 and stat.S_IMODE(path.stat().st_mode) == 0o600
     assert not [p for p in path.parent.iterdir() if p.name.startswith(".")]  # nothing left half-written
+
+
+def test_a_key_of_the_wrong_length_is_said_and_replaced(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    path = tmp_path / "slash_command_key"
+    for wrong in ("ab" * 16, "zz" * 32):  # 16 bytes; not hex
+        path.write_text(wrong)
+        with caplog.at_level(logging.WARNING, logger="muxtower.slash"):
+            key = SlashKey(path)()
+        assert len(key) == 32 and path.read_text() == key.hex()
+        assert any("unreadable: making a new one" in r.getMessage() for r in caplog.records)
+        assert not any(key.hex() in r.getMessage() or wrong in r.getMessage() for r in caplog.records)
+        caplog.clear()
+
+
+def test_a_key_not_written_leaves_no_copy_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*_: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("muxtower.slash.key.os.replace", fail)
+    with pytest.raises(OSError, match="disk full"):
+        SlashKey(tmp_path / "slash_command_key")()
+    assert list(tmp_path.iterdir()) == []
