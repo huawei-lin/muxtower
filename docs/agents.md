@@ -39,7 +39,7 @@ claude_code_mode = "acceptEdits"   # or "agent": its own settings decide
 claude_code_args = ["--model", "opus"]
 ```
 
-The mode is kept when a session is started again after a restart. An agent starting a session over MCP (`start_session`) can ask for a mode only up to that default, and never bypass or full access, unless you turn `launch.agents_may_escalate` on.
+The mode is kept when a session is started again after a restart. A session starting another over MCP (`start_session`) inherits its own runtime, permission mode (including bypass/full access across runtimes), same-machine account, and auto-approve setting by default, and cannot escalate above the default or its own mode unless you turn `launch.agents_may_escalate` on.
 
 A session a trigger starts uses its own mode per runtime (Settings › *Triggers*, or the config file), held to the same rule: one above the default starts in the default, and the firing's log says so.
 
