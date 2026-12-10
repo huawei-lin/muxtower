@@ -29,18 +29,26 @@ function store(world: object): SlashCommand[] {
 
 const COMMAND = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/
 
-/** The owner sent `text` to a session of `runtime`: counted if a slash command (its argument kept up to 100
- *  characters on one line, as the daemon keeps it). */
+const CANDIDATES = new WeakMap<object, Map<string, string>>()
+
+/** The owner sent `text` to a session of `runtime`: counted if a slash command, as the daemon counts it. Its
+ *  argument (up to 100 characters on one line) is offered only once the same full text was sent twice in a row
+ *  among its sends with one; until then what it offers stays (the daemon keeps a digest, the demo the text). */
 export function sentSlash(world: object, runtime: string, text: string) {
   const found = COMMAND.exec(text.trim())
   if (!found) return
   const command = found[1]!
   const argument = (found[2] ?? '').trim()
-  const kept = argument && argument.length <= 100 && !/[\r\n]/.test(argument) ? `/${command} ${argument}` : `/${command}`
+  const full = argument && argument.length <= 100 && !/[\r\n]/.test(argument) ? `/${command} ${argument}` : null
   const list = store(world)
+  let candidates = CANDIDATES.get(world)
+  if (!candidates) CANDIDATES.set(world, (candidates = new Map()))
+  const key = `${runtime} ${command}`
+  const last_used = new Date().toISOString()
   const was = list.find((c) => c.runtime === runtime && c.command === command)
-  if (was) Object.assign(was, { uses: was.uses + 1, text: kept, last_used: new Date().toISOString() })
-  else list.push({ runtime, command, text: kept, uses: 1, last_used: new Date().toISOString() })
+  if (was) Object.assign(was, { uses: was.uses + 1, last_used, ...(full && candidates.get(key) === full ? { text: full } : {}) })
+  else list.push({ runtime, command, text: `/${command}`, uses: 1, last_used })
+  if (full) candidates.set(key, full)
 }
 
 export function slashRoute(world: object, method: string, pathname: string, url: URL): Response | null {

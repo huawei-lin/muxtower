@@ -1643,7 +1643,8 @@ export interface paths {
         /**
          * Get Slash Commands
          * @description The slash commands the owner sent to sessions of `runtime` at least twice, the most used first (then the
-         *     latest), each with its last full text; the same on every device (kept on the hub).
+         *     latest), each with its text to offer (an argument only once sent twice: `SlashCommand.text`); the same on
+         *     every device (kept on the hub).
          */
         get: operations["get_slash_commands_v1_slash_commands_get"];
         put?: never;
@@ -4606,7 +4607,7 @@ export interface components {
             runtime: string;
             /**
              * Text
-             * @description its last full text, the slash included: "/model opus"
+             * @description what to offer, the slash included: "/model opus" once that full text was sent twice in a row (among its sends with an argument), else the command alone
              */
             text: string;
             /**

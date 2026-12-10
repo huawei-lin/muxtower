@@ -10,15 +10,23 @@ class SlashCommandStore:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def used(self, runtime: str, command: str, text: str, at: datetime) -> None:
-        """One more use of `command`, its full text now `text`; past `MAX_PER_RUNTIME`, the least used go."""
+    def used(self, runtime: str, command: str, text: str, digest: str | None, at: datetime) -> None:
+        """One more use of `command`. With an argument (`digest`: the sha256 of its full `text`), `text` is offered
+        only when it is the candidate already (the same full text sent before): else it becomes the candidate,
+        as a digest, and what is offered stays. A new command is offered bare. Past `MAX_PER_RUNTIME`, the least
+        used go."""
         with self.db.connect() as conn:
             conn.execute(
-                "INSERT INTO slash_commands (runtime, command, uses, text, last_used) VALUES (?, ?, 1, ?, ?) "
-                "ON CONFLICT (runtime, command) DO UPDATE SET uses = uses + 1, text = excluded.text, "
-                "last_used = excluded.last_used",
-                (runtime, command, text, at.isoformat()),
-            )
+                "INSERT INTO slash_commands (runtime, command, uses, text, candidate, last_used) "
+                "VALUES (:runtime, :command, 1, :bare, :digest, :at) "
+                "ON CONFLICT (runtime, command) DO UPDATE SET uses = uses + 1, last_used = excluded.last_used, "
+                "text = CASE WHEN :digest IS NOT NULL AND candidate = :digest THEN :text ELSE text END, "
+                "candidate = COALESCE(:digest, candidate)",
+                {
+                    "runtime": runtime, "command": command, "bare": f"/{command}", "digest": digest,
+                    "text": text, "at": at.isoformat(),
+                },
+            )  # fmt: skip
             conn.execute(
                 "DELETE FROM slash_commands WHERE runtime = ? AND command NOT IN (SELECT command FROM slash_commands "
                 "WHERE runtime = ? ORDER BY uses DESC, last_used DESC LIMIT ?)",

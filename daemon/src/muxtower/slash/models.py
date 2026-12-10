@@ -11,7 +11,10 @@ MAX_PER_RUNTIME = 200  # commands kept per runtime: the least used, then the old
 class SlashCommand(BaseModel):
     runtime: str = Field(description="the runtime id of the sessions it was sent to (`Session.runtime`)")
     command: str = Field(description='the word after the slash: "compact" for /compact')
-    text: str = Field(description='its last full text, the slash included: "/model opus"')
+    text: str = Field(
+        description='what to offer, the slash included: "/model opus" once that full text was sent twice in a row '
+        "(among its sends with an argument), else the command alone"
+    )
     uses: int = Field(description="how many times the owner sent it to sessions of this runtime")
     last_used: datetime
 

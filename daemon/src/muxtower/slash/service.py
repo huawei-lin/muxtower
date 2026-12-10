@@ -1,8 +1,11 @@
 """What is kept of a message the owner sends: only a slash command (`/` and one word, as the app's
 `isSlashCommand` and `claude_conversation.SLASH`), its word and an argument of at most `MAX_ARGUMENT` characters
-on one line; a longer argument is not kept, the command alone is. Counted per runtime, as each agent has its own
+on one line; a longer argument is not kept, the command alone is. An argument is the owner's own words (a path, a
+note, once even a secret), so it is offered only once the same full text was sent twice: until then only its
+digest is kept, and what a command offers stays as it was. Counted per runtime, as each agent has its own
 commands; what is suggested is learned from use alone."""
 
+import hashlib
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -35,7 +38,9 @@ class SlashMemory:
         found = parse(text)
         if found is None or not runtime:
             return False
-        self.store.used(runtime, found[0], found[1], self.clock())
+        command, full = found
+        digest = hashlib.sha256(full.encode()).hexdigest() if full != f"/{command}" else None
+        self.store.used(runtime, command, full, digest, self.clock())
         return True
 
     def suggested(self, runtime: str) -> SlashCommands:

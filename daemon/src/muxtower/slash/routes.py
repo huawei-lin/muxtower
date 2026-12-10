@@ -9,7 +9,7 @@ from fastapi import APIRouter, Query, Request
 
 from muxtower.auth.deps import CurrentDevice
 from muxtower.auth.routes import Audit
-from muxtower.errors import Invalid, NotFound
+from muxtower.errors import Invalid, NotFound, Unavailable
 from muxtower.slash.models import SlashCommands
 from muxtower.slash.service import SlashMemory
 
@@ -43,6 +43,8 @@ def record(request: Request, runtime: str, text: str) -> None:
     fails the send: a hub out of reach, or too old to keep them, misses this one."""
     try:
         _do(request, "record", runtime=runtime, text=text)
+    except Unavailable as exc:  # the link to the hub down (NotSent), or a hub too old to keep them
+        logger.debug("slash command not recorded: %s", exc)
     except Exception:  # noqa: BLE001 - a lost count is all it costs
         logger.warning("could not record a slash command", exc_info=True)
 
@@ -52,7 +54,8 @@ def get_slash_commands(
     request: Request, _: CurrentDevice, runtime: str = Query(min_length=1, max_length=100)
 ) -> SlashCommands:
     """The slash commands the owner sent to sessions of `runtime` at least twice, the most used first (then the
-    latest), each with its last full text; the same on every device (kept on the hub)."""
+    latest), each with its text to offer (an argument only once sent twice: `SlashCommand.text`); the same on
+    every device (kept on the hub)."""
     return SlashCommands.model_validate(_do(request, "list", runtime=runtime))
 
 
