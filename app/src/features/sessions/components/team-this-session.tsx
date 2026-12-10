@@ -61,7 +61,7 @@ function useSavedField(saved: string, send: (value: string, onError: () => void)
  * Role and note save when left (blur) or on Enter, only when changed. The project saves only when one is
  * picked from the list or on Enter, never on blur: leaving it otherwise puts back the project it has, so a
  * half-typed name never moves the session. A name no session has yet is marked "new project" first. A
- * project someone set can be put back to the one its folder works out ("Use the folder").
+ * project someone set can be put back to the one its folder works out ("Automatic (from its folder)").
  */
 export function ThisSession({ session, update }: { session: Session; update: Update }) {
   const { entries } = useSessionEntries()
@@ -73,11 +73,18 @@ export function ThisSession({ session, update }: { session: Session; update: Upd
   // Sent only when changed: a project muxtower worked out stays its own (and moves with git) until set.
   const project = useSavedField(session.project ?? '', (v, onError) => send({ project: v }, onError), true)
 
+  // An older daemon ignores `project_auto` and answers the session as it was: said, never taken for done.
+  const [outdated, setOutdated] = useState<string | null>(null)
   const automatic = () =>
     update.mutate(
       { rename_project: false, project_auto: true },
       {
         onSuccess: (s) => {
+          if (!s.project_auto) {
+            setOutdated(entries.find((e) => e.session.id === session.id)?.daemon.name ?? 'its daemon')
+            return
+          }
+          setOutdated(null)
           project.sent.current = s.project ?? ''
           project.setText(s.project ?? '')
         },
@@ -128,9 +135,10 @@ export function ThisSession({ session, update }: { session: Session; update: Upd
           {session.project && !session.project_auto ? (
             // Set by someone: back to what its folder works out (its repository; outside git, the folder).
             <Button variant="link" size="xs" className="self-start" onClick={automatic}>
-              Use the folder (automatic)
+              Automatic (from its folder)
             </Button>
           ) : null}
+          {outdated ? <p className={ink.hint}>Update muxtower on {outdated} to do this</p> : null}
         </div>
       </div>
       <Input

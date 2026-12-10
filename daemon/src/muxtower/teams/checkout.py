@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 from muxtower.teams.ports import Checkout
 
@@ -32,38 +33,35 @@ def remote_name(url: str) -> str:
     return path.strip("/") or url
 
 
-def checkout(cwd: str) -> Checkout:
-    """Blocking (git). For a folder on this machine: the innermost repository it lies in (a submodule is
-    its own), the worktree it is in, and the repository's main folder, which all its worktrees share."""
-    name = os.path.basename(cwd.rstrip("/")) or cwd
-    if not os.path.isdir(cwd):
-        return Checkout(name, "folder")
-    told = _git(
-        cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--abbrev-ref", "HEAD"
-    )
-    if told is None or len(lines := told.splitlines()) < 3:
-        return Checkout(name, "folder")
-    root, common, head = lines[0], lines[1], lines[2]
-    # A worktree's common dir is its main folder's .git; a submodule's lies in its parent's .git/modules.
-    repo = os.path.dirname(common) if common.endswith("/.git") else root
-    branch = None if head == "HEAD" else head  # detached
-    remote = _git(cwd, "config", "--get", "remote.origin.url")
-    project = remote_name(remote) if remote else (os.path.basename(repo) or repo)
-    return Checkout(project, "git remote" if remote else "git root", root, branch, repo, remote and remote_name(remote))
-
-
-def read_elsewhere(cwd: str | None, repo: str | None = None, remote: str | None = None) -> Checkout | None:
-    """A folder's project where git cannot be read here (its folder is on another machine), the same way
-    `checkout` works it out: from what git said on that machine (`repo`, `remote`: a session's `git`), else
-    the folder's own name. None: no folder."""
+def project_of(repo: str | None, remote: str | None, cwd: str) -> Checkout:
+    """The one rule a project is worked out by, wherever git was read: its origin remote (`owner/repo`), else
+    its repository's main folder's name, else (in no repository) the folder's own name."""
     if repo:
         return Checkout(remote, "git remote") if remote else Checkout(_last(repo) or repo, "git root")
-    name = _last(cwd or "")
-    return Checkout(name, "folder") if name else None
+    return Checkout(_last(cwd) or cwd, "folder")
 
 
 def _last(path: str) -> str:
     return re.split(r"[\\/]", path.rstrip("/\\"))[-1]
+
+
+def checkout(cwd: str) -> Checkout:
+    """Blocking (git). For a folder on this machine: the innermost repository it lies in (a submodule is
+    its own), the worktree it is in, and the repository's main folder, which all its worktrees share."""
+    if not os.path.isdir(cwd):
+        return project_of(None, None, cwd)
+    told = _git(
+        cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--abbrev-ref", "HEAD"
+    )
+    if told is None or len(lines := told.splitlines()) < 3:
+        return project_of(None, None, cwd)
+    root, common, head = lines[0], lines[1], lines[2]
+    # A worktree's common dir is its main folder's .git; a submodule's lies in its parent's .git/modules.
+    repo = os.path.dirname(common) if common.endswith("/.git") else root
+    branch = None if head == "HEAD" else head  # detached
+    url = _git(cwd, "config", "--get", "remote.origin.url")
+    remote = remote_name(url) if url else None
+    return replace(project_of(repo, remote, cwd), root=root, branch=branch, repo=repo, remote=remote)
 
 
 class CheckoutCache:

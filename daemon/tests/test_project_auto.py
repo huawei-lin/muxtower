@@ -11,8 +11,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.sessions.models import CreateSession
-from muxtower.teams.checkout import read_elsewhere
+from muxtower.teams.checkout import checkout, project_of
 from muxtower.teams.placing import place_new
+from muxtower.teams.ports import Checkout
 from tests.fakes import FakeTmux
 
 
@@ -76,8 +77,12 @@ def test_the_owner_puts_a_set_project_back_to_its_folder(
         False,
     )
 
-    both = client.put(f"/v1/sessions/{a.id}/team", json={"project": "x", "project_auto": True}, headers=auth)
-    assert both.status_code == 400
+    both = client.put(
+        f"/v1/sessions/{a.id}/team", json={"project": "x", "project_auto": True, "role": "r"}, headers=auth
+    )
+    assert both.status_code == 422  # refused before anything is written
+    assert app.state.teams.find(a.id).role is None and app.state.teams.find(a.id).project_source == "set"
+    assert client.put(f"/v1/sessions/{a.id}/team", json={"project_auto": False}, headers=auth).status_code == 422
 
     back = client.put(f"/v1/sessions/{a.id}/team", json={"project_auto": True, "role": "writer"}, headers=auth).json()
     assert (back["project"], back["project_source"], back["project_auto"], back["team_role"]) == (
@@ -108,11 +113,14 @@ def test_an_agent_puts_a_project_back_to_automatic(
     assert (app.state.teams.find(lead.id).project, app.state.teams.find(lead.id).project_source) == ("notes", "folder")
 
 
-def test_a_folder_elsewhere_is_worked_out_as_checkout_would() -> None:
-    assert read_elsewhere("/Users/dev/notes/") == read_elsewhere("/Users/dev/notes")
-    assert (read_elsewhere("C:\\work\\notes").project, read_elsewhere("C:\\work\\notes").source) == (  # type: ignore[union-attr]
-        "notes", "folder"
-    )  # fmt: skip
-    found = read_elsewhere("/Users/dev/shop/src", repo="/Users/dev/shop")
-    assert found is not None and (found.project, found.source) == ("shop", "git root")
-    assert read_elsewhere(None) is None and read_elsewhere("/") is None
+def test_one_rule_works_out_a_project_wherever_git_was_read(tmp_path: Path) -> None:
+    """`checkout` (git here) and a node's or a session's git (read there) name a project by the same rule."""
+    assert project_of(None, None, "/Users/dev/notes/") == project_of(None, None, "/Users/dev/notes")
+    assert project_of(None, None, "/Users/dev/notes") == Checkout("notes", "folder")
+    assert project_of(None, None, "C:\\work\\notes") == Checkout("notes", "folder")
+    assert project_of("/Users/dev/shop", None, "/Users/dev/shop/src") == Checkout("shop", "git root")
+    assert project_of("/Users/dev/shop", "acme/shop", "/x") == Checkout("acme/shop", "git remote")
+    plain = tmp_path / "notes"
+    plain.mkdir()
+    assert checkout(str(plain)) == project_of(None, None, str(plain))
+    assert checkout(str(tmp_path / "gone")) == project_of(None, None, str(tmp_path / "gone"))

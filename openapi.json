@@ -6858,6 +6858,7 @@
           "project_auto": {
             "anyOf": [
               {
+                "const": true,
                 "type": "boolean"
               },
               {

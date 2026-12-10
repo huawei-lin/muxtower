@@ -271,6 +271,7 @@ def create_app(
     monitor.after_tick = directory.deliver_held  # the owner's messages held for a dialog go in after it
 
     teams = TeamService(directory, SqliteTeamRepository(db), transcript_of=directory.local.transcript_of)
+    teams.ask_place = lambda node, cwd: node_sessions.call(node, "place", {"cwd": cwd}, 10.0)
     remote_places = RemotePlaces(teams, nodes)  # projects of sessions whose folder is on another machine
     writes = WriteTracker(lambda: settings.writes.window_minutes, teams.checkouts)
     nodes.screen_feed = monitor.screen_feed  # one numbering of screens, for the stream's patches

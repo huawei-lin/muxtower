@@ -5018,7 +5018,7 @@ export interface components {
              * Project Auto
              * @description true: its project goes back to what muxtower works out from its folder (its git repository, else the folder itself, which is no project), as for a session nobody moved; not with `project`
              */
-            project_auto?: boolean | null;
+            project_auto?: true | null;
             /**
              * Rename Project
              * @description rename its project, for every session in it
