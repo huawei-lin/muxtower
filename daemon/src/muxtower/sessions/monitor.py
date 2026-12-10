@@ -157,6 +157,9 @@ class Monitor(Reconciler):
             queue = runtime.queue_of(text) if runtime else Queue.NONE
             if queue != live.queue:
                 live.queue, result.sessions_changed = queue, True
+            background_tasks = runtime.background_tasks_of(text) if runtime else []
+            if background_tasks != live.background_tasks:
+                live.background_tasks, result.sessions_changed = background_tasks, True
             pid = pane.pid if pane else 0
             processes = self.processes
             account = record.account

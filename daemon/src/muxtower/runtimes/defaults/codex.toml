@@ -143,6 +143,14 @@ needs_answer = []
 [deny]
 send = [{ key = "Escape" }]
 
+[background_tasks]
+# Running background terminals, agents, or tasks shown around the composer (e.g. "1 background terminal running · /ps to view").
+lines = [
+  '(?i)(?:^|[·•◦])[ \t]*(\d+[ \t]+(?:background[ \t]+(?:terminals?|agents?|tasks?|commands?|shells?)|subagents?)[ \t]+running)[ \t]*(?=·|$|\()',
+]
+above_prompt_lines = 4
+last_lines = 6
+
 # Permission modes a session can be started in, least to most permissive. Without one, Codex's own
 # config.toml decides. A headless Codex session follows `codex.sandbox` and `codex.approval_policy`.
 [[permission_modes]]

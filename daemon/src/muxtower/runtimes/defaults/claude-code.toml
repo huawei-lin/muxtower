@@ -244,6 +244,14 @@ shown = '(?m)^❯[^\n]*\n(?:[ \t][^\n]*\n)*?[ \t]+(?:⎿\s+Queued\s+·\s+)?ctrl\
 box_empty = '─{8,}[^\n]*\n❯[\s\u00a0]*(?:Press\s+up\s+to\s+edit\s+queued\s+messages\s*)?\n─{8,}'
 keys = [{ key = "C-x" }, { key = "C-s" }]
 
+[background_tasks]
+# Running background shells, tasks, agents, or monitors shown in the status bar under the prompt box
+# (e.g. "⏵⏵ auto mode on · 1 shell · ↓ to manage", "2 local agents · 1 shell · ↓ to manage").
+lines = [
+  '(?i)(?:^|·)[ \t]*(\d+[ \t]+(?:background[ \t]+tasks?|local[ \t]+agents?|remote[ \t]+agents?|agents?|shells?|bash(?:es)?|monitors?|tasks?)(?:[ \t]+running)?)[ \t]*(?=·|$|\()',
+]
+last_lines = 4
+
 [menu]
 # The glyph that marks the highlighted choice. Change it if your theme draws something else.
 cursor = "❯"
