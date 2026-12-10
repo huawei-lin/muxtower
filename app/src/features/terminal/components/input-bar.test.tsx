@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDrafts } from '../store'
+import { clearAttachmentDrafts } from '../hooks/use-attachments'
+import { clearFileDrafts } from '../hooks/use-files'
 import type { TokenSource } from '@/components/ui/token-menu'
 import { InputBar } from './input-bar'
 import { draftBox } from '../draft-box'
@@ -36,6 +38,8 @@ function device(phone: boolean) {
 beforeEach(() => {
   mutate.mockClear()
   useDrafts.setState({ drafts: {}, quotes: {}, filled: {} })
+  clearAttachmentDrafts()
+  clearFileDrafts()
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -256,6 +260,30 @@ describe('InputBar', () => {
       text: 'what broke?', enter: true, images: [{ media_type: 'image/png', data: 'iVBORw==' }],
     }) // prettier-ignore
     expect(screen.queryByRole('list', { name: 'Pictures' })).toBeNull()
+  })
+
+  it('keeps pasted pictures alongside draft text when switching to another session and coming back', async () => {
+    device(false)
+    URL.createObjectURL = vi.fn(() => 'blob:kept')
+    URL.revokeObjectURL = vi.fn()
+    const { rerender, unmount } = render(<InputBar daemonId="nas" sessionId="s1" images />)
+    const shot = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' })
+    await act(async () => {
+      fireEvent.paste(box(), { clipboardData: { files: [shot] } })
+    })
+    await vi.waitFor(() => expect(screen.getByRole('list', { name: 'Pictures' }).querySelectorAll('img')).toHaveLength(1))
+    fireEvent.change(box(), { target: { value: 'check this screenshot' } })
+
+    // Switching to another session shows an empty box without s1's picture.
+    rerender(<InputBar daemonId="nas" sessionId="s2" images />)
+    expect(box()).toHaveValue('')
+    expect(screen.queryByRole('list', { name: 'Pictures' })).toBeNull()
+
+    // Unmounting and remounting s1 (as navigating back does) keeps both draft text and picture.
+    unmount()
+    render(<InputBar daemonId="nas" sessionId="s1" images />)
+    expect(box()).toHaveValue('check this screenshot')
+    expect(screen.getByRole('list', { name: 'Pictures' }).querySelectorAll('img')).toHaveLength(1)
   })
 
   it('offers pictures or files everywhere; a phone keeps its picture choices only where the session takes them', () => {
