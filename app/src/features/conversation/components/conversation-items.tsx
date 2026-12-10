@@ -40,10 +40,22 @@ export interface Opened {
   onToggle?: (open: boolean) => void
 }
 
-/** What these items show under them (`itemMedia`), each once. */
-function Images({ source, items }: { source?: ConversationSource; items: ConversationItem[] }) {
+/** What these items show (`itemMedia`), each once. */
+function Images({
+  source,
+  items,
+  compact = false,
+  align = 'start',
+}: {
+  source?: ConversationSource
+  items: ConversationItem[]
+  compact?: boolean
+  align?: 'start' | 'end'
+}) {
   const media = useMemo(() => [...new Map(items.flatMap(itemMedia).map((m) => [m.key, m])).values()], [items])
-  return source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} /> : null
+  return source ? (
+    <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} compact={compact} align={align} />
+  ) : null
 }
 
 /** A run of tool calls as one line ("Ran 4 commands (2 failed)", or a single call's own description)
@@ -111,13 +123,15 @@ export const ItemView = memo(function ItemView({
 } & Opened) {
   if (item.kind === 'prompt')
     return (
-      <div className="flex flex-col items-end gap-2">
-        <div className={bubble({ state: 'prompt', focused })}>
-          <Clamp key={String(focused)} open={focused || opened} onToggle={onToggle}>
-            {item.text}
-          </Clamp>
-        </div>
-        <Images source={source} items={[item]} />
+      <div className="flex flex-col items-end gap-1.5">
+        <Images source={source} items={[item]} compact align="end" />
+        {item.text ? (
+          <div className={bubble({ state: 'prompt', focused })}>
+            <Clamp key={String(focused)} open={focused || opened} onToggle={onToggle}>
+              {item.text}
+            </Clamp>
+          </div>
+        ) : null}
       </div>
     )
   if (item.kind === 'reply')
