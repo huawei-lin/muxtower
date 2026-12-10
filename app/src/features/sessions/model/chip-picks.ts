@@ -11,6 +11,7 @@ import type { Session } from '@/lib/api/types'
 import { MAX_PROJECTS, MAX_ROLES, MAX_SESSIONS, OTHER, chipProjectOf, projectLabel, type ChipGroup, type ChipMembers } from './chip-groups'
 import { belongingsOf } from './belongs'
 import { placeOf, roleKeyOf, roleLabels, statusOf, type SessionEntry } from './facets'
+import { needsYou } from '@/lib/needs-you'
 
 export type PickState = 'all' | 'some' | 'none'
 
@@ -59,7 +60,7 @@ function projectsOf(entries: SessionEntry[], held: string[]): { order: string[];
     by.set(project, [...(by.get(project) ?? []), entry])
   }
   for (const list of by.values()) list.sort(recent)
-  const needs = (p: string) => by.get(p)!.some((e) => e.session.needs_attention)
+  const needs = (p: string) => by.get(p)!.some((e) => needsYou(e.session))
   const latest = (p: string) => Date.parse(by.get(p)![0].session.updated_at) || 0
   const known = [...by.keys()].filter((p) => p !== OTHER).sort((a, b) => Number(needs(b)) - Number(needs(a)) || latest(b) - latest(a))
   const kept = held.filter((p) => p !== OTHER && !by.has(p))

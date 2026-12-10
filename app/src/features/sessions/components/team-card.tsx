@@ -17,6 +17,7 @@ import { NewSessionDialog } from './new-session-dialog'
 import { RenameProjectDialog } from './rename-project-dialog'
 
 import { ink } from '@/components/ui/intents'
+import { heldLine } from '../model/held'
 
 const HOVER_MS = 500
 const LEAVE_MS = 200
@@ -161,6 +162,7 @@ export function TeamPanel({
           {members.map(({ daemon, session }) => {
             const status = statusOf(session)
             const task = tasks.get(session.id)
+            const held = task ? heldLine(task, session.name, Boolean(session.unsent)) : null
             return (
               <DropdownMenuItem
                 key={`${daemon.id}/${session.id}`}
@@ -179,6 +181,7 @@ export function TeamPanel({
                   <span className="shrink-0">· {deviceOf(session) ?? daemon.name}</span>
                 </span>
                 {task ? <span className={`${ink.meta} truncate pl-4`}>{task.text}</span> : null}
+                {held ? <span className={`${ink.meta} pl-4`}>{held}</span> : null}
               </DropdownMenuItem>
             )
           })}
@@ -201,6 +204,7 @@ export function TeamPanel({
             node: start.entry.session.id.includes('~') ? (start.entry.session.machine ?? null) : null,
             cwd: start.cwd,
             project,
+            ...(members.some((m) => !m.session.project_auto) ? { setProject: true as const } : {}),
           }}
         />
       ) : null}

@@ -2,6 +2,7 @@ import type { Trigger, TriggerAction, TriggerCondition, TriggerPatch, TriggerSpe
 import { NAME_PATTERN } from './summary'
 
 export const MAX_FILTERS = 8
+export const MAX_INSTRUCTION = 4000
 
 /** What the editor holds while a trigger is written: every field as typed. */
 export interface Draft {
@@ -15,6 +16,8 @@ export interface Draft {
   role: string
   project: string
   message: string
+  /** what to do when it fires, sent before the event's data (an agent's trigger has one) */
+  instruction: string
   runtime: string
   filter: TriggerCondition[]
   dedupe: boolean
@@ -34,6 +37,7 @@ export const EMPTY_DRAFT: Draft = {
   role: '',
   project: '',
   message: 'Something came in:\n\n{payload}',
+  instruction: '',
   runtime: 'claude-code',
   filter: [],
   dedupe: false,
@@ -53,6 +57,7 @@ export function draftOf(t: Trigger): Draft {
     ...(a.kind === 'start'
       ? { machine: a.machine ?? '', cwd: a.cwd ?? '', role: a.role ?? '', project: a.project ?? '', message: a.message, runtime: a.runtime }
       : {}),
+    instruction: t.instruction ?? '',
     filter: t.filter ?? [],
     dedupe: !!t.dedupe,
     dedupeBy: t.dedupe && !t.dedupe.field ? 'key' : 'field',
@@ -66,12 +71,13 @@ const orNull = (s: string) => s.trim() || null
 const whole = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN)
 
 /** What is wrong with it, said for the field it is about; nothing when it can be saved. */
-export function problems(d: Draft): Partial<Record<'name' | 'to' | 'message' | 'filter' | 'dedupe' | 'rate', string>> {
+export function problems(d: Draft): Partial<Record<'name' | 'to' | 'message' | 'instruction' | 'filter' | 'dedupe' | 'rate', string>> {
   const out: ReturnType<typeof problems> = {}
   if (!d.name.trim()) out.name = 'Give it a name.'
   else if (!NAME_PATTERN.test(d.name.trim())) out.name = 'Lowercase letters, digits, - and _ only.'
   if (d.kind === 'deliver' && !d.to.trim()) out.to = 'Pick a session, or type role@project.'
   if (d.kind === 'start' && !d.message.trim()) out.message = 'Say what the new session should do.'
+  if (d.instruction.trim().length > MAX_INSTRUCTION) out.instruction = `At most ${MAX_INSTRUCTION} characters.`
   if (d.filter.length > MAX_FILTERS) out.filter = `At most ${MAX_FILTERS} filters.`
   else if (d.filter.some((c) => !c.field.trim())) out.filter = 'Every filter needs a field.'
   if (d.dedupe && d.dedupeBy === 'field' && !d.dedupeField.trim()) out.dedupe = 'Name the payload field that tells a repeat.'
@@ -104,6 +110,7 @@ export function specOf(d: Draft): TriggerSpec {
     name: d.name.trim(),
     enabled: true,
     action: actionOf(d),
+    instruction: d.kind === 'notify' ? null : orNull(d.instruction),
     filter: filterOf(d),
     dedupe: dedupeOf(d),
     rate_per_hour: d.rate.trim() ? whole(d.rate) : null,
@@ -117,6 +124,7 @@ export function patchOf(d: Draft): TriggerPatch {
   return {
     name: d.name.trim(),
     action: actionOf(d),
+    instruction: d.kind === 'notify' ? '' : d.instruction.trim(), // '' clears it
     filter: filterOf(d),
     ...(dedupe ? { dedupe, clear_dedupe: false } : { clear_dedupe: true }),
     ...(rate ? { rate_per_hour: rate, clear_rate: false } : { clear_rate: true }),

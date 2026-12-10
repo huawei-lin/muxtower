@@ -1,6 +1,7 @@
 import { listingFrom } from '@/lib/api/listing'
 import type { ConversationItem, PendingAction, ServerFrame, Session, TeamTask } from '@/lib/api/types'
 import { type Line, WIDTH, render } from './scenes/terminal'
+import { asksOf } from './triggers'
 
 /** One moment of a scripted story: after `after` ms, the session changes, the screen gains lines (and a
  *  new footer: the prompt box, a dialog, a spinner) and the conversation gains or updates items. */
@@ -18,6 +19,8 @@ export interface Scene {
   history: Line[]
   footer: Line[]
   items: ConversationItem[]
+  /** A message typed into its input box and not sent (`session.unsent`): its text, and the footer once it went. */
+  unsent?: { text: string; sent: Line[] }
   /** Played as soon as the demo opens: an agent already at work. */
   start?: Step[]
   approve?: (option: string) => Step[]
@@ -60,11 +63,24 @@ export class World {
   }
 
   sessions(): Session[] {
-    return [...this.scenes.values()].map((s) => s.session)
+    return [...this.scenes.values()].map((s) => this.listed(s.session))
   }
 
   session(id: string): Session | undefined {
-    return this.scenes.get(id)?.session
+    const scene = this.scenes.get(id)
+    return scene && this.listed(scene.session)
+  }
+
+  /** As the hub lists it: a trigger its agent made waiting for the owner's approval named, and whether it needs
+   *  the owner (its prompt, or such a trigger). */
+  private listed(session: Session): Session {
+    const asks = asksOf(this, session.id)
+    return Object.assign(session, { trigger_approvals: asks, needs_you: session.needs_attention || asks.length > 0 })
+  }
+
+  /** Something the lists show changed outside a scene (a trigger decided): they are sent again. */
+  sessionsChanged() {
+    this.emit({ type: 'sessions', sessions: this.sessions() })
   }
 
   tasks(id: string): TeamTask[] {
@@ -143,6 +159,17 @@ export class World {
     ]
     if (!waiting) this.input(id, text, true)
     return waiting ? 'held' : 'delivered'
+  }
+
+  /** The owner's answer to a message typed but not sent: Send (Enter) sends it, else it stays in the box. False when
+   *  none waits. */
+  resolveUnsent(id: string, send: boolean): boolean {
+    const scene = this.scenes.get(id)
+    if (!scene?.session.unsent || !scene.unsent) return false
+    const { text, sent } = scene.unsent
+    this.apply(id, { after: 0, session: { unsent: null }, ...(send ? { footer: sent } : {}) }, false)
+    if (send) this.input(id, text, true)
+    return true
   }
 
   /** Marks set by the reader (read, hidden, pinned, archived, renamed). */

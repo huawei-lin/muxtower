@@ -1,5 +1,5 @@
 /** The demo's triggers: made-up examples (never anyone's own), their firings, kept for the visit. */
-import type { Firing, Trigger, TriggerAction, TriggerCondition, TriggerPatch, TriggerSpec } from '@/lib/api/types'
+import type { Firing, Trigger, TriggerAsk, TriggerAction, TriggerCondition, TriggerPatch, TriggerSpec } from '@/lib/api/types'
 import { ago } from './scenes/session'
 import type { World } from './world'
 
@@ -15,10 +15,20 @@ const idOf = (name: string) =>
     .padStart(12, '0')
     .slice(-12)
 
-const trigger = (name: string, action: TriggerAction, more: Partial<Trigger>): Trigger => ({
+/** What an approval binds to, as the hub keeps it: a hash of its name, instruction and action (made up here). */
+const contentOf = (t: Pick<Trigger, 'name' | 'instruction' | 'action'>) =>
+  'c' + [...JSON.stringify([t.name, t.instruction ?? null, t.action])].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16)
+
+const trigger = (name: string, action: TriggerAction, more: Partial<Trigger>): Trigger => withContent({
   id: idOf(name), name, action, enabled: true, filter: [], dedupe: null, rate_per_hour: null, source: { kind: 'webhook' },
-  created_at: ago(9 * 1440), updated_at: ago(3 * 1440), last_fired_at: null, last_outcome: null, ...more,
+  instruction: null, origin: { kind: 'owner', session_id: null }, approval: { state: 'approved', by: 'Pixel', at: ago(9 * 1440) },
+  created_at: ago(9 * 1440), updated_at: ago(3 * 1440), last_fired_at: null, last_outcome: null, content: '', ...more,
 }) // prettier-ignore
+
+function withContent(t: Trigger): Trigger {
+  t.content = contentOf(t)
+  return t
+}
 
 /** Its firings, oldest first: [minutes ago, outcome, via, target, detail]. */
 type Seed = [number, Firing['outcome'], Firing['via'], string | null, string | null]
@@ -27,6 +37,12 @@ function seed(store: Store, id: string, rows: Seed[]) {
   for (const [minutes, outcome, via, target, detail] of rows)
     store.firings.push({ id: store.next++, trigger_id: idOf(id), at: ago(minutes), outcome, via, target, detail, bytes: 212, key: null })
 }
+
+/** The triggers `sessionId`'s agent made that wait for the owner's approval, as the hub lists them on it. */
+export const asksOf = (world: object, sessionId: string): TriggerAsk[] =>
+  store(world)
+    .triggers.filter((t) => t.origin?.session_id === sessionId && t.approval.state === 'pending')
+    .map((t) => ({ id: t.id, name: t.name, instruction: t.instruction ?? null }))
 
 function store(world: object): Store {
   let found = STORES.get(world)
@@ -47,6 +63,12 @@ function store(world: object): Store {
         filter: [{ field: 'deal.price', op: 'regex', value: '^[0-9]{1,2}\\.' }], dedupe: { field: 'deal.id', days: 7 }, rate_per_hour: 6,
       }), // prettier-ignore
       trigger('nightly-backup', { kind: 'notify' }, { enabled: false, filter: [{ field: 'status', op: 'equals', value: 'failed' }] }),
+      // One an agent made when the owner asked it to watch something: waiting for the owner's approval.
+      trigger('acme-web-releases', { kind: 'deliver', to: 'release-notes' }, {
+        instruction: 'A new acme/web release is out. Read its release notes and list what changes for the checkout page.',
+        origin: { kind: 'agent', session_id: 'release-notes' }, approval: { state: 'pending', by: null, at: null },
+        dedupe: { field: 'id', days: 7 }, rate_per_hour: 60, created_at: ago(8), updated_at: ago(8),
+      }), // prettier-ignore
     ],
   }
   seed(found, 'deploy-failed', [
@@ -65,6 +87,7 @@ function store(world: object): Store {
     [90, 'filtered', 'test', null, 'deal.price "120.00" does not match ^[0-9]{1,2}\\.'],
     [40, 'deduped', 'webhook', null, 'deal.id d-208 was seen 6h ago'],
   ])
+  seed(found, 'acme-web-releases', [[3, 'not_approved', 'cli', null, 'waiting for approval']])
   seed(found, 'nightly-backup', [
     [1980, 'notified', 'cli', null, null],
     [540, 'paused', 'cli', null, null],
@@ -127,23 +150,26 @@ function receiver(world: World, to: string) {
   return fits.find((x) => !x.needs_attention && x.state !== 'busy') ?? fits[0]
 }
 
-/** A test firing, as the daemon would take it: paused, filtered, deduped, else its action (a deliver
+/** A test firing, as the daemon would take it: not approved, paused, filtered, deduped, else its action (a deliver
  *  action's event reaching its session, framed as data). */
 function test(world: World, s: Store, t: Trigger, payload: unknown, key: string | null): Firing {
   const failed = (t.filter ?? []).find((c) => !holds(c, payload))
   const dedupeKey = t.dedupe ? (t.dedupe.field ? String(read(payload, t.dedupe.field) ?? '') : key) : null
   const seen = dedupeKey && s.firings.some((f) => f.trigger_id === t.id && f.key === dedupeKey && f.outcome !== 'filtered')
-  const [outcome, target, detail]: [Firing['outcome'], string | null, string | null] = !t.enabled
-    ? ['paused', null, null]
-    : failed
-      ? ['filtered', null, `${failed.field} ${failed.op} "${failed.value}" did not hold`]
-      : seen
-        ? ['deduped', null, `${t.dedupe!.field ?? 'key'} ${dedupeKey} was seen before`]
-        : t.action.kind === 'deliver'
-          ? deliver(world, t.name, t.action.to, payload)
-          : t.action.kind === 'start'
-            ? ['started', `${t.name}-${s.next}`, null]
-            : ['notified', null, null]
+  const [outcome, target, detail]: [Firing['outcome'], string | null, string | null] =
+    t.approval.state !== 'approved'
+      ? ['not_approved', null, t.approval.state === 'rejected' ? 'rejected by the owner' : 'waiting for approval']
+      : !t.enabled
+        ? ['paused', null, null]
+        : failed
+          ? ['filtered', null, `${failed.field} ${failed.op} "${failed.value}" did not hold`]
+          : seen
+            ? ['deduped', null, `${t.dedupe!.field ?? 'key'} ${dedupeKey} was seen before`]
+            : t.action.kind === 'deliver'
+              ? deliver(world, t.name, t.action.to, payload)
+              : t.action.kind === 'start'
+                ? ['started', `${t.name}-${s.next}`, null]
+                : ['notified', null, null]
   const firing: Firing = {
     id: s.next++,
     trigger_id: t.id,
@@ -173,7 +199,7 @@ const json = (data: unknown, status = 200) =>
 /** `/v1/triggers…` in the demo; null when the request is not one. */
 export function triggers(world: World, method: string, pathname: string, body: Record<string, unknown>): Response | null {
   const s = store(world)
-  const m = /^\/v1\/triggers(?:\/([^/]+)(?:\/(firings|secret|test))?)?$/.exec(pathname)
+  const m = /^\/v1\/triggers(?:\/([^/]+)(?:\/(firings|secret|test|approve|reject))?)?$/.exec(pathname)
   if (!m) return null
   const id = m[1] && decodeURIComponent(m[1])
   if (!id) {
@@ -182,7 +208,14 @@ export function triggers(world: World, method: string, pathname: string, body: R
     const spec = body as unknown as TriggerSpec
     if (s.triggers.some((t) => t.name === spec.name)) return json({ detail: `a trigger named ${spec.name} exists` }, 409)
     const now = new Date().toISOString()
-    const made: Trigger = { ...trigger(spec.name, spec.action, {}), ...spec, id: idOf(spec.name), created_at: now, updated_at: now }
+    const made: Trigger = withContent({
+      ...trigger(spec.name, spec.action, {}),
+      ...spec,
+      id: idOf(spec.name),
+      approval: { state: 'approved', by: 'this device', at: now },
+      created_at: now,
+      updated_at: now,
+    })
     s.triggers.push(made)
     return json({ trigger: made, secret: secret() }, 201)
   }
@@ -196,18 +229,28 @@ export function triggers(world: World, method: string, pathname: string, body: R
   if (!t) return json({ detail: 'no such trigger' }, 404)
   if (m[2] === 'firings' && method === 'GET') return json(s.firings.filter((f) => f.trigger_id === id).reverse())
   if (m[2] === 'secret' && method === 'POST') return json({ secret: secret() })
+  if ((m[2] === 'approve' || m[2] === 'reject') && method === 'POST') {
+    if (m[2] === 'approve' && body.content !== t.content) return json({ detail: `${t.name} changed since you saw it` }, 409)
+    t.approval = { state: m[2] === 'approve' ? 'approved' : 'rejected', by: 'this device', at: new Date().toISOString() }
+    world.sessionsChanged()
+    return json(t)
+  }
   if (m[2] === 'test' && method === 'POST') return json(test(world, s, t, body.payload, typeof body.key === 'string' ? body.key : null))
   if (m[2]) return null
   if (method === 'GET') return json(t)
   if (method === 'DELETE') {
     s.triggers = s.triggers.filter((x) => x !== t)
+    world.sessionsChanged()
     return new Response(null, { status: 204 })
   }
   if (method !== 'PATCH') return null
-  const { clear_dedupe, clear_rate, ...patch } = body as unknown as TriggerPatch
+  const { clear_dedupe, clear_rate, instruction, ...patch } = body as unknown as TriggerPatch
   for (const [k, v] of Object.entries(patch)) if (v !== null && v !== undefined) Object.assign(t, { [k]: v })
+  if (instruction !== null && instruction !== undefined) t.instruction = instruction.trim() || null
   if (clear_dedupe) t.dedupe = null
   if (clear_rate) t.rate_per_hour = null
   t.updated_at = new Date().toISOString()
+  withContent(t)
+  world.sessionsChanged()
   return json(t)
 }

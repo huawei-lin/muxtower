@@ -6,9 +6,10 @@ a "working" the hooks set stays until the screen shows otherwise. The log's `res
 says the turn is over. Only a "working" the hooks alone give (`StateSource.HOOK`: no spinner on the screen)
 gives way: a screen at work is believed over the log, which lags its polls. A turn that ended with no reply
 to that message (nothing at all, or an error with no text) is `unanswered`: shown with Retry, never announced as
-finished."""
+finished. A message that asked the model nothing (a local command: `/compact`, `/clear`, `/model`; the builder says
+which, `local`) ends with no reply by design: never unanswered."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from muxtower.runtimes.models import AgentState
@@ -33,9 +34,12 @@ class TurnEnd:
     unanswered: UnansweredPrompt | None = None
 
 
-def turn_end(items: dict[int, ConversationItem], images: Mapping[int, int] | None = None) -> TurnEnd | None:
+def turn_end(
+    items: dict[int, ConversationItem], images: Mapping[int, int] | None = None, local: Collection[int] = ()
+) -> TurnEnd | None:
     """None while a turn may be under way: no turn end yet, a message after the last one, or work since. `images`:
-    how many pictures each prompt (by seq) was sent with, which Retry cannot send again."""
+    how many pictures each prompt (by seq) was sent with, which Retry cannot send again; `local`: the prompts (by seq)
+    that ran a local command, which asks for no reply."""
     ordered = [items[s] for s in sorted(items)]
     last = next((i for i in reversed(range(len(ordered))) if ordered[i].kind == Kind.RESULT), None)
     if last is None or any(i.kind == Kind.PROMPT or i.kind in WORK for i in ordered[last + 1 :]):
@@ -49,7 +53,7 @@ def turn_end(items: dict[int, ConversationItem], images: Mapping[int, int] | Non
     failed = ordered[last].status == ItemStatus.ERROR
     replied = any(i.kind in REPLIES for i in turn)
     worked = any(i.kind in WORK for i in turn)
-    if replied or (worked and not failed):
+    if replied or (worked and not failed) or ordered[prompt].seq in local:
         return TurnEnd()
     asked = ordered[prompt]
     return TurnEnd(UnansweredPrompt(text=asked.text or "", at=asked.at, images=(images or {}).get(asked.seq, 0)))

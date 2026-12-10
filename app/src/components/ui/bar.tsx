@@ -18,19 +18,13 @@ export function FooterBar({ className, ...props }: HTMLAttributes<HTMLElement>) 
 }
 
 /**
- * The composer's columns, for a footer row that lines up with it: `lead` is the 40 px column of its first
- * button (the + of the message box), `gap` what follows it, and `inset` where the box's text starts inside
- * the box (its border and padding), so a row's text starts where a message's does; `trail` is the column of
- * its last button, for a row's own trailing action.
+ * The columns of a notice over the composer (an aligned `Banner`): `leadInBox` the 40 px column of its icon,
+ * `gap` what follows it, `inset` where its words start, `trail` the 40 px column of its trailing action
+ * (close).
  */
 export const composerColumns = {
-  lead: 'flex w-10 shrink-0 items-center justify-center',
-  /** The same column inside a row that has a border of its own (the Live row, an aligned banner). */
   leadInBox: 'flex w-10 shrink-0 items-center justify-center -ml-px',
   gap: 'gap-1.5',
   inset: 'pl-[13px]',
-  /** The 40 px column of its last button (send): a row's trailing action (close, pause) centred in it. */
   trail: 'flex w-10 shrink-0 items-center justify-center -mr-px',
-  /** Its trailing actions when there are more than one (Read aloud, pause): as wide as they are, at its end. */
-  trails: 'flex shrink-0 items-center justify-end gap-1 -mr-px',
 } as const

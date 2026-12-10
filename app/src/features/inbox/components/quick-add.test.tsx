@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { wrapper } from '@/test/render'
 import { SHORTCUTS } from '@/lib/shortcuts'
 import { dayFromToday, dueBody } from '../model/due'
@@ -14,6 +14,13 @@ const projects = [
 const adds = (hub: ReturnType<typeof fakeHub>) => hub.sent.filter((s) => s.method === 'POST')
 
 beforeEach(() => useQuickAdd.setState({ open: false }))
+// A fixed mid-day, local time, with the clock held still: the day "In 30 days" picks and the day expected here
+// are one day, however long the test takes (across midnight, the expected one was a day off).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 5, 15, 12, 0))
+})
+afterEach(() => vi.useRealTimers())
 
 it('Alt+N is a global shortcut', () => {
   expect(SHORTCUTS.quickAdd).toMatchObject({ area: 'global', keys: [{ code: 'KeyN', alt: true }] })

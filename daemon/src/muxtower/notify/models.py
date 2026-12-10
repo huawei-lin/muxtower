@@ -39,16 +39,25 @@ class PushPayload(BaseModel):
     client_ref: str
     daemon_name: str
     sent_at: float  # daemon epoch seconds, captured before checking which sessions settled
-    session_id: str | None = Field(default=None, description="none for news of the daemon itself")
+    session_id: str | None = Field(
+        default=None,
+        description="none for news of the daemon itself; a `trigger_approval`'s is the session that made the trigger "
+        "(opened by a tap; its tag stays the trigger's)",
+    )
     session_name: str | None = None
     state: AgentState | None = None
-    kind: Literal["attention", "done", "login", "recovery", "trigger", "inbox", "plan_usage", "clear"] = Field(
+    kind: Literal[
+        "attention", "done", "login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage", "clear"
+    ] = Field(
         description="a session needs the owner, or finished a turn; the daemon's Claude login expired; a "
-        "restart interrupted sessions there; a trigger's news (`trigger`: its name); an Inbox item fell due "
+        "restart interrupted sessions there; a trigger's news (`trigger`: its name); an agent's trigger waits for "
+        "the owner's approval (`trigger_approval`, `trigger`: its name); an Inbox item fell due "
         "(`inbox_item`); a Claude or Codex plan is rate-limited; clear: only `settled` (the device clears them by "
         "showing a quiet notice under each tag and closing it, and keeps one where none of its own would stay)"
     )
-    trigger: str | None = Field(default=None, description="the trigger a `trigger` push is about: one per name")
+    trigger: str | None = Field(
+        default=None, description="the trigger a `trigger` or `trigger_approval` push is about: one per name"
+    )
     inbox_item: int | None = Field(default=None, description="the Inbox item an `inbox` push is about: one per item")
     plan_account: str | None = Field(
         default=None,
@@ -61,7 +70,7 @@ class PushPayload(BaseModel):
         default_factory=list,
         description="notifications that can go, by their tag after the daemon's ref: sessions notified about "
         "before, seen or answered since; the daemon's own notices settled since (`login`, `plan_usage`, "
-        "`plan_usage:<plan_account>`, `recovery`, `inbox:<id>`, `trigger:<name>`)",
+        "`plan_usage:<plan_account>`, `recovery`, `inbox:<id>`, `trigger:<name>`, `trigger_approval:<name>`)",
     )
 
     def fit_settled(self, candidates: list[str]) -> str:

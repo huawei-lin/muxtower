@@ -6,6 +6,7 @@ import { ink, look } from '@/components/ui/intents'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError } from '@/lib/api/client'
 import { useTriggers, useUpdateTrigger } from '../api/use-triggers'
+import { TriggerApprovals } from './approval-card'
 import { NewTriggerDialog, TriggerDialog } from './trigger-dialog'
 import { TriggerRow } from './trigger-row'
 
@@ -42,6 +43,7 @@ export function TriggersSettings({ daemonId, titled = true }: { daemonId: string
       <p className={ink.hint}>Events from outside (a webhook, a script) that message a session, start one, or notify you.</p>
       {triggers.error ? <Banner tone="error">{triggers.error.message}</Banner> : null}
       {toggle.error ? <Banner tone="error">{toggle.error.message}</Banner> : null}
+      <TriggerApprovals daemonId={daemonId} />
       {triggers.data ? (
         triggers.data.length ? (
           <ul className={`${look.list} flex flex-col`}>

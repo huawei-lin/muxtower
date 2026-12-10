@@ -78,7 +78,8 @@ class Monitor(Reconciler):
         self._loop: asyncio.AbstractEventLoop | None = None
         self._woken: asyncio.Event | None = None
         self._sessions_changed = threading.Event()
-        self.after_tick: Callable[[], None] | None = None  # set by the app: messages held for a prompt go in
+        # Set by the app: what runs after each tick (messages held for a prompt go in, typed ones checked as sent).
+        self.after_tick: list[Callable[[], None]] = []
         self.screen_feed = ScreenFeed()  # shared with the hub's node screens (app.py)
         self.cwds = TranscriptCwds()  # where each agent works now, read once per version of its transcript
 
@@ -236,11 +237,11 @@ class Monitor(Reconciler):
                 result.attention.append(record.id)
         self.cwds.forget({t for live in svc.live.values() if (t := live.transcript)})
         self.timings.append(TickTiming(now, time.perf_counter() - started, slowest))
-        if self.after_tick is not None:
+        for then in self.after_tick:
             try:
-                self.after_tick()
+                then()
             except Exception:
-                logger.exception("delivering held messages failed")
+                logger.exception("after a tick: %r failed", then)
         if self._sessions_changed.is_set():
             self._sessions_changed.clear()
             result.sessions_changed = True

@@ -34,6 +34,21 @@ function entry(id: string, over: Partial<Session> = {}): SessionEntry {
 }
 
 describe('facets', () => {
+  it('needs you as the daemon says: a trigger its agent made waiting, though its agent works on; not once it is decided', () => {
+    const asking = entry('watcher', {
+      state: 'busy',
+      needs_you: true,
+      trigger_approvals: [{ id: 't1', name: 'acme-web-releases', instruction: 'Read the notes' }],
+    })
+    const decided = entry('watcher', { state: 'busy', needs_you: false, trigger_approvals: [] })
+    expect(statusOf(entry('old', { needs_attention: true }).session)).toBe('needs') // a daemon from before needs_you
+    expect(statusOf(asking.session)).toBe('needs')
+    expect(statusOf(decided.session)).toBe('working')
+    expect(facetsOf([asking, entry('b')]).views.needs).toBe(1)
+    expect(facetsOf([decided, entry('b')]).views.needs).toBe(0)
+    expect(filterEntries([entry('b'), asking], { view: 'needs', group: 'status' }).map((e) => e.session.id)).toEqual(['watcher'])
+  })
+
   it('classifies status, folder and source', () => {
     expect(statusOf(entry('a', { needs_attention: true, state: 'needs_permission' }).session)).toBe('needs')
     expect(statusOf(entry('a', { state: 'busy' }).session)).toBe('working')

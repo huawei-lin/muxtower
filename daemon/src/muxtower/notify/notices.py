@@ -10,6 +10,7 @@ notification to go, as a session's goes once it is seen or answered.
   notification came (any write of it, the owner's or the hub's).
 - trigger: the trigger is gone or paused, or its news is TRIGGER_NEWS_SECONDS old: a trigger's push is news
   of an event, never a question, and no later state says the owner saw it.
+- trigger_approval: the agent's trigger it asks about is approved or rejected, or gone (deleted or renamed).
 
 Each check is blocking (a database read at most) and runs in the push dispatcher's thread; one that
 raises counts as not settled (`PushService._is_settled`)."""
@@ -34,9 +35,16 @@ class InboxRow(Protocol):
     def due_fired_at(self) -> datetime | None: ...
 
 
+class ApprovalLike(Protocol):
+    @property
+    def state(self) -> str: ...
+
+
 class TriggerLike(Protocol):
     @property
     def enabled(self) -> bool: ...
+    @property
+    def approval(self) -> ApprovalLike: ...
 
 
 def login(expired: Callable[[], bool]) -> NoticeSettled:
@@ -77,6 +85,18 @@ def trigger(by_name: Callable[[str], TriggerLike], clock: Callable[[], float] = 
             return True
         try:
             return not by_name(about).enabled
+        except NotFound:
+            return True
+
+    return settled
+
+
+def trigger_approval(by_name: Callable[[str], TriggerLike]) -> NoticeSettled:
+    """`by_name` raises NotFound for a trigger deleted (or renamed). A question: kept until answered."""
+
+    def settled(about: str, _shown_at: float) -> bool:
+        try:
+            return by_name(about).approval.state != "pending"
         except NotFound:
             return True
 

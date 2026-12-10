@@ -13,9 +13,15 @@ NAME = r"^[a-z0-9][a-z0-9_-]{0,47}$"
 SECRET_HEADER = "X-Muxtower-Trigger-Secret"  # noqa: S105 - a header name
 MAX_BODY = 64 * 1024  # what a firing may carry
 MAX_CONDITIONS = 8
+MAX_INSTRUCTION = 4000
+# How long a node waits for its hub to fire one (a start action may wait on another machine); the CLI waits longer.
+ANSWER_SECONDS = 60.0
 
-Outcome = Literal["delivered", "started", "notified", "filtered", "deduped", "rate_limited", "paused", "failed"]
+Outcome = Literal[
+    "delivered", "started", "notified", "filtered", "deduped", "rate_limited", "paused", "not_approved", "failed"
+]
 Via = Literal["webhook", "cli", "test"]
+ApprovalState = Literal["pending", "approved", "rejected"]
 
 
 class Source(BaseModel):
@@ -71,9 +77,31 @@ class NotifyAction(BaseModel):
 Action = Annotated[DeliverAction | StartAction | NotifyAction, Field(discriminator="kind")]
 
 
+class Origin(BaseModel):
+    """Who made it: the owner (a device), or an agent through its MCP tool (`create_trigger`), with its session."""
+
+    kind: Literal["owner", "agent"] = "owner"
+    session_id: str | None = Field(default=None, description="the session that created it, when an agent did")
+
+
+class Approval(BaseModel):
+    """The owner's word on it, apart from `enabled`: it fires only when enabled and approved. The owner's own
+    are approved as made; an agent's wait (pending) until the owner approves them on a device. Bound to what was
+    approved (its name, instruction and action): changed by anyone but the owner, it is pending again."""
+
+    state: ApprovalState
+    by: str | None = Field(default=None, description="the device that approved or rejected it")
+    at: datetime | None = None
+
+
 class TriggerSpec(BaseModel):
     name: str = Field(pattern=NAME, description="lowercase letters, digits, - and _: what `muxtower trigger` takes")
     enabled: bool = Field(default=True, description="paused: its firings are still taken and logged, as paused")
+    instruction: str | None = Field(
+        default=None, max_length=MAX_INSTRUCTION,
+        description="what to do when it fires, the owner's words: sent before the event's data (a deliver action), "
+        "or before a start action's message",
+    )  # fmt: skip
     source: Source = Field(default_factory=Source)
     filter: list[Condition] = Field(default_factory=list, max_length=MAX_CONDITIONS)
     dedupe: Dedupe | None = None
@@ -84,6 +112,7 @@ class TriggerSpec(BaseModel):
 class TriggerPatch(BaseModel):
     name: str | None = Field(default=None, pattern=NAME)
     enabled: bool | None = None
+    instruction: str | None = Field(default=None, max_length=MAX_INSTRUCTION, description='"" clears it')
     filter: list[Condition] | None = Field(default=None, max_length=MAX_CONDITIONS)
     dedupe: Dedupe | None = None
     clear_dedupe: bool = False
@@ -94,10 +123,20 @@ class TriggerPatch(BaseModel):
 
 class Trigger(TriggerSpec):
     id: str
+    origin: Origin = Field(default_factory=Origin)
+    approval: Approval
+    content: str = Field(
+        default="",
+        description="a hash of its name, instruction and action: what an approval binds to (`approve` sends it)",
+    )
     created_at: datetime
     updated_at: datetime
     last_fired_at: datetime | None = None
     last_outcome: Outcome | None = None
+
+
+class ApproveTrigger(BaseModel):
+    content: str = Field(min_length=1, description="the trigger's `content` as the owner saw it: changed since, 409")
 
 
 class TriggerCreated(BaseModel):

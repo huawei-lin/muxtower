@@ -10,12 +10,13 @@ from pydantic import BaseModel, Field
 
 from muxtower.errors import Invalid, Unavailable
 from muxtower.mcp.caller import CALLER
-from muxtower.mcp.describe import device
+from muxtower.mcp.describe import device, owner_mark
 from muxtower.mcp.tool import Tool
 from muxtower.playbook.service import INLINE, PlaybookStore, render
+from muxtower.sessions.models import Session
 from muxtower.teams.ports import Task
 from muxtower.teams.service import Member, TeamService
-from muxtower.teams.tasks import TaskService
+from muxtower.teams.tasks import TaskService, box_note, held_note
 
 UNKNOWN_CALLER = (
     "muxtower cannot tell which session you are: you reached it with a device token, not as one of the "
@@ -46,6 +47,8 @@ muxtower runs the owner's coding agent sessions, on this machine and others, and
   on, send a slash command, or pass on the owner's words; it can cut in or be taken as their answer.
 - Only this machine shown, or a machine missing? This machine's link to its hub may be down for a moment
   (the tools say so with a NOTE): try again shortly. Never conclude another machine has no muxtower.
+- Watch something for the owner: create_trigger, then your own script runs `muxtower trigger NAME --data -`
+  when it finds something; the event comes back here with your instruction.
 - "also writing in <worktree>" means another session changes files in your checkout: agree with it
   (send_task) or ask the owner. If no file is changed by both, go on, but commit only your own changes."""
 
@@ -74,7 +77,8 @@ class TaskArgs(BaseModel):
 
 
 class ProjectArgs(BaseModel):
-    project: str = Field(
+    project: str | None = Field(
+        default=None,
         min_length=1,
         description=(
             "the project's name, exactly as my_team prints it (e.g. owner/repo); any other spelling makes a new project"
@@ -82,6 +86,10 @@ class ProjectArgs(BaseModel):
     )
     session_id: str | None = Field(default=None, description="which session; default: yours")
     rename: bool = Field(default=False, description="rename its project, for every session in it, instead")
+    automatic: bool = Field(
+        default=False,
+        description="true, no project: back to what its folder works out (git, else the folder: no project)",
+    )
 
 
 def _who(m: Member) -> str:
@@ -92,7 +100,7 @@ def _who(m: Member) -> str:
         where += f" · worktree {s.git.worktree}" + (f" on {s.git.branch}" if s.git.branch else "")
     elif m.checkout and m.checkout.root:
         where += f" · worktree {m.checkout.root}" + (f" on {m.checkout.branch}" if m.checkout.branch else "")
-    state = s.state.value + (" · NEEDS THE OWNER" if s.needs_attention else "")
+    state = s.state.value + owner_mark(s)
     return f"{s.id} · {s.name} · {role} · @{device(s)} · {state} · {where}"
 
 
@@ -114,11 +122,12 @@ def _project(m: Member) -> str:
     return m.project + ("" if m.project_source == "set" else f" (from its {m.project_source})")
 
 
-def _tasks(tasks: list[Task]) -> str:
+def _tasks(tasks: list[Task], receiver: Session | None = None) -> str:
     def one(t: Task) -> str:
         head = " ".join(t.text.split())
         head = head if len(head) <= 60 else head[:59] + "…"
-        return f"{t.at.astimezone():%m-%d %H:%M} from {t.from_label.split(' · ')[0]}: {head} ({t.status})"
+        status = f"held: {note}" if (note := held_note(t, receiver)) else t.status
+        return f"{t.at.astimezone():%m-%d %H:%M} from {t.from_label.split(' · ')[0]}: {head} ({status})"
 
     return "  recent tasks: " + "; ".join(one(t) for t in tasks)
 
@@ -169,7 +178,8 @@ class TeamTools:
             Tool("set_role", "Set what a session is for (free text, a few words, plus an optional note): yours, "
                  "or a teammate's by session_id. An empty role clears it.", RoleArgs, self.set_role),
             Tool("set_project", "Move a session (yours by default) to a project, a new name making a new one; "
-                 "or, with rename, rename its project for all its sessions.", ProjectArgs, self.set_project),
+                 "rename renames its project for all its sessions; automatic puts it back to its folder's.",
+                 ProjectArgs, self.set_project),
         ]  # fmt: skip
         if self.tasks is not None:
             found.append(
@@ -203,7 +213,7 @@ class TeamTools:
         out = [playbook, ""] if playbook else []
         out += [f"You: {_who(mine)} · project {_project(mine)}", *_writing(mine)]
         if mine.session.id in recent:
-            out.append(_tasks(recent[mine.session.id]))
+            out.append(_tasks(recent[mine.session.id], mine.session))
         if not mine.role:
             out.append("You have no role yet: ask the owner what you are for, or set it (set_role).")
         out.append(f"Your team ({len(others)} other session{'s' if len(others) != 1 else ''} in {mine.project}):")
@@ -211,7 +221,7 @@ class TeamTools:
             out.append(f"- {_who(m)}")
             out += _writing(m)
             if m.session.id in recent:
-                out.append(_tasks(recent[m.session.id]))
+                out.append(_tasks(recent[m.session.id], m.session))
         if not others:
             out.append("- nobody else yet")
         if machines := self.machines():
@@ -237,6 +247,8 @@ class TeamTools:
             return f"{who} is waiting on the owner (a prompt): it gets the task as soon as that is answered."
         if outcome == "undeliverable":
             return f"Not delivered: {who} is gone."
+        if outcome == "box_taken":
+            return f"Held: {box_note(to.session.name, to.session)} ({to.session.id})."
         return f"Queued for {who}: it goes out in order, behind any earlier task to it, as soon as it can."
 
     def set_role(self, args: RoleArgs) -> str:
@@ -244,6 +256,15 @@ class TeamTools:
         return f"{m.session.name} ({m.session.id}): " + (f"role {m.role}." if m.role else "no role now.")
 
     def set_project(self, args: ProjectArgs) -> str:
+        if args.automatic:
+            if args.project or args.rename:
+                raise Invalid("automatic takes no project and no rename")
+            m = self.teams.automatic(self._target(args.session_id))
+            if m.project_source == "folder":
+                return f"{m.session.name} ({m.session.id}) is in its folder {m.project} now, no project (automatic)."
+            return f"{m.session.name} ({m.session.id}) is in project {m.project} now, from git (automatic)."
+        if not args.project:
+            raise Invalid("give a project, or automatic=true")
         m, moved = self.teams.set_project(self._target(args.session_id), args.project, args.rename)
         if args.rename:
             return f"Project renamed to {m.project} for {moved} session{'s' if moved != 1 else ''}."

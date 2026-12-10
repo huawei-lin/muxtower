@@ -10,7 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.auth.service import TokenService
-from muxtower.continuing.place import look
+from muxtower.continuing.place import RUNTIME, look
 from muxtower.errors import Invalid
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.attachments import NodeUploads
@@ -40,7 +40,7 @@ def _json(value: Any) -> Any:
 # What changes something here: audited as done by the hub, like a device's actions.
 MUTATING = frozenset({
     "input", "approve", "deny", "update", "terminate", "archive", "create", "recover", "resume_archived",
-    "accept_suggestion", "send_now", "owner_input", "resolve_held_input", "send_if_no_dialog",
+    "accept_suggestion", "send_now", "resolve_unsent", "owner_input", "resolve_held_input", "send_if_no_dialog",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
 CHANGES_LIST = MUTATING | {"mark_read"}
@@ -138,6 +138,8 @@ class NodeApi:
                 d.accept_suggestion(sid, str(params.get("text", "")))
             case "send_now":
                 d.send_now(sid)
+            case "resolve_unsent":
+                d.resolve_unsent(sid, str(params.get("unsent_id", "")), send=params.get("send") is True)
             case "resize":
                 d.resize(sid, Resize.model_validate(params.get("body")))
             case "release_size":
@@ -189,11 +191,12 @@ class NodeApi:
                     {"name": n.name, "source": n.source, "last_seen": n.last_seen.isoformat()} for n in d.names(sid)
                 ]
             case "claude_conversation":  # a Remote Control session's conversation here (`continuing/place.py`)
-                remote_id, agent_id = params.get("remote_id"), params.get("agent_id")
+                remote_id, agent_id, cwd = params.get("remote_id"), params.get("agent_id"), params.get("cwd")
                 return look(
                     self.processes, remote_id if isinstance(remote_id, str) else None,
                     agent_id if isinstance(agent_id, str) else None,
-                    accounts=d.local.continuation_accounts(),
+                    accounts=d.local.continuation_accounts(), cwd=cwd if isinstance(cwd, str) else None,
+                    preflight=lambda folder, agent: d.local.preflight_resume(RUNTIME, folder, agent),
                 ).as_json()  # fmt: skip
             case "place":  # where a folder here sits in git, for a session the hub lists itself
                 return self.place(str(params.get("cwd") or ""))

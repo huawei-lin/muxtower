@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Input, Textarea } from '@/components/ui/input'
 import { ink } from '@/components/ui/intents'
 import { Label, LabelNote } from '@/components/ui/label'
 import { Segmented } from '@/components/ui/segmented'
@@ -87,6 +87,26 @@ export function TriggerForm({
         <Segmented aria-label="Action" value={draft.kind} options={KINDS} onChange={(kind) => set({ kind })} />
       </div>
       {draft.kind === 'deliver' ? <DeliverFields {...fields} /> : draft.kind === 'start' ? <StartFields {...fields} /> : <NotifyFields />}
+      {draft.kind === 'notify' ? null : (
+        <Label>
+          <span>
+            Instruction <LabelNote>optional</LabelNote>
+          </span>
+          <Textarea
+            rows={3}
+            placeholder="What to do with each event"
+            value={draft.instruction}
+            onChange={(e) => set({ instruction: e.target.value })}
+            aria-invalid={!!errors.instruction}
+          />
+          <span className={errors.instruction ? ink.noteDanger : ink.meta}>
+            {errors.instruction ??
+              (draft.kind === 'deliver'
+                ? "Sent first, as your instruction; the event's data follows as data."
+                : 'Sent before the message.')}
+          </span>
+        </Label>
+      )}
       <FilterRows value={draft.filter} onChange={(filter) => set({ filter })} />
       {errors.filter ? <span className={ink.noteDanger}>{errors.filter}</span> : null}
       <fieldset className="flex flex-col gap-2">

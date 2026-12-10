@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Copy, Filter, Gauge, Pause, type LucideIcon } from 'lucide-react'
+import { CircleAlert, CircleCheck, Copy, Filter, Gauge, Pause, ShieldQuestionMark, type LucideIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import type { FiringOutcome } from '@/lib/api/types'
 import { OUTCOMES } from '../model/summary'
@@ -11,6 +11,7 @@ const ICONS: Record<FiringOutcome, LucideIcon> = {
   deduped: Copy,
   paused: Pause,
   rate_limited: Gauge,
+  not_approved: ShieldQuestionMark,
   failed: CircleAlert,
 }
 

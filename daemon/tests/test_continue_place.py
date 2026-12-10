@@ -45,3 +45,20 @@ def test_without_its_transcript(tmp_path: Path) -> None:
 def test_a_terminal_s_claude_code_that_has_it_open_says_so(tmp_path: Path) -> None:
     _files(tmp_path, os.getpid(), entrypoint="cli")
     assert look(ClaudeProcesses(tmp_path), "cse_X", None).holder == "cli"
+
+
+def test_the_start_is_checked_in_its_folder_when_asked(tmp_path: Path) -> None:
+    _files(tmp_path, 2**22 + 12345)
+    processes = ClaudeProcesses(tmp_path)
+    asked: list[tuple[str, str]] = []
+
+    def preflight(folder: str, agent: str) -> str | None:
+        asked.append((folder, agent))
+        return "no tmux"
+
+    found = look(processes, "cse_X", None, preflight=preflight)
+    assert found.checked and found.unready == "no tmux" and asked == [("/work/shop", AGENT)]
+    # By its own id after the archive: checked in the folder it is started in.
+    assert look(processes, None, AGENT, cwd="/work/shop", preflight=lambda f, a: None).cwd == "/work/shop"
+    assert look(processes, None, AGENT, preflight=preflight).unready == "its folder there is not known"
+    assert not look(processes, "cse_X", None).checked  # not asked to check

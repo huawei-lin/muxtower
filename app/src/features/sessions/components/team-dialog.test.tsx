@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session, TeamTask } from '@/lib/api/types'
@@ -131,6 +131,29 @@ describe('TeamDialog', () => {
     expect(project).toHaveValue('acme/docs')
   })
 
+  it('puts a set project back to what its folder works out, and says what that is', () => {
+    open(session('lead', 'billing lead', { project: 'Launch', project_auto: false }))
+    fireEvent.click(screen.getByRole('button', { name: 'Automatic (from its folder)' }))
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({ rename_project: false, project_auto: true }, expect.anything())
+    const done = mutate.mock.calls[0]![1] as { onSuccess: (s: Session) => void }
+    act(() => done.onSuccess(session('lead', 'billing lead', { project: 'billing', project_auto: true, project_source: 'folder' })))
+    expect(screen.getByRole('combobox', { name: /^Project/ })).toHaveValue('billing') // not among the projects: "new project"
+  })
+
+  it('says to update muxtower when the daemon answers without doing it', () => {
+    open(session('lead', 'billing lead', { project: 'Launch', project_auto: false }))
+    fireEvent.click(screen.getByRole('button', { name: 'Automatic (from its folder)' }))
+    const done = mutate.mock.calls[0]![1] as { onSuccess: (s: Session) => void }
+    act(() => done.onSuccess(session('lead', 'billing lead', { project: 'Launch', project_auto: false })))
+    expect(screen.getByText('Update muxtower on hub to do this')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /^Project/ })).toHaveValue('Launch')
+  })
+
+  it('offers no way back for a project muxtower worked out', () => {
+    open(session('lead', 'billing lead', { project: 'acme/billing', project_auto: true, project_source: 'git remote' }))
+    expect(screen.queryByRole('button', { name: 'Automatic (from its folder)' })).toBeNull()
+  })
+
   it('saves a typed project on Enter, marked "new project" when no session has it', () => {
     open()
     const project = field('Project')
@@ -190,6 +213,25 @@ describe('TeamDialog', () => {
     items = within(recent()).getAllByRole('listitem')
     expect(items).toHaveLength(6)
     expect(within(recent()).getByRole('button', { name: 'Show 3 more' })).toBeInTheDocument()
+  })
+
+  it('says why a held task waits in its own words, by the receiver’s name (not the daemon’s held_note)', () => {
+    const held = { held_reason: 'input_box' as const, held_note: 'for agents' }
+    tasksIn = { 24: [{ ...task(1, 'billing', 'meter', 'Add retries', 2, 'held'), ...held }] }
+    const { unmount } = open()
+    expect(
+      screen.getByText('seat meter’s input box holds text (a draft or a message not sent): the task goes once it is empty.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/for agents/)).toBeNull()
+    unmount()
+
+    entries = entries.map((e) =>
+      e.session.id === 'meter' ? { ...e, session: { ...e.session, unsent: { id: 'u1', at: '2026-11-20T09:00:00Z' } } } : e,
+    )
+    open()
+    expect(
+      screen.getByText('seat meter’s input box holds a message typed but not sent: the task goes once that is sent or cleared.'),
+    ).toBeInTheDocument()
   })
 
   it('says how a team starts when its sessions never sent each other anything', () => {
