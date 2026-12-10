@@ -93,6 +93,18 @@ class AntigravityTranscript(Finding):
     def __init__(self) -> None:
         self.items: dict[int, ConversationItem] = {}
         self._seq = 0
+        self._pending_thinking: list[str] = []
+
+    def _note_thinking(self, text: str | None) -> None:
+        if text and (not self._pending_thinking or self._pending_thinking[-1] != text):
+            self._pending_thinking.append(text)
+
+    def _take_thinking(self) -> str | None:
+        if not self._pending_thinking:
+            return None
+        joined = "\n\n".join(self._pending_thinking)
+        self._pending_thinking.clear()
+        return joined
 
     @property
     def last_reply(self) -> str | None:
@@ -132,6 +144,7 @@ class AntigravityTranscript(Finding):
             text = _extract_user_request(raw) if isinstance(raw, str) else ""
             media = _media_paths(record.get("media"))
             if text or media:
+                self._pending_thinking.clear()
                 prompt = ConversationItem(seq=0, at=at, kind=ConversationItemKind.PROMPT, text=text or None)
                 return [with_files(prompt, media)]
             return []
@@ -139,13 +152,14 @@ class AntigravityTranscript(Finding):
             return []
         emitted: list[ConversationItem] = []
         raw_thinking = record.get("thinking")
-        thinking: str | None = raw_thinking.strip() if isinstance(raw_thinking, str) and raw_thinking.strip() else None
+        self._note_thinking(raw_thinking.strip() if isinstance(raw_thinking, str) and raw_thinking.strip() else None)
         raw_content = record.get("content")
         if isinstance(raw_content, str) and (text := raw_content.strip()):
             emitted.append(
-                ConversationItem(seq=0, at=at, kind=ConversationItemKind.REPLY, text=text, thinking=thinking)
+                ConversationItem(
+                    seq=0, at=at, kind=ConversationItemKind.REPLY, text=text, thinking=self._take_thinking()
+                )
             )
-            thinking = None
         tool_calls = record.get("tool_calls")
         if isinstance(tool_calls, list):
             for call in tool_calls:
@@ -162,9 +176,8 @@ class AntigravityTranscript(Finding):
                         kind=ConversationItemKind.TOOL,
                         tool_name=name,
                         text=what,
-                        thinking=thinking,
+                        thinking=self._take_thinking(),
                         status=ItemStatus.DONE,
                     )
                 )
-                thinking = None
         return emitted
