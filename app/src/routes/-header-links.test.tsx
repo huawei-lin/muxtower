@@ -1,24 +1,32 @@
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, renderHook, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useLayoutPrefs } from '@/lib/layout-prefs'
 import { wrapper } from '@/test/render'
-import { HeaderLinks, ShowPanes, ShowSidebarOver } from './-panes'
+import { HeaderLinkMenuItems, HeaderLinks, PanesSwitchMenuItems, ShowPanes, ShowSidebarOver, useHeaderLinksMark } from './-panes'
 
 const state = vi.hoisted(() => ({
   look: null as string | null,
   needs: 0,
   touch: false,
+  split: false,
+  dock: false,
 }))
 vi.mock('@/features/daemons/hooks/use-daemons-need-a-look', () => ({ useDaemonsNeedALook: () => state.look }))
 vi.mock('@/features/sessions/hooks/use-session-entries', () => ({ useSessionEntries: () => ({ entries: [] }) }))
 vi.mock('@/features/sessions/model/counts', () => ({ facetsOf: () => ({ views: { needs: state.needs } }) }))
 vi.mock('@/lib/use-media-query', async (actual) => ({
   ...(await actual<typeof import('@/lib/use-media-query')>()),
-  useMediaQuery: (query: string) => (query === '(pointer: coarse)' ? state.touch : false),
+  useMediaQuery: (query: string) =>
+    query === '(pointer: coarse)' ? state.touch : query.includes('64rem') ? state.dock : query.includes('48rem') ? state.split : false,
 }))
 
-beforeEach(() => Object.assign(state, { look: null, needs: 0, touch: false }))
+beforeEach(() => {
+  Object.assign(state, { look: null, needs: 0, touch: false, split: false, dock: false })
+  useLayoutPrefs.setState({ layout: 'full', previous: 'full' })
+})
 
 /** `ui` at `/`, with the Inbox and Settings routes beside it, the router at `path`. */
 async function at(path: string, ui: ReactNode) {
@@ -121,4 +129,43 @@ it('on a phone over a session, the list’s panel-left leaves the dot to the Set
   await at('/', <ShowSidebarOver />)
   const toggle = screen.getByRole('button', { name: 'Show the sidebar' })
   expect(mark(toggle)).toBeNull()
+})
+
+it('aggregates folded header links into one mark when a daemon wants a look', () => {
+  expect(renderHook(() => useHeaderLinksMark(false)).result.current).toBeNull()
+  expect(renderHook(() => useHeaderLinksMark(true)).result.current).toBeNull()
+
+  state.look = 'build-box is unreachable'
+  expect(renderHook(() => useHeaderLinksMark(false)).result.current).toBeNull()
+  expect(renderHook(() => useHeaderLinksMark(true)).result.current).toEqual({
+    alert: true,
+    label: 'build-box is unreachable',
+  })
+})
+
+it('renders folded Inbox, Settings, and Layout items inside the menu', async () => {
+  state.split = true
+  state.dock = true
+  state.look = 'build-box is unreachable'
+  useLayoutPrefs.setState({ layout: 'list' })
+
+  await at(
+    '/',
+    <DropdownMenu open>
+      <DropdownMenuTrigger asChild>
+        <button type="button">Menu</button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <HeaderLinkMenuItems />
+        <PanesSwitchMenuItems />
+      </DropdownMenuContent>
+    </DropdownMenu>,
+  )
+
+  expect(screen.getByRole('menuitem', { name: /Inbox/ })).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: /Settings/ })).toHaveTextContent('build-box is unreachable')
+  const fullItem = screen.getByRole('menuitemradio', { name: 'Sidebar, list and session' })
+  expect(screen.getByRole('menuitemradio', { name: 'List and session' })).toHaveAttribute('aria-checked', 'true')
+  fireEvent.click(fullItem)
+  expect(useLayoutPrefs.getState().layout).toBe('full')
 })
