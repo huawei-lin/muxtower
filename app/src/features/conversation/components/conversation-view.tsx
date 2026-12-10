@@ -5,9 +5,9 @@ import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { conversationMedia } from '../model/gallery'
 import { conversationEntries, entryKey, estimateEntry } from '../model/entries'
-import { collapseIntermediateSteps, conversationRows, intermediateReplies, type Row, type StepRow } from '../model/rows'
+import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
-import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt, WorkSteps } from './conversation-items'
+import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
 import { NextStepCard } from './next-step-card'
 import { ink, look } from '@/components/ui/intents'
 import { Banner } from '@/components/ui/banner'
@@ -33,12 +33,9 @@ function byItems<T>(cache: WeakMap<ConversationItem[], T>, items: ConversationIt
   return made
 }
 
-/** Whether a row shows the item `seq` (a tool run or collapsed step group: any of its items). */
-function rowHas(row: Row | StepRow, seq: number): boolean {
-  if (row.kind === 'thinking') return false
-  if (row.kind === 'tools') return row.items.some((t) => t.seq === seq)
-  if (row.kind === 'steps') return row.rows.some((r) => rowHas(r, seq))
-  return row.item.seq === seq
+/** Whether a row shows the item `seq` (a tool run: any of its calls). */
+function rowHas(row: Row, seq: number): boolean {
+  return row.kind === 'tools' ? row.items.some((t) => t.seq === seq) : row.item.seq === seq
 }
 
 /** The conversation as readable text: prompts, replies, folded tool runs, prompts to answer, then what
@@ -85,8 +82,7 @@ export function ConversationView({
   const list = useRef<VirtualRowsHandle>(null)
   const [focused, setFocused] = useState<number | undefined>(undefined)
   const [behind, setBehind] = useState(false)
-  const shown = useMemo(() => byItems(rowsOf, items, (all) => collapseIntermediateSteps(conversationRows(all))), [items])
-  const intermediate = useMemo(() => intermediateReplies(shown), [shown])
+  const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
   // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
   const today = useToday()
   const marks = useMemo(() => {
@@ -159,16 +155,7 @@ export function ConversationView({
     return (
       <div className="flex flex-col gap-3">
         {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
-        {row.kind === 'steps' ? (
-          <WorkSteps
-            rows={row.rows}
-            source={source}
-            active={activeRow}
-            focusedSeq={focused}
-            opened={opened.current.has(key)}
-            onToggle={(open) => toggle(key, open)}
-          />
-        ) : row.kind === 'tools' ? (
+        {row.kind === 'tools' ? (
           <ToolRun
             tools={row.items}
             trailingThinking={row.trailingThinking}
@@ -192,7 +179,6 @@ export function ConversationView({
                 item={row.item}
                 source={source}
                 focused={row.item.seq === focused}
-                intermediate={intermediate.has(rowIndex)}
                 hideThinking={row.hideThinking}
                 opened={opened.current.has(key)}
                 onToggle={(open) => toggle(key, open)}

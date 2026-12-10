@@ -11,7 +11,7 @@ import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { itemMedia, type GalleryMedia } from '../model/gallery'
-import { replyPreview, stepsSummary, toolName, toolRunSummary, type StepRow } from '../model/rows'
+import { toolName, toolRunSummary } from '../model/rows'
 import { ConversationImages, MediaThumb } from './conversation-images'
 import { SharedFileItem } from './shared-file'
 import { Chevron, Spinner } from '@/components/ui/indicators'
@@ -30,15 +30,8 @@ export interface ConversationSource {
 // a new item at the end of a long conversation does not parse every reply's Markdown again.
 const sameSource = (a?: ConversationSource, b?: ConversationSource) =>
   a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId)
-const sameItem = (
-  a: { item: ConversationItem; source?: ConversationSource; focused?: boolean; intermediate?: boolean; hideThinking?: boolean },
-  b: typeof a,
-) =>
-  a.item === b.item &&
-  a.focused === b.focused &&
-  a.intermediate === b.intermediate &&
-  a.hideThinking === b.hideThinking &&
-  sameSource(a.source, b.source)
+const sameItem = (a: { item: ConversationItem; source?: ConversationSource; focused?: boolean; hideThinking?: boolean }, b: typeof a) =>
+  a.item === b.item && a.focused === b.focused && a.hideThinking === b.hideThinking && sameSource(a.source, b.source)
 const sameRun = (a: { tools: ConversationItem[]; trailingThinking?: string; source?: ConversationSource; active?: boolean }, b: typeof a) =>
   a.tools.length === b.tools.length &&
   a.active === b.active &&
@@ -165,72 +158,7 @@ export const ToolRun = memo(function ToolRun({
   )
 }, sameRun)
 
-/** Multi-step intermediate work (tool runs, mid-turn updates, and absorbed reasoning) collapsed into one
- *  quiet summary line; stays collapsed by default (even while working) and opens on click or search hit. */
-export const WorkSteps = memo(function WorkSteps({
-  rows,
-  source,
-  active = false,
-  focusedSeq,
-  opened = false,
-  onToggle,
-}: { rows: StepRow[]; source?: ConversationSource; active?: boolean; focusedSeq?: number } & Opened) {
-  const hasFocus =
-    focusedSeq !== undefined &&
-    rows.some((r) => (r.kind === 'tools' ? r.items.some((t) => t.seq === focusedSeq) : r.kind === 'item' && r.item.seq === focusedSeq))
-  const [open, setOpen] = useState(opened)
-  const expanded = hasFocus || open
-  const summary = stepsSummary(rows)
-  const spinning = active || summary.running
-  const hasThinking = rows.some(
-    (r) =>
-      r.kind === 'thinking' ||
-      (r.kind === 'tools' ? r.items.some((t) => Boolean(t.thinking)) : r.kind === 'item' && Boolean(r.item.thinking)),
-  )
-  const allItems = useMemo(() => rows.flatMap((r) => (r.kind === 'tools' ? r.items : r.kind === 'item' ? [r.item] : [])), [rows])
-  return (
-    <div>
-      <Button
-        variant="plain"
-        aria-expanded={expanded}
-        onClick={() => {
-          const next = !expanded
-          setOpen(next)
-          onToggle?.(next)
-        }}
-        className={`${ink.quietAction} flex max-w-full items-start gap-1.5 text-left`}
-      >
-        {spinning ? <Spinner className="mt-0.5" /> : hasThinking ? <Brain className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : null}
-        <span className="min-w-0">
-          {summary.text}
-          {summary.failed ? <span className={ink.danger}> ({summary.failed} failed)</span> : null}
-        </span>
-        <Chevron open={expanded} className="mt-0.5 size-4" />
-      </Button>
-      {expanded ? (
-        <div className={`${look.rule.left} mt-2 flex flex-col gap-3 pl-3`}>
-          {rows.map((row, idx) =>
-            row.kind === 'tools' ? (
-              <ToolRun key={`t${row.items[0]?.seq ?? idx}`} tools={row.items} source={source} />
-            ) : row.kind === 'item' ? (
-              <div key={row.item.seq} data-seq={row.item.seq}>
-                <ItemView item={row.item} source={source} focused={row.item.seq === focusedSeq} />
-              </div>
-            ) : row.kind === 'thinking' ? (
-              <ThinkingView key={`k${row.seq}`} text={row.text} />
-            ) : null,
-          )}
-        </div>
-      ) : (
-        <div className="mt-2 empty:hidden">
-          <Images source={source} items={allItems} />
-        </div>
-      )}
-    </div>
-  )
-})
-
-/** An agent's reasoning/thought process: collapsed by default so only the final reply stays visible. */
+/** An agent's reasoning/thought process: collapsed by default so replies stay readable. */
 function ThinkingView({ text, opened, onToggle }: { text: string } & Opened) {
   const [open, setOpen] = useState(!!opened)
   return (
@@ -257,46 +185,10 @@ function ThinkingView({ text, opened, onToggle }: { text: string } & Opened) {
   )
 }
 
-/** A mid-turn progress reply: shown live while the agent works, then folded into one quiet line once the
- *  turn's final reply arrives, unless focused by a search or opened by the reader. */
-function FoldedReply({
-  item,
-  source,
-  focused,
-  opened,
-  onToggle,
-}: { item: ConversationItem; source?: ConversationSource; focused: boolean } & Opened) {
-  const [open, setOpen] = useState(focused || !!opened)
-  const expanded = focused || open
-  return (
-    <div className={found(focused)}>
-      <Button
-        variant="plain"
-        aria-expanded={expanded}
-        onClick={() => {
-          const next = !expanded
-          setOpen(next)
-          onToggle?.(next)
-        }}
-        className={`${ink.quietAction} flex max-w-full items-start gap-1.5 text-left`}
-      >
-        <span className="min-w-0 truncate">{replyPreview(item.text)}</span>
-        <Chevron open={expanded} className="mt-0.5 size-4" />
-      </Button>
-      {expanded ? (
-        <div className={`${look.rule.left} mt-2 pl-3`}>
-          <ReplyView item={item} source={source} focused={false} />
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
 export const ItemView = memo(function ItemView({
   item,
   source,
   focused = false,
-  intermediate = false,
   hideThinking = false,
   opened = false,
   onToggle,
@@ -304,7 +196,6 @@ export const ItemView = memo(function ItemView({
   item: ConversationItem
   source?: ConversationSource
   focused?: boolean
-  intermediate?: boolean
   hideThinking?: boolean
 } & Opened) {
   if (item.kind === 'prompt')
@@ -320,10 +211,8 @@ export const ItemView = memo(function ItemView({
         <Images source={source} items={[item]} />
       </div>
     )
-  if (item.kind === 'reply') {
-    if (intermediate) return <FoldedReply item={item} source={source} focused={focused} opened={opened} onToggle={onToggle} />
+  if (item.kind === 'reply')
     return <ReplyView item={item} source={source} focused={focused} hideThinking={hideThinking} opened={opened} onToggle={onToggle} />
-  }
   if (item.kind === 'shared' && item.shared)
     return (
       <div className={found(focused)}>

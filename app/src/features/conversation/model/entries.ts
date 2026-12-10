@@ -1,5 +1,5 @@
 import type { ShownOutgoing } from '@/lib/outbox'
-import type { Row, StepRow } from './rows'
+import type { Row } from './rows'
 import type { Mark } from './times'
 
 /** One drawn row of the conversation's list, in order: the note that an earlier part is shown, its rows
@@ -18,9 +18,7 @@ export function conversationEntries(rows: Row[], marks: (Mark | undefined)[], pe
 }
 
 /** A row's key, kept as items come and go: its first item's seq (a tool run's grows at its end). */
-export function rowKey(row: Row | StepRow): string {
-  if (row.kind === 'steps') return `s${rowKey(row.rows[0]!)}`
-  if (row.kind === 'thinking') return `k${row.seq}`
+export function rowKey(row: Row): string {
   return row.kind === 'tools' ? `t${row.items[0]!.seq}` : `${row.kind === 'next' ? 'n' : ''}${row.item.seq}`
 }
 
@@ -45,7 +43,7 @@ export function estimateEntry(entry: Entry): number {
   if (entry.kind === 'outgoing') return 40 + Math.min(textHeight(entry.message.text), 8 * LINE)
   const mark = entry.mark ? 32 : 0
   const { row } = entry
-  if (row.kind === 'tools' || row.kind === 'steps') return mark + 24
+  if (row.kind === 'tools') return mark + 24
   if (row.kind === 'next') return mark + 120
   const media = (row.item.media?.length ?? 0) + (row.item.images?.length ?? 0) ? 120 : 0
   if (row.item.kind === 'prompt') return mark + media + 20 + Math.min(textHeight(row.item.text), 8 * LINE)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ConversationItem } from '@/lib/api/types'
-import { collapseIntermediateSteps, conversationRows, stepsSummary, toolName, toolRunSummary } from './rows'
+import { conversationRows, toolName, toolRunSummary } from './rows'
 
 let seq = 0
 const tool = (tool_name: string, text: string, extra: Partial<ConversationItem> = {}): ConversationItem => ({
@@ -88,58 +88,48 @@ describe('Multi-agent tool runs', () => {
   })
 })
 
-describe('collapseIntermediateSteps', () => {
-  it('collapses a multi-step turn of tool runs, progress updates, and final thinking into one single row above the final reply', () => {
-    const prompt: ConversationItem = { seq: ++seq, kind: 'prompt', text: 'Ship it' }
+describe('thinking and reply visibility in conversationRows', () => {
+  it('absorbs a reply’s thinking onto an immediately preceding tool run while keeping every reply visible', () => {
+    const prompt: ConversationItem = { seq: ++seq, kind: 'prompt', text: 'Compare the loss' }
     const rows = conversationRows([
       prompt,
-      tool('Bash', 'git status'),
-      reply('Checking tests.'),
-      tool('Bash', 'pytest'),
-      reply('Building app.'),
-      tool('Read', '/repo/a.ts'),
-      { ...reply('All done.'), thinking: 'Everything passed.' },
+      tool('Bash', 'tail -n 20 train.log', { thinking: 'Fetch recent metrics.' }),
+      { ...reply('v4 flow_loss dropped by half compared to v3.5.'), thinking: 'Compare step 300 logs.' },
+      tool('schedule', 'Check again in 30m'),
+      reply('Scheduled a 30-minute check-in.'),
     ])
-    const collapsed = collapseIntermediateSteps(rows)
-    expect(collapsed.map((r) => r.kind)).toEqual(['item', 'steps', 'item'])
-    const steps = collapsed[1]!
-    expect(steps.kind).toBe('steps')
-    if (steps.kind === 'steps') {
-      expect(steps.rows).toHaveLength(6)
-      expect(stepsSummary(steps.rows).text).toBe('Ran 2 commands, read 1 file, 2 updates')
-      expect(steps.rows[5]).toMatchObject({ kind: 'thinking', text: 'Everything passed.' })
-    }
-    const finalRow = collapsed[2]!
-    expect(finalRow.kind === 'item' && finalRow.hideThinking).toBe(true)
+    expect(rows.map((r) => r.kind)).toEqual(['item', 'tools', 'item', 'tools', 'item'])
+    expect(rows[1]).toMatchObject({ kind: 'tools', trailingThinking: 'Compare step 300 logs.' })
+    expect(rows[2]).toMatchObject({
+      kind: 'item',
+      item: { kind: 'reply', text: 'v4 flow_loss dropped by half compared to v3.5.' },
+      hideThinking: true,
+    })
+    expect(rows[3]).toMatchObject({ kind: 'tools' })
+    expect(rows[4]).toMatchObject({
+      kind: 'item',
+      item: { kind: 'reply', text: 'Scheduled a 30-minute check-in.' },
+    })
   })
 
-  it('absorbs final reply thinking into a single preceding tool run so only one summary row sits above the answer', () => {
-    const prompt: ConversationItem = { seq: ++seq, kind: 'prompt', text: 'Check tests' }
-    const rows = conversationRows([prompt, tool('Bash', 'pytest'), { ...reply('Passed.'), thinking: 'Verify exit code.' }])
-    const collapsed = collapseIntermediateSteps(rows)
-    expect(collapsed.map((r) => r.kind)).toEqual(['item', 'tools', 'item'])
-    expect(collapsed[1]).toMatchObject({ kind: 'tools', trailingThinking: 'Verify exit code.' })
-    expect(collapsed[2]).toMatchObject({ kind: 'item', hideThinking: true })
+  it('keeps thinking on the reply itself when a result turn boundary sits after a preceding tool run', () => {
+    const rows = conversationRows([
+      tool('Bash', 'pytest'),
+      { seq: ++seq, kind: 'result' },
+      { ...reply('Next turn answer.'), thinking: 'Fresh reasoning.' },
+    ])
+    expect(rows.map((r) => r.kind)).toEqual(['tools', 'item'])
+    expect(rows[0]).not.toHaveProperty('trailingThinking')
+    expect(rows[1]).toMatchObject({ kind: 'item', item: { text: 'Next turn answer.', thinking: 'Fresh reasoning.' } })
+    expect(rows[1]).not.toHaveProperty('hideThinking')
   })
 
-  it('collapses in-progress progress updates followed by tools even before the final reply arrives', () => {
-    const prompt: ConversationItem = { seq: ++seq, kind: 'prompt', text: 'Inspect' }
-    const rows = conversationRows([prompt, reply('Looking at files.'), tool('Read', '/repo/a.ts', { status: 'running' })])
-    const collapsed = collapseIntermediateSteps(rows)
-    expect(collapsed.map((r) => r.kind)).toEqual(['item', 'steps'])
-    if (collapsed[1]?.kind === 'steps') {
-      expect(stepsSummary(collapsed[1].rows)).toEqual({ text: 'Read a.ts, 1 update', failed: 0, running: true })
-    }
-  })
-
-  it('collapses earlier replies before the final reply in a prompted turn even without tools in between', () => {
+  it('never folds earlier replies before a later reply, with or without tools in between', () => {
     const prompt: ConversationItem = { seq: ++seq, kind: 'prompt', text: 'Draft plan' }
     const rows = conversationRows([prompt, reply('Step 1: outline.'), { ...reply('Final answer.'), thinking: 'Polish wording.' }])
-    const collapsed = collapseIntermediateSteps(rows)
-    expect(collapsed.map((r) => r.kind)).toEqual(['item', 'steps', 'item'])
-    if (collapsed[1]?.kind === 'steps') {
-      expect(stepsSummary(collapsed[1].rows).text).toBe('1 update')
-    }
-    expect(collapsed[2]).toMatchObject({ kind: 'item', hideThinking: true })
+    expect(rows.map((r) => r.kind)).toEqual(['item', 'item', 'item'])
+    expect(rows[1]).toMatchObject({ kind: 'item', item: { text: 'Step 1: outline.' } })
+    expect(rows[2]).toMatchObject({ kind: 'item', item: { text: 'Final answer.', thinking: 'Polish wording.' } })
+    expect(rows[2]).not.toHaveProperty('hideThinking')
   })
 })
