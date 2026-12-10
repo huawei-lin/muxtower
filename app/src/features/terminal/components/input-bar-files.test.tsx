@@ -4,6 +4,8 @@ import { useAttachPickers } from '@/lib/attach-picker'
 import type { Attachment } from '@/lib/api/types'
 import { UploadError } from '../api/use-upload-attachment'
 import { useDrafts } from '../store'
+import { clearAttachmentDrafts } from '../hooks/use-attachments'
+import { clearFileDrafts } from '../hooks/use-files'
 import { InputBar } from './input-bar'
 
 const mutate = vi.fn((_body: unknown, options?: { onSuccess?: () => void; onError?: () => void }) => options?.onSuccess?.())
@@ -24,6 +26,8 @@ beforeEach(() => {
   mutate.mockClear()
   uploads.length = 0
   useDrafts.setState({ drafts: {}, quotes: {}, filled: {} })
+  clearAttachmentDrafts()
+  clearFileDrafts()
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} })) // a desktop
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -123,4 +127,18 @@ it('gives ⌘K its picker while it shows', () => {
   expect((click.mock.contexts[0] as HTMLInputElement).accept).toBe('')
   unmount()
   expect(useAttachPickers.getState().pickers['nas/s1']).toBeUndefined()
+})
+
+it('preserves attached files across switching sessions and remounting', async () => {
+  const { rerender, unmount } = render(<InputBar daemonId="nas" sessionId="s1" images />)
+  await paste(made('report.pdf'))
+  await act(async () => uploads[0]!.ok(attachment('a9', 'report.pdf')))
+  expect(chip(/report\.pdf, 200 B/)).toBeTruthy()
+
+  rerender(<InputBar daemonId="nas" sessionId="s2" images />)
+  expect(screen.queryByRole('list', { name: 'Files' })).toBeNull()
+
+  unmount()
+  render(<InputBar daemonId="nas" sessionId="s1" images />)
+  expect(chip(/report\.pdf, 200 B/)).toBeTruthy()
 })
