@@ -23,6 +23,12 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 @pytest.fixture(autouse=True)
+def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests from reading or overwriting the host user's real home config files."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
+@pytest.fixture(autouse=True)
 def no_real_plans(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every app a test builds reads no sign-in of this machine and reaches no provider (`subscriptions/`)."""
     from muxtower.subscriptions import wiring
