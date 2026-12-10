@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react'
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useDaemonsStore } from '@/lib/daemons/store'
+import { useOutbox } from '@/lib/outbox'
 import { daemonKey, queryClient } from '@/lib/query'
 import type { StreamStatus } from './stream-status'
 import type { ServerFrame, StreamSubscribe } from './types'
@@ -137,8 +138,11 @@ it('tells a conversation started again by its thread, when the frame and the one
   const { onFrame } = made.at(-1)!
   act(() => onFrame({ type: 'conversation', session_id: 's1', thread: 'one', items: [{ seq: 32, kind: 'reply', text: 'ok' }] }))
   expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(2)
+  const { add, settle } = useOutbox.getState()
+  for (const text of ['/clear', 'and the budget?']) settle(`${id}/s1`, add(`${id}/s1`, text, 16))
   act(() => onFrame({ type: 'conversation', session_id: 's1', thread: 'two', items: [{ seq: 48, kind: 'prompt', text: '/clear' }] }))
   expect(refetch).toHaveBeenCalledWith({ queryKey: key, exact: true }) // newer seq, but another conversation
+  expect(useOutbox.getState().sent[`${id}/s1`]?.map((m) => m.text)).toEqual(['and the budget?']) // /clear went in
   expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(2)
   unmount()
 })

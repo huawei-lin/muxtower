@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
@@ -535,12 +535,8 @@ class Conversation(BaseModel):
 
 @dataclass(frozen=True)
 class ConversationNews:
-    """What the bus carries on `conversation:<session id>`: new or changed items, and the thread they are of
-    (`Conversation.thread`). A plain list of items (Remote Control's, Codex's) is news of no named thread."""
+    """What the bus carries on `conversation:<session id>`, from every source: new or changed items, and the thread
+    they are of (`Conversation.thread`; None where the source names none)."""
 
     items: list[ConversationItem]
     thread: str | None = None
-
-    @staticmethod
-    def of(payload: Any) -> "ConversationNews":
-        return payload if isinstance(payload, ConversationNews) else ConversationNews(list(payload))

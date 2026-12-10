@@ -324,7 +324,7 @@ class _Connection:
             elif topic.startswith("screen:"):
                 await self.send(self.screen_frame(topic.split(":", 1)[1], payload))
             elif topic.startswith("conversation:"):
-                news = ConversationNews.of(payload)
+                news: ConversationNews = payload
                 frame = ConversationFrame(session_id=topic.split(":", 1)[1], items=news.items, thread=news.thread)
                 await self.send(frame)
             elif topic.startswith("spoken:"):

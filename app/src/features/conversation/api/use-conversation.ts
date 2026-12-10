@@ -40,6 +40,7 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
     refetchOnMount: 'always', // then as it is: its stream was not subscribed meanwhile
     refetchInterval: status === 'open' ? false : status === 'blocked' ? 60_000 : 4000,
     queryFn: async () => {
+      const asked = Date.now()
       const { items, thread } = unwrap(
         await client!.GET('/v1/sessions/{session_id}/conversation', {
           params: { path: { session_id: sessionId }, query: { limit: LATEST } },
@@ -48,7 +49,7 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
       const before = threads.get(`${daemonId}/${sessionId}`)
       threads.set(`${daemonId}/${sessionId}`, thread ?? null)
       if (!otherThread(before, thread)) return caughtUp(queryClient.getQueryData<ConversationItem[]>(key), items)
-      ranCommands(`${daemonId}/${sessionId}`)
+      ranCommands(`${daemonId}/${sessionId}`, thread!, asked)
       return items
     },
   })
@@ -65,6 +66,7 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
       const last = queryClient.getQueryData<ConversationItem[]>(queryKey)?.at(-1)?.seq
       if (last === undefined) return
       try {
+        const asked = Date.now()
         const { items, thread } = unwrap(
           await client!.GET('/v1/sessions/{session_id}/conversation', {
             params: { path: { session_id: sessionId }, query: { after: last, limit: 1 } },
@@ -72,6 +74,7 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
         )
         const another = otherThread(threads.get(`${daemonId}/${sessionId}`), thread)
         if (stopped || (!another && !items.some((item) => item.seq > last))) return
+        if (another) ranCommands(`${daemonId}/${sessionId}`, thread!, asked)
         resubscribe(daemonId, { type: 'subscribe', topic: 'conversation', session_id: sessionId, history: 0 })
         void queryClient.refetchQueries({ queryKey, exact: true })
       } catch {

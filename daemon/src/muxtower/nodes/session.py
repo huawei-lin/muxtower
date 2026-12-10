@@ -118,7 +118,7 @@ class LinkSession:
             if topic == "sessions":
                 self.dirty.set()
             elif topic.startswith("conversation:"):
-                news = ConversationNews.of(payload)
+                news: ConversationNews = payload
                 items = [i.model_dump(mode="json") for i in news.items]
                 told = {"session_id": topic.split(":", 1)[1], "items": items, "thread": news.thread}
                 await self.ws.send(protocol.event("conversation", told))  # an older hub reads no `thread`

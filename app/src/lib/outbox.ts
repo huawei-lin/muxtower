@@ -150,11 +150,19 @@ export const stateOf = (message: Outgoing, now: number, idleSince: number | null
   return now - message.sentAt >= CONFIRM_MS ? 'unconfirmed' : 'waiting'
 }
 
-/** The agent started another conversation (`Conversation.thread`: Claude Code's /clear): the slash commands sent
- *  before went in (one of them started it), whether or not the new conversation shows them. No longer waited for. */
-export function ranCommands(key: string) {
+/** When each session's newest conversation (`Conversation.thread`) was first seen, by `daemonId/sessionId`. */
+const threadsSeen = new Map<string, { thread: string; at: number }>()
+
+/** The agent started another conversation, `thread` (Claude Code's /clear), told `at` (by a stream frame, or a read
+ *  asked then): the slash commands sent before it was first seen went in (one of them started it), whether or not
+ *  the new conversation shows them. No longer waited for. One sent since (a /model right after the /clear, before the
+ *  conversation was read again) is still waited for. */
+export function ranCommands(key: string, thread: string, at: number) {
+  const seen = threadsSeen.get(key)
+  const since = seen?.thread === thread ? seen.at : at
+  if (seen?.thread !== thread) threadsSeen.set(key, { thread, at })
   const { sent, remove } = useOutbox.getState()
-  const ran = (sent[key] ?? []).filter((m) => m.seq === undefined && m.failed === undefined && isSlashCommand(m.text))
+  const ran = (sent[key] ?? []).filter((m) => m.seq === undefined && m.failed === undefined && m.sentAt <= since && isSlashCommand(m.text))
   if (ran.length)
     remove(
       key,

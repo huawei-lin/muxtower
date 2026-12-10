@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ConversationItem } from './api/types'
 import { CONFIRM_MS, GRACE_MS, confirmed, newestSeq, ranCommands, stateOf, useOutbox, type Outgoing } from './outbox'
 
@@ -100,10 +100,22 @@ it('never takes a failed message for a prompt with its words: it was not sent', 
   expect(stateOf(failed, 0)).toBe('failed')
 })
 
-it('a conversation started again: the slash commands sent before went in, other messages are still waited for', () => {
-  const key = 'd/clear'
-  const { add, settle } = useOutbox.getState()
-  for (const text of ['/clear', 'and the budget?']) settle(key, add(key, text, 9000))
-  ranCommands(key)
-  expect(useOutbox.getState().sent[key]?.map((m) => m.text)).toEqual(['and the budget?'])
+it('a conversation started again: the slash commands sent before it was first seen went in, nothing else', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    const key = 'd/clear'
+    const { add, settle } = useOutbox.getState()
+    vi.setSystemTime(new Date('2026-12-10T12:00:01Z'))
+    for (const text of ['/clear', 'and the budget?']) settle(key, add(key, text, 9000))
+    vi.setSystemTime(new Date('2026-12-10T12:00:02Z')) // the stream's frame names the new conversation
+    ranCommands(key, 'two', Date.now())
+    expect(useOutbox.getState().sent[key]?.map((m) => m.text)).toEqual(['and the budget?'])
+    vi.setSystemTime(new Date('2026-12-10T12:00:03Z'))
+    settle(key, add(key, '/model opus', 9000)) // sent right after, before the conversation was read again
+    vi.setSystemTime(new Date('2026-12-10T12:00:04Z')) // the read that follows names it too: first seen before
+    ranCommands(key, 'two', Date.now())
+    expect(useOutbox.getState().sent[key]?.map((m) => m.text)).toEqual(['and the budget?', '/model opus'])
+  } finally {
+    vi.useRealTimers()
+  }
 })
