@@ -33,7 +33,7 @@ async function conversation(browser: Browser, height: number) {
 }
 
 /** Selects the first word of the last paragraph wholly in view whose top is at least `from` px into the
- *  log (as a long press does), and marks that paragraph `data-picked`. Gives where the word's bottom is
+ *  log (as a long press does; with none, the last one above that line, scrolled down to it), and marks that paragraph `data-picked`. Gives where the word's bottom is
  *  below the paragraph's top. */
 function select(log: Locator, from: number) {
   return log.evaluate((el, from) => {
@@ -42,7 +42,12 @@ function select(log: Locator, from: number) {
       const r = p.getBoundingClientRect()
       return r.top >= box.top + from && r.bottom <= box.bottom - 4 && (p.textContent ?? '').trim().length > 12
     })
-    const p = shown.at(-1)!
+    // None (a log only a few lines high): the last one starting above that line, scrolled down to it.
+    const above = [...el.querySelectorAll('p')].filter(
+      (p) => p.getBoundingClientRect().top < box.top + from && (p.textContent ?? '').trim().length > 12,
+    )
+    if (!shown.length && above.length) el.scrollTop -= box.top + from - above.at(-1)!.getBoundingClientRect().top
+    const p = shown.at(-1) ?? above.at(-1)!
     p.dataset.picked = ''
     const text = [...p.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim().length > 4)!
     document.getSelection()!.setBaseAndExtent(text, 0, text, text.textContent!.indexOf(' ') > 0 ? text.textContent!.indexOf(' ') : 4)
@@ -65,7 +70,17 @@ for (const played of SCENES)
 
     test('phone: the selection stays put as the keyboard goes down, and its text in view as Reply brings it back', async ({ browser }) => {
       const { page, log } = await conversation(browser, KEYBOARD_UP)
-      const word = await select(log, 20)
+      // A line that can stay put: below where the log's top will be with the keyboard down (a prompt's card
+      // over it, up to 45% of the pane, may grow then and push the log's top down).
+      const footer = page.locator('footer')
+      const [upTop, upFooter] = [(await log.boundingBox())!.y, (await footer.boundingBox())!.y]
+      await page.setViewportSize({ width: WIDTH, height: KEYBOARD_DOWN })
+      await expect.poll(async () => (await footer.boundingBox())!.y).toBeGreaterThan(upFooter + 100)
+      const downTop = (await log.boundingBox())!.y
+      await page.setViewportSize({ width: WIDTH, height: KEYBOARD_UP })
+      await expect.poll(async () => (await footer.boundingBox())!.y).toBe(upFooter)
+      await log.evaluate((el) => (el.scrollTop = el.scrollHeight)) // reading the latest again
+      const word = await select(log, Math.max(20, Math.ceil(downTop - upTop) + 4))
       const at = await top(page)
 
       await page.setViewportSize({ width: WIDTH, height: KEYBOARD_DOWN })
