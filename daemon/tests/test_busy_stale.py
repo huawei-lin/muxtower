@@ -111,15 +111,72 @@ def test_the_hidden_wait_defaults_to_the_box_s() -> None:
 
 
 def test_live_background_tasks_prevent_busy_hook_from_expiring() -> None:
-    """Long-running background tasks (e.g. a 32m timer or background shell) keep a BUSY hook alive past
-    busy_stale_hidden while they remain visible on screen, and expire once they clear."""
-    hook = HookState(AgentState.BUSY, at=0)
+    """An explicit background-wait BUSY hook stays alive past busy_stale_hidden while live background tasks
+    remain visible on screen, expires on busy_stale once they clear on an idle prompt box, and never traps
+    a regular foreground BUSY hook whose Stop was missed while an unrelated background shell stays open."""
+    bg_hook = HookState(AgentState.BUSY, at=0, background=True)
     idle = shown(screens.IDLE_BOX, 1)
     still = merge(
-        hook, idle, now=1 + 10 * HIDDEN, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=True
+        bg_hook, idle, now=1 + 10 * HIDDEN, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=True
     )
     assert (still.state, still.source) == (AgentState.BUSY, StateSource.HOOK)
     cleared = merge(
-        hook, idle, now=1 + 10 * HIDDEN, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=False
+        bg_hook, idle, now=1 + STALE + 1, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=False
     )
     assert (cleared.state, cleared.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+
+    # Regular foreground turn (Claude Code / Codex): an idle background shell (e.g. dev server) in the
+    # status bar must not trap a missed-Stop session in BUSY forever.
+    fg_hook = HookState(AgentState.BUSY, at=0, background=False)
+    expired_fg = merge(
+        fg_hook, idle, now=1 + STALE + 1, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=True
+    )
+    assert (expired_fg.state, expired_fg.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+
+
+def test_hook_state_dump_preserves_elapsed_wall_age_across_restarts() -> None:
+    """Reloading a persisted hook after a daemon restart keeps its real elapsed age instead of resetting to 0."""
+    import json
+    import time
+
+    hook = HookState(AgentState.BUSY, at=time.monotonic() - 5.0, background=True)
+    dumped = json.loads(hook.dump())
+    assert dumped["background"] is True
+    assert "wall" in dumped
+    # Simulate the hook having been saved 300 seconds ago before a daemon restart.
+    dumped["wall"] = time.time() - 300.0
+    reloaded = HookState.load(json.dumps(dumped))
+    assert reloaded.background is True
+    assert 295.0 <= time.monotonic() - reloaded.at <= 305.0
+
+    # Legacy rows without `wall` fall back to `age` and default `background` to False.
+    legacy = {"state": "busy", "age": 12.0, "tool_name": None, "detail": None, "last_message": None, "questions": []}
+    old = HookState.load(json.dumps(legacy))
+    assert old.background is False
+    assert 10.0 <= time.monotonic() - old.at <= 15.0
+
+
+def test_daemon_restart_immediately_expires_stale_busy_hook_on_quiet_idle_pane(app, tmux, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """After a daemon restart, a persisted BUSY hook older than busy_stale on a pane whose last tmux activity
+    was also older than busy_stale settles to IDLE on the very first monitor tick (instead of waiting another
+    busy_stale or busy_stale_hidden window)."""
+    import dataclasses
+    import json
+    import time
+
+    from muxtower.sessions.models import CreateSession
+
+    created = app.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path)))
+    pane = next(iter(tmux.panes.values()))
+    pane.screen = screens.IDLE_BOX
+    pane.info = dataclasses.replace(pane.info, activity=int(time.time() - STALE - 120))
+
+    # Persist an old background-wait BUSY hook from 3 minutes ago, then clear in-memory live state (restart).
+    stale_hook = json.loads(HookState(AgentState.BUSY, at=time.monotonic(), background=True).dump())
+    stale_hook["wall"] = time.time() - STALE - 120
+    app.state.sessions.repo.save_hook_state(created.id, json.dumps(stale_hook))
+    app.state.sessions.live.clear()
+
+    app.state.monitor.tick()
+    eff = app.state.sessions.effective(app.state.sessions.record(created.id))
+    assert (eff.state, eff.source) == (AgentState.IDLE, StateSource.STALE_HOOK)

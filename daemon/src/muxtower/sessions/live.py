@@ -36,24 +36,31 @@ class HookState:
     detail: str | None = None
     last_message: str | None = None
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
+    background: bool = False  # paused waiting on non-daemon background tasks or subagents
 
     def dump(self) -> str:
-        """JSON for storage; the monotonic time is stored as an age so it survives a restart."""
-        age = time.monotonic() - self.at
-        data = {"state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
-                "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions]}  # fmt: skip
+        """JSON for storage; the wall-clock time is stored so the hook's true age survives a restart."""
+        age = max(0.0, time.monotonic() - self.at)
+        data = {
+            "state": self.state.value, "age": age, "wall": time.time() - age,
+            "tool_name": self.tool_name, "detail": self.detail, "last_message": self.last_message,
+            "questions": [q.model_dump() for q in self.questions], "background": self.background,
+        }  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
     def load(cls, raw: str) -> "HookState":
         data = json.loads(raw)
+        wall = data.get("wall")
+        age = max(0.0, time.time() - float(wall)) if wall is not None else float(data.get("age", 0))
         return cls(
             state=AgentState(data["state"]),
-            at=time.monotonic() - float(data.get("age", 0)),
+            at=time.monotonic() - age,
             tool_name=data.get("tool_name"),
             detail=data.get("detail"),
             last_message=data.get("last_message"),
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
+            background=bool(data.get("background", False)),
         )
 
 
@@ -177,10 +184,12 @@ def merge(
         and hook.state == AgentState.BUSY
         and busy_stale
         and screen is not None
-        and not has_background_tasks
+        and not (hook.background and has_background_tasks)
     ):
         # Without the box the screen may hide work (a view of the agent's own): only a far longer wait ends it.
-        # While live background tasks show on screen, the hook is not stale even past busy_stale_hidden.
+        # While an agent explicitly waits on background work (`hook.background`) and live background tasks remain
+        # visible on screen, the hook never expires; once those tasks clear on an idle prompt box (or on a regular
+        # foreground turn where an unrelated background shell sits in the status bar), expire on `busy_stale`.
         wait = busy_stale_hidden if screen.classification.box_missing else busy_stale
         if wait and now - max(hook.at, screen.since) > wait:
             # No Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work.
