@@ -494,11 +494,13 @@ def create_app(
 
     def listed(found: list[Session]) -> None:
         """Also a fallback for a session archived where it runs (a node's own daemon, never through this hub's
-        Archiver): listed archived, the triggers its agent made that still wait are rejected; once (asks: none)."""
+        Archiver): listed archived, the triggers its agent made that still wait are rejected; once (asks: none).
+        Never one being continued in a terminal: listed archived from before its archive until it is done, and
+        its triggers go on with the pane then (`reaim`), or stay for Retry."""
         if told_of_list is not None:
             told_of_list(found)
         for s in found:
-            if s.archived_at is not None and triggers.asks(s.id):
+            if s.archived_at is not None and triggers.asks(s.id) and not continuer.continuing(s.id):
                 settle_triggers(s.id)
 
     directory.listed = listed

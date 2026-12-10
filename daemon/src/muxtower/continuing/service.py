@@ -79,6 +79,15 @@ class Continuer:
 
     # --- reading ------------------------------------------------------------------------------
 
+    def continuing(self, session_id: str) -> bool:
+        """A Continue in terminal of it is not over: running, or stopped short of done (failed: Retry may still
+        start it). Its archived entry is kept from before the archive until then (`keeping.py`), so it is no
+        archive that will not go on."""
+        if session_id in self._runs or session_id in self._retryables():
+            return True
+        job = self.store.get(session_id)
+        return job is not None and job.step != ContinueStep.DONE
+
     def check(self, session_id: str) -> Continuation:
         """Blocking (a node may be asked). How far a run got, or whether one can start (and if not, why)."""
         if job := self.store.get(session_id):

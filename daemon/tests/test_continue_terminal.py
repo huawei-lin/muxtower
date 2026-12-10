@@ -457,33 +457,53 @@ def test_retry_rechecks_the_target_login(tmp_path: Path) -> None:
 
 def test_the_triggers_its_agent_made_go_on_with_the_pane_once_it_is_done(tmp_path: Path) -> None:
     """Continued in a terminal, its agent's triggers deliver to the pane session and are its own, approved or
-    waiting as they were (a carry, never a change that asks again). A start that fails leaves them as they are:
-    Retry may continue it."""
+    waiting as they were (a carry, never a change that asks again). Listed archived from before its archive
+    until it is done, it is no archive that settles them (`listed`): not while it runs, nor once it failed
+    (Retry may continue it), which leaves them as they are."""
     port, tmux = _port(), FakeTmux()
     tmux.exits_with = "Error: something went wrong"
     app, _ = _app(tmp_path, port, tmux)
-    store = app.state.triggers
+    store, directory = app.state.triggers, app.state.directory
     made = {}
     for name in ("acme-web-releases", "acme-web-prices"):
         spec = TriggerSpec(name=name, instruction="Read it", action=DeliverAction(to="cse_desk"))
         made[name] = store.create(spec, Origin(kind="agent", session_id="cse_desk"))[0].id
     store.decide(made["acme-web-prices"], "approved", "phone")
     before = [store.get(t) for t in made.values()]
+    seen: list[bool] = []
+
+    def listing() -> None:  # a list made now, as every change makes one (the hub's `listed` hook runs)
+        directory._listed = (float("-inf"), [])
+        seen.append(any(s.id == "cse_desk" and s.archived_at for s in directory.list()))
+
+    create = app.state.launcher.create
+    app.state.launcher.create = lambda request, **context: (listing(), create(request, **context))[1]
     client = _client(app)
 
     assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "failed"
+    listing()  # after it failed, Retry offered
+    assert seen == [True, True]  # listed archived both times: the fallback was asked, and settled nothing
     assert [store.get(t) for t in made.values()] == before
-    assert store.asks("cse_desk") and not _reaimed(app)
+    assert store.asks("cse_desk") and not _reaimed(app) and not _rejected(app)
 
-    done = client.post("/v1/sessions/cse_desk/continue").json()  # Retry
+    done = client.post("/v1/sessions/cse_desk/continue").json()  # Retry, listed during it too
     pane = done["session_id"]
-    assert done["step"] == "done"
+    assert done["step"] == "done" and seen == [True, True, True]
     waiting, approved = (store.get(t) for t in made.values())
     for t in (waiting, approved):
         assert t.origin.session_id == pane and isinstance(t.action, DeliverAction) and t.action.to == pane
     assert (waiting.approval.state, approved.approval.state) == ("pending", "approved")
     assert [a.name for a in store.asks(pane)] == ["acme-web-releases"] and not store.asks("cse_desk")
     assert sorted(_reaimed(app)) == sorted((t, f"{name} cse_desk → {pane}") for name, t in made.items())
+    listing()  # done: its archived entry is gone (it leads to the pane), and nothing is rejected
+    assert not _rejected(app)
+
+
+def _rejected(app: FastAPI) -> list[str | None]:
+    with app.state.audit.db.connect() as conn:
+        return [
+            r["session_id"] for r in conn.execute("SELECT session_id FROM audit_log WHERE action = 'trigger_reject'")
+        ]
 
 
 def _reaimed(app: FastAPI) -> list[tuple[str | None, str | None]]:
