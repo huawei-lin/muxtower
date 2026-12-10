@@ -18,7 +18,8 @@ const fromOf = (t: TeamTask, names: Map<string, string>) => (t.from_id && names.
 
 /**
  * What a project's sessions sent each other lately, newest first, in the last 24 hours or 7 days (the
- * switch in its header): "from → to", when, the first line, "held" while it waits. The first six, then
+ * switch in its header): "from → to", when, the first line, "held" while it waits, and why (`held_note`: its
+ * receiver waits on the owner, or its input box holds text). The first six, then
  * "Show N more". Nothing in the window says whether there was never anything (then how a team starts).
  */
 export function RecentTasks({ daemonId, project, names }: { daemonId: string; project: string; names: Map<string, string> }) {
@@ -70,6 +71,7 @@ export function RecentTasks({ daemonId, project, names }: { daemonId: string; pr
                 </time>
               </div>
               <Truncated>{t.text.split('\n')[0]}</Truncated>
+              {t.held_note ? <p className={ink.hint}>Held: {t.held_note}.</p> : null}
             </li>
           ))}
         </ul>

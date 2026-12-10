@@ -562,7 +562,8 @@
           "agent_login_unreadable",
           "account_unavailable",
           "account_mismatch",
-          "recovery_incomplete"
+          "recovery_incomplete",
+          "input_box_taken"
         ],
         "title": "ConflictCode",
         "type": "string"
@@ -1873,6 +1874,15 @@
         ],
         "title": "HeldInputView",
         "type": "object"
+      },
+      "HeldReason": {
+        "description": "Why a held task waits.",
+        "enum": [
+          "prompt",
+          "input_box"
+        ],
+        "title": "HeldReason",
+        "type": "string"
       },
       "HideSession": {
         "properties": {
@@ -6183,6 +6193,29 @@
           "from_label": {
             "title": "From Label",
             "type": "string"
+          },
+          "held_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it waits, said for a reader (its receiver's name, the cause), while held",
+            "title": "Held Note"
+          },
+          "held_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeldReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it waits, while held"
           },
           "id": {
             "title": "Id",

@@ -5,7 +5,9 @@ it). team_tasks is the queue: `send` checks the task, stores it held and wakes t
 alone sends (one writer, like every loop here). It goes through each receiver's held tasks in order: one
 on Remote Control gets them at once (structured messages, queued by Claude Code); one in tmux too, typed
 in, unless it waits on the owner (a permission prompt or a question), where typing would answer the
-prompt: its tasks then wait until it stops waiting, the later behind the earlier. A send that fails stays
+prompt: its tasks then wait until it stops waiting, the later behind the earlier. Nor is one typed after text
+already in its input box (a draft, a message not sent), which it would join: it waits until the box is empty.
+Why a task waits is kept on it (`held_reason`) and said wherever it shows (`held_note`). A send that fails stays
 held for the next round, and a restart goes on where it stopped. Nothing here schedules work; the record
 is for seeing what was asked of whom."""
 
@@ -19,12 +21,12 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, datetime
 from typing import Any
 
-from muxtower.errors import Conflict, Invalid, NotFound
+from muxtower.errors import Conflict, Invalid, NotFound, box_taken
 from muxtower.infra.bus import EventBus
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import SessionSource
-from muxtower.teams.ports import Task, TaskRepository
+from muxtower.teams.ports import HeldReason, Task, TaskRepository
 from muxtower.teams.service import Member, TeamService
 from muxtower.terminal.models import SendInput
 
@@ -40,6 +42,28 @@ def label(sender: Member | None, device: str) -> str:
     if sender is None:
         return f"{device} (a device, not a session)"
     return f"{sender.session.name} ({sender.role or 'no role'}) · {sender.session.id}"
+
+
+def box_note(name: str, receiver: Session | None) -> str:
+    """A task held as its receiver's input box holds text; the cause said when it is a message not sent."""
+    if receiver is not None and receiver.unsent is not None:
+        return (
+            f"{name}'s input box holds a message typed but not sent (its Enter was not taken): it gets the task "
+            "once that is sent or the box is cleared"
+        )
+    return f"{name}'s input box holds text (a draft or a message not sent): it gets the task once the box is empty"
+
+
+def held_note(task: Task, receiver: Session | None) -> str | None:
+    """Why a held task waits, said for whoever reads the task list (`send_task`, `my_team`, the app)."""
+    if task.status != "held" or task.held_reason is None:
+        return None
+    name = receiver.name if receiver else task.to_id
+    if task.held_reason == HeldReason.INPUT_BOX:
+        return box_note(name, receiver)
+    if task.held_reason == HeldReason.PROMPT:
+        return f"{name} is waiting on the owner (a prompt): it gets the task as soon as that is answered"
+    return None
 
 
 def _by_remote_control(session: Session) -> bool:
@@ -144,11 +168,12 @@ class TaskService:
             for task in queue:
                 outcome = self._send(task, session)
                 self._answer(task.id, outcome)
-                if outcome in ("waiting", "failed"):
+                if outcome in ("waiting", "box_taken", "failed"):
                     break  # the rest of this receiver's queue waits behind it
 
     def _send(self, task: Task, session: Session | None) -> str:
-        """Blocking. delivered, undeliverable, waiting or failed (the last two: it stays held)."""
+        """Blocking. delivered, undeliverable, waiting (on the owner), box_taken (its input box holds text) or failed:
+        the last three, it stays held."""
         if session is None or session.archived_at:
             task.status = "undeliverable"
             self.repo.update(task)
@@ -163,14 +188,31 @@ class TaskService:
             if _by_remote_control(session):
                 self.directory.send_input(session.id, body)
             elif not self.directory.send_if_no_dialog(session.id, body):
+                self._held(task, HeldReason.PROMPT)
                 return "waiting"
         except Exception as exc:  # noqa: BLE001 - held, and tried again: the loop must go on
+            if box_taken(exc):
+                self._held(task, HeldReason.INPUT_BOX)
+                return "box_taken"
             logger.warning("task %s to %s not delivered yet: %s", task.id, session.id, exc)
             return "failed"
-        task.status, task.delivered_at = "delivered", datetime.now(UTC)
+        task.status, task.delivered_at, task.held_reason = "delivered", datetime.now(UTC), None
         self.repo.update(task)
         self.changed()
         return "delivered"
+
+    def _held(self, task: Task, reason: HeldReason) -> None:
+        """Kept on the task, and said once (not at every round) while the reason stays."""
+        if task.held_reason == reason:
+            return
+        logger.info("task %s to %s held: %s", task.id, task.to_id, reason.value)
+        task.held_reason = reason
+        self.repo.update(task)
+        self.changed()
+
+    def note(self, task: Task) -> str | None:
+        """Blocking. Why it waits, when it is held (`held_note`)."""
+        return held_note(task, self.directory.find(task.to_id)) if task.status == "held" else None
 
     def _answer(self, task_id: int, outcome: str) -> None:
         with self._lock:

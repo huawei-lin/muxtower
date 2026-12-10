@@ -215,6 +215,13 @@ describe('TeamDialog', () => {
     expect(within(recent()).getByRole('button', { name: 'Show 3 more' })).toBeInTheDocument()
   })
 
+  it('says why a held task waits', () => {
+    const note = "worker's input box holds text (a draft or a message not sent): it gets the task once the box is empty"
+    tasksIn = { 24: [{ ...task(1, 'lead', 'worker', 'Add retries', 2, 'held'), held_reason: 'input_box', held_note: note }] }
+    open()
+    expect(screen.getByText(`Held: ${note}.`)).toBeInTheDocument()
+  })
+
   it('says how a team starts when its sessions never sent each other anything', () => {
     open()
     expect(within(screen.getByRole('region', { name: 'Recent tasks' })).getByText(NO_TASKS_YET)).toBeInTheDocument()

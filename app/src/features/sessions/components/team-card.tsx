@@ -179,6 +179,7 @@ export function TeamPanel({
                   <span className="shrink-0">· {deviceOf(session) ?? daemon.name}</span>
                 </span>
                 {task ? <span className={`${ink.meta} truncate pl-4`}>{task.text}</span> : null}
+                {task?.held_note ? <span className={`${ink.meta} pl-4`}>Held: {task.held_note}.</span> : null}
               </DropdownMenuItem>
             )
           })}

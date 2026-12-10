@@ -109,7 +109,7 @@ class SubmitChecks:
         if self.clock() - typed.since < (config.give_up_after if typed.retried else config.retry_after):
             return
         lock = self.input_lock(session_id) if self.input_lock else None
-        if lock is not None and not lock.acquire(timeout=0.5):
+        if lock is not None and not lock.acquire(blocking=False):
             return  # another send to this pane is under way: look again at the next tick
         try:
             with self._lock:

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, model_validator
 from muxtower.auth.deps import CurrentDevice
 from muxtower.auth.routes import Audit
 from muxtower.sessions.models import Session
+from muxtower.teams.ports import HeldReason, Task
 from muxtower.teams.service import NOTE_CHARS, PROJECT_CHARS, ROLE_CHARS, TeamService
 from muxtower.teams.tasks import TaskService
 
@@ -60,6 +61,19 @@ class TeamTask(BaseModel):
     text: str = Field(description="its start, whole while it is held")
     status: str = Field(description="delivered | held | undeliverable")
     delivered_at: datetime | None = None
+    held_reason: HeldReason | None = Field(default=None, description="why it waits, while held")
+    held_note: str | None = Field(
+        default=None, description="why it waits, said for a reader (its receiver's name, the cause), while held"
+    )
+
+    @classmethod
+    def of(cls, task: Task, tasks: TaskService) -> "TeamTask":
+        """Blocking (finds its receiver)."""
+        view = cls(**vars(task))
+        if task.status != "held":
+            view.held_reason = None
+        view.held_note = tasks.note(task)
+        return view
 
 
 def _hub_renamed(request: Request, session_id: str, project: str) -> bool:
@@ -91,7 +105,7 @@ def session_tasks(
     session_id: str, _: CurrentDevice, tasks: Tasks, limit: Annotated[int, Query(ge=1, le=100)] = 20
 ) -> list[TeamTask]:
     """The tasks it was sent and sent, newest first."""
-    return [TeamTask(**vars(t)) for t in tasks.repo.involving(session_id, limit)]
+    return [TeamTask.of(t, tasks) for t in tasks.repo.involving(session_id, limit)]
 
 
 @router.get("/tasks/latest")
@@ -101,7 +115,7 @@ def latest_tasks(
     """The last task each of these sessions was sent (as `my_team` shows it), by session id; a session sent
     none is left out. For a team card: one request for every member."""
     latest = tasks.recent(to, 1)
-    return {session_id: TeamTask(**vars(sent[0])) for session_id, sent in latest.items() if sent}
+    return {session_id: TeamTask.of(sent[0], tasks) for session_id, sent in latest.items() if sent}
 
 
 class TeamMessage(BaseModel):
@@ -141,6 +155,5 @@ async def project_activity(
             typed.append(TeamMessage(at=at, from_id=from_id, from_label=actor, to_id=to_id))
     touches = await asyncio.to_thread(audit.owner_touches, since)
     owner = {sid: n for sid, n in touches.items() if sid in members}
-    return TeamActivity(
-        project=project, members=sorted(members), tasks=[TeamTask(**vars(t)) for t in sent], messages=typed, owner=owner
-    )
+    views = await asyncio.to_thread(lambda: [TeamTask.of(t, tasks) for t in sent])
+    return TeamActivity(project=project, members=sorted(members), tasks=views, messages=typed, owner=owner)

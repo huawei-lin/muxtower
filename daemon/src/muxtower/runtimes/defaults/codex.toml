@@ -168,11 +168,11 @@ args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
 
 [submit]
-# Its composer: "› " and what is typed, continued lines indented two spaces, up to the blank line over its footer
-# (not a "› 1." choice; no later "›" line). Typed text and an Enter right behind it can be taken for a paste and a
-# new line (`enter_delay`): a message still there is sent with Enter once more. Codex shows a burst of characters
-# a moment late, so it is given longer.
-box = '^›(?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*\S[^\n]*)*)(?:\n(?!›)[^\n]*)*\Z'
+# Its composer: "› " and what is typed, continued lines indented two spaces, then at most its footer: no later "›"
+# or ">" line, indented or not (a past message above a question's choices, or a dialog's, is no box; a "› 1." is a
+# choice). Typed text and an Enter right behind it can be taken for a paste and a new line (`enter_delay`): a
+# message still there is sent with Enter once more. Codex shows a burst of characters a moment late: given longer.
+box = '^›(?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*[^\s›][^\n]*)*)(?:\n(?![ \t]*[›>])[^\n]*){0,5}\Z'
 # Empty, it shows a faint placeholder (or a suggestion) right after its glyph; what is typed is drawn plain.
 placeholder = '^(?:\x1b\[[0-9;]*m)*›(?:\x1b\[[0-9;]*m)*[ \t\u00a0]*\x1b\[2m'
 hook_events = ["UserPromptSubmit"]

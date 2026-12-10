@@ -1,7 +1,7 @@
 import time
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
-from muxtower.errors import Conflict, NotFound
+from muxtower.errors import BoxTaken, NotFound
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
@@ -80,7 +80,7 @@ class TerminalService:
             return
         ansi = self.sessions.tmux.capture(record.pane, ansi=True)
         if ansi is not None and runtime.typed_text(ansi):
-            raise Conflict(BOX_TAKEN)
+            raise BoxTaken(BOX_TAKEN)
 
     def resize(self, session_id: str, body: Resize) -> None:
         """Fit the pane to a viewer. Any session may be resized because release() gives the size back."""

@@ -160,7 +160,12 @@ class SubmitConfig(BaseModel):
     went: one of `hook_events` after it was typed, or the box no longer holding it. Without proof after
     `retry_after` seconds, while the box holds exactly what was typed (whitespace aside: the box wraps), the
     `retry_key` is pressed once; still there `give_up_after` seconds later, the session says "typed but not sent"
-    (`Session.unsent`). A box holding anything else is never touched."""
+    (`Session.unsent`). A box holding anything else is never touched.
+
+    What it cannot tell: a long or multi-line message is pasted, and a box that shows it as "[Pasted text #n]"
+    (Claude Code), not as its text, never holds it exactly, so no Enter is pressed for it again (the paste's own
+    pause before its Enter stays); and a hook counts whatever prompt it is for, so a UserPromptSubmit from an
+    earlier queued message, taken in meanwhile, counts as proof too."""
 
     # The input box at the bottom of the screen, group 1 what is typed in it (searched in the last `last_lines`).
     box: str

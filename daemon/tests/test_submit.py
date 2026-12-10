@@ -8,7 +8,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.nodes.protocol import METHODS, PROTOCOL, supports
+from muxtower.runtimes.models import APPROVABLE_STATES
 from muxtower.runtimes.spec import load_runtimes
+from tests import screens
 from tests.fakes import FakePane, FakeTmux
 from tests.test_nodes import nodes
 
@@ -281,3 +283,35 @@ def test_the_owners_answer_goes_to_its_node(tmp_path: Path, monkeypatch: pytest.
     source.resolve_unsent("mac~a1", "u1", send=True)
     assert asked == [("mac~a1", "resolve_unsent", {"unsent_id": "u1", "send": True})]
     assert "resolve_unsent" in METHODS and not supports(4, "resolve_unsent") and supports(PROTOCOL, "resolve_unsent")
+
+
+CODEX_DIALOGS = ["CODEX_QUESTION", "CODEX_COMMAND", "CODEX_PLAN", "CODEX_EDITS", "CODEX_FIRST_SIGN_IN", "CODEX_TRUST"]
+
+
+@pytest.mark.parametrize("name", CODEX_DIALOGS)
+def test_a_past_codex_message_above_a_dialog_is_no_box(app: FastAPI, name: str) -> None:
+    """Codex draws past messages with "›" too: above a question's indented "› 1." choices it is no composer, else
+    one more Enter would answer the question for the owner, and a send would be refused for nothing."""
+    codex = app.state.sessions.runtimes["codex"]
+    assert codex.typed_in("› Plan the launch\n\n• Reading files\n\n" + getattr(screens, name)) is None
+
+
+def test_no_claude_dialog_reads_as_a_box_holding_a_past_message(app: FastAPI) -> None:
+    claude = app.state.sessions.runtimes["claude-code"]
+    for name in dir(screens):
+        screen = getattr(screens, name)
+        if name.startswith("_") or name.startswith("CODEX") or not isinstance(screen, str):
+            continue
+        typed = claude.typed_in("❯ Plan the launch\n\n● Reading files\n\n" + screen)
+        assert typed is None or "Plan the launch" not in typed, name
+        if claude.classify(screen).state in APPROVABLE_STATES and typed is not None:
+            assert not typed.strip(), name  # only an empty box under a panel (a tip) shows with a dialog
+
+
+def test_claudes_queued_hint_is_an_empty_box(app: FastAPI) -> None:
+    """With messages queued, the empty box says "Press up to edit queued messages" (`send_queued.box_empty`): a
+    message may still be typed in there."""
+    claude = app.state.sessions.runtimes["claude-code"]
+    hint = f"● Working.\n{RULE}\n\x1b[39m❯ Press up to edit queued messages\n{RULE}\n  esc to interrupt\n"
+    assert claude.typed_text(hint) == ""
+    assert claude.typed_text(hint.replace("Press up to edit queued messages", "fix the tests")) == "fix the tests"

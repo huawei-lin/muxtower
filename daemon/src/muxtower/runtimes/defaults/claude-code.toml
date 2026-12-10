@@ -251,8 +251,9 @@ keys = [{ key = "C-x" }, { key = "C-s" }]
 # The box: its text from "❯" to the rule under it (continued lines indented), then only lines that are no rule.
 box = '^─{8,}[^\n]*\n❯[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}[^\n]*(?:\n(?!─{8,})[^\n]*)*\Z'
 image = '\[Image #\d+\]'
-# Empty, it shows a faint placeholder (or a suggestion) right after its glyph; what is typed is drawn plain.
-placeholder = '^(?:\x1b\[[0-9;]*m)*❯(?:\x1b\[[0-9;]*m)*[ \t\u00a0]*\x1b\[2m'
+# Empty, it shows a faint placeholder (or a suggestion) right after its glyph, or with messages queued its own
+# hint; what is typed is drawn plain.
+placeholder = '^(?:\x1b\[[0-9;]*m)*❯(?:\x1b\[[0-9;]*m)*[ \t\u00a0]*(?:\x1b\[2m|(?:\x1b\[[0-9;]*m)*Press up to edit queued messages)'
 hook_events = ["UserPromptSubmit"]
 retry_after = 1.5
 give_up_after = 2.0
