@@ -9,7 +9,7 @@ or the text is exactly one of the replies its next step offers)."""
 import re
 from collections.abc import Iterable
 
-from muxtower.teams.heads import MESSAGE, device_label, session_label, strip_brought
+from muxtower.teams.heads import MESSAGE, device_label, head_label, session_label, strip_brought
 
 HEAD = MESSAGE
 SLASH = re.compile(r"^/[A-Za-z][\w:-]*(?: [^\n]*)?$")
@@ -26,4 +26,4 @@ def headed(text: str, label: str, waiting: bool, replies: Iterable[str]) -> str:
     body = strip_brought(text) or text
     if SLASH.match(text.strip()) or waiting or text.strip() in {r.strip() for r in replies}:
         return text
-    return f"{HEAD} {label}]\n{body}"
+    return f"{HEAD} {head_label(label)}]\n{body}"

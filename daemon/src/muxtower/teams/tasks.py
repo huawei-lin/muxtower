@@ -26,7 +26,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import SessionSource
-from muxtower.teams.heads import TASK, device_label, names_sender, session_label, strip_brought
+from muxtower.teams.heads import TASK, device_label, head_label, names_sender, session_label, strip_brought
 from muxtower.teams.ports import HeldReason, Task, TaskRepository
 from muxtower.teams.service import Member, TeamService
 from muxtower.terminal.models import SendInput
@@ -184,8 +184,8 @@ class TaskService:
         # says who it is from already: not said twice. Never a session's or a device's label: their tasks always
         # go headed, or one could leave its head off by opening with its own label.
         given = task.from_id is None and not names_sender(task.from_label)
-        said = given and task.text.startswith(f"[{task.from_label}]")
-        message = task.text if said else f"{PREFIX} {task.from_label}] {task.text}"
+        said = given and task.text.startswith(f"[{head_label(task.from_label)}]")  # as its head would say it
+        message = task.text if said else f"{PREFIX} {head_label(task.from_label)}] {task.text}"
         try:
             body = SendInput(text=message, enter=True)
             if _by_remote_control(session):
