@@ -119,7 +119,7 @@ export function InputBar({
   const setQuotes = useDrafts((s) => s.setQuotes)
   const message = withQuotes(quotes, draft)
   const touch = useMediaQuery(TOUCH_QUERY) // a phone: its keyboard covers half the screen, its return key is a new line
-  const pictures = useAttachments()
+  const pictures = useAttachments(draftKey)
   const files = useFiles(daemonId, sessionId)
   /** Files added (picked, pasted, dropped): pictures as pictures where the session takes them, the rest
    *  uploaded. */
