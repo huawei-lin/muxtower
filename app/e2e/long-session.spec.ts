@@ -133,7 +133,11 @@ async function round(page: Page, i: number, t: Timings) {
     await step(page, t, `chip key ${key}`, () => page.keyboard.press(key))
     await page.waitForTimeout(150)
   }
-  const box = await list(page).locator('[data-row-link]').first().boundingBox()
+  const box = await list(page)
+    .locator('[data-row-link]')
+    .first()
+    .boundingBox({ timeout: 1000 })
+    .catch(() => null)
   if (box) {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.wheel(120, 0)
@@ -171,10 +175,12 @@ async function round(page: Page, i: number, t: Timings) {
   await step(page, t, 'the conversation view', () => quietly(page.getByRole('radio', { name: 'Conversation' }).click({ timeout: 1000 })))
   await page.waitForTimeout(300)
   await step(page, t, 'the terminal view', () => quietly(page.getByRole('radio', { name: 'Terminal' }).click({ timeout: 1000 })))
+  // A session with no terminal (a Remote Control one, read as its conversation) has no output to scroll: a
+  // locator's boundingBox waits for its element, without a timeout of its own, so it is given one.
   const output = await page
     .locator('[aria-label="Session output"]')
     .first()
-    .boundingBox()
+    .boundingBox({ timeout: 1000 })
     .catch(() => null)
   if (output) {
     await page.mouse.move(output.x + output.width / 2, output.y + output.height / 2)

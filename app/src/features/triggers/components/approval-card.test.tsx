@@ -134,3 +134,19 @@ it('approves nothing that changed since it was shown: it says so and shows it as
   expect(shown).toHaveTextContent('acme-web-releases changed since you saw it. Check it again before you approve it.')
   expect(screen.queryByRole('alertdialog')).toBeNull()
 })
+
+it('reads the triggers again once, not without end, when the session names one they do not show', async () => {
+  let reads = 0
+  serveTriggers([TRIGGER])
+  server.use(
+    http.get(`${DAEMON_URL}/v1/triggers`, () => {
+      reads += 1
+      return HttpResponse.json([TRIGGER]) // acme-web decided meanwhile: no longer listed as waiting
+    }),
+  )
+  show()
+  await waitFor(() => expect(reads).toBe(2)) // the first read, and one more for the trigger it names
+  await new Promise((r) => setTimeout(r, 300))
+  expect(reads).toBe(2)
+  expect(screen.queryByRole('listitem')).toBeNull()
+})

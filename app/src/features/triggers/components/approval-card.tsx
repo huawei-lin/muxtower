@@ -1,5 +1,5 @@
 import { Check, Pencil, ShieldQuestionMark, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -132,8 +132,8 @@ export function TriggerApprovals({ daemonId, className }: { daemonId: string; cl
 }
 
 /** In a session's view, as its agent's prompt is: the triggers its agent made that wait for the owner (the hub
- *  lists them on the session, `trigger_approvals`), each as its card. The triggers are read again when the
- *  session names one they do not show yet. */
+ *  lists them on the session, `trigger_approvals`), each as its card. The triggers are read again, once, when
+ *  the session names one they do not show yet. */
 export function SessionTriggerApprovals({ daemonId, session }: { daemonId: string; session: Session }) {
   const triggers = useTriggers(daemonId)
   const sessions = useHubSessions(daemonId)
@@ -142,8 +142,13 @@ export function SessionTriggerApprovals({ daemonId, session }: { daemonId: strin
   const behind = !!triggers.data && pending.length < asked.length && !triggers.isFetching
   const refetch = triggers.refetch
   const key = asked.join(' ')
+  // Once per set of triggers named: a list that still does not show one (decided meanwhile, the session's
+  // view not yet told) is not asked again and again, which would fetch without end.
+  const askedFor = useRef<string | null>(null)
   useEffect(() => {
-    if (behind) void refetch()
+    if (!behind || askedFor.current === key) return
+    askedFor.current = key
+    void refetch()
   }, [behind, key, refetch])
   if (!pending.length) return null
   return (
