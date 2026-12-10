@@ -19,6 +19,7 @@ from muxtower.continuing.models import ContinueStep
 from muxtower.continuing.ports import Place
 from muxtower.errors import Invalid, Unavailable
 from muxtower.sources.remote_control.service import RemoteControlSource
+from muxtower.triggers.models import DeliverAction, Origin, TriggerSpec
 from tests.fakes import FakeTmux
 from tests.rc_fakes import FakeRemoteControl, session
 
@@ -452,3 +453,41 @@ def test_retry_rechecks_the_target_login(tmp_path: Path) -> None:
     denied = client.post("/v1/sessions/cse_desk/continue").json()
     assert denied["step"] == "failed" and denied["conflict"]["code"] == "account_mismatch"
     assert len(_archives(port)) == 1 and not tmux.panes
+
+
+def test_the_triggers_its_agent_made_go_on_with_the_pane_once_it_is_done(tmp_path: Path) -> None:
+    """Continued in a terminal, its agent's triggers deliver to the pane session and are its own, approved or
+    waiting as they were (a carry, never a change that asks again). A start that fails leaves them as they are:
+    Retry may continue it."""
+    port, tmux = _port(), FakeTmux()
+    tmux.exits_with = "Error: something went wrong"
+    app, _ = _app(tmp_path, port, tmux)
+    store = app.state.triggers
+    made = {}
+    for name in ("acme-web-releases", "acme-web-prices"):
+        spec = TriggerSpec(name=name, instruction="Read it", action=DeliverAction(to="cse_desk"))
+        made[name] = store.create(spec, Origin(kind="agent", session_id="cse_desk"))[0].id
+    store.decide(made["acme-web-prices"], "approved", "phone")
+    before = [store.get(t) for t in made.values()]
+    client = _client(app)
+
+    assert client.post("/v1/sessions/cse_desk/continue").json()["step"] == "failed"
+    assert [store.get(t) for t in made.values()] == before
+    assert store.asks("cse_desk") and not _reaimed(app)
+
+    done = client.post("/v1/sessions/cse_desk/continue").json()  # Retry
+    pane = done["session_id"]
+    assert done["step"] == "done"
+    waiting, approved = (store.get(t) for t in made.values())
+    for t in (waiting, approved):
+        assert t.origin.session_id == pane and isinstance(t.action, DeliverAction) and t.action.to == pane
+    assert (waiting.approval.state, approved.approval.state) == ("pending", "approved")
+    assert [a.name for a in store.asks(pane)] == ["acme-web-releases"] and not store.asks("cse_desk")
+    assert sorted(_reaimed(app)) == sorted((t, f"{name} cse_desk → {pane}") for name, t in made.items())
+
+
+def _reaimed(app: FastAPI) -> list[tuple[str | None, str | None]]:
+    with app.state.audit.db.connect() as conn:
+        rows = conn.execute("SELECT actor, session_id, detail FROM audit_log WHERE action = 'trigger_reaim'").fetchall()
+    assert all(r["actor"] == "continue" for r in rows)
+    return [(r["session_id"], r["detail"]) for r in rows]

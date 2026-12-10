@@ -25,8 +25,8 @@ import { Button } from '@/components/ui/button'
 import { Chevron } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
 
-/** What a header says beside its name: how many rows, and, while folded, how many of everything under it need
- *  you (`needingYou`, the Needs you chip's count; so folding a group never hides a prompt). */
+/** What a header says beside its name: how many sessions (forks included, as the sidebar says), and, while
+ *  folded, how many of them need you (`needingYou`; so folding a group never hides a prompt). */
 function HeaderCount({ count, needs, className }: { count: number; needs: number; className?: string }) {
   return (
     <span className={cn(`${ink.count} flex items-center gap-1.5`, className)}>

@@ -53,8 +53,8 @@ export interface RowNode {
 }
 
 export interface Counted {
-  /** The rows it holds (sessions listed at its top level; a row's forks are under it, not counted), and how
-   *  many need you of everything it holds, forks too (`needingYou`, as the Needs you chip counts). */
+  /** Sessions it holds (forks included, as the sidebar's facets count them), and of them how many need you
+   *  (`needingYou`, the one count of that). */
   count: number
   needs: number
 }
@@ -146,7 +146,7 @@ export function buildList(groups: Group[], held: Held, folds: FoldState): GroupN
       sectioned: Boolean(group.sections),
       folded,
       foldable,
-      count: group.entries.length,
+      count: all.length,
       needs: folded ? needingYou(all) : 0,
       children: group.sections ? sectionsOf(group, group.sections, held, folds, foldable, key) : rows(group.entries),
     }
@@ -187,14 +187,14 @@ function sectionsOf(
     if (parent) inner.set(section.parent!, [...(inner.get(section.parent!) ?? []), node])
     else top.push(node)
   }
-  // Each folder's own rows, then the folders inside it; counts: its own rows, or, folded, every row it holds
-  // (the folders inside it too), with how many of everything it holds (every row's forks too) need you.
+  // Each folder's own rows, then the folders inside it; counts: its own sessions, or, folded, everything
+  // it holds (the folders inside it and every row's forks), with how many of them need you.
   const finish = (node: SectionNode, section: Section): SectionNode => {
     const children = inner.get(section.key) ?? []
     node.children.push(...children)
     const holds = heldIn(node).map((r) => r.entry)
     const all = withForks(holds, held.forks)
-    node.count = node.folded ? holds.length : section.entries.length
+    node.count = node.folded ? all.length : section.entries.length
     node.needs = node.folded ? needingYou(all) : 0
     return node
   }

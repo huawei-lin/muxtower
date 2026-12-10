@@ -235,3 +235,29 @@ def test_teammates_see_that_a_trigger_waits_for_the_owner_beside_its_state(team:
     assert mark in next(ln for ln in listed.splitlines() if team.watcher[0].id in ln)
     approve(team.client, team.auth, team.app.state.triggers.by_name("acme-web-releases").id)
     assert "NEEDS THE OWNER" not in team.call(team.planner, "my_team")[0]
+
+
+def test_a_session_archived_on_its_node_settles_what_waits_once_the_hub_lists_it(
+    make_app: Callable[..., FastAPI], tmp_path: Path
+) -> None:
+    """Archived on its node's own daemon (never through the hub's Archiver): once the hub lists it archived, the
+    triggers its agent made that still wait are rejected, once."""
+    app = make_app()
+    node, _ = app.state.nodes.claim("build-box")
+    live = report(id="s1", on_host=True, cwd=str(tmp_path), name="watcher")
+    app.state.nodes.on_event(node, "sessions", [live])
+    params = {"tool": "create_trigger", "arguments": {"name": "acme-web-releases", "instruction": INSTRUCTION},
+              "session_id": "s1"}  # fmt: skip
+    contextvars.copy_context().run(_team_tool, app.state.mcp, node, params)
+    store = app.state.triggers
+    app.state.directory.list()
+    assert store.by_name("acme-web-releases").approval.state == "pending"  # listed live: it still asks
+    app.state.nodes.on_event(node, "sessions", [{**live, "archived_at": "2026-12-01T10:00:00Z"}])
+    for _ in range(2):  # listed again and again (every change lists): settled once
+        app.state.directory.list()
+        app.state.directory._listed = (float("-inf"), [])  # the next list is a new one
+    trigger = store.by_name("acme-web-releases")
+    assert (trigger.approval.state, trigger.approval.by) == ("rejected", "archived")
+    with app.state.audit.db.connect() as conn:
+        rows = conn.execute("SELECT actor, detail FROM audit_log WHERE action = 'trigger_reject'").fetchall()
+    assert [tuple(r) for r in rows] == [("archive", "acme-web-releases (its session was archived)")]

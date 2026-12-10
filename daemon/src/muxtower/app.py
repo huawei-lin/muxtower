@@ -93,6 +93,7 @@ from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.former_bridges import FormerBridges
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.marks import SessionMarks, SqliteMarksRepository
+from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
@@ -455,7 +456,15 @@ def create_app(
         continuer.source_email = remote_control.port.login_email
     continuer.is_node = lambda machine: machine in nodes.all()
     continuer.online = node_sessions.online
-    continuer.carry = CarryOver(sessions.repo, marks, teams, chip_groups, lambda topic: bus.publish(topic, None))
+    carry = CarryOver(sessions.repo, marks, teams, chip_groups, lambda topic: bus.publish(topic, None))
+
+    def reaim_triggers(old: str, new: str) -> None:
+        """Continued in a terminal (done): the triggers its agent made go on with the pane session."""
+        for t in triggers.reaim(old, new):
+            audit.record("continue", "trigger_reaim", t.id, f"{t.name} {old} → {new}")
+
+    carry.reaim = reaim_triggers
+    continuer.carry = carry
     continuer.changed = lambda: bus.publish("sessions", None)
     directory.continuing = continuer.offer
     trigger_service = TriggerService(
@@ -481,6 +490,18 @@ def create_app(
             audit.record("archive", "trigger_reject", t.id, f"{t.name} (its session was archived)")
 
     archiver.archived = settle_triggers
+    told_of_list = directory.listed
+
+    def listed(found: list[Session]) -> None:
+        """Also a fallback for a session archived where it runs (a node's own daemon, never through this hub's
+        Archiver): listed archived, the triggers its agent made that still wait are rejected; once (asks: none)."""
+        if told_of_list is not None:
+            told_of_list(found)
+        for s in found:
+            if s.archived_at is not None and triggers.asks(s.id):
+                settle_triggers(s.id)
+
+    directory.listed = listed
     trigger_tools = TriggerTools(triggers, team_tasks, audit, ask_owner, hub.team_tool)
     mcp.tools.update({t.name: t for t in trigger_tools.tools()})
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:

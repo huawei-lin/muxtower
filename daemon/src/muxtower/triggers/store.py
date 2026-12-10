@@ -237,6 +237,34 @@ class TriggerStore:
             self._touched()
         return changed
 
+    def reaim(self, old: str, new: str) -> list[Trigger]:
+        """A session that goes on as another (continued in a terminal, `continuing/carry.py`): the triggers its
+        agent made are the new one's, and deliver to it where they delivered to the old. What was approved stays
+        approved (a system carry, as `rename_project`), what waits still waits. The triggers changed."""
+        moved: list[str] = []
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, name, spec, approved_hash FROM triggers WHERE origin = 'agent' AND origin_session = ?",
+                (old,),
+            ).fetchall()
+            for row in rows:
+                spec = json.loads(row["spec"])
+                was = _content_of(_parsed(row["name"], spec))
+                action = spec.get("action") or {}
+                if action.get("kind") == "deliver" and action.get("to") == old:
+                    action["to"] = new
+                kept = row["approved_hash"]
+                if kept == was:
+                    kept = _content_of(_parsed(row["name"], spec))
+                conn.execute(
+                    "UPDATE triggers SET spec = ?, origin_session = ?, approved_hash = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(spec), new, kept, _now().isoformat(), row["id"]),
+                )
+                moved.append(row["id"])
+        if moved:
+            self._touched()
+        return [self.get(trigger_id) for trigger_id in moved]
+
     def rotate(self, trigger_id: str) -> str:
         self.get(trigger_id)
         secret = secrets.token_urlsafe(32)

@@ -56,17 +56,13 @@ export interface Facets {
 }
 
 function facet(entries: SessionEntry[], labelOf: (e: SessionEntry) => string, last: string): Facet[] {
-  const counts = new Map<string, Facet>()
+  const by = new Map<string, SessionEntry[]>()
   for (const entry of entries) {
     const label = labelOf(entry)
-    const current = counts.get(label) ?? { label, count: 0, needs: 0 }
-    current.count += 1
-    if (needsYou(entry.session)) current.needs += 1
-    counts.set(label, current)
+    by.set(label, [...(by.get(label) ?? []), entry])
   }
-  return [...counts.values()].sort(
-    (a, b) => Number(a.label === last) - Number(b.label === last) || b.count - a.count || a.label.localeCompare(b.label),
-  )
+  const counts = [...by].map(([label, held]): Facet => ({ label, count: held.length, needs: needingYou(held) }))
+  return counts.sort((a, b) => Number(a.label === last) - Number(b.label === last) || b.count - a.count || a.label.localeCompare(b.label))
 }
 
 /** How many need you among `entries`: the one count every "need you" says (the Needs you chip, a header's
