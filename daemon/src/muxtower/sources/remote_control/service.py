@@ -21,7 +21,7 @@ from muxtower.claude_conversation import SLOTS, ConversationBuilder
 from muxtower.errors import LoginExpired, NotFound, Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.sessions.endable import CLOUD
-from muxtower.sessions.models import Conversation, ConversationItem, Session
+from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, Session
 from muxtower.sessions.turn_end import TurnEnd
 from muxtower.sources.remote_control import lineage
 from muxtower.sources.remote_control.actions import EVENTS_PER_PAGE, RcActions
@@ -354,7 +354,7 @@ class RemoteControlSource(RcActions):
                 if result.changed:
                     bus.publish("sessions", None)
                 for session_id, items in result.conversation.items():
-                    bus.publish(f"conversation:{session_id}", items)
+                    bus.publish(f"conversation:{session_id}", ConversationNews(items))
                 for session_id in result.attention:
                     bus.publish(f"attention:{session_id}", None)
             await asyncio.sleep(interval)

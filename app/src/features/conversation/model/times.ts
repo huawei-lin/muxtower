@@ -37,8 +37,9 @@ export function fullTime(at: string) {
   return d ? `${DAY_YEAR.format(d)}, ${CLOCK_SECONDS.format(d)}` : ''
 }
 
-/** When a row starts and ends: an item's time, or a run of tools' first and last. */
+/** When a row starts and ends: an item's time, or a run's (of tools, of team traffic) first and last. */
 function span(row: Row): [Date, Date] | undefined {
+  if (row.kind === 'team') return row.group.from && row.group.to && [row.group.from, row.group.to]
   if (row.kind !== 'tools') {
     const at = timeOf(row.item.at)
     return at && [at, at]

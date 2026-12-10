@@ -2,45 +2,51 @@ import { setSuggestionTaker } from '@/lib/suggestion-key'
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLive } from '../live/engine'
-import { LiveBar, LiveButton, sendKey } from './live'
+import { LiveBar, LiveButton, LiveChip, sendKey } from './live'
+
+/** What the chip says to a screen reader: its state in full, then the words to say (or what was heard). */
+const status = () => document.querySelector('[data-component="live chip"] [role="status"]')!.textContent
 
 beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} })))
+afterEach(() => localStorage.clear())
 afterEach(() => useLive.setState({ phase: 'off', speaking: false, pending: 0, error: null, commands: { state: 'off' }, heard: null }))
 
 it('writing: its title follows the moment; the commands to say after it', () => {
   useLive.setState({ phase: 'listening', commands: { state: 'ready' } })
   const { rerender } = render(
     <>
-      <LiveBar />
+      <LiveChip />
       <LiveButton />
     </>,
   )
   const hint = '· say send or Ctrl+↵ to send, pause to stop writing · commands on device'
-  expect(screen.getByRole('status').textContent).toBe(`Live · speak to write${hint}`)
+  expect(status()).toBe(`Live · speak to write${hint}`)
   act(() => useLive.setState({ speaking: true }))
   rerender(
     <>
-      <LiveBar />
+      <LiveChip />
       <LiveButton />
     </>,
   )
-  expect(screen.getByRole('status').textContent).toBe(`Live · hearing you…${hint}`)
+  expect(status()).toBe(`Live · hearing you…${hint}`)
   act(() => useLive.setState({ speaking: false, pending: 1 }))
-  expect(screen.getByRole('status').textContent).toBe(`Live · writing…${hint}`)
+  expect(status()).toBe(`Live · writing…${hint}`)
   act(() => useLive.setState({ pending: 2 }))
-  expect(screen.getByRole('status').textContent).toBe(`Live · writing… (2)${hint}`)
-  expect(screen.getByRole('button', { name: 'Live: writing. Turn Live off' })).toBeInTheDocument()
+  expect(status()).toBe(`Live · writing… (2)${hint}`)
+  expect(screen.getByRole('button', { name: 'Live: writing. Turn Live off' })).toHaveTextContent('Live') // the chip: short
+  expect(screen.queryByRole('button', { name: 'Turn Live on' })).toBeNull() // the toggle leaves while it is on
+  expect(screen.getByRole('button', { name: 'Live: writing. Turn Live off' }).title).toContain('say send or Ctrl+↵ to send') // its tooltip
 })
 
 it('commands only (paused): another look, how to write again, and a tap', () => {
   useLive.setState({ phase: 'paused', commands: { state: 'ready' } })
   render(
     <>
-      <LiveBar />
+      <LiveChip />
       <LiveButton />
     </>,
   )
-  expect(screen.getByRole('status').textContent).toContain('Commands only· say resume to write again')
+  expect(status()).toContain('Commands only· say resume to write again')
   expect(screen.getByRole('button', { name: /Write again/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Live: commands only. Turn Live off' })).toBeInTheDocument()
   expect(screen.queryByText('Live · writing what you say')).toBeNull()
@@ -48,8 +54,8 @@ it('commands only (paused): another look, how to write again, and a tap', () => 
 
 it('paused without the spotter: nothing can be heard, only a tap resumes', () => {
   useLive.setState({ phase: 'paused', commands: { state: 'off' } })
-  render(<LiveBar />)
-  expect(screen.getByRole('status').textContent).toContain('Paused· tap to resume')
+  render(<LiveChip />)
+  expect(status()).toContain('Paused· tap to resume')
   expect(screen.getByRole('button', { name: /Resume/ })).toBeInTheDocument()
 })
 
@@ -60,28 +66,33 @@ it("what was heard takes the hint's place in the same row, then the hint comes b
     commands: { state: 'ready' },
     heard: { event: { kind: 'command', command: 'send', done: true, how: 'on device' }, at: Date.now() },
   })
-  render(<LiveBar />)
-  expect(screen.getByRole('status').textContent).toBe('Live · speak to write✓ sent')
-  expect(screen.queryByLabelText('Last heard')).toBeNull() // no row of its own
+  render(<LiveChip />)
+  expect(status()).toBe('Live · speak to write✓ sent')
+  expect(screen.getByRole('button', { name: 'Live: writing. Turn Live off' })).toHaveTextContent('✓ sent') // in the chip, for a moment
   act(() => void vi.advanceTimersByTime(2100))
-  expect(screen.getByRole('status').textContent).toContain('say send or Ctrl+↵ to send')
+  expect(status()).toContain('say send or Ctrl+↵ to send')
   vi.useRealTimers()
 })
 
-it('Read aloud: a toggle beside pause; on, the controls grow, Play and Read all whenever there is a reply', async () => {
+it('Read aloud: a toggle in the chip beside pause; on, Play and Read all over the box whenever there is a reply', async () => {
   const { useSpeech } = await import('../live/speech')
   useSpeech.setState({ readAloud: false, speaking: false, last: null, unheard: {} })
   useLive.setState({ phase: 'listening', commands: { state: 'ready' } })
-  const { rerender } = render(<LiveBar daemonId="d" sessionId="s" reply={null} />)
+  const both = (reply: string | null) => (
+    <>
+      <LiveBar daemonId="d" sessionId="s" reply={reply} />
+      <LiveChip />
+    </>
+  )
+  const { rerender } = render(both(null))
   expect(screen.queryByRole('group', { name: 'Read aloud' })).toBeNull()
   const toggle = screen.getByRole('button', { name: /Read aloud: say each turn/ })
-  expect(toggle.className).toMatch(/size-8/)
   act(() => toggle.click())
   expect(useSpeech.getState().readAloud).toBe(true)
-  expect(screen.getByRole('button', { name: /Read aloud: on/ }).className).toMatch(/size-10/) // bigger
-  expect(screen.getByRole('button', { name: /Stop writing/ }).className).toMatch(/size-10/)
+  expect(screen.getByRole('button', { name: /Read aloud: on/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Stop writing/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^Play/ })).toBeDisabled() // no reply yet
-  rerender(<LiveBar daemonId="d" sessionId="s" reply="Done." />)
+  rerender(both('Done.'))
   expect(screen.getByRole('button', { name: /^Play/ })).toBeEnabled() // a reply: Play can always say it
   expect(screen.getByRole('button', { name: /Read all/ })).toBeEnabled()
   expect(screen.getByRole('button', { name: /^Stop$/ })).toBeDisabled() // only while speaking
@@ -94,8 +105,20 @@ it('Read aloud: a toggle beside pause; on, the controls grow, Play and Read all 
 
 it('⌘↵ pressed while still speaking: the bar says it sends once that is written', () => {
   useLive.setState({ phase: 'listening', speaking: true, then: 'send', commands: { state: 'ready' } })
+  render(<LiveChip />)
+  expect(status()).toContain('Live · hearing you… then sending')
+  expect(screen.getByRole('button', { name: 'Live: writing. Turn Live off' })).toHaveTextContent('Live · sending…')
+})
+
+it('the words to say: once, in a tip over the box, until Got it', () => {
+  useLive.setState({ phase: 'listening', commands: { state: 'ready' } })
+  const { unmount } = render(<LiveBar />)
+  expect(screen.getByText(/Live: say send or press Ctrl\+↵ to send, pause to stop writing/)).toBeInTheDocument()
+  act(() => screen.getByRole('button', { name: 'Got it' }).click())
+  expect(screen.queryByText(/Live: say send/)).toBeNull()
+  unmount()
   render(<LiveBar />)
-  expect(screen.getByText('Live · hearing you… then sending')).toBeInTheDocument()
+  expect(screen.queryByText(/Live: say send/)).toBeNull() // never again on this device
 })
 
 it("⌘↵ with Live on: takes the agent's suggestion only while Live is idle; busy with speech, it sends that", () => {

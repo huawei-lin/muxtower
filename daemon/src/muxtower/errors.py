@@ -13,6 +13,7 @@ class ConflictCode(StrEnum):
     ACCOUNT_MISMATCH = "account_mismatch"
     RECOVERY_INCOMPLETE = "recovery_incomplete"
     DIRECTORY_MISSING = "directory_missing"
+    INPUT_BOX_TAKEN = "input_box_taken"
 
 
 class LoginConflict(BaseModel):
@@ -109,3 +110,15 @@ STATUSES: tuple[tuple[type[Exception], int], ...] = (
 def status_of(error: Exception) -> int:
     """The status a request failing with `error` answers: 500 for one that is not a domain error."""
     return next((status for kind, status in STATUSES if isinstance(error, kind)), 500)
+
+
+class BoxTaken(Conflict):
+    """The agent's input box holds text (a draft, a message not sent): nothing is typed after it. Its code crosses
+    a node's link, where the class does not (`ConflictCode.INPUT_BOX_TAKEN`)."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail, code=ConflictCode.INPUT_BOX_TAKEN)
+
+
+def box_taken(exc: Exception) -> bool:
+    return isinstance(exc, Conflict) and exc.response.code is ConflictCode.INPUT_BOX_TAKEN

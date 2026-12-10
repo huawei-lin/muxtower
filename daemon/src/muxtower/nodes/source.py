@@ -272,6 +272,9 @@ class NodeSource(PaneInputSource):
     def send_now(self, session_id: str) -> None:
         self._call(session_id, "send_now")
 
+    def resolve_unsent(self, session_id: str, unsent_id: str, *, send: bool) -> None:
+        self._call(session_id, "resolve_unsent", {"unsent_id": unsent_id, "send": send})
+
     def send_text(self, session_id: str, text: str, images: list[ImageInput] | None = None) -> None:
         self.send_input(session_id, SendInput(text=text, enter=True, images=images or []))
 

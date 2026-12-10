@@ -13,7 +13,7 @@ import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries
 import { facetsOf } from '@/features/sessions/model/counts'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { LAYOUT_LABEL, layoutsFor, useLayoutPrefs, usePanes, type Layout } from '@/lib/layout-prefs'
-import { TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { useControlSize } from '@/lib/use-control-size'
 
 const PANES: Record<Layout, 1 | 2 | 3> = { full: 3, list: 2, session: 1 }
 
@@ -180,7 +180,7 @@ export function HeaderLinkMenuItems() {
 export function HeaderLinks() {
   const open = openCount(useInboxItems())
   const look = useDaemonsNeedALook()
-  const size: ControlSize = useMediaQuery(TOUCH_QUERY) ? 'md' : 'sm'
+  const size = useControlSize()
   return (
     <>
       <HeaderLink

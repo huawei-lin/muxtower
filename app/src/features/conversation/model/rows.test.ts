@@ -16,7 +16,7 @@ const reply = (text: string): ConversationItem => ({ seq: ++seq, kind: 'reply', 
 describe('conversationRows', () => {
   it('folds runs of tool calls between prose, and leaves out turn ends', () => {
     const rows = conversationRows([reply('a'), tool('Bash', 'ls'), tool('Read', '/x'), reply('b'), { seq: ++seq, kind: 'result' }])
-    expect(rows.map((r) => (r.kind === 'tools' ? r.items.length : r.item.text))).toEqual(['a', 2, 'b'])
+    expect(rows.map((r) => (r.kind === 'tools' ? r.items.length : 'item' in r ? r.item.text : r.kind))).toEqual(['a', 2, 'b'])
   })
 })
 

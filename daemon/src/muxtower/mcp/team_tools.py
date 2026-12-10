@@ -13,9 +13,10 @@ from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import device, owner_mark
 from muxtower.mcp.tool import Tool
 from muxtower.playbook.service import INLINE, PlaybookStore, render
+from muxtower.sessions.models import Session
 from muxtower.teams.ports import Task
 from muxtower.teams.service import Member, TeamService
-from muxtower.teams.tasks import TaskService
+from muxtower.teams.tasks import TaskService, box_note, held_note
 
 UNKNOWN_CALLER = (
     "muxtower cannot tell which session you are: you reached it with a device token, not as one of the "
@@ -121,11 +122,12 @@ def _project(m: Member) -> str:
     return m.project + ("" if m.project_source == "set" else f" (from its {m.project_source})")
 
 
-def _tasks(tasks: list[Task]) -> str:
+def _tasks(tasks: list[Task], receiver: Session | None = None) -> str:
     def one(t: Task) -> str:
         head = " ".join(t.text.split())
         head = head if len(head) <= 60 else head[:59] + "…"
-        return f"{t.at.astimezone():%m-%d %H:%M} from {t.from_label.split(' · ')[0]}: {head} ({t.status})"
+        status = f"held: {note}" if (note := held_note(t, receiver)) else t.status
+        return f"{t.at.astimezone():%m-%d %H:%M} from {t.from_label.split(' · ')[0]}: {head} ({status})"
 
     return "  recent tasks: " + "; ".join(one(t) for t in tasks)
 
@@ -211,7 +213,7 @@ class TeamTools:
         out = [playbook, ""] if playbook else []
         out += [f"You: {_who(mine)} · project {_project(mine)}", *_writing(mine)]
         if mine.session.id in recent:
-            out.append(_tasks(recent[mine.session.id]))
+            out.append(_tasks(recent[mine.session.id], mine.session))
         if not mine.role:
             out.append("You have no role yet: ask the owner what you are for, or set it (set_role).")
         out.append(f"Your team ({len(others)} other session{'s' if len(others) != 1 else ''} in {mine.project}):")
@@ -219,7 +221,7 @@ class TeamTools:
             out.append(f"- {_who(m)}")
             out += _writing(m)
             if m.session.id in recent:
-                out.append(_tasks(recent[m.session.id]))
+                out.append(_tasks(recent[m.session.id], m.session))
         if not others:
             out.append("- nobody else yet")
         if machines := self.machines():
@@ -245,6 +247,8 @@ class TeamTools:
             return f"{who} is waiting on the owner (a prompt): it gets the task as soon as that is answered."
         if outcome == "undeliverable":
             return f"Not delivered: {who} is gone."
+        if outcome == "box_taken":
+            return f"Held: {box_note(to.session.name, to.session)} ({to.session.id})."
         return f"Queued for {who}: it goes out in order, behind any earlier task to it, as soon as it can."
 
     def set_role(self, args: RoleArgs) -> str:

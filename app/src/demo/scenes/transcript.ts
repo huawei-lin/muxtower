@@ -1,13 +1,27 @@
 import type { ConversationItem, MediaRef } from '@/lib/api/types'
-import { ago, prompt, reply, tool } from './session'
+import { type Sender, ago, prompt, reply, teamTask, tool } from './session'
 import { type Line, answered, codexAnswered, codexDid, codexSaid, ran, said } from './terminal'
 
-type ToolTurn = { tool: 'Read' | 'Edit' | 'Write' | 'Bash' | 'Grep'; on: string; description?: string; result: string[] }
-/** One part of a session's earlier work: the owner's message, the agent's answer, or a tool it ran (what
- *  it ran on, a line saying what it is for, and what it printed). */
-export type Turn = ({ you: string; minutesAgo?: number } | { says: string } | ToolTurn) & { media?: MediaRef[] }
+type ToolTurn = {
+  tool: 'Read' | 'Edit' | 'Write' | 'Bash' | 'Grep' | 'mcp__muxtower__send_task'
+  on: string
+  description?: string
+  result: string[]
+}
+/** One part of a session's earlier work: the owner's message (or a teammate's task, `from`), the agent's
+ *  answer, or a tool it ran (what it ran on, a line saying what it is for, and what it printed). */
+export type Turn = ({ you: string; minutesAgo?: number; from?: Sender } | { says: string } | ToolTurn) & { media?: MediaRef[] }
 
 export const you = (text: string, minutesAgo?: number): Turn => ({ you: text, minutesAgo })
+/** A teammate's task, as it arrives: headed with who sent it. */
+export const task = (from: Sender, text: string, minutesAgo?: number): Turn => ({ you: text, minutesAgo, from })
+/** The agent handing work or a report to a teammate (`send_task`). */
+export const sendTask = (to: string, text: string): Turn => ({
+  tool: 'mcp__muxtower__send_task',
+  on: `${to}: ${text}`,
+  description: `Send a task to ${to}`,
+  result: ['delivered'],
+})
 export const says = (text: string): Turn => ({ says: text })
 export const read = (path: string, lines: number): Turn => ({ tool: 'Read', on: path, result: [`Read ${lines} lines`] })
 export const grep = (pattern: string, files: number): Turn => ({
@@ -35,7 +49,7 @@ export const bash = (command: string, description: string, ...result: string[]):
 export const showing = (turn: Turn, ...media: MediaRef[]): Turn => ({ ...turn, media })
 
 /** What Claude Code calls each tool on its screen. */
-const CLAUDE_TITLE: Record<string, string> = { Edit: 'Update', Grep: 'Search' }
+const CLAUDE_TITLE: Record<string, string> = { Edit: 'Update', Grep: 'Search', mcp__muxtower__send_task: 'muxtower - send_task (MCP)' }
 
 function codexLines(turn: ToolTurn): Line[] {
   if (turn.tool === 'Bash') return codexDid(`Ran ${turn.on}`, ...turn.result)
@@ -60,9 +74,11 @@ export function transcript(agent: keyof typeof SCREENS, turns: Turn[], seq = 1) 
   for (const turn of turns) {
     const n = seq + items.length
     if ('you' in turn) {
-      history.push(...draws.said(turn.you))
       asked = turn.minutesAgo
-      items.push(prompt(n, { text: turn.you, at: turn.minutesAgo === undefined ? null : ago(turn.minutesAgo) }))
+      const at = turn.minutesAgo === undefined ? null : ago(turn.minutesAgo)
+      const item = turn.from ? teamTask(n, turn.from, { text: turn.you, at }) : prompt(n, { text: turn.you, at })
+      history.push(...draws.said(item.text ?? ''))
+      items.push(item)
     } else if ('says' in turn) {
       history.push(...draws.answered(turn.says))
       items.push(reply(n, { text: turn.says, at: after(40), media: turn.media ?? [] }))

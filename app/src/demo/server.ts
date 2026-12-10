@@ -198,6 +198,11 @@ const SESSION_ROUTES: Record<string, Handler> = {
     world.mark(id, { queue: 'none' })
     return empty()
   },
+  // A message typed but not sent: Send presses Enter (it goes), × leaves it in the box.
+  'POST unsent/send': (world, id) =>
+    world.resolveUnsent(id, true) ? empty() : refuse(404, 'that message is no longer waiting in the input box'),
+  'DELETE unsent': (world, id) =>
+    world.resolveUnsent(id, false) ? empty() : refuse(404, 'that message is no longer waiting in the input box'),
   'POST read': marked((body) => ({ unread: body.read === false })),
   'POST hide': marked((body) => ({ hidden: body.hidden !== false })),
   'POST pin': marked((body) => ({ pinned: body.pinned !== false })),
@@ -444,7 +449,8 @@ export async function respond(world: World, request: Request): Promise<Response>
   }
   const fixed = ROUTES[`${method} ${pathname}`]
   const match = /^\/v1\/sessions\/([^/]+)(?:\/(.+))?$/.exec(pathname)
-  const handler = match && SESSION_ROUTES[`${method} ${match[2] ?? ''}`]
+  const tail = (match?.[2] ?? '').replace(/^unsent\/[^/]+/, 'unsent') // one message's id: the demo has one at most
+  const handler = match && SESSION_ROUTES[`${method} ${tail}`]
   if (!fixed && (!match || !handler)) return refuse(409, NOT_IN_DEMO)
   const text = method === 'GET' ? '' : await request.text()
   let body: Record<string, unknown> = {}
