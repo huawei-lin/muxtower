@@ -4,7 +4,7 @@ Claude account's Remote Control), and the agent harness (Claude Code from the CL
 not known is said to be unknown: a session nobody places is not the hub's."""
 
 from muxtower.nodes.processes import platform_of
-from muxtower.sessions.models import Session
+from muxtower.sessions.models import Session, SessionRole
 from muxtower.sessions.ports import SessionSource
 
 HARNESSES = {"claude-code": "Claude Code", "codex": "Codex"}
@@ -15,6 +15,12 @@ ORIGINS = (
     ("cli", "CLI"),
 )  # fmt: skip
 PLATFORMS = {"darwin": "a Mac", "win32": "a Windows PC"}
+
+
+def named(s: Session) -> str:
+    """Its name, and, for the concierge (as its service records its session, `decorate.py`: never by name or
+    role), what it is, so an agent looking for it finds it whatever the owner named it."""
+    return f"{s.name} · concierge (the owner's assistant)" if s.role == SessionRole.CONCIERGE else s.name
 
 
 def owner_mark(s: Session) -> str:
@@ -74,9 +80,8 @@ def line(s: Session, hub: str) -> str:
         where += f" · {'side chat' if s.side_chat else 'fork'} of {s.fork_of}"
     role = f"role: {s.team_role}" + (f" — {_short(s.team_note)}" if s.team_note else "") if s.team_role else "no role"
     team = f"{role} · project {s.project}" if s.project else role
-    return (
-        f"{s.id} · {s.name} · {team} · @{device(s)} · {harness(s)} · via {reached(s, hub)} · {where} · {state} · {said}"
-    )
+    via = f"via {reached(s, hub)}"
+    return f"{s.id} · {named(s)} · {team} · @{device(s)} · {harness(s)} · {via} · {where} · {state} · {said}"
 
 
 def _short(text: str, limit: int = 40) -> str:

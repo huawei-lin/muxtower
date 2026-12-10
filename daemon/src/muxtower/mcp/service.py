@@ -148,10 +148,10 @@ class McpTools:
         return session
 
     def list_sessions(self, args: ListArgs) -> str:
+        # The concierge is listed (marked, `describe.named`) for the others to find, but not to itself.
         concierge = self.concierge.session_id if self.concierge else None
-        sessions = [
-            s for s in self.directory.list() if s.id != concierge and (args.all or s.listing is Listing.LISTED)
-        ]  # fmt: skip
+        hide = concierge if concierge and CALLER.get().session_id == concierge else None
+        sessions = [s for s in self.directory.list() if s.id != hide and (args.all or s.listing is Listing.LISTED)]
         sessions.sort(key=lambda s: (not s.needs_attention, -s.updated_at.timestamp()))
         return "\n".join(line(s, self.hub) for s in sessions) or "No sessions."
 
