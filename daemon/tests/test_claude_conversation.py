@@ -87,11 +87,8 @@ def test_thinking_blocks_attach_to_reply_or_tool_and_do_not_replace_last_reply()
     b.feed(
         [
             assistant(1, {"type": "thinking", "thinking": "Run tests first."}, call),
-            assistant(
-                2,
-                {"type": "thinking", "thinking": "Check the equation first."},
-                {"type": "text", "text": "The answer is 42."},
-            ),
+            assistant(2, {"type": "thinking", "thinking": "Check the equation first."}),
+            assistant(3, {"type": "text", "text": "The answer is 42."}),
         ]
     )
     assert [(i.kind, i.text, i.thinking) for i in b.after(0, 10)] == [

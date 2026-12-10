@@ -103,13 +103,9 @@ it('says a message held for a dialog goes in when the session is back at its pro
   expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull() // the hub types it in anyway
 })
 
-it('hides thinking by default on replies and tools, and expands it as Markdown', () => {
-  const items = [
-    { seq: 1, kind: 'tool' as const, tool_name: 'Bash', text: 'pytest', thinking: 'Run tests first.', status: 'done' as const },
-    { seq: 2, kind: 'reply' as const, text: 'Here is the result.', thinking: 'Consider **option A** first.' },
-  ]
+it('hides standalone reply thinking by default and expands it as Markdown on click', () => {
+  const items = [{ seq: 1, kind: 'reply' as const, text: 'Here is the result.', thinking: 'Consider **option A** first.' }]
   render(<ConversationView items={items} />)
-  expect(screen.queryByText('Run tests first.')).toBeNull()
   expect(screen.queryByText('option A')).toBeNull()
   const toggle = screen.getByRole('button', { name: 'Thought' })
   expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -117,11 +113,27 @@ it('hides thinking by default on replies and tools, and expands it as Markdown',
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByText('option A').tagName).toBe('STRONG')
   expect(screen.getByText('Here is the result.')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /Ran pytest/ }))
-  expect(screen.getByText('Run tests first.')).toBeInTheDocument()
 })
 
-it('shows active work expanded while busy and folds intermediate steps once the final reply arrives', () => {
+it('folds preceding tools and final reply thinking into one collapsed summary above the answer', () => {
+  const items = [
+    { seq: 1, kind: 'tool' as const, tool_name: 'Bash', text: 'pytest', thinking: 'Run tests first.', status: 'done' as const },
+    { seq: 2, kind: 'reply' as const, text: 'Here is the result.', thinking: 'Consider **option A** first.' },
+  ]
+  render(<ConversationView items={items} />)
+  expect(screen.queryByText('Run tests first.')).toBeNull()
+  expect(screen.queryByText('option A')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thought' })).toBeNull()
+  const toggle = screen.getByRole('button', { name: /Ran pytest/ })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('Run tests first.')).toBeInTheDocument()
+  expect(screen.getByText('option A').tagName).toBe('STRONG')
+  expect(screen.getByText('Here is the result.')).toBeInTheDocument()
+})
+
+it('keeps thinking and tool work collapsed while busy unless clicked, and collapses everything into one summary above the final reply', () => {
   const prompt = { seq: 1, kind: 'prompt' as const, text: 'Explain the model' }
   const note = { seq: 2, kind: 'reply' as const, text: 'Checking the source files first.\nDetails here.' }
   const runningTool = {
@@ -133,22 +145,38 @@ it('shows active work expanded while busy and folds intermediate steps once the 
     status: 'running' as const,
   }
   const doneTool = { ...runningTool, status: 'done' as const }
-  const finalReply = { seq: 4, kind: 'reply' as const, text: 'Final summary ready.' }
+  const finalReply = {
+    seq: 4,
+    kind: 'reply' as const,
+    text: 'Final summary ready.',
+    thinking: 'Summarize the findings concisely.',
+  }
 
-  // While working: both the progress note and active tool run (with its thinking) are visible.
-  const { rerender } = render(<ConversationView items={[prompt, note, runningTool]} working />)
-  expect(screen.getByText(/Details here\./)).toBeInTheDocument()
-  expect(screen.getByText('Inspect the potential head.')).toBeInTheDocument()
-  expect(screen.getByText('/repo/model.py')).toBeInTheDocument()
+  // While working: trailing tool run stays collapsed (never auto-expands).
+  const { rerender } = render(<ConversationView items={[prompt, runningTool]} working />)
+  expect(screen.queryByText('Inspect the potential head.')).toBeNull()
+  expect(screen.queryByText('/repo/model.py')).toBeNull()
+  expect(screen.getByRole('button', { name: /Read model\.py/ })).toHaveAttribute('aria-expanded', 'false')
 
-  // Once the final reply arrives: intermediate note and tool run collapse into ONE quiet summary row above the final reply.
+  // Multi-step work in progress: progress note and running tool stay collapsed in one summary row unless clicked.
+  rerender(<ConversationView items={[prompt, note, runningTool]} working />)
+  expect(screen.queryByText(/Details here\./)).toBeNull()
+  expect(screen.queryByText('Inspect the potential head.')).toBeNull()
+  expect(screen.queryByText('/repo/model.py')).toBeNull()
+  expect(screen.getByRole('button', { name: /Read model\.py, 1 update/ })).toHaveAttribute('aria-expanded', 'false')
+
+  // Once the final reply arrives: all intermediate steps and final thinking stay collapsed in ONE quiet summary above the answer.
   rerender(<ConversationView items={[prompt, note, doneTool, finalReply]} working={false} />)
   expect(screen.getByText('Final summary ready.')).toBeInTheDocument()
   expect(screen.queryByText(/Details here\./)).toBeNull()
   expect(screen.queryByText('Inspect the potential head.')).toBeNull()
   expect(screen.queryByText('/repo/model.py')).toBeNull()
+  expect(screen.queryByText('Summarize the findings concisely.')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thought' })).toBeNull()
 
-  // Clicking the single collapsed summary row expands the intermediate steps inside.
+  // Clicking the single collapsed summary row expands the intermediate steps and absorbed thought inside.
   fireEvent.click(screen.getByRole('button', { name: /Read model\.py, 1 update/ }))
   expect(screen.getByText(/Details here\./)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Thought' }))
+  expect(screen.getByText('Summarize the findings concisely.')).toBeInTheDocument()
 })

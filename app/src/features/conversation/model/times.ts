@@ -40,7 +40,7 @@ export function fullTime(at: string) {
 /** When a row starts and ends: an item's time, or a tool run / collapsed step group's first and last. */
 function span(row: Row): [Date, Date] | undefined {
   if (row.kind === 'steps') {
-    const items = row.rows.flatMap((r) => (r.kind === 'tools' ? r.items : [r.item]))
+    const items = row.rows.flatMap((r) => (r.kind === 'tools' ? r.items : r.kind === 'item' ? [r.item] : []))
     const times = items.map((i: ConversationItem) => timeOf(i.at)).filter((d): d is Date => !!d)
     return times.length ? [times[0]!, times[times.length - 1]!] : undefined
   }

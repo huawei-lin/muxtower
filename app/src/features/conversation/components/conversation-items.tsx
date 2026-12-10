@@ -11,7 +11,7 @@ import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { itemMedia, type GalleryMedia } from '../model/gallery'
-import { replyPreview, stepsSummary, toolName, toolRunSummary, type Row } from '../model/rows'
+import { replyPreview, stepsSummary, toolName, toolRunSummary, type StepRow } from '../model/rows'
 import { ConversationImages, MediaThumb } from './conversation-images'
 import { SharedFileItem } from './shared-file'
 import { Chevron, Spinner } from '@/components/ui/indicators'
@@ -30,10 +30,21 @@ export interface ConversationSource {
 // a new item at the end of a long conversation does not parse every reply's Markdown again.
 const sameSource = (a?: ConversationSource, b?: ConversationSource) =>
   a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId)
-const sameItem = (a: { item: ConversationItem; source?: ConversationSource; focused?: boolean; intermediate?: boolean }, b: typeof a) =>
-  a.item === b.item && a.focused === b.focused && a.intermediate === b.intermediate && sameSource(a.source, b.source)
-const sameRun = (a: { tools: ConversationItem[]; source?: ConversationSource; active?: boolean }, b: typeof a) =>
-  a.tools.length === b.tools.length && a.active === b.active && a.tools.every((t, i) => t === b.tools[i]) && sameSource(a.source, b.source)
+const sameItem = (
+  a: { item: ConversationItem; source?: ConversationSource; focused?: boolean; intermediate?: boolean; hideThinking?: boolean },
+  b: typeof a,
+) =>
+  a.item === b.item &&
+  a.focused === b.focused &&
+  a.intermediate === b.intermediate &&
+  a.hideThinking === b.hideThinking &&
+  sameSource(a.source, b.source)
+const sameRun = (a: { tools: ConversationItem[]; trailingThinking?: string; source?: ConversationSource; active?: boolean }, b: typeof a) =>
+  a.tools.length === b.tools.length &&
+  a.active === b.active &&
+  a.trailingThinking === b.trailingThinking &&
+  a.tools.every((t, i) => t === b.tools[i]) &&
+  sameSource(a.source, b.source)
 
 /** Whether the reader opened a row (a tool run, a long prompt's Show more), kept by the view: a row drawn
  *  again after it was scrolled far away opens as it was left. */
@@ -57,9 +68,10 @@ function ReplyView({
   item,
   source,
   focused,
+  hideThinking = false,
   opened,
   onToggle,
-}: { item: ConversationItem; source?: ConversationSource; focused: boolean } & Opened) {
+}: { item: ConversationItem; source?: ConversationSource; focused: boolean; hideThinking?: boolean } & Opened) {
   const text = item.text ?? ''
   const inlinePaths = useMemo(() => inlineMarkdownImagePaths(text), [text])
   const byPath = useMemo(() => {
@@ -77,7 +89,7 @@ function ReplyView({
   }, [source, byPath])
   return (
     <div className={cn('flex flex-col gap-2', found(focused))}>
-      {item.thinking ? <ThinkingView text={item.thinking} opened={opened} onToggle={onToggle} /> : null}
+      {!hideThinking && item.thinking ? <ThinkingView text={item.thinking} opened={opened} onToggle={onToggle} /> : null}
       <MarkdownImageContext.Provider value={renderImage}>
         <Markdown>{text}</Markdown>
       </MarkdownImageContext.Provider>
@@ -87,19 +99,19 @@ function ReplyView({
 }
 
 /** A run of tool calls as one line ("Ran 4 commands (2 failed)", or a single call's own description)
- *  that stays expanded while the agent is actively working (`active` or a call still running) and folds
- *  automatically once the final result arrives, unless the reader toggled it manually. */
+ *  that stays collapsed by default (even while working) and opens only when the reader clicks it. */
 export const ToolRun = memo(function ToolRun({
   tools,
+  trailingThinking,
   source,
   active = false,
   opened = false,
   onToggle,
-}: { tools: ConversationItem[]; source?: ConversationSource; active?: boolean } & Opened) {
+}: { tools: ConversationItem[]; trailingThinking?: string; source?: ConversationSource; active?: boolean } & Opened) {
+  const [open, setOpen] = useState(opened)
   const summary = toolRunSummary(tools)
-  const live = active || summary.running
-  const [manual, setManual] = useState<boolean | null>(opened ? true : null)
-  const open = manual ?? live
+  const spinning = active || summary.running
+  const hasThinking = Boolean(trailingThinking) || tools.some((t) => Boolean(t.thinking))
   return (
     <div>
       <Button
@@ -107,12 +119,12 @@ export const ToolRun = memo(function ToolRun({
         aria-expanded={open}
         onClick={() => {
           const next = !open
-          setManual(next)
+          setOpen(next)
           onToggle?.(next)
         }}
         className={`${ink.quietAction} flex max-w-full items-start gap-1.5 text-left`}
       >
-        {summary.running ? <Spinner className="mt-0.5" /> : null}
+        {spinning ? <Spinner className="mt-0.5" /> : hasThinking ? <Brain className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : null}
         <span className="min-w-0">
           {summary.text}
           {summary.failed ? <span className={ink.danger}> ({summary.failed} failed)</span> : null}
@@ -139,6 +151,11 @@ export const ToolRun = memo(function ToolRun({
               ) : null}
             </li>
           ))}
+          {trailingThinking ? (
+            <li className={`${ink.quiet} pt-1`}>
+              <Markdown>{trailingThinking}</Markdown>
+            </li>
+          ) : null}
         </ul>
       ) : null}
       <div className="mt-2 empty:hidden">
@@ -148,21 +165,28 @@ export const ToolRun = memo(function ToolRun({
   )
 }, sameRun)
 
-/** A completed turn's multi-step intermediate work (several tool runs and mid-turn updates) collapsed into
- *  one quiet line above the final result; opens to show every step in order, and auto-opens for a search hit. */
+/** Multi-step intermediate work (tool runs, mid-turn updates, and absorbed reasoning) collapsed into one
+ *  quiet summary line; stays collapsed by default (even while working) and opens on click or search hit. */
 export const WorkSteps = memo(function WorkSteps({
   rows,
   source,
+  active = false,
   focusedSeq,
   opened = false,
   onToggle,
-}: { rows: Row[]; source?: ConversationSource; focusedSeq?: number } & Opened) {
+}: { rows: StepRow[]; source?: ConversationSource; active?: boolean; focusedSeq?: number } & Opened) {
   const hasFocus =
     focusedSeq !== undefined &&
     rows.some((r) => (r.kind === 'tools' ? r.items.some((t) => t.seq === focusedSeq) : r.kind === 'item' && r.item.seq === focusedSeq))
   const [open, setOpen] = useState(opened)
   const expanded = hasFocus || open
   const summary = stepsSummary(rows)
+  const spinning = active || summary.running
+  const hasThinking = rows.some(
+    (r) =>
+      r.kind === 'thinking' ||
+      (r.kind === 'tools' ? r.items.some((t) => Boolean(t.thinking)) : r.kind === 'item' && Boolean(r.item.thinking)),
+  )
   const allItems = useMemo(() => rows.flatMap((r) => (r.kind === 'tools' ? r.items : r.kind === 'item' ? [r.item] : [])), [rows])
   return (
     <div>
@@ -176,6 +200,7 @@ export const WorkSteps = memo(function WorkSteps({
         }}
         className={`${ink.quietAction} flex max-w-full items-start gap-1.5 text-left`}
       >
+        {spinning ? <Spinner className="mt-0.5" /> : hasThinking ? <Brain className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : null}
         <span className="min-w-0">
           {summary.text}
           {summary.failed ? <span className={ink.danger}> ({summary.failed} failed)</span> : null}
@@ -191,6 +216,8 @@ export const WorkSteps = memo(function WorkSteps({
               <div key={row.item.seq} data-seq={row.item.seq}>
                 <ItemView item={row.item} source={source} focused={row.item.seq === focusedSeq} />
               </div>
+            ) : row.kind === 'thinking' ? (
+              <ThinkingView key={`k${row.seq}`} text={row.text} />
             ) : null,
           )}
         </div>
@@ -270,6 +297,7 @@ export const ItemView = memo(function ItemView({
   source,
   focused = false,
   intermediate = false,
+  hideThinking = false,
   opened = false,
   onToggle,
 }: {
@@ -277,6 +305,7 @@ export const ItemView = memo(function ItemView({
   source?: ConversationSource
   focused?: boolean
   intermediate?: boolean
+  hideThinking?: boolean
 } & Opened) {
   if (item.kind === 'prompt')
     return (
@@ -293,7 +322,7 @@ export const ItemView = memo(function ItemView({
     )
   if (item.kind === 'reply') {
     if (intermediate) return <FoldedReply item={item} source={source} focused={focused} opened={opened} onToggle={onToggle} />
-    return <ReplyView item={item} source={source} focused={focused} opened={opened} onToggle={onToggle} />
+    return <ReplyView item={item} source={source} focused={focused} hideThinking={hideThinking} opened={opened} onToggle={onToggle} />
   }
   if (item.kind === 'shared' && item.shared)
     return (

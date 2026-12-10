@@ -156,6 +156,7 @@ class ThreadItems:
         )
 
     def turn_ended(self, turn: dict[str, Any]) -> ConversationItem:
+        self._pending_thinking.clear()
         status = turn.get("status")
         error = turn.get("error") if isinstance(turn.get("error"), dict) else None
         text = (error or {}).get("message") or (status if status not in ("completed", None) else None)

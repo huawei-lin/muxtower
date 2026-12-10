@@ -5,7 +5,7 @@ import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { conversationMedia } from '../model/gallery'
 import { conversationEntries, entryKey, estimateEntry } from '../model/entries'
-import { collapseIntermediateSteps, conversationRows, intermediateReplies, type Row } from '../model/rows'
+import { collapseIntermediateSteps, conversationRows, intermediateReplies, type Row, type StepRow } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt, WorkSteps } from './conversation-items'
 import { NextStepCard } from './next-step-card'
@@ -34,7 +34,8 @@ function byItems<T>(cache: WeakMap<ConversationItem[], T>, items: ConversationIt
 }
 
 /** Whether a row shows the item `seq` (a tool run or collapsed step group: any of its items). */
-function rowHas(row: Row, seq: number): boolean {
+function rowHas(row: Row | StepRow, seq: number): boolean {
+  if (row.kind === 'thinking') return false
   if (row.kind === 'tools') return row.items.some((t) => t.seq === seq)
   if (row.kind === 'steps') return row.rows.some((r) => rowHas(r, seq))
   return row.item.seq === seq
@@ -77,7 +78,7 @@ export function ConversationView({
   onSendAgain?: (text: string) => void
   /** What the queued messages offer, under the last of them: they go in together. */
   queued?: QueuedOffer
-  /** Whether the agent is actively working on the latest turn (expands the trailing tool run live). */
+  /** Whether the agent is actively working on the latest turn (shows a spinner on trailing work without expanding). */
   working?: boolean
 }) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -154,7 +155,7 @@ export function ConversationView({
     const { row, mark } = entry
     const key = entryKey(entry)
     const rowIndex = shown.indexOf(row)
-    const activeTools = row.kind === 'tools' && working && rowIndex === shown.length - 1
+    const activeRow = working && rowIndex === shown.length - 1
     return (
       <div className="flex flex-col gap-3">
         {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
@@ -162,6 +163,7 @@ export function ConversationView({
           <WorkSteps
             rows={row.rows}
             source={source}
+            active={activeRow}
             focusedSeq={focused}
             opened={opened.current.has(key)}
             onToggle={(open) => toggle(key, open)}
@@ -169,8 +171,9 @@ export function ConversationView({
         ) : row.kind === 'tools' ? (
           <ToolRun
             tools={row.items}
+            trailingThinking={row.trailingThinking}
             source={source}
-            active={activeTools}
+            active={activeRow}
             opened={opened.current.has(key)}
             onToggle={(open) => toggle(key, open)}
           />
@@ -190,6 +193,7 @@ export function ConversationView({
                 source={source}
                 focused={row.item.seq === focused}
                 intermediate={intermediate.has(rowIndex)}
+                hideThinking={row.hideThinking}
                 opened={opened.current.has(key)}
                 onToggle={(open) => toggle(key, open)}
               />

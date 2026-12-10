@@ -1,5 +1,5 @@
 import type { ShownOutgoing } from '@/lib/outbox'
-import type { Row } from './rows'
+import type { Row, StepRow } from './rows'
 import type { Mark } from './times'
 
 /** One drawn row of the conversation's list, in order: the note that an earlier part is shown, its rows
@@ -18,8 +18,9 @@ export function conversationEntries(rows: Row[], marks: (Mark | undefined)[], pe
 }
 
 /** A row's key, kept as items come and go: its first item's seq (a tool run's grows at its end). */
-export function rowKey(row: Row): string {
+export function rowKey(row: Row | StepRow): string {
   if (row.kind === 'steps') return `s${rowKey(row.rows[0]!)}`
+  if (row.kind === 'thinking') return `k${row.seq}`
   return row.kind === 'tools' ? `t${row.items[0]!.seq}` : `${row.kind === 'next' ? 'n' : ''}${row.item.seq}`
 }
 
