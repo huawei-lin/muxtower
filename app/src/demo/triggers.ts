@@ -1,5 +1,5 @@
 /** The demo's triggers: made-up examples (never anyone's own), their firings, kept for the visit. */
-import type { Firing, Trigger, TriggerAction, TriggerCondition, TriggerPatch, TriggerSpec } from '@/lib/api/types'
+import type { Firing, Trigger, TriggerAsk, TriggerAction, TriggerCondition, TriggerPatch, TriggerSpec } from '@/lib/api/types'
 import { ago } from './scenes/session'
 import type { World } from './world'
 
@@ -37,6 +37,12 @@ function seed(store: Store, id: string, rows: Seed[]) {
   for (const [minutes, outcome, via, target, detail] of rows)
     store.firings.push({ id: store.next++, trigger_id: idOf(id), at: ago(minutes), outcome, via, target, detail, bytes: 212, key: null })
 }
+
+/** The triggers `sessionId`'s agent made that wait for the owner's approval, as the hub lists them on it. */
+export const asksOf = (world: object, sessionId: string): TriggerAsk[] =>
+  store(world)
+    .triggers.filter((t) => t.origin?.session_id === sessionId && t.approval.state === 'pending')
+    .map((t) => ({ id: t.id, name: t.name, instruction: t.instruction ?? null }))
 
 function store(world: object): Store {
   let found = STORES.get(world)
@@ -226,6 +232,7 @@ export function triggers(world: World, method: string, pathname: string, body: R
   if ((m[2] === 'approve' || m[2] === 'reject') && method === 'POST') {
     if (m[2] === 'approve' && body.content !== t.content) return json({ detail: `${t.name} changed since you saw it` }, 409)
     t.approval = { state: m[2] === 'approve' ? 'approved' : 'rejected', by: 'this device', at: new Date().toISOString() }
+    world.sessionsChanged()
     return json(t)
   }
   if (m[2] === 'test' && method === 'POST') return json(test(world, s, t, body.payload, typeof body.key === 'string' ? body.key : null))
@@ -233,6 +240,7 @@ export function triggers(world: World, method: string, pathname: string, body: R
   if (method === 'GET') return json(t)
   if (method === 'DELETE') {
     s.triggers = s.triggers.filter((x) => x !== t)
+    world.sessionsChanged()
     return new Response(null, { status: 204 })
   }
   if (method !== 'PATCH') return null
@@ -243,5 +251,6 @@ export function triggers(world: World, method: string, pathname: string, body: R
   if (clear_rate) t.rate_per_hour = null
   t.updated_at = new Date().toISOString()
   withContent(t)
+  world.sessionsChanged()
   return json(t)
 }

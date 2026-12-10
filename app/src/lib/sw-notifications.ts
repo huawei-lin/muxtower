@@ -51,20 +51,21 @@ const inboxItemOf = (data: PushRef) => (data.kind === 'inbox' && typeof data.inb
  *  (the newest replaces the last); else one per kind of the daemon's own news. */
 export function pushTag(ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
+  // A trigger's, before its session's: an approval names the session that made it, and is no news of that session.
+  if ((data.kind === 'trigger' || data.kind === 'trigger_approval') && data.trigger) return `${ref}:${data.kind}:${data.trigger}`
   if (data.session_id) return sessionTag(ref, data.session_id)
   if (item !== null) return `${ref}:inbox:${item}`
-  if ((data.kind === 'trigger' || data.kind === 'trigger_approval') && data.trigger) return `${ref}:${data.kind}:${data.trigger}`
   if (data.kind === 'plan_usage' && data.plan_account) return `${ref}:plan_usage:${data.plan_account}`
   return sessionTag(ref, data.kind ?? 'news')
 }
 
-/** Where a tap on it goes, under the app's base path: the session; the Inbox, with that item shown (or, for a
- *  trigger waiting for approval, its card at the top); a plan's limit, Daemons › Plan usage; else the app. */
+/** Where a tap on it goes, under the app's base path: the session (for a trigger waiting for approval, the session
+ *  that made it, where its card is); the Inbox, with that item shown; a plan's limit, Daemons › Plan usage; else
+ *  the app. */
 export function pushUrl(base: string, ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
   if (data.session_id) return `${base}d/${encodeURIComponent(ref)}/s/${encodeURIComponent(data.session_id)}`
   if (item !== null) return `${base}inbox?item=${item}`
-  if (data.kind === 'trigger_approval') return `${base}inbox`
   if (data.kind === 'plan_usage') return `${base}daemons#plan-usage`
   return base
 }

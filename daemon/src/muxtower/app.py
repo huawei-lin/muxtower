@@ -403,6 +403,9 @@ def create_app(
     node_api.search_status = lambda: search.status().model_dump(mode="json")
     playbook = PlaybookStore(db)  # the owner's team playbook: kept here when this daemon is the hub
     triggers = TriggerStore(db)  # outside events that reach an agent (`triggers/`): kept on the hub
+    # A session whose agent's trigger waits for the owner's approval needs them: listed so, until it is decided.
+    directory.trigger_asks = triggers.asks
+    triggers.changed = lambda: bus.publish("sessions", None)
     chip_groups, project_order = ChipGroupStore(db), ProjectOrderStore(db)
     # The owner's Inbox: kept on the hub, its due dates acted on by the hub's own loop (`inbox/`).
     inbox_store = InboxStore(db)
@@ -467,7 +470,9 @@ def create_app(
 
     # An agent's own triggers, kept on the hub (a node's are asked of it), each waiting for the owner's approval.
     def ask_owner(trigger: Trigger, who: str) -> None:
-        push.notify_trigger_approval(trigger.name, f"Approve trigger {trigger.name}?", f"{who}: {trigger.instruction}")
+        push.notify_trigger_approval(
+            trigger.name, f"Approve trigger {trigger.name}?", f"{who}: {trigger.instruction}", trigger.origin.session_id
+        )
 
     trigger_tools = TriggerTools(triggers, team_tasks, audit, ask_owner, hub.team_tool)
     mcp.tools.update({t.name: t for t in trigger_tools.tools()})

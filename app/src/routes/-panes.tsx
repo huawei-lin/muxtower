@@ -5,12 +5,13 @@ import type { ControlSize } from '@/components/ui/button'
 import { HeaderLink } from '@/components/ui/header-link'
 import { LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
 import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
+import { useInboxItems } from '@/features/inbox/api/use-inbox'
+import { openCount } from '@/features/inbox/model/item'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { facetsOf } from '@/features/sessions/model/counts'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { LAYOUT_LABEL, layoutsFor, useLayoutPrefs, usePanes, type Layout } from '@/lib/layout-prefs'
 import { TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
-import { useInboxCount } from './-inbox-count'
 
 const PANES: Record<Layout, 1 | 2 | 3> = { full: 3, list: 2, session: 1 }
 
@@ -114,7 +115,7 @@ export function PanesLead({ list, daemons = true }: { list: boolean; daemons?: b
  *  sidebar's Daemons entry), one tap away instead of two. Docked, the sidebar has both. Touch-sized where
  *  the main pointer is a finger. */
 export function HeaderLinks() {
-  const open = useInboxCount()
+  const open = openCount(useInboxItems())
   const look = useDaemonsNeedALook()
   const size: ControlSize = useMediaQuery(TOUCH_QUERY) ? 'md' : 'sm'
   return (

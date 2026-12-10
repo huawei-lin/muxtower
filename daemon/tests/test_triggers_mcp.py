@@ -10,11 +10,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.errors import Invalid
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.nodes import protocol
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.triggers.models import DeliverAction
-from muxtower.triggers.tools import NoArgs, TriggerTools
+from muxtower.triggers.tools import NoArgs, TriggerTools, _aimed
 from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import _rpc, _text, _token_of
 from tests.test_triggers_approval import approve
@@ -27,8 +28,10 @@ def _tool(client: TestClient, token: str, tool: str, arguments: dict[str, Any]) 
 class Team:
     def __init__(self, app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
         self.app, self.client = app, TestClient(app)
-        self.asked: list[tuple[str, str, str]] = []
-        app.state.push.notify_trigger_approval = lambda name, title, body: self.asked.append((name, title, body)) or 1
+        self.asked: list[tuple[str, str, str, str | None]] = []
+        app.state.push.notify_trigger_approval = (
+            lambda name, title, body, session_id=None: self.asked.append((name, title, body, session_id)) or 1
+        )
         self.watcher = self.session(tmux, tmp_path, "release-watch", "release", "acme/web")
         self.planner = self.session(tmux, tmp_path, "planner", "planner", "acme/web")
         self.other = self.session(tmux, tmp_path, "elsewhere", "release", "acme/shop")
@@ -65,7 +68,9 @@ def test_create_makes_a_pending_trigger_for_the_caller_and_tells_no_secret(team:
     assert trigger.approval.state == "pending" and trigger.instruction == INSTRUCTION
     assert isinstance(trigger.action, DeliverAction) and trigger.action.to == me
     assert trigger.dedupe is not None and trigger.dedupe.field == "id" and trigger.rate_per_hour == 60
-    assert team.asked == [("acme-web-releases", "Approve trigger acme-web-releases?", f"release-watch: {INSTRUCTION}")]
+    assert team.asked == [
+        ("acme-web-releases", "Approve trigger acme-web-releases?", f"release-watch: {INSTRUCTION}", team.watcher[0].id)
+    ]  # a tap opens the session that made it, where it is approved
     with team.app.state.audit.db.connect() as conn:
         rows = conn.execute("SELECT actor, action, session_id, detail FROM audit_log WHERE action = 'trigger_create'")
         assert [tuple(r) for r in rows] == [
@@ -75,19 +80,30 @@ def test_create_makes_a_pending_trigger_for_the_caller_and_tells_no_secret(team:
     assert fired.json()["outcome"] == "not_approved"
 
 
-def test_to_a_teammate_of_its_project_never_another_project(team: Team) -> None:
-    _, error = team.call(team.watcher, "create_trigger", name="for-planner", instruction="Plan the launch",
-                         to="planner")  # fmt: skip
-    assert not error
-    action = team.app.state.triggers.by_name("for-planner").action
-    assert isinstance(action, DeliverAction) and action.to == "planner@acme/web"
-    _, error = team.call(team.watcher, "create_trigger", name="by-id", instruction="x", to=team.planner[0].id)
-    assert not error and team.app.state.triggers.by_name("by-id").action.to == team.planner[0].id
-    text, error = team.call(team.watcher, "create_trigger", name="away", instruction="x", to="release@acme/shop")
-    assert error and "not your project" in text
-    text, error = team.call(team.watcher, "create_trigger", name="away2", instruction="x", to=team.other[0].id)
-    assert error and "not your project" in text
-    assert [t.name for t in team.app.state.triggers.all()] == ["by-id", "for-planner"]
+def test_it_reaches_only_its_maker_and_the_owner_may_aim_it_elsewhere(team: Team) -> None:
+    """An agent's trigger is for events from outside, never to hand work to a teammate (send_task does that): it
+    names no target. The owner may aim it at another before approving it, and it goes there."""
+    listed = _rpc(team.client, team.watcher[1], "tools/list").json()["result"]["tools"]
+    tools = {t["name"]: t for t in listed}
+    created = tools["create_trigger"]
+    assert "to" not in created["inputSchema"]["properties"]
+    assert "For outside events only; to hand work to a teammate, use send_task." in created["description"]
+    for to in ("planner", team.planner[0].id, team.watcher[0].id):  # as a node from before may still send it
+        args = {"name": "for-planner", "instruction": "x", "to": to}
+        refused = _rpc(team.client, team.watcher[1], "tools/call", {"name": "create_trigger", "arguments": args})
+        assert "delivers only to you: to hand work to a teammate, use send_task" in refused.json()["error"]["message"]
+    assert not team.call(team.watcher, "create_trigger", name="acme-web-releases", instruction=INSTRUCTION, to=None)[1]
+    store = team.app.state.triggers
+    tid = store.by_name("acme-web-releases").id
+    assert store.get(tid).action.to == team.watcher[0].id
+    patch = {"action": {"kind": "deliver", "to": "planner@acme/web"}, "clear_dedupe": False, "clear_rate": False}
+    assert team.client.patch(f"/v1/triggers/{tid}", headers=team.auth, json=patch).status_code == 200
+    assert store.get(tid).approval.state == "pending"  # the owner's edit approves nothing by itself
+    approve(team.client, team.auth, tid)
+    fired = team.client.post(
+        "/v1/triggers/fire-by-name", headers=team.auth, json={"name": "acme-web-releases", "payload": {"id": "v2"}}
+    ).json()
+    assert (fired["outcome"], fired["target"]) == ("delivered", team.planner[0].id)
 
 
 def test_list_shows_only_the_callers_own(team: Team) -> None:
@@ -163,24 +179,22 @@ def test_at_most_three_wait_for_the_owner_per_session(team: Team) -> None:
     assert not team.call(team.watcher, "create_trigger", name="watch-3", instruction="x")[1]
 
 
-def test_a_session_in_no_project_delivers_only_to_itself(team: Team, tmux: FakeTmux, tmp_path: Path) -> None:
-    """Two sessions in no project, in folders of one name on two machines, are no team: neither may aim a trigger
-    at the other."""
+def test_a_session_in_no_project_may_aim_only_at_itself(team: Team, tmp_path: Path) -> None:
+    """Kept for a target an agent may be given again: two sessions in no project, in folders of one name on two
+    machines, are no team, and one in a project cannot reach one in none."""
     made = []
     for folder, name in ((tmp_path / "a" / "work", "lone"), (tmp_path / "b" / "work", "other-work")):
         folder.mkdir(parents=True)
         made.append(team.app.state.sessions.create(CreateSession(runtime="claude", cwd=str(folder), name=name)))
-    lone, other = made
     members = {m.session.id: m for m in team.app.state.teams.members()}
-    assert members[lone.id].project == members[other.id].project == "work"  # only their folders' name
-    assert members[lone.id].project_source == "folder"
-    me = (lone, _token_of(tmux, lone.tmux_session))
-    for to in (other.id, team.watcher[0].id, "release@acme/web"):
-        text, error = team.call(me, "create_trigger", name="aimed", instruction="x", to=to)
-        assert error and "you are in no project" in text
-    assert not team.call(me, "create_trigger", name="mine", instruction="x")[1]
-    assert not team.call(me, "create_trigger", name="mine-too", instruction="x", to=lone.id)[1]
-    assert [t.action.to for t in team.app.state.triggers.all()] == [lone.id, lone.id]
-    # And a session in a project cannot aim at one in none.
-    text, error = team.call(team.watcher, "create_trigger", name="at-lone", instruction="x", to=lone.id)
-    assert error and "no project" in text
+    lone, other, watcher, planner = (members[s.id] for s in (*made, team.watcher[0], team.planner[0]))
+    assert lone.project == other.project == "work" and lone.project_source == "folder"  # only their folders' name
+    _aimed(lone, lone)
+    for target in (other, watcher):
+        with pytest.raises(Invalid, match="you are in no project"):
+            _aimed(lone, target)
+    with pytest.raises(Invalid, match="no project"):
+        _aimed(watcher, lone)
+    with pytest.raises(Invalid, match="not your project"):
+        _aimed(watcher, members[team.other[0].id])
+    _aimed(watcher, planner)

@@ -1,5 +1,6 @@
-"""The MCP tools an agent makes and keeps its own triggers with: `create_trigger` (delivered to itself, or a
-session of its project, as a task: its instruction, then the event's data), `list_triggers` and
+"""The MCP tools an agent makes and keeps its own triggers with: `create_trigger` (for events from outside muxtower,
+delivered to the agent itself as a task: its instruction, then the event's data; the owner may aim it elsewhere
+before approving it, and teammates hand work over with send_task, never a trigger), `list_triggers` and
 `change_trigger` (pause, resume, delete), each on the calling session's own triggers only, which it reaches by
 its own MCP identity. A trigger an agent makes fires nothing until the owner approves it on a device (never
 through MCP); no secret goes to the agent (its watcher fires it through `muxtower trigger`). On a node they are
@@ -9,7 +10,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from muxtower.errors import Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
@@ -36,6 +37,7 @@ logger = logging.getLogger("muxtower.triggers")
 DEDUPE_FIELD = "id"  # an agent's trigger drops an event whose `id` it took within a week
 RATE_PER_HOUR = 60  # an agent's trigger: more events in an hour are logged as rate_limited (the owner may change it)
 MAX_PENDING = 3  # an agent's triggers waiting for the owner's approval at once, per session
+TEAMMATES = "to hand work to a teammate, use send_task"
 
 
 def _project(m: Member) -> str | None:
@@ -44,12 +46,34 @@ def _project(m: Member) -> str | None:
     return m.project if m.project and m.project_source != "folder" else None
 
 
+def _aimed(me: Member, target: Member) -> None:
+    """A trigger of `me`'s may reach `target`: itself, or, in a project, a session of that project. Kept for any
+    target an agent may be given again; for now its triggers deliver only to itself (the owner may change it)."""
+    mine = _project(me)
+    if target.session.id == me.session.id:
+        return
+    if mine is None:
+        raise Invalid("you are in no project: a trigger of yours can deliver only to you")
+    if _project(target) != mine:
+        raise Invalid(f"{target.session.name} is in {_project(target) or 'no project'}, not your project {mine}")
+
+
 class CreateArgs(BaseModel):
     name: str = Field(pattern=NAME)
     instruction: str = Field(
         min_length=1, max_length=MAX_INSTRUCTION, description="what to do when it fires: the owner's words"
     )
-    to: str | None = Field(default=None, description="session id or role@project, your project; default: you")
+
+    @model_validator(mode="before")
+    @classmethod
+    def only_to_the_caller(cls, data: Any) -> Any:
+        """An agent's trigger reaches the agent itself. A node from before sends `to` (null unless its agent named
+        one): a teammate named is refused, so its agent hands work over as it should."""
+        if isinstance(data, dict) and "to" in data:
+            if data["to"] is not None:
+                raise ValueError(f"a trigger of yours delivers only to you: {TEAMMATES}")
+            data = {k: v for k, v in data.items() if k != "to"}
+        return data
 
 
 class NoArgs(BaseModel):
@@ -79,8 +103,9 @@ class TriggerTools:
     def tools(self) -> list[Tool]:
         found = [
             Tool("create_trigger", "A trigger your own watcher (cron, systemd) fires with `muxtower trigger NAME "
-                 "--data -` (JSON or text, at most 64 KB, with an id); each event comes to you (or `to`) as a task: "
-                 "the instruction, then its data. It fires only once the owner approves it.", CreateArgs, self.create),
+                 "--data -` (JSON or text, at most 64 KB, with an id); each event comes to you as a task: the "
+                 "instruction, then its data. It fires only once the owner approves it. For outside events only; "
+                 f"{TEAMMATES}.", CreateArgs, self.create),
             Tool("list_triggers", "Your triggers: approval, paused or on, last outcome.", NoArgs, self.listed),
             Tool("change_trigger", "Pause, resume or delete one of your triggers.", ChangeArgs, self.change),
         ]  # fmt: skip
@@ -116,12 +141,7 @@ class TriggerTools:
 
     def create(self, args: CreateArgs) -> str:
         me = self.tasks.receiver(self._me(), None)
-        mine = _project(me)
-        if mine is None and args.to not in (None, me.session.id):
-            raise Invalid("you are in no project: a trigger of yours can deliver only to you (leave out to)")
-        target = me if args.to is None or args.to == me.session.id else self.tasks.receiver(args.to, me)
-        if target.session.id != me.session.id and _project(target) != mine:
-            raise Invalid(f"{args.to} is in {_project(target) or 'no project'}, not your project {mine}")
+        _aimed(me, me)  # to itself, always: the owner may aim it elsewhere before approving it
         waiting = [
             t for t in self.store.all() if t.origin.session_id == me.session.id and t.approval.state == "pending"
         ]  # fmt: skip
@@ -129,12 +149,8 @@ class TriggerTools:
             raise Invalid(
                 f"{MAX_PENDING} triggers are waiting for the owner's approval; wait or change_trigger delete one"
             )
-        if target.session.archived_at is not None:
-            raise Invalid(f"{args.to} is archived")
-        # A session by its id; a role as role@project, so it is found in this project when it fires.
-        to = target.session.id if args.to in (None, target.session.id) else f"{target.role}@{target.project}"
         spec = TriggerSpec(
-            name=args.name, instruction=args.instruction.strip(), action=DeliverAction(to=to),
+            name=args.name, instruction=args.instruction.strip(), action=DeliverAction(to=me.session.id),
             dedupe=Dedupe(field=DEDUPE_FIELD), rate_per_hour=RATE_PER_HOUR,
         )  # fmt: skip
         trigger, _ = self.store.create(spec, Origin(kind="agent", session_id=me.session.id))  # its secret: never told
@@ -144,9 +160,8 @@ class TriggerTools:
             self.ask_owner(trigger, me.session.name)
         except Exception:
             logger.exception("could not ask the owner to approve trigger %s", trigger.id)
-        who = "you" if target.session.id == me.session.id else f"{target.session.name} ({to})"
         return (
-            f"Trigger {trigger.name} made for {who}. It waits for the owner's approval on a device (ask them): "
+            f"Trigger {trigger.name} made for you. It waits for the owner's approval on a device (ask them): "
             f"until then its firings are logged and dropped.\nFire it: muxtower trigger {trigger.name} --data - "
             f'(the event on stdin; an "id" field skips a repeat within 7 days; at most {RATE_PER_HOUR} an hour)'
         )

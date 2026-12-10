@@ -250,9 +250,11 @@ def test_the_push_asks_under_its_own_tag_and_is_named_settled_once_approved(rig:
     rig.app.state.push.sender = sender
     assert rig.client.post("/v1/push/subscriptions", json=SUB, headers=rig.auth).status_code == 200
     tid = _agents(rig.app.state.triggers, "acme-web-releases", rig.session("release-watch", tmp_path).id)
-    assert rig.app.state.push.notify_trigger_approval("acme-web-releases", "Approve trigger acme-web-releases?", "b")
+    maker = rig.app.state.triggers.get(tid).origin.session_id
+    title = "Approve trigger acme-web-releases?"
+    assert rig.app.state.push.notify_trigger_approval("acme-web-releases", title, "b", maker)
     asked = json.loads(sender.sent[-1][1])
-    assert (asked["kind"], asked["trigger"], asked["session_id"]) == ("trigger_approval", "acme-web-releases", None)
+    assert (asked["kind"], asked["trigger"], asked["session_id"]) == ("trigger_approval", "acme-web-releases", maker)
     approve(rig.client, rig.auth, tid)
     rig.app.state.push.notify_trigger("deal-watch", "other news")  # the next push names what settled
     assert "trigger_approval:acme-web-releases" in json.loads(sender.sent[-1][1])["settled"]
@@ -278,3 +280,53 @@ def test_an_approval_binds_to_what_the_owner_saw(rig: Rig, tmp_path: Path) -> No
     assert rig.client.post(f"/v1/triggers/{tid}/approve", headers=rig.auth, json={}).status_code == 422
     assert approve(rig.client, rig.auth, tid)["approval"]["state"] == "approved"
     assert not [r for r in _audit(rig.app) if r[1] == "trigger_approve" and r[3] is None]
+
+
+# --- the session that made it needs the owner ----------------------------------------------------------------
+
+
+def _listed(rig: Rig, session_id: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(
+        s for s in rig.client.get("/v1/sessions", headers=rig.auth).json() if s["id"] == session_id
+    )
+    return found
+
+
+@pytest.mark.parametrize("answer", ["approve", "reject", "delete"])
+def test_the_session_that_made_it_needs_the_owner_until_it_is_answered(rig: Rig, tmp_path: Path, answer: str) -> None:
+    published: list[str] = []
+    store: TriggerStore = rig.app.state.triggers
+    tell, bus = store.changed, rig.app.state.bus
+    assert tell is not None
+    bus.publish = lambda topic, payload: published.append(topic)  # what the app's `changed` publishes on
+    store.changed = lambda: (published.append("changed"), tell())
+    maker = rig.session("release-watch", tmp_path)
+    store.create(TriggerSpec(name="owners", action=DeliverAction(to=maker.id)), approved_by="phone")  # not asking
+    other = rig.session("planner", tmp_path)
+    assert _listed(rig, maker.id)["trigger_approvals"] == []
+    tid = _agents(store, "acme-web-releases", maker.id)
+    assert published[-2:] == ["changed", "sessions"]  # the lists are read again
+    assert _listed(rig, maker.id)["trigger_approvals"] == [
+        {"id": tid, "name": "acme-web-releases", "instruction": "Read the release notes"}
+    ]
+    assert _listed(rig, maker.id)["needs_attention"] is False  # its agent is not held up by it
+    assert _listed(rig, other.id)["trigger_approvals"] == []
+    published.clear()
+    if answer == "approve":
+        approve(rig.client, rig.auth, tid)
+    elif answer == "reject":
+        assert rig.client.post(f"/v1/triggers/{tid}/reject", headers=rig.auth).status_code == 200
+    else:
+        assert rig.client.delete(f"/v1/triggers/{tid}", headers=rig.auth).status_code == 204
+    assert "sessions" in published
+    assert _listed(rig, maker.id)["trigger_approvals"] == []
+
+
+def test_a_change_by_the_agent_asks_again_in_its_session(rig: Rig, tmp_path: Path) -> None:
+    store: TriggerStore = rig.app.state.triggers
+    maker = rig.session("release-watch", tmp_path)
+    tid = _agents(store, "acme-web-releases", maker.id)
+    approve(rig.client, rig.auth, tid)
+    assert _listed(rig, maker.id)["trigger_approvals"] == []
+    store.update(tid, TriggerPatch(instruction="Push to main"), owner=False)
+    assert [a["instruction"] for a in _listed(rig, maker.id)["trigger_approvals"]] == ["Push to main"]

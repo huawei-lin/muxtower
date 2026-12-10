@@ -4,11 +4,14 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from muxtower.errors import Conflict, NotFound
 from muxtower.infra.db import Database
+from muxtower.sessions.models import TriggerAsk
 from muxtower.triggers.models import Approval, ApprovalState, Firing, Origin, Trigger, TriggerPatch, TriggerSpec
 
 SHOWN_FIRINGS = 50  # per trigger, in its log
@@ -41,6 +44,32 @@ def _parsed(name: str, spec: dict[str, Any]) -> TriggerSpec:
 class TriggerStore:
     def __init__(self, db: Database) -> None:
         self.db = db
+        self.changed: Callable[[], object] | None = None  # set by the app: a trigger was made, changed or decided
+        self._asks: dict[str, list[TriggerAsk]] | None = None  # by the session that made them; None: read again
+        self._asks_gen = 0  # raised by each change: an answer read across one is not kept
+        self._asks_lock = threading.Lock()  # never held while the database is read (a caller may hold its lock)
+
+    def _touched(self) -> None:
+        with self._asks_lock:
+            self._asks, self._asks_gen = None, self._asks_gen + 1
+        if self.changed is not None:
+            self.changed()
+
+    def asks(self, session_id: str) -> list[TriggerAsk]:
+        """The triggers `session_id`'s agent made that wait for the owner's approval; read once for every session
+        listed, until one changes."""
+        with self._asks_lock:
+            found, gen = self._asks, self._asks_gen
+        if found is None:
+            found = {}
+            for t in self.all():
+                if t.origin.session_id and t.approval.state == "pending":
+                    ask = TriggerAsk(id=t.id, name=t.name, instruction=t.instruction)
+                    found.setdefault(t.origin.session_id, []).append(ask)
+            with self._asks_lock:
+                if gen == self._asks_gen:
+                    self._asks = found
+        return found.get(session_id, [])
 
     # --- triggers ------------------------------------------------------------------------------------
 
@@ -114,6 +143,7 @@ class TriggerStore:
                  origin.session_id, "approved" if approved else "pending", approved_by if approved else None,
                  now if approved else None, _content_of(spec) if approved else None),
             )  # fmt: skip
+        self._touched()
         return self.get(trigger_id), secret
 
     def update(self, trigger_id: str, patch: TriggerPatch, owner: bool = True) -> Trigger:
@@ -142,6 +172,7 @@ class TriggerStore:
             )
             if owner and current.approval.state == "approved":
                 conn.execute("UPDATE triggers SET approved_hash = ? WHERE id = ?", (_content_of(spec), trigger_id))
+        self._touched()
         return self.get(trigger_id)
 
     def decide(self, trigger_id: str, state: ApprovalState, by: str, seen: str | None = None) -> Trigger:
@@ -156,6 +187,7 @@ class TriggerStore:
                 "UPDATE triggers SET approval = ?, approval_by = ?, approval_at = ?, approved_hash = ? WHERE id = ?",
                 (state, by, _now().isoformat(), _content_of(spec), trigger_id),
             )
+        self._touched()
         return self.get(trigger_id)
 
     def delete(self, trigger_id: str) -> None:
@@ -164,6 +196,7 @@ class TriggerStore:
             tables = (("triggers", "id"), ("trigger_firings", "trigger_id"), ("trigger_keys", "trigger_id"))
             for table, column in tables:
                 conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (trigger_id,))  # noqa: S608 - fixed names
+        self._touched()
 
     def rename_project(self, old: str, new: str) -> list[str]:
         """A project renamed (`teams/renaming.py`): a trigger delivering to `role@old` delivers to `role@new`
@@ -193,6 +226,8 @@ class TriggerStore:
                     (json.dumps(spec), kept, _now().isoformat(), row["id"]),
                 )
                 changed.append(row["name"])
+        if changed:
+            self._touched()
         return changed
 
     def rotate(self, trigger_id: str) -> str:

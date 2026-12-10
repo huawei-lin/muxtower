@@ -4310,6 +4310,11 @@ export interface components {
              * @description tmux server: "default" or a -L socket name
              */
             tmux_socket?: string | null;
+            /**
+             * Trigger Approvals
+             * @description triggers its agent made that wait for the owner's approval (listed by the hub): the session needs the owner while any does, as with `needs_attention`, though its agent is not held up by it
+             */
+            trigger_approvals?: components["schemas"]["TriggerAsk"][];
             /** @description its last turn ended with no reply to the owner's last message: that message */
             unanswered?: components["schemas"]["UnansweredPrompt"] | null;
             /**
@@ -4888,6 +4893,21 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * TriggerAsk
+         * @description A trigger this session's agent made, waiting for the owner's approval (`triggers/`).
+         */
+        TriggerAsk: {
+            /** Id */
+            id: string;
+            /**
+             * Instruction
+             * @description what its events ask the agent to do
+             */
+            instruction?: string | null;
+            /** Name */
+            name: string;
         };
         /** TriggerCreated */
         TriggerCreated: {

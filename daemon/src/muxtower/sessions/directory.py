@@ -29,7 +29,15 @@ from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.marks import SessionMarks
 from muxtower.sessions.media_reading import MediaReading
 from muxtower.sessions.merged import merged
-from muxtower.sessions.models import AlsoWriting, Conversation, HeldInputDelivery, HeldInputView, Session, UpdateSession
+from muxtower.sessions.models import (
+    AlsoWriting,
+    Conversation,
+    HeldInputDelivery,
+    HeldInputView,
+    Session,
+    TriggerAsk,
+    UpdateSession,
+)
 from muxtower.sessions.names import CODEX, REMOTE_CONTROL, NameSeen, SessionNames
 from muxtower.sessions.naming import AgentName, as_seen, chosen
 from muxtower.sessions.owner_marks import OwnerMarks
@@ -133,6 +141,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.team: Callable[[str], TeamRecord | None] | None = None  # set by the team service: a session's role
         self.checkout: Callable[[str], Checkout] | None = None  # set by the team service: git, per folder here
         self.writing: Callable[[str], list[AlsoWriting]] | None = None  # set by the app: `writes/`
+        self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
         self._held: dict[str, dict[str, HeldInput]] = {}

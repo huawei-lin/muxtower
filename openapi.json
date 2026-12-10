@@ -5126,6 +5126,14 @@
             "description": "tmux server: \"default\" or a -L socket name",
             "title": "Tmux Socket"
           },
+          "trigger_approvals": {
+            "description": "triggers its agent made that wait for the owner's approval (listed by the hub): the session needs the owner while any does, as with `needs_attention`, though its agent is not held up by it",
+            "items": {
+              "$ref": "#/components/schemas/TriggerAsk"
+            },
+            "title": "Trigger Approvals",
+            "type": "array"
+          },
           "unanswered": {
             "anyOf": [
               {
@@ -6405,6 +6413,37 @@
           "updated_at"
         ],
         "title": "Trigger",
+        "type": "object"
+      },
+      "TriggerAsk": {
+        "description": "A trigger this session's agent made, waiting for the owner's approval (`triggers/`).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what its events ask the agent to do",
+            "title": "Instruction"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TriggerAsk",
         "type": "object"
       },
       "TriggerCreated": {

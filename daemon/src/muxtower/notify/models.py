@@ -39,7 +39,11 @@ class PushPayload(BaseModel):
     client_ref: str
     daemon_name: str
     sent_at: float  # daemon epoch seconds, captured before checking which sessions settled
-    session_id: str | None = Field(default=None, description="none for news of the daemon itself")
+    session_id: str | None = Field(
+        default=None,
+        description="none for news of the daemon itself; a `trigger_approval`'s is the session that made the trigger "
+        "(opened by a tap; its tag stays the trigger's)",
+    )
     session_name: str | None = None
     state: AgentState | None = None
     kind: Literal[

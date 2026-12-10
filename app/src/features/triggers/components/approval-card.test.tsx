@@ -3,15 +3,29 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { PENDING, serveTriggers, TRIGGER } from '../test/daemon'
-import { SESSIONS } from '../test/daemon'
-import { reachesText, TriggerApprovals } from './approval-card'
+import { wholeSession } from '@/fixtures/session'
+import type { Session } from '@/lib/api/types'
+import { PENDING, serveTriggers, SESSIONS, TRIGGER } from '../test/daemon'
+import { reachesText, SessionTriggerApprovals } from './approval-card'
 import { TriggersSettings } from './triggers-settings'
 
-function show(what: 'approvals' | 'settings' = 'approvals') {
+/** The session that made PENDING, as the hub lists it while its trigger waits. */
+const MAKER: Session = wholeSession({
+  id: 'buyer1',
+  cwd: '/srv/acme/deals',
+  name: 'Buyer',
+  trigger_approvals: [{ id: 'acme-web', name: 'acme-web-releases', instruction: PENDING.instruction }],
+})
+
+/** In the session's view (the cards over its terminal and conversation), or in Settings › Triggers. */
+function show(what: 'session' | 'settings' = 'session', session: Session = MAKER) {
   const daemon = addDaemon()
   const Wrapper = wrapper()
-  render(<Wrapper>{what === 'approvals' ? <TriggerApprovals daemonId={daemon.id} /> : <TriggersSettings daemonId={daemon.id} />}</Wrapper>)
+  render(
+    <Wrapper>
+      {what === 'session' ? <SessionTriggerApprovals daemonId={daemon.id} session={session} /> : <TriggersSettings daemonId={daemon.id} />}
+    </Wrapper>,
+  )
 }
 
 beforeEach(() => {
@@ -28,7 +42,7 @@ beforeEach(() => {
 
 const card = () => screen.findByRole('listitem', { name: 'Trigger acme-web-releases' })
 
-it('shows what an agent asks: its instruction, whom it reaches, who made it, how it is fired', async () => {
+it('shows in the session that made it what its agent asks: its instruction, whom it reaches, who made it, how it is fired', async () => {
   serveTriggers([TRIGGER, PENDING])
   show()
   const shown = await card()
@@ -39,6 +53,28 @@ it('shows what an agent asks: its instruction, whom it reaches, who made it, how
   expect(shown).toHaveTextContent('muxtower trigger acme-web-releases --data -')
   expect(shown).toHaveTextContent('Limits3/h · dedupe 7d')
   expect(screen.getAllByRole('listitem')).toHaveLength(1) // the owner's approved one asks nothing
+})
+
+it("shows nothing in a session that made none, though another's waits", async () => {
+  serveTriggers([TRIGGER, PENDING])
+  show('session', wholeSession({ id: 'safe1', name: 'Careful', cwd: '/srv/acme/deals' }))
+  await new Promise((r) => setTimeout(r, 50))
+  expect(screen.queryByRole('listitem')).toBeNull()
+})
+
+it('edits it in the trigger form: the owner fixes the instruction, then approves', async () => {
+  const sent = serveTriggers([PENDING])
+  show()
+  fireEvent.click(within(await card()).getByRole('button', { name: 'Edit' }))
+  const form = await screen.findByRole('dialog', { name: 'acme-web-releases' })
+  const instruction = within(form).getByRole('textbox', { name: /Instruction/ })
+  expect(instruction).toHaveValue(PENDING.instruction)
+  fireEvent.change(instruction, { target: { value: 'Read the notes; change nothing.' } })
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(sent[0]?.[0]).toBe('PATCH acme-web'))
+  expect(sent[0]![1]).toMatchObject({ instruction: 'Read the notes; change nothing.' })
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(await card()).toBeInTheDocument() // still asks: the owner approves next
 })
 
 it('approves after saying what it means, and the card goes', async () => {

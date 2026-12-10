@@ -22,6 +22,7 @@ import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
+import { needsYou } from '@/lib/needs-you'
 
 export interface RowContext {
   /** In a drawer: a session opened replaces the page the drawer opened on (whose Back closed it). */
@@ -59,6 +60,9 @@ function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | 
   const pending = session.needs_attention ? session.pending : null
   if (pending?.kind === DIALOG_KIND) return { text: pending.detail ? `${DIALOG_REASON}: ${pending.detail}` : DIALOG_REASON, asking: true }
   if (pending?.detail || pending?.tool_name) return { text: [pending.tool_name, pending.detail].filter(Boolean).join(': '), asking: true }
+  const trigger = session.trigger_approvals?.[0]
+  if (trigger)
+    return { text: `Trigger approval: ${trigger.name}${trigger.instruction ? ` · ${plain(trigger.instruction)}` : ''}`, asking: true }
   const said = session.summary?.needs || session.summary?.detail || session.summary?.recent || session.last_message
   return said ? { text: plain(said), asking: false } : null
 }
@@ -105,7 +109,7 @@ export function SessionRow({
         <StatusIcon state={session.state} assistant={isAssistant(session)} unread={session.unread} className="mt-0.5" />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <span className={cn('min-w-0 flex-1 truncate', session.unread || session.needs_attention ? ink.emphasis : ink.strong)}>
+            <span className={cn('min-w-0 flex-1 truncate', session.unread || needsYou(session) ? ink.emphasis : ink.strong)}>
               {session.name}
             </span>
             {context.projectTag && context.places ? (

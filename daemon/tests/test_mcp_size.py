@@ -14,9 +14,10 @@ from tests.test_inbox_mcp import _hub, _rpc
 
 # Characters of the tools as listed (JSON, compact), and of the instructions. The triggers an agent keeps
 # (create_trigger, list_triggers, change_trigger: 1227 chars, and two lines of instructions: 184) raised them
-# by just that, from 10000, 16500 and 2300.
-EVERYONES_BUDGET = 11227
-CONCIERGES_BUDGET = 17727
+# by just that, from 10000, 16500 and 2300; create_trigger's `to` taken out (92 chars, with its line on
+# send_task in) lowered the tools' by that.
+EVERYONES_BUDGET = 11135
+CONCIERGES_BUDGET = 17635
 INSTRUCTIONS_BUDGET = 2484
 START_SESSION_BUDGET = 1750
 

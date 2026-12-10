@@ -9,6 +9,7 @@ import { shortFolderNames } from './facets'
 import { forksUnder } from './forks'
 import type { PlaceKind } from './places'
 import type { Group, Implied, Section } from './query'
+import { needsYou } from '@/lib/needs-you'
 
 /** A key of what can be folded (`useListPrefs.collapsed`): a grouping's group or section, or a row's forks. */
 export const foldKey = (...parts: string[]) => parts.join('\u0000')
@@ -88,7 +89,7 @@ export interface GroupNode extends Counted {
   children: (RowNode | SectionNode)[]
 }
 
-const needing = (entries: SessionEntry[]) => entries.filter((e) => e.session.needs_attention).length
+const needing = (entries: SessionEntry[]) => entries.filter((e) => needsYou(e.session)).length
 const withForks = (entries: SessionEntry[], forks?: Map<string, SessionEntry[]>) =>
   forks ? entries.flatMap((e) => [e, ...forksUnder(e.key, forks)]) : entries
 
@@ -104,7 +105,7 @@ export function rowOf(
   const forkEntries = held.forks?.get(entry.key) ?? []
   const under = held.forks ? forksUnder(entry.key, held.forks) : []
   const forksKey = foldKey('forks', entry.key)
-  const forksAsking = under.some((e) => e.session.needs_attention)
+  const forksAsking = under.some((e) => needsYou(e.session))
   // The forks' rails: an ancestor's goes on past them while it has more forks below (none at the top).
   const childRails = depth ? [...rails, !last] : rails
   return {

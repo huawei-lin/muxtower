@@ -116,10 +116,11 @@ class PushService:
         """A trigger's news (its event, or trouble with it): to every device; its newest replaces its last."""
         return self._to_all("trigger", f"Trigger {name}"[:80], body[:300], trigger=name)
 
-    def notify_trigger_approval(self, name: str, title: str, body: str) -> int:
-        """An agent made a trigger that waits for the owner's approval: to every device, one per trigger; it goes
-        once the owner approved or rejected it, or it is gone (`notices.trigger_approval`)."""
-        return self._to_all("trigger_approval", title[:80], body[:300], trigger=name)
+    def notify_trigger_approval(self, name: str, title: str, body: str, session_id: str | None = None) -> int:
+        """An agent made a trigger that waits for the owner's approval: to every device, one per trigger, opening
+        the session that made it (`session_id`), where it is approved; it goes once the owner approved or rejected
+        it, or it is gone (`notices.trigger_approval`)."""
+        return self._to_all("trigger_approval", title[:80], body[:300], trigger=name, session_id=session_id)
 
     def notify_inbox(self, title: str, body: str, item_id: int) -> int:
         """An Inbox item fell due (a reminder, or a hand-off that went out or could not): to every device; one
@@ -134,7 +135,7 @@ class PushService:
 
     def _to_all(
         self, kind: NoticeKind, title: str, body: str, trigger: str | None = None, inbox_item: int | None = None,
-        plan_account: str | None = None,
+        plan_account: str | None = None, session_id: str | None = None,
     ) -> int:  # fmt: skip
         checked_at = time.time()
         key = notice_key(kind, trigger, inbox_item, plan_account)
@@ -145,6 +146,7 @@ class PushService:
                 daemon_name=self.daemon_name,
                 sent_at=checked_at,
                 kind=kind,
+                session_id=session_id,
                 title=title,
                 body=body,
                 trigger=trigger,

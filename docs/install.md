@@ -44,7 +44,7 @@ muxtower trigger --list                            # name, enabled, action, last
 
 It prints one line, such as `deal-watch: delivered → buyer (3f2a…)`, and exits 0 when the daemon took the event (delivered, started, notified, filtered, deduped, paused, rate_limited, not_approved), 1 when its action failed, 2 for an unknown trigger or a daemon error. An event carries at most 64 KB. It waits up to 75 s for an answer (a node asks its hub, and a start action may wait on another machine); with none even then, the event may have been taken, so resend it only with `--key`. `--list` waits 20 s.
 
-An agent can make a trigger too, when you ask it to watch something ([Teams](teams.md)): it then fires nothing until you approve it, from the notification or the Inbox; until then its events are logged as `not_approved` and dropped.
+An agent can make a trigger too, when you ask it to watch something outside muxtower (a mail, a price, a CI webhook, a file appearing; never to hand a teammate work, which is `send_task`) ([Teams](teams.md)). It delivers to that agent's own session, unless you aim it elsewhere when you edit it, and fires nothing until you approve it, from the notification or the session that made it, where it waits as its prompts do; until then its events are logged as `not_approved` and dropped.
 
 From another program, with the trigger's secret (shown once, when it is made or rotated), at the hub's LAN address (it must listen there: `host = "0.0.0.0"`):
 

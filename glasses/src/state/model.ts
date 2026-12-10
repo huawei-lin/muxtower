@@ -146,4 +146,7 @@ export const conciergeOf = (state: AppState) => state.sessions.find((s) => s.rol
 export const workers = (state: AppState) => state.sessions.filter((s) => s.role !== 'concierge' && isShown(s))
 
 /** Sessions waiting on the owner: shown ones only (an interrupted session waits on nobody). */
-export const needsYou = (sessions: Session[]) => sessions.filter((s) => s.needs_attention && listingOf(s) === 'listed')
+/** Listed sessions that wait for the owner: an agent stopped on a prompt, or a trigger its agent made waiting for
+ *  approval (approved only in the app, where its instruction is read in full). */
+export const needsYou = (sessions: Session[]) =>
+  sessions.filter((s) => (s.needs_attention || !!s.trigger_approvals?.length) && listingOf(s) === 'listed')

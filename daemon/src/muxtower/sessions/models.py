@@ -29,6 +29,14 @@ class NotifyLevel(StrEnum):
     OFF = "off"  # none
 
 
+class TriggerAsk(BaseModel):
+    """A trigger this session's agent made, waiting for the owner's approval (`triggers/`)."""
+
+    id: str
+    name: str
+    instruction: str | None = Field(default=None, description="what its events ask the agent to do")
+
+
 class PendingAction(BaseModel):
     """What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen."""
 
@@ -322,6 +330,11 @@ class Session(BaseModel):
     matched_rule: str | None
     needs_attention: bool
     pending: PendingAction | None
+    trigger_approvals: list[TriggerAsk] = Field(
+        default_factory=list,
+        description="triggers its agent made that wait for the owner's approval (listed by the hub): the session "
+        "needs the owner while any does, as with `needs_attention`, though its agent is not held up by it",
+    )
     last_message: str | None
     auto_approve: bool
     can_auto_approve: bool

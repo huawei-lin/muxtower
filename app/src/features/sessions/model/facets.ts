@@ -7,6 +7,7 @@ import { folderLabelForPath } from '@/lib/folder-paths'
 import { listingOf } from '@/lib/api/listing'
 import type { Listing, Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
+import { needsYou } from '@/lib/needs-you'
 
 /** A session together with the daemon that reported it (ids are unique per daemon only). */
 export interface SessionEntry {
@@ -32,7 +33,7 @@ export const STATUSES: { id: Status; label: string }[] = [
 ]
 
 export function statusOf(session: Session): Status {
-  if (session.needs_attention) return 'needs'
+  if (needsYou(session)) return 'needs'
   if (session.state === 'error') return 'error'
   if (session.state === 'busy') return 'working'
   return session.unread ? 'unread' : 'idle'
@@ -239,7 +240,7 @@ export const accountsDiffer = (sessions: Session[]) => new Set(sessions.map((s) 
 export const isAssistant = (session: Session) => session.role === 'concierge'
 
 /** Seen and answered: nothing about it waits for the owner (its notifications can go). */
-export const isSettled = (session: Session) => !session.unread && !session.needs_attention
+export const isSettled = (session: Session) => !session.unread && !needsYou(session)
 
 /** A Remote Control session open in Claude's desktop app: Claude Code there holds a message muxtower sends
  *  (one not from the owner's own apps) until Deliver is clicked there. */

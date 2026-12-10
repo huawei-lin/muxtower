@@ -105,12 +105,6 @@ export function useDecideTrigger(daemonId: string) {
   })
 }
 
-/** How many of the hub's triggers wait for the owner's approval (none from a hub without them). */
-export function usePendingApprovals(daemonId: string): number {
-  const triggers = useTriggers(daemonId)
-  return (triggers.data ?? []).filter((t) => t.approval.state === 'pending').length
-}
-
 export function useDeleteTrigger(daemonId: string) {
   const client = useDaemonClient(daemonId)
   const refresh = useRefresh(daemonId)

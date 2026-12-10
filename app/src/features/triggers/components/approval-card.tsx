@@ -1,5 +1,5 @@
-import { Check, ShieldQuestionMark, X } from 'lucide-react'
-import { useState } from 'react'
+import { Check, Pencil, ShieldQuestionMark, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn'
 import { TriggerChangedError, useDecideTrigger, useTriggers } from '../api/use-triggers'
 import { fireCommand, limitsSummary } from '../model/summary'
 import { sessionsFor } from '../model/targets'
+import { TriggerDialog } from './trigger-dialog'
 
 /** A session said for the owner: its name, then role@project when it has them. */
 function said(session: Session | undefined, fallback: string): string {
@@ -36,12 +37,14 @@ function useHubSessions(daemonId: string): Session[] {
 
 /**
  * One trigger an agent made, waiting for the owner: its instruction (what the agent will do with each event),
- * whom it reaches, which session made it and the command its watcher fires it with; Approve (after a word of
- * what it means) or Reject. Until approved its events are logged and dropped.
+ * whom it reaches, which session made it, its limits and the command its watcher fires it with; Approve (after a
+ * word of what it means), Reject, or Edit (the trigger's form: the owner's fix keeps its approval, given next).
+ * Until approved its events are logged and dropped.
  */
 export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId: string; trigger: Trigger; sessions: Session[] }) {
   const decide = useDecideTrigger(daemonId)
   const [confirming, setConfirming] = useState(false)
+  const [editing, setEditing] = useState(false)
   const to = trigger.action.kind === 'deliver' ? trigger.action.to : null
   const target = to ? reachesText(to, sessions) : trigger.action.kind === 'start' ? 'A new session' : 'You (a notification)'
   const limits = limitsSummary(trigger)
@@ -71,6 +74,9 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
       </DetailList>
       {decide.error && !confirming ? <Banner tone="error">{decide.error.message}</Banner> : null}
       <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" className="mr-auto" disabled={decide.isPending} onClick={() => setEditing(true)}>
+          <Pencil /> Edit
+        </Button>
         <Button variant="outline" size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ trigger, decision: 'reject' })}>
           <X /> {rejecting ? 'Rejecting…' : 'Reject'}
         </Button>
@@ -103,6 +109,7 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
           onCancel={() => setConfirming(false)}
         />
       ) : null}
+      {editing ? <TriggerDialog daemonId={daemonId} trigger={trigger} onClose={() => setEditing(false)} /> : null}
     </li>
   )
 }
@@ -121,5 +128,29 @@ export function TriggerApprovals({ daemonId, className }: { daemonId: string; cl
         ))}
       </ul>
     </section>
+  )
+}
+
+/** In a session's view, as its agent's prompt is: the triggers its agent made that wait for the owner (the hub
+ *  lists them on the session, `trigger_approvals`), each as its card. The triggers are read again when the
+ *  session names one they do not show yet. */
+export function SessionTriggerApprovals({ daemonId, session }: { daemonId: string; session: Session }) {
+  const triggers = useTriggers(daemonId)
+  const sessions = useHubSessions(daemonId)
+  const asked = (session.trigger_approvals ?? []).map((a) => a.id)
+  const pending = (triggers.data ?? []).filter((t) => asked.includes(t.id) && t.approval.state === 'pending')
+  const behind = !!triggers.data && pending.length < asked.length && !triggers.isFetching
+  const refetch = triggers.refetch
+  const key = asked.join(' ')
+  useEffect(() => {
+    if (behind) void refetch()
+  }, [behind, key, refetch])
+  if (!pending.length) return null
+  return (
+    <ul aria-label="Triggers to approve" className="flex flex-col gap-2">
+      {pending.map((t) => (
+        <TriggerApprovalCard key={t.id} daemonId={daemonId} trigger={t} sessions={sessions} />
+      ))}
+    </ul>
   )
 }

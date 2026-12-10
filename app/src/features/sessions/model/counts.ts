@@ -19,6 +19,7 @@ import { withRepositories } from './folders'
 import { isWorkspace, looseIn, workspacesOf } from './workspaces'
 import { anchorOf, homeKind, worktreeOf, type PlaceKind } from './places'
 import { SOURCE_ORDER, accountLabel, agentLabel, deviceLabel, folderLabel, orderBy, projectLabel, sourceLabel, type View } from './query'
+import { needsYou } from '@/lib/needs-you'
 
 export interface Facet {
   label: string
@@ -60,7 +61,7 @@ function facet(entries: SessionEntry[], labelOf: (e: SessionEntry) => string, la
     const label = labelOf(entry)
     const current = counts.get(label) ?? { label, count: 0, needs: 0 }
     current.count += 1
-    if (entry.session.needs_attention) current.needs += 1
+    if (needsYou(entry.session)) current.needs += 1
     counts.set(label, current)
   }
   return [...counts.values()].sort(
