@@ -115,8 +115,13 @@ export function NewSessionDialog({
               }, // prettier-ignore
               {
                 onSuccess: async (session) => {
-                  if (preset?.project) {
-                    const body = { project: preset.project, rename_project: false, ...(role.trim() ? { role: role.trim() } : {}) }
+                  // Its project only when it was set; one worked out (git, a folder) the new session works out itself.
+                  if (preset?.project && (preset.setProject || role.trim())) {
+                    const body = {
+                      rename_project: false,
+                      ...(preset.setProject ? { project: preset.project } : {}),
+                      ...(role.trim() ? { role: role.trim() } : {}),
+                    }
                     await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
                       params: { path: { session_id: session.id } },
                       body,

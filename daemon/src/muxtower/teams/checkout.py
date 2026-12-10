@@ -52,6 +52,20 @@ def checkout(cwd: str) -> Checkout:
     return Checkout(project, "git remote" if remote else "git root", root, branch, repo, remote and remote_name(remote))
 
 
+def read_elsewhere(cwd: str | None, repo: str | None = None, remote: str | None = None) -> Checkout | None:
+    """A folder's project where git cannot be read here (its folder is on another machine), the same way
+    `checkout` works it out: from what git said on that machine (`repo`, `remote`: a session's `git`), else
+    the folder's own name. None: no folder."""
+    if repo:
+        return Checkout(remote, "git remote") if remote else Checkout(_last(repo) or repo, "git root")
+    name = _last(cwd or "")
+    return Checkout(name, "folder") if name else None
+
+
+def _last(path: str) -> str:
+    return re.split(r"[\\/]", path.rstrip("/\\"))[-1]
+
+
 class CheckoutCache:
     """`checkout` per folder, read again after a while (a branch changes): every listing asks."""
 

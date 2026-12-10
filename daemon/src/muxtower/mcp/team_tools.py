@@ -74,7 +74,8 @@ class TaskArgs(BaseModel):
 
 
 class ProjectArgs(BaseModel):
-    project: str = Field(
+    project: str | None = Field(
+        default=None,
         min_length=1,
         description=(
             "the project's name, exactly as my_team prints it (e.g. owner/repo); any other spelling makes a new project"
@@ -82,6 +83,10 @@ class ProjectArgs(BaseModel):
     )
     session_id: str | None = Field(default=None, description="which session; default: yours")
     rename: bool = Field(default=False, description="rename its project, for every session in it, instead")
+    automatic: bool = Field(
+        default=False,
+        description="true, no project: back to what its folder works out (git, else the folder: no project)",
+    )
 
 
 def _who(m: Member) -> str:
@@ -169,7 +174,8 @@ class TeamTools:
             Tool("set_role", "Set what a session is for (free text, a few words, plus an optional note): yours, "
                  "or a teammate's by session_id. An empty role clears it.", RoleArgs, self.set_role),
             Tool("set_project", "Move a session (yours by default) to a project, a new name making a new one; "
-                 "or, with rename, rename its project for all its sessions.", ProjectArgs, self.set_project),
+                 "rename renames its project for all its sessions; automatic puts it back to its folder's.",
+                 ProjectArgs, self.set_project),
         ]  # fmt: skip
         if self.tasks is not None:
             found.append(
@@ -244,6 +250,15 @@ class TeamTools:
         return f"{m.session.name} ({m.session.id}): " + (f"role {m.role}." if m.role else "no role now.")
 
     def set_project(self, args: ProjectArgs) -> str:
+        if args.automatic:
+            if args.project or args.rename:
+                raise Invalid("automatic takes no project and no rename")
+            m = self.teams.automatic(self._target(args.session_id))
+            if m.project_source == "folder":
+                return f"{m.session.name} ({m.session.id}) is in its folder {m.project} now, no project (automatic)."
+            return f"{m.session.name} ({m.session.id}) is in project {m.project} now, from git (automatic)."
+        if not args.project:
+            raise Invalid("give a project, or automatic=true")
         m, moved = self.teams.set_project(self._target(args.session_id), args.project, args.rename)
         if args.rename:
             return f"Project renamed to {m.project} for {moved} session{'s' if moved != 1 else ''}."

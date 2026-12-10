@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from muxtower.auth.deps import CurrentDevice
 from muxtower.auth.routes import Audit
+from muxtower.errors import Invalid
 from muxtower.sessions.models import Session
 from muxtower.teams.service import NOTE_CHARS, PROJECT_CHARS, ROLE_CHARS, TeamService
 from muxtower.teams.tasks import TaskService
@@ -38,6 +39,11 @@ class UpdateTeam(BaseModel):
     note: str | None = Field(default=None, max_length=NOTE_CHARS)
     project: str | None = Field(default=None, min_length=1, max_length=PROJECT_CHARS)
     rename_project: bool = Field(default=False, description="rename its project, for every session in it")
+    project_auto: bool | None = Field(
+        default=None,
+        description="true: its project goes back to what muxtower works out from its folder (its git repository, "
+        "else the folder itself, which is no project), as for a session nobody moved; not with `project`",
+    )
 
 
 class TeamTask(BaseModel):
@@ -66,6 +72,10 @@ def update_team(
         role = body.role if "role" in body.model_fields_set else current.role
         note = body.note if "note" in body.model_fields_set else current.note
         teams.set_role(session_id, role, note)
+    if body.project_auto and body.project:
+        raise Invalid("give a project, or project_auto, not both")
+    if body.project_auto:
+        teams.automatic(session_id)
     if body.project and not (body.rename_project and _hub_renamed(request, session_id, body.project)):
         teams.set_project(session_id, body.project, body.rename_project)
     audit.record(device.name, "team", session_id, body.model_dump_json(exclude_unset=True))
