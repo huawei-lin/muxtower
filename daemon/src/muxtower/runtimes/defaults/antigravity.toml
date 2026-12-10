@@ -140,7 +140,7 @@ fallback = [
 ]
 last_lines = 12
 
-# Out-of-band side chat (`side_chat/`): single-turn print mode without slash-command expansion.
+# Out-of-band side chat (`side_chat/`): single-turn print mode in the session's folder (read-only + web search).
 [side_chat]
 args = [
   "--disable-slash-commands",

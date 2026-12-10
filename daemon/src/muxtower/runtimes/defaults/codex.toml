@@ -156,9 +156,11 @@ lines = [
 above_prompt_lines = 4
 last_lines = 6
 
-# Out-of-band side chat (`side_chat/`): ephemeral read-only exec, prompt on stdin, reply read from output file.
+# Out-of-band side chat (`side_chat/`): ephemeral read-only exec with live web search, prompt on stdin,
+# reply read from output file. When `{agent_id}` is known, `fork_args` ephemerally forks the live thread.
 [side_chat]
 args = [
+  "--search",
   "exec",
   "--ephemeral",
   "--skip-git-repo-check",
@@ -168,7 +170,21 @@ args = [
   "-o", "{output_file}",
   "{instructions}\n\nThe context and question are in the <stdin> block.",
 ]
+fork_args = [
+  "--search",
+  "exec",
+  "-s", "read-only",
+  "fork",
+  "--ephemeral",
+  "--skip-git-repo-check",
+  "--ignore-user-config",
+  "--ignore-rules",
+  "-o", "{output_file}",
+  "{agent_id}",
+  "-",
+]
 input = "stdin"
+fork_input = "stdin_combined"
 output = "file"
 timeout_seconds = 120
 

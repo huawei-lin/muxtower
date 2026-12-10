@@ -1,5 +1,6 @@
 """Ports for running out-of-band side chat prompts and persisting thread messages."""
 
+from pathlib import Path
 from typing import Protocol
 
 from muxtower.agents.account_models import AccountBinding
@@ -15,6 +16,8 @@ class SideChatRunner(Protocol):
         payload: str,
         *,
         account: AccountBinding | None = None,
+        cwd: Path | None = None,
+        agent_id: str | None = None,
     ) -> str: ...
 
 

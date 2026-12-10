@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from muxtower.errors import Conflict, Unavailable
 from muxtower.nodes.source import NodeOutdated
 from muxtower.runtimes.spec import RuntimeConfig, SideChatConfig, load_runtimes
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, CreateSession
-from muxtower.side_chat.cli import CliSideChatRunner
+from muxtower.side_chat.cli import CliSideChatRunner, SideChatCommandFailed
 from muxtower.side_chat.context import build_payload, format_history, format_session_context
 from muxtower.side_chat.models import AskSideChat, SideChatMessage, SideChatRole
 from muxtower.side_chat.service import SideChatService
@@ -30,6 +31,7 @@ class FakeRunner:
         self.reply = reply
         self.error = error
         self.calls: list[tuple[str, str, str, AccountBinding | None]] = []
+        self.meta: list[tuple[Path | None, str | None]] = []
 
     def ask(
         self,
@@ -38,8 +40,11 @@ class FakeRunner:
         payload: str,
         *,
         account: AccountBinding | None = None,
+        cwd: Path | None = None,
+        agent_id: str | None = None,
     ) -> str:
         self.calls.append((runtime.name, instructions, payload, account))
+        self.meta.append((cwd, agent_id))
         if self.error is not None:
             raise self.error
         return self.reply
@@ -51,6 +56,10 @@ def test_shipped_runtimes_configure_side_chat(tmp_path: Path) -> None:
         cfg = runtimes[name].config
         assert cfg.side_chat is not None, f"{name} should define [side_chat]"
         assert cfg.side_chat.args
+    for name in ("claude-code", "codex"):
+        fork_args = runtimes[name].config.side_chat.fork_args  # type: ignore[union-attr]
+        assert fork_args
+        assert any("{agent_id}" in arg for arg in fork_args)
 
 
 def test_context_and_payload_builder() -> None:
@@ -282,22 +291,22 @@ def test_side_chat_remote_dispatch_and_outdated_fallback(tmp_path: Path, tmux: F
     session = app.state.sessions.create(CreateSession(runtime="codex", cwd=str(tmp_path), name="Remote work"))
     remote_session = app.state.directory.get(session.id).model_copy(update={"node": "build-box"})
 
-    remote_calls: list[tuple[str, str]] = []
+    remote_calls: list[tuple[str, str, str | None]] = []
 
-    def remote_ok(sid: str, runtime: str, instructions: str, payload: str) -> str:
-        remote_calls.append((sid, runtime))
+    def remote_ok(sid: str, runtime: str, instructions: str, payload: str, fork_payload: str | None = None) -> str:
+        remote_calls.append((sid, runtime, fork_payload))
         return "From build-box"
 
     svc: SideChatService = app.state.side_chat
     svc._remote_ask = remote_ok
-    assert svc._dispatch(remote_session, "Inst", "Payload") == "From build-box"
-    assert remote_calls == [(session.id, "codex")]
+    assert svc._dispatch(remote_session, "Inst", "Payload", "ForkPayload") == "From build-box"
+    assert remote_calls == [(session.id, "codex", "ForkPayload")]
 
-    def remote_old(sid: str, runtime: str, instructions: str, payload: str) -> str:
+    def remote_old(sid: str, runtime: str, instructions: str, payload: str, fork_payload: str | None = None) -> str:
         raise NodeOutdated("build-box")
 
     svc._remote_ask = remote_old
-    assert svc._dispatch(remote_session, "Inst", "Payload") == "Local fallback reply"
+    assert svc._dispatch(remote_session, "Inst", "Payload", "ForkPayload") == "Local fallback reply"
     assert len(runner.calls) == 1
     assert runner.calls[0][0] == "codex"
 
@@ -345,8 +354,11 @@ def test_side_chat_exposes_in_flight_pending_and_clears_after_completion_or_erro
             payload: str,
             *,
             account: AccountBinding | None = None,
+            cwd: Path | None = None,
+            agent_id: str | None = None,
         ) -> str:
             self.calls.append((runtime.name, instructions, payload, account))
+            self.meta.append((cwd, agent_id))
             started.set()
             assert release.wait(timeout=5)
             if self.error is not None:
@@ -413,3 +425,126 @@ def test_side_chat_exposes_in_flight_pending_and_clears_after_completion_or_erro
     assert after_err.status_code == 200
     assert after_err.json()["pending"] is None
     assert len(after_err.json()["messages"]) == 2
+
+
+def test_cli_runner_uses_session_cwd_and_fork_args(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    script = tmp_path / "fork_agent.py"
+    script.write_text(
+        "import json, os, pathlib, sys\n"
+        "out = pathlib.Path(sys.argv[1])\n"
+        "data = {\n"
+        "  'argv': sys.argv[2:],\n"
+        "  'cwd': os.getcwd(),\n"
+        "  'stdin': sys.stdin.read(),\n"
+        "  'out_in_project': out.parent == pathlib.Path(os.getcwd()),\n"
+        "}\n"
+        "out.write_text(json.dumps(data), encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    runtime = RuntimeConfig(
+        name="custom-fork",
+        binary=sys.executable,
+        side_chat=SideChatConfig(
+            args=[str(script), "{output_file}", "plain"],
+            fork_args=[str(script), "{output_file}", "fork", "{agent_id}"],
+            input="stdin",
+            fork_input="stdin_combined",
+            output="file",
+        ),
+    )
+    runner = CliSideChatRunner(tmp_path / "runs")
+    out = runner.ask(runtime, "Rules", "Question", cwd=project_dir, agent_id="sess-uuid-123")
+    assert '"argv": ["fork", "sess-uuid-123"]' in out
+    assert f'"cwd": "{project_dir}"' in out
+    assert '"stdin": "Rules\\n\\nQuestion"' in out
+    assert '"out_in_project": false' in out
+
+    # Non-existent cwd safely falls back to the temporary directory.
+    out_plain = runner.ask(runtime, "Rules", "Question", cwd=tmp_path / "missing")
+    assert '"argv": ["plain"]' in out_plain
+    assert '"stdin": "Question"' in out_plain
+
+
+@pytest.mark.parametrize("runtime_name", ["claude-code", "codex", "antigravity"])
+def test_side_chat_forks_when_configured_and_passes_session_cwd(
+    tmp_path: Path, tmux: FakeTmux, runtime_name: str
+) -> None:
+    project_dir = tmp_path / f"proj-{runtime_name}"
+    project_dir.mkdir()
+    agent_uuid = "11111111-2222-3333-4444-555555555555"
+
+    class ForkAwareRunner(FakeRunner):
+        def __init__(self, fail_fork: Exception | None = None) -> None:
+            super().__init__(reply="Fallback reply")
+            self.fail_fork = fail_fork
+
+        def ask(
+            self,
+            runtime: RuntimeConfig,
+            instructions: str,
+            payload: str,
+            *,
+            account: AccountBinding | None = None,
+            cwd: Path | None = None,
+            agent_id: str | None = None,
+        ) -> str:
+            self.calls.append((runtime.name, instructions, payload, account))
+            self.meta.append((cwd, agent_id))
+            if agent_id is not None:
+                if self.fail_fork is not None:
+                    raise self.fail_fork
+                return f"Forked reply from {agent_id}"
+            return self.reply
+
+    runner = ForkAwareRunner()
+    app, client, auth = _make_side_chat_app(tmp_path, tmux, runner)
+    session = app.state.sessions.create(
+        CreateSession(runtime=runtime_name, cwd=str(project_dir), name=f"{runtime_name} work")
+    )
+    next(iter(tmux.panes.values())).screen = "Main session screen context."
+    rec = app.state.sessions.repo.get(session.id)
+    assert rec is not None
+    app.state.sessions.repo.upsert(replace(rec, agent_id=agent_uuid))
+
+    has_fork = app.state.sessions.runtimes[runtime_name].config.side_chat.fork_args is not None
+    resp = client.post(
+        f"/v1/sessions/{session.id}/side-chat",
+        headers=auth,
+        json={"question": "Why did we do that?"},
+    )
+    assert resp.status_code == 200
+    if has_fork:
+        assert resp.json()["assistant_message"]["content"] == f"Forked reply from {agent_uuid}"
+        assert runner.meta[-1] == (project_dir, agent_uuid)
+        assert "<session_context>" not in runner.calls[-1][2]
+
+        # When fork exits non-zero (SideChatCommandFailed), service falls back to full context prompt.
+        runner.fail_fork = SideChatCommandFailed("session not flushed yet")
+        fallback = client.post(
+            f"/v1/sessions/{session.id}/side-chat",
+            headers=auth,
+            json={"question": "Fallback check"},
+        )
+        assert fallback.status_code == 200
+        assert fallback.json()["assistant_message"]["content"] == "Fallback reply"
+        assert runner.meta[-2] == (project_dir, agent_uuid)
+        assert runner.meta[-1] == (project_dir, None)
+        assert "<session_context>" in runner.calls[-1][2]
+        assert "Main session screen context." in runner.calls[-1][2]
+
+        # Plain Unavailable (timeout or missing binary) propagates immediately without a second attempt.
+        runner.fail_fork = Unavailable("side chat timed out waiting for the agent")
+        before_count = len(runner.calls)
+        timed_out = client.post(
+            f"/v1/sessions/{session.id}/side-chat",
+            headers=auth,
+            json={"question": "Timeout check"},
+        )
+        assert timed_out.status_code == 503
+        assert len(runner.calls) == before_count + 1
+    else:
+        assert resp.json()["assistant_message"]["content"] == "Fallback reply"
+        assert runner.meta[-1] == (project_dir, None)
+        assert "<session_context>" in runner.calls[-1][2]

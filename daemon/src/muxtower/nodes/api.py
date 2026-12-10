@@ -55,7 +55,7 @@ class NodeApi:
     ) -> None:  # fmt: skip
         self.processes = processes
         self.account_logins: AccountLogins | None = None
-        self.side_chat_ask: Callable[[str, str, str, str], str] | None = None
+        self.side_chat_ask: Callable[[str, str, str, str, str | None], str] | None = None
         self.usage_now: Callable[[], MachineUsage] | None = None  # set once the usage sampler runs
         self.plans: PlanReader | None = None  # this machine's plans (`subscriptions/`), sent to the hub
         self.recover: Callable[[list[str]], list[Session]] | None = None  # set by the recovery service
@@ -241,11 +241,13 @@ class NodeApi:
                 if self.side_chat_ask is None:
                     raise Invalid("side chat is not set up here")
                 self.audit.record("hub", "side_chat:ask", sid or None)
+                fork_payload = params.get("fork_payload")
                 reply = self.side_chat_ask(
                     sid,
                     str(params.get("runtime", "")),
                     str(params.get("instructions", "")),
                     str(params.get("payload", "")),
+                    fork_payload if isinstance(fork_payload, str) else None,
                 )
                 return {"reply": reply}
             case _:

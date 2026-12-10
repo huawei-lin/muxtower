@@ -1,9 +1,11 @@
 """Per-session side chat service: gathers context, invokes the session's runtime CLI, persists history."""
 
+import json
 import logging
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 from muxtower.agents.account_models import AccountBinding
@@ -11,7 +13,9 @@ from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.nodes.source import NodeOutdated
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.models import ConversationItem, Session
+from muxtower.side_chat.cli import SideChatCommandFailed
 from muxtower.side_chat.context import INSTRUCTIONS, build_payload, format_session_context
 from muxtower.side_chat.models import AskSideChat, SideChatMessage, SideChatReply, SideChatRole, SideChatThread
 from muxtower.side_chat.ports import SideChatRunner, SideChatStore
@@ -26,7 +30,7 @@ class SideChatService:
         store: SideChatStore,
         runner: SideChatRunner,
         runtimes: Callable[[], dict[str, Runtime]],
-        remote_ask: Callable[[str, str, str, str], str] | None = None,
+        remote_ask: Callable[[str, str, str, str, str | None], str] | None = None,
     ) -> None:
         self.directory = directory
         self.store = store
@@ -55,13 +59,37 @@ class SideChatService:
                 raise Conflict("side chat is currently answering a question")
             self.store.clear(session_id)
 
-    def ask_local(self, session_id: str, runtime_name: str, instructions: str, payload: str) -> str:
+    def ask_local(
+        self,
+        session_id: str,
+        runtime_name: str,
+        instructions: str,
+        payload: str,
+        fork_payload: str | None = None,
+    ) -> str:
         """Runs a side-chat prompt locally on this machine (used directly and by `NodeApi` for hub requests)."""
         runtime = self._runtimes().get(runtime_name)
         if runtime is None or runtime.config.side_chat is None:
             raise Conflict(f"side chat is not configured for {runtime_name}")
-        account = self._account_of(session_id)
-        return self.runner.ask(runtime.config, instructions, payload, account=account)
+        account, cwd, agent_id = self._exec_info_of(session_id)
+        if agent_id and runtime.config.side_chat.fork_args:
+            try:
+                return self.runner.ask(
+                    runtime.config,
+                    instructions,
+                    fork_payload if fork_payload is not None else payload,
+                    account=account,
+                    cwd=cwd,
+                    agent_id=agent_id,
+                )
+            except SideChatCommandFailed as exc:
+                logger.warning(
+                    "side chat fork failed for %s (%s), falling back to context prompt: %s",
+                    session_id,
+                    runtime_name,
+                    exc,
+                )
+        return self.runner.ask(runtime.config, instructions, payload, account=account, cwd=cwd)
 
     def ask(self, session_id: str, body: AskSideChat) -> SideChatReply:
         session = self.directory.get(session_id)
@@ -90,7 +118,14 @@ class SideChatService:
                 quote=quote,
                 question=question,
             )
-            answer = self._dispatch(session, INSTRUCTIONS, payload)
+            fork_payload = build_payload(
+                session_name=session.name,
+                context="",
+                history=history,
+                quote=quote,
+                question=question,
+            )
+            answer = self._dispatch(session, INSTRUCTIONS, payload, fork_payload)
 
             now = datetime.now(UTC)
             user_msg = SideChatMessage(
@@ -125,18 +160,57 @@ class SideChatService:
             messages=messages,
         )
 
-    def _dispatch(self, session: Session, instructions: str, payload: str) -> str:
+    def _dispatch(self, session: Session, instructions: str, payload: str, fork_payload: str | None = None) -> str:
         if session.node is not None and not session.archived_at and self._remote_ask is not None:
             try:
-                return self._remote_ask(session.id, session.runtime, instructions, payload)
+                return self._remote_ask(session.id, session.runtime, instructions, payload, fork_payload)
             except NodeOutdated:
                 if not self.available(session):
                     raise Conflict("update the node to use side chat on its sessions") from None
-        return self.ask_local(session.id, session.runtime, instructions, payload)
+        return self.ask_local(session.id, session.runtime, instructions, payload, fork_payload)
 
-    def _account_of(self, session_id: str) -> AccountBinding | None:
+    def _exec_info_of(self, session_id: str) -> tuple[AccountBinding | None, Path | None, str | None]:
+        """Returns `(account, cwd, agent_id)` for running side chat locally for `session_id`."""
         record = self.directory.local.repo.get(session_id)
-        return record.account if record is not None else None
+        account = record.account if record is not None else None
+        cwd_raw: str | None = record.cwd if record is not None else None
+        agent_id: str | None = record.agent_id if record is not None else None
+
+        if agent_id is None:
+            agent_id = agent_id_of(self.directory.local.transcript_of(session_id))
+
+        if (cwd_raw is None or agent_id is None) and self.directory.archive_store is not None:
+            archived = self.directory.archive_store.record(session_id)
+            if archived is not None:
+                if agent_id is None:
+                    agent_id = agent_id_of(archived.transcript)
+                if agent_id is None and archived.relaunch:
+                    try:
+                        relaunch = json.loads(archived.relaunch)
+                        if isinstance(relaunch, dict) and isinstance(relaunch.get("agent_id"), str):
+                            agent_id = relaunch["agent_id"]
+                    except ValueError:
+                        pass
+                if cwd_raw is None:
+                    try:
+                        view = json.loads(archived.session)
+                        if isinstance(view, dict) and isinstance(view.get("cwd"), str):
+                            cwd_raw = view["cwd"]
+                    except ValueError:
+                        pass
+
+        if cwd_raw is None:
+            try:
+                session = self.directory.get(session_id)
+                if session.on_host and session.cwd:
+                    cwd_raw = session.cwd
+            except (NotFound, Conflict, Unavailable):
+                pass
+
+        cwd_path = Path(cwd_raw) if cwd_raw else None
+        if cwd_path is not None and not cwd_path.is_dir():
+            cwd_path = None
+        return account, cwd_path, agent_id
 
     def _context_of(self, session: Session) -> str:
         items: list[ConversationItem] = []

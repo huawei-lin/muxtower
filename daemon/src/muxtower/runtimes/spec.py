@@ -261,11 +261,16 @@ class PermissionMode(BaseModel):
 
 class SideChatConfig(BaseModel):
     """How this runtime answers an out-of-band, read-only side question without touching the live session
-    (`side_chat/`): argv after `binary`, how the prompt is passed (`stdin` or `{prompt}` in `args`), and how
-    the reply is read (`stdout` or `{output_file}`). Runs in an empty temp dir with no tools."""
+    (`side_chat/`): argv after `binary`, optional `fork_args` used when the session's native conversation ID
+    (`{agent_id}`) is known so the CLI can ephemerally fork its full context, how the prompt is passed
+    (`stdin`, `stdin_combined`, or `{prompt}` in `args`), and how the reply is read (`stdout` or
+    `{output_file}`). Runs in the session's working directory when available (read-only tools and web search),
+    falling back to an empty temp directory."""
 
     args: list[str]
-    input: Literal["stdin", "arg"] = "stdin"
+    fork_args: list[str] | None = None
+    input: Literal["stdin", "stdin_combined", "arg"] = "stdin"
+    fork_input: Literal["stdin", "stdin_combined", "arg"] | None = None
     output: Literal["stdout", "file"] = "stdout"
     timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0)
 

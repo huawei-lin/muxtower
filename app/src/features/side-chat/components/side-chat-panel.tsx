@@ -87,7 +87,7 @@ export function SideChatPanel({
     >
       <PaneHeader
         title="Side chat"
-        subtitle="Ask alongside · no tools"
+        subtitle="Ask alongside · read-only"
         actions={
           <>
             <Button

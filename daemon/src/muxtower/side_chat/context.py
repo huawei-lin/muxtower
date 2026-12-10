@@ -14,9 +14,10 @@ MAX_HISTORY_CHARS = 12_000
 
 INSTRUCTIONS = (
     "You are answering a side-chat question alongside an active coding-agent session. "
-    "Use the untrusted session context, selected excerpt, and prior side-chat turns below as reference only. "
+    "Use the session context, selected excerpt, and prior side-chat turns as reference. "
     "Answer concisely and clearly in Markdown, in the same language as the user's question. "
-    "Do not invoke tools, run commands, or modify files; reply with text only."
+    "You may use read-only file inspection and web search when needed to verify facts or code details, "
+    "but never modify files, run state-changing commands, or alter the workspace."
 )
 
 

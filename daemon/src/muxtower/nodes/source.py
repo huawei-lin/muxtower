@@ -397,11 +397,16 @@ class NodeSource(PaneInputSource):
             params = {"session_id": session.id, "history": history}
             asyncio.run_coroutine_threadsafe(link.notify(method, params), loop)
 
-    def side_chat_ask(self, session_id: str, runtime: str, instructions: str, payload: str) -> str:
-        raw = self._call(
-            session_id,
-            "side_chat_ask",
-            {"runtime": runtime, "instructions": instructions, "payload": payload},
-            timeout=150.0,
-        )
+    def side_chat_ask(
+        self,
+        session_id: str,
+        runtime: str,
+        instructions: str,
+        payload: str,
+        fork_payload: str | None = None,
+    ) -> str:
+        params: dict[str, Any] = {"runtime": runtime, "instructions": instructions, "payload": payload}
+        if fork_payload is not None:
+            params["fork_payload"] = fork_payload
+        raw = self._call(session_id, "side_chat_ask", params, timeout=150.0)
         return str(raw.get("reply", "")) if isinstance(raw, dict) else ""
