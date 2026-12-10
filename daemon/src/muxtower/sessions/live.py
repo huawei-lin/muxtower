@@ -143,6 +143,7 @@ def merge(
     now: float,
     busy_stale: float = 0.0,
     busy_stale_hidden: float = 0.0,
+    has_background_tasks: bool = False,
 ) -> Effective:
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
@@ -195,8 +196,15 @@ def merge(
 
     if screen is not None and rule is not None and not overruled:
         return Effective(screen_state, StateSource.SCREEN, rule, None)
-    if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None:
+    if (
+        hook is not None
+        and hook.state == AgentState.BUSY
+        and busy_stale
+        and screen is not None
+        and not has_background_tasks
+    ):
         # Without the box, or while waiting on background work, the screen hides work: only a far longer wait ends it.
+        # While live background tasks show on screen, the hook is not stale even past busy_stale_hidden.
         wait = busy_stale_hidden if (screen.classification.box_missing or hook.background) else busy_stale
         if wait and now - max(hook.at, screen.since) > wait:
             # No Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work.

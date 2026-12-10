@@ -864,6 +864,10 @@ def test_antigravity_stop_with_fully_idle_false_stays_busy_until_fully_idle(
     hook = HookState(AgentState.BUSY, at=0.0, background=True)
     waiting = merge(hook, bg_screen, now=1.0 + stale + 10, busy_stale=stale, busy_stale_hidden=hidden)
     assert waiting.state == AgentState.BUSY
+    still_running = merge(
+        hook, bg_screen, now=1.0 + hidden + 1, busy_stale=stale, busy_stale_hidden=hidden, has_background_tasks=True
+    )
+    assert (still_running.state, still_running.source) == (AgentState.BUSY, StateSource.HOOK)
     expired = merge(hook, bg_screen, now=1.0 + hidden + 1, busy_stale=stale, busy_stale_hidden=hidden)
     assert (expired.state, expired.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
 

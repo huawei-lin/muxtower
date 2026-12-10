@@ -108,3 +108,18 @@ def test_codex_gone_to_a_shell_is_not_working_forever() -> None:
 def test_the_hidden_wait_defaults_to_the_box_s() -> None:
     config = RUNTIMES["codex"].config.model_copy(update={"busy_stale_hidden_seconds": None})
     assert config.busy_stale_hidden == config.busy_stale_seconds
+
+
+def test_live_background_tasks_prevent_busy_hook_from_expiring() -> None:
+    """Long-running background tasks (e.g. a 32m timer or background shell) keep a BUSY hook alive past
+    busy_stale_hidden while they remain visible on screen, and expire once they clear."""
+    hook = HookState(AgentState.BUSY, at=0)
+    idle = shown(screens.IDLE_BOX, 1)
+    still = merge(
+        hook, idle, now=1 + 10 * HIDDEN, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=True
+    )
+    assert (still.state, still.source) == (AgentState.BUSY, StateSource.HOOK)
+    cleared = merge(
+        hook, idle, now=1 + 10 * HIDDEN, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=False
+    )
+    assert (cleared.state, cleared.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
