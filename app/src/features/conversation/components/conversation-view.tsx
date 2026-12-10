@@ -1,6 +1,7 @@
 import { ArrowDown } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { conversationMedia } from '../model/gallery'
@@ -97,7 +98,13 @@ export function ConversationView({
   }, [shown, today])
   // Team groups, closed unless the reader opened one here (kept per session on this device), or a search led
   // into it: that one opens in the same render the list is made in, so the jump lands once, on its row.
-  const groupPrefix = source ? `${source.daemonId}/${source.sessionId}/` : ''
+  // Keyed by the agent's conversation too (`threads`, read with the items): after a /clear, seqs start again.
+  const groupPrefix = useMemo(() => {
+    if (!source) return ''
+    const session = `${source.daemonId}/${source.sessionId}`
+    const thread = threads.get(session)
+    return thread ? `${session}/${thread}/` : `${session}/`
+  }, [source?.daemonId, source?.sessionId, items]) // eslint-disable-line react-hooks/exhaustive-deps -- `threads` is set as the items are read
   const openKeys = useTeamOpen((s) => s.open)
   const setGroupOpen = useTeamOpen((s) => s.set)
   const focusGroup = useMemo(() => {

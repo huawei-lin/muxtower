@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import { wrapper } from '@/test/render'
 import { useTeamOpen } from '../team-open'
@@ -22,6 +23,7 @@ const source = { daemonId: 'd1', sessionId: 's1' }
 
 beforeEach(() => {
   useTeamOpen.setState({ open: [] })
+  threads.clear()
   Element.prototype.scrollTo = vi.fn()
 })
 
@@ -68,4 +70,20 @@ it('a search into a closed group opens it at once, lands on the item, and the re
   expect(useTeamOpen.getState().open).toEqual(['d1/s1/g3'])
   act(() => void fireEvent.click(screen.getByRole('button', { name: /1 team message/ })))
   expect(document.querySelector('[data-seq="5"]')).toBeNull()
+})
+
+it("is kept by the agent's conversation: after a /clear, a group at the same seq starts closed", () => {
+  threads.set('d1/s1', 'first')
+  const { unmount } = render(<ConversationView items={items} source={source} />, { wrapper: wrapper() })
+  fireEvent.click(screen.getByRole('button', { name: /1 team message/ }))
+  expect(useTeamOpen.getState().open).toEqual(['d1/s1/first/g3'])
+  unmount()
+  threads.set('d1/s1', 'second') // /clear: a new transcript, its seqs from 1 again
+  const again = items.map((i) => ({ ...i }))
+  const view = render(<ConversationView items={again} source={source} />, { wrapper: wrapper() })
+  expect(screen.getByRole('button', { name: /1 team message/ })).toHaveAttribute('aria-expanded', 'false')
+  view.unmount()
+  threads.delete('d1/s1') // a source without threads: no thread in the key
+  render(<ConversationView items={items} source={source} focus={5} />, { wrapper: wrapper() })
+  expect(useTeamOpen.getState().open).toContain('d1/s1/g3')
 })

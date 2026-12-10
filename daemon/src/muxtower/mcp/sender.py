@@ -9,11 +9,9 @@ or the text is exactly one of the replies its next step offers)."""
 import re
 from collections.abc import Iterable
 
-from muxtower.teams.heads import MESSAGE, device_label, session_label
+from muxtower.teams.heads import MESSAGE, device_label, session_label, strip_brought
 
 HEAD = MESSAGE
-# A head the text brings itself (pasted, relayed or made up): dropped, the real one is put first.
-BROUGHT = re.compile(r"^(?:\[muxtower (?:message|task) from [^\]\n]*\][ \t]*\n?)+")
 SLASH = re.compile(r"^/[A-Za-z][\w:-]*(?: [^\n]*)?$")
 
 
@@ -25,7 +23,7 @@ def sender_label(name: str | None, role: str | None, session_id: str | None, dev
 
 def headed(text: str, label: str, waiting: bool, replies: Iterable[str]) -> str:
     """The text as typed into the session: headed with who sent it, unless it must arrive as it is."""
-    body = BROUGHT.sub("", text) or text
+    body = strip_brought(text) or text
     if SLASH.match(text.strip()) or waiting or text.strip() in {r.strip() for r in replies}:
         return text
     return f"{HEAD} {label}]\n{body}"

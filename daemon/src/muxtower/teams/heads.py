@@ -5,7 +5,11 @@ that opens with one is a teammate's (or an agent's on a device token), never the
 
 Written and read here, so the two agree: the conversation tells the owner's prompts from teammates' by it
 (`ConversationItem.team`). A head whose label names no session and no device (a trigger's, the owner's
-Inbox handing an item over) is not a teammate's."""
+Inbox handing an item over) is not a teammate's.
+
+A head ends at the first "]" followed by a space, a new line or the end (a task's words follow on its line,
+a message's on the next), so a name with a "]" in it reads whole. Every writer drops the heads a text brings
+(`strip_brought`) before it puts its own first: what a text says of its sender is never read as a head."""
 
 import re
 from dataclasses import dataclass
@@ -16,7 +20,9 @@ MESSAGE = "[muxtower message from"
 DEVICE = "(a device, not a session)"
 NO_ROLE = "no role"
 
-_HEAD = re.compile(r"^\[muxtower (?P<via>task|message) from (?P<label>[^\n]*?)\][ \t]*\n?")
+_END = r"\](?=[ \t\n]|$)[ \t]*\n?"  # a head's "]": the first followed by a space, a new line or the end
+_HEAD = re.compile(rf"^\[muxtower (?P<via>task|message) from (?P<label>[^\n]*?){_END}")
+_BROUGHT = re.compile(rf"^(?:\[muxtower (?:task|message) from [^\n]*?{_END})+")
 _SESSION = re.compile(r"^(?P<who>.+) · (?P<id>[^\s·\]]+)$")
 _NAMED = re.compile(r"^(?P<name>.*?) \((?P<role>.*)\)$")
 
@@ -36,6 +42,16 @@ class Head:
     role: str | None
     session_id: str | None  # None: an agent on a device's token
     body_at: int  # where the words themselves start in the text
+
+
+def strip_brought(text: str) -> str:
+    """The text without the heads it brings itself (pasted, relayed or made up): the writer puts the real one."""
+    return _BROUGHT.sub("", text)
+
+
+def names_sender(label: str) -> bool:
+    """Whether a head with this label would say a session or a device sent it (a trigger's, the Inbox's: no)."""
+    return read_head(f"{TASK} {label}] .") is not None
 
 
 def read_head(text: str | None) -> Head | None:

@@ -26,7 +26,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import SessionSource
-from muxtower.teams.heads import TASK, device_label, session_label
+from muxtower.teams.heads import TASK, device_label, names_sender, session_label, strip_brought
 from muxtower.teams.ports import HeldReason, Task, TaskRepository
 from muxtower.teams.service import Member, TeamService
 from muxtower.terminal.models import SendInput
@@ -125,7 +125,7 @@ class TaskService:
         delivered, waiting (the receiver waits on the owner), undeliverable, or queued (not yet known).
         `from_label`: who it is from, said as given (a trigger), instead of the sender's or device's. `wait`
         false: queued, without waiting (a caller that may be on the event loop the delivery loop runs on)."""
-        body = text.strip()
+        body = strip_brought(text.strip()).strip()  # a head the text brings is not believed: the real one goes first
         if not body:
             raise Invalid("a task needs some text")
         if len(body) > TEXT_CHARS:
@@ -180,9 +180,11 @@ class TaskService:
             self.repo.update(task)
             self.changed()
             return "undeliverable"
-        # A text that opens with its sender's own label (a trigger's "[trigger <name>] external event data …")
-        # says who it is from already: not said twice.
-        said = task.text.startswith(f"[{task.from_label}]")
+        # A text that opens with the label a caller gave (a trigger's "[trigger <name>] external event data …")
+        # says who it is from already: not said twice. Never a session's or a device's label: their tasks always
+        # go headed, or one could leave its head off by opening with its own label.
+        given = task.from_id is None and not names_sender(task.from_label)
+        said = given and task.text.startswith(f"[{task.from_label}]")
         message = task.text if said else f"{PREFIX} {task.from_label}] {task.text}"
         try:
             body = SendInput(text=message, enter=True)
