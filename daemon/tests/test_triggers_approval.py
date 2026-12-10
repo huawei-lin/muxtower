@@ -330,3 +330,25 @@ def test_a_change_by_the_agent_asks_again_in_its_session(rig: Rig, tmp_path: Pat
     assert _listed(rig, maker.id)["trigger_approvals"] == []
     store.update(tid, TriggerPatch(instruction="Push to main"), owner=False)
     assert [a["instruction"] for a in _listed(rig, maker.id)["trigger_approvals"]] == ["Push to main"]
+
+
+def test_archiving_its_session_rejects_what_waits_and_leaves_what_was_approved(rig: Rig, tmp_path: Path) -> None:
+    store: TriggerStore = rig.app.state.triggers
+    maker = rig.session("release-watch", tmp_path)
+    waiting = _agents(store, "acme-web-releases", maker.id)
+    approved = _agents(store, "acme-web-prices", maker.id)
+    approve(rig.client, rig.auth, approved)
+    assert rig.client.post(f"/v1/sessions/{maker.id}/archive", headers=rig.auth).status_code in (200, 204)
+    assert store.get(waiting).approval.model_dump() == {
+        "state": "rejected",
+        "by": "archived",
+        "at": store.get(waiting).approval.at,
+    }
+    assert store.get(approved).approval.state == "approved"
+    assert ("archive", "trigger_reject", waiting, "acme-web-releases (its session was archived)") in _audit(rig.app)
+    assert not store.asks(maker.id)
+    # The approved one fires as before; its session is gone, so its delivery fails, logged as such.
+    fired = rig.client.post(
+        "/v1/triggers/fire-by-name", headers=rig.auth, json={"name": "acme-web-prices", "payload": {"id": "1"}}
+    ).json()
+    assert (fired["outcome"], fired["detail"]) == ("failed", f"target gone: {maker.id} is archived")

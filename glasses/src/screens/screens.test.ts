@@ -88,7 +88,7 @@ it('directs the owner to the app for a held message that needs a decision', () =
 
 it('a trigger its agent made waiting for approval: it needs you, said with its instruction, approved only in the app', () => {
   const ask = { id: 't1', name: 'acme-web-releases', instruction: 'Read the acme/web release notes.' }
-  const asking = session('a', { state: 'busy', trigger_approvals: [ask] })
+  const asking = session('a', { state: 'busy', needs_you: true, trigger_approvals: [ask] })
   const state = appState([asking, session('b')])
   expect(homeRows(state, NOW).map((r) => r.id)[0]).toBe('s:a')
   const { lines, choices } = layout(asking)

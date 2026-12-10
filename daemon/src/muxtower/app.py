@@ -474,6 +474,13 @@ def create_app(
             trigger.name, f"Approve trigger {trigger.name}?", f"{who}: {trigger.instruction}", trigger.origin.session_id
         )
 
+    def settle_triggers(session_id: str) -> None:
+        """A session archived: the triggers its agent made that still wait are rejected, which settles their
+        notices too. Its approved ones stay: a firing then fails to deliver, logged."""
+        for t in triggers.settle_archived(session_id):
+            audit.record("archive", "trigger_reject", t.id, f"{t.name} (its session was archived)")
+
+    archiver.archived = settle_triggers
     trigger_tools = TriggerTools(triggers, team_tasks, audit, ask_owner, hub.team_tool)
     mcp.tools.update({t.name: t for t in trigger_tools.tools()})
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:

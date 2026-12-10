@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from muxtower.errors import Invalid, Unavailable
 from muxtower.mcp.caller import CALLER
-from muxtower.mcp.describe import device
+from muxtower.mcp.describe import device, owner_mark
 from muxtower.mcp.tool import Tool
 from muxtower.playbook.service import INLINE, PlaybookStore, render
 from muxtower.teams.ports import Task
@@ -99,7 +99,7 @@ def _who(m: Member) -> str:
         where += f" · worktree {s.git.worktree}" + (f" on {s.git.branch}" if s.git.branch else "")
     elif m.checkout and m.checkout.root:
         where += f" · worktree {m.checkout.root}" + (f" on {m.checkout.branch}" if m.checkout.branch else "")
-    state = s.state.value + (" · NEEDS THE OWNER" if s.needs_attention else "")
+    state = s.state.value + owner_mark(s)
     return f"{s.id} · {s.name} · {role} · @{device(s)} · {state} · {where}"
 
 

@@ -355,6 +355,14 @@ class Session(BaseModel):
             ]
         return value
 
+    @computed_field(  # type: ignore[prop-decorator]
+        description="it waits for the owner: its agent is stopped on a prompt (`needs_attention`), or a trigger "
+        'its agent made waits for approval (`trigger_approvals`). What every "needs you" goes by'
+    )
+    @property
+    def needs_you(self) -> bool:
+        return self.needs_attention or bool(self.trigger_approvals)
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def listing(self) -> Listing:

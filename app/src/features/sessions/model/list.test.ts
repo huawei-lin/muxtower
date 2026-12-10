@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import type { SessionEntry } from './facets'
+import { facetsOf, needingYou } from './counts'
 import { foldForks } from './forks'
 import { buildList, foldKey, heldIn, shownRows, type GroupNode, type SectionNode } from './list'
 import type { Group } from './query'
@@ -42,7 +43,7 @@ describe('buildList', () => {
     const { group, held } = device()
     const [hub] = buildList([group], held, { scope: 'device', collapsed: [] })
     expect(hub!.sectioned).toBe(true)
-    expect(hub!.count).toBe(4) // forks counted
+    expect(hub!.count).toBe(3) // its rows: a row's forks are under it, not counted
     const [acme, notes] = hub!.children as SectionNode[]
     expect([acme!.label, notes!.label]).toEqual(['acme', 'notes']) // short names
     expect(acme!.children.map((c) => (c.kind === 'row' ? c.entry.session.id : c.label))).toEqual(['plan', 'api'])
@@ -50,15 +51,27 @@ describe('buildList', () => {
     expect(names(shownRows([hub!]))).toEqual(['plan', 'draft', 'api', 'notes'])
   })
 
-  it('counts what a folded folder holds, its inner folders and forks included, and who needs you', () => {
+  it('counts the rows a folded folder holds, its inner folders too, and who needs you, forks too', () => {
     const { group, held } = device()
     const scope = 'device'
     const [hub] = buildList([group], held, { scope, collapsed: [foldKey(scope, 'hub', '~/acme')] })
     const acme = hub!.children[0] as SectionNode
-    expect(acme).toMatchObject({ folded: true, count: 3, needs: 1 }) // plan, its fork, api
+    expect(acme).toMatchObject({ folded: true, count: 2, needs: 1 }) // plan and api; api needs you
     expect(names(shownRows([hub!]))).toEqual(['notes'])
     const open = buildList([group], held, { scope, collapsed: [] })[0]!.children[0] as SectionNode
     expect(open).toMatchObject({ folded: false, count: 1, needs: 0 }) // its own rows, as shown
+  })
+
+  it('says one count of who needs you: the Needs you chip and a folded header agree, a fork asking too', () => {
+    const plan = entry('plan')
+    const asking = entry('budget', { fork_of: 'plan', needs_attention: true, needs_you: true })
+    const waiting = entry('watcher', { needs_you: true, trigger_approvals: [{ id: 't1', name: 'acme-web-releases' }] })
+    const { forks } = foldForks([plan, asking, waiting])
+    const group: Group = { key: 'needs', label: 'Needs you', implies, entries: [plan, waiting] }
+    const [node] = buildList([group], { forks }, { scope: 'status', collapsed: [foldKey('status', 'needs')] })
+    expect(node).toMatchObject({ count: 2, needs: 2 })
+    expect(facetsOf([plan, asking, waiting]).views.needs).toBe(needingYou([plan, asking, waiting]))
+    expect(needingYou([plan, asking, waiting])).toBe(2)
   })
 
   it('folds a group by its key, starts every group folded when asked, and folds nothing in a search', () => {

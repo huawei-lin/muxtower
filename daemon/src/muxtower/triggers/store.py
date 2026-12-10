@@ -16,6 +16,7 @@ from muxtower.triggers.models import Approval, ApprovalState, Firing, Origin, Tr
 
 SHOWN_FIRINGS = 50  # per trigger, in its log
 KEPT_FIRINGS = 500  # per trigger, in the table (the audit log keeps them all)
+ARCHIVED_BY = "archived"  # who rejected an agent's trigger whose session was archived before the owner answered
 
 
 def _hash(secret: str) -> str:
@@ -189,6 +190,12 @@ class TriggerStore:
             )
         self._touched()
         return self.get(trigger_id)
+
+    def settle_archived(self, session_id: str) -> list[Trigger]:
+        """Its session archived: the triggers its agent made that wait for the owner are rejected (by
+        ARCHIVED_BY), so nothing asks for them any more. Approved ones stay as they are."""
+        waiting = [t for t in self.all() if t.origin.session_id == session_id and t.approval.state == "pending"]
+        return [self.decide(t.id, "rejected", ARCHIVED_BY) for t in waiting]
 
     def delete(self, trigger_id: str) -> None:
         self.get(trigger_id)

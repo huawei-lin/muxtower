@@ -146,7 +146,8 @@ export const conciergeOf = (state: AppState) => state.sessions.find((s) => s.rol
 export const workers = (state: AppState) => state.sessions.filter((s) => s.role !== 'concierge' && isShown(s))
 
 /** Sessions waiting on the owner: shown ones only (an interrupted session waits on nobody). */
-/** Listed sessions that wait for the owner: an agent stopped on a prompt, or a trigger its agent made waiting for
- *  approval (approved only in the app, where its instruction is read in full). */
+/** Listed sessions that wait for the owner, as the hub says (`needs_you`: an agent stopped on a prompt, or a
+ *  trigger its agent made waiting for approval, approved only in the app, where its instruction is read in
+ *  full). A hub from before `needs_you` does not say: its `needs_attention`, then. */
 export const needsYou = (sessions: Session[]) =>
-  sessions.filter((s) => (s.needs_attention || !!s.trigger_approvals?.length) && listingOf(s) === 'listed')
+  sessions.filter((s) => ((s.needs_you as boolean | undefined) ?? s.needs_attention) && listingOf(s) === 'listed')

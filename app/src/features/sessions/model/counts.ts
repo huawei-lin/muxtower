@@ -69,6 +69,11 @@ function facet(entries: SessionEntry[], labelOf: (e: SessionEntry) => string, la
   )
 }
 
+/** How many need you among `entries`: the one count every "need you" says (the Needs you chip, a header's
+ *  badge). Sessions, forks among them (a fork's prompt is one too), the assistant aside (it is pinned apart). */
+export const needingYou = (entries: readonly SessionEntry[]): number =>
+  entries.filter((e) => !isAssistant(e.session) && needsYou(e.session)).length
+
 /** Counts for the navigation: per view, per device and its folders, per agent, per source. The assistant is not
  *  counted, nor are hidden or archived sessions anywhere but in their own view. */
 export function facetsOf(entries: SessionEntry[]): Facets {
@@ -87,7 +92,7 @@ function countFacets(entries: SessionEntry[]): Facets {
   return {
     views: {
       all: counted.length,
-      needs: counted.filter((e) => statusOf(e.session) === 'needs').length,
+      needs: needingYou(counted),
       unread: counted.filter((e) => statusOf(e.session) === 'unread').length,
       working: counted.filter((e) => statusOf(e.session) === 'working').length,
       hidden: entries.filter((e) => placeOf(e.session) === 'hidden').length,

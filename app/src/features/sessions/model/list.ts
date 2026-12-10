@@ -6,6 +6,7 @@
  */
 import type { SessionEntry } from './facets'
 import { shortFolderNames } from './facets'
+import { needingYou } from './counts'
 import { forksUnder } from './forks'
 import type { PlaceKind } from './places'
 import type { Group, Implied, Section } from './query'
@@ -52,7 +53,8 @@ export interface RowNode {
 }
 
 export interface Counted {
-  /** Sessions it holds (forks included, as the header counts them), and of them how many need you. */
+  /** The rows it holds (sessions listed at its top level; a row's forks are under it, not counted), and how
+   *  many need you of everything it holds, forks too (`needingYou`, as the Needs you chip counts). */
   count: number
   needs: number
 }
@@ -89,7 +91,6 @@ export interface GroupNode extends Counted {
   children: (RowNode | SectionNode)[]
 }
 
-const needing = (entries: SessionEntry[]) => entries.filter((e) => needsYou(e.session)).length
 const withForks = (entries: SessionEntry[], forks?: Map<string, SessionEntry[]>) =>
   forks ? entries.flatMap((e) => [e, ...forksUnder(e.key, forks)]) : entries
 
@@ -145,8 +146,8 @@ export function buildList(groups: Group[], held: Held, folds: FoldState): GroupN
       sectioned: Boolean(group.sections),
       folded,
       foldable,
-      count: all.length,
-      needs: folded ? needing(all) : 0,
+      count: group.entries.length,
+      needs: folded ? needingYou(all) : 0,
       children: group.sections ? sectionsOf(group, group.sections, held, folds, foldable, key) : rows(group.entries),
     }
   })
@@ -186,15 +187,15 @@ function sectionsOf(
     if (parent) inner.set(section.parent!, [...(inner.get(section.parent!) ?? []), node])
     else top.push(node)
   }
-  // Each folder's own rows, then the folders inside it; counts: its own sessions, or, folded, everything
-  // it holds (the folders inside it and every row's forks), with how many of them need you.
+  // Each folder's own rows, then the folders inside it; counts: its own rows, or, folded, every row it holds
+  // (the folders inside it too), with how many of everything it holds (every row's forks too) need you.
   const finish = (node: SectionNode, section: Section): SectionNode => {
     const children = inner.get(section.key) ?? []
     node.children.push(...children)
     const holds = heldIn(node).map((r) => r.entry)
     const all = withForks(holds, held.forks)
-    node.count = node.folded ? all.length : section.entries.length
-    node.needs = node.folded ? needing(all) : 0
+    node.count = node.folded ? holds.length : section.entries.length
+    node.needs = node.folded ? needingYou(all) : 0
     return node
   }
   const bySection = new Map(sections.map((s) => [s.key, s]))

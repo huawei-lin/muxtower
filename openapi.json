@@ -4829,6 +4829,12 @@
             "title": "Needs Attention",
             "type": "boolean"
           },
+          "needs_you": {
+            "description": "it waits for the owner: its agent is stopped on a prompt (`needs_attention`), or a trigger its agent made waits for approval (`trigger_approvals`). What every \"needs you\" goes by",
+            "readOnly": true,
+            "title": "Needs You",
+            "type": "boolean"
+          },
           "node": {
             "anyOf": [
               {
@@ -5186,6 +5192,7 @@
           "can_auto_approve",
           "created_at",
           "updated_at",
+          "needs_you",
           "listing"
         ],
         "title": "Session",

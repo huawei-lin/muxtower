@@ -4181,6 +4181,11 @@ export interface components {
             /** Needs Attention */
             needs_attention: boolean;
             /**
+             * Needs You
+             * @description it waits for the owner: its agent is stopped on a prompt (`needs_attention`), or a trigger its agent made waits for approval (`trigger_approvals`). What every "needs you" goes by
+             */
+            readonly needs_you: boolean;
+            /**
              * Node
              * @description the node (another daemon joined to this one) it is reached through
              */

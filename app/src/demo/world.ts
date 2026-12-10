@@ -61,17 +61,24 @@ export class World {
   }
 
   sessions(): Session[] {
-    // As the hub lists them: a session whose agent's trigger waits for the owner's approval names it.
-    return [...this.scenes.values()].map((s) => Object.assign(s.session, { trigger_approvals: asksOf(this, s.session.id) }))
+    return [...this.scenes.values()].map((s) => this.listed(s.session))
+  }
+
+  session(id: string): Session | undefined {
+    const scene = this.scenes.get(id)
+    return scene && this.listed(scene.session)
+  }
+
+  /** As the hub lists it: a trigger its agent made waiting for the owner's approval named, and whether it needs
+   *  the owner (its prompt, or such a trigger). */
+  private listed(session: Session): Session {
+    const asks = asksOf(this, session.id)
+    return Object.assign(session, { trigger_approvals: asks, needs_you: session.needs_attention || asks.length > 0 })
   }
 
   /** Something the lists show changed outside a scene (a trigger decided): they are sent again. */
   sessionsChanged() {
     this.emit({ type: 'sessions', sessions: this.sessions() })
-  }
-
-  session(id: string): Session | undefined {
-    return this.scenes.get(id)?.session
   }
 
   tasks(id: string): TeamTask[] {

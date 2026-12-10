@@ -2,6 +2,7 @@
 told), list_triggers and change_trigger on its own only; another session's triggers and the owner's are
 invisible and untouchable; approving is never an MCP tool. Made-up data only."""
 
+import contextvars
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,11 +14,13 @@ from fastapi.testclient import TestClient
 from muxtower.errors import Invalid
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.nodes import protocol
+from muxtower.nodes.asked import _team_tool
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.triggers.models import DeliverAction
 from muxtower.triggers.tools import NoArgs, TriggerTools, _aimed
 from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import _rpc, _text, _token_of
+from tests.test_nodes import report
 from tests.test_triggers_approval import approve
 
 
@@ -198,3 +201,37 @@ def test_a_session_in_no_project_may_aim_only_at_itself(team: Team, tmp_path: Pa
     with pytest.raises(Invalid, match="not your project"):
         _aimed(watcher, members[team.other[0].id])
     _aimed(watcher, planner)
+
+
+def test_a_node_sessions_trigger_marks_the_session_the_hub_lists(
+    make_app: Callable[..., FastAPI], tmp_path: Path
+) -> None:
+    """A node's agent makes a trigger through its hub (`nodes/asked.py`): the trigger's maker is the session as the
+    hub lists it (`node~id`), so that listed session carries the approval it waits for, and needs the owner."""
+    app = make_app()
+    node, _ = app.state.nodes.claim("build-box")
+    app.state.nodes.on_event(node, "sessions", [report(id="s1", on_host=True, cwd=str(tmp_path), name="watcher")])
+    listed = f"{node}~s1"
+    arguments = {"name": "acme-web-releases", "instruction": INSTRUCTION, "to": None}  # `to`: as a node sends it
+    params = {"tool": "create_trigger", "arguments": arguments, "session_id": "s1"}
+    answer = contextvars.copy_context().run(_team_tool, app.state.mcp, node, params)  # as the hub runs it
+    assert "Trigger acme-web-releases made for you" in answer
+    trigger = app.state.triggers.by_name("acme-web-releases")
+    assert trigger.origin.session_id == listed and trigger.action.to == listed
+    view = app.state.directory.get(listed)
+    assert [a.name for a in view.trigger_approvals] == ["acme-web-releases"]
+    assert view.needs_you and not view.needs_attention
+
+
+def test_teammates_see_that_a_trigger_waits_for_the_owner_beside_its_state(team: Team) -> None:
+    """my_team and list_sessions say the owner is needed, and that it is only a trigger to approve: the agent is
+    not stopped on a prompt, so a teammate may still write to it."""
+    mark = "NEEDS THE OWNER (a trigger to approve)"
+    assert mark not in team.call(team.planner, "my_team")[0]
+    team.call(team.watcher, "create_trigger", name="acme-web-releases", instruction=INSTRUCTION)
+    line = next(ln for ln in team.call(team.planner, "my_team")[0].splitlines() if team.watcher[0].id in ln)
+    assert mark in line
+    listed = team.call(team.planner, "list_sessions")[0]
+    assert mark in next(ln for ln in listed.splitlines() if team.watcher[0].id in ln)
+    approve(team.client, team.auth, team.app.state.triggers.by_name("acme-web-releases").id)
+    assert "NEEDS THE OWNER" not in team.call(team.planner, "my_team")[0]
