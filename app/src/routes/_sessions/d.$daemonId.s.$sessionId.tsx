@@ -3,7 +3,6 @@ import { BookPlus, History, Info, MessagesSquare, Reply, SquareTerminal, Unplug 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { QueryState } from '@/components/query-state'
 import { Banner } from '@/components/ui/banner'
-import type { ControlSize } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { HeaderStrip, headerGridScope } from '@/components/ui/header-grid'
 import { Pane } from '@/components/ui/pane'
@@ -32,17 +31,19 @@ import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
 import { useSessionViews, type SessionView as View } from '@/features/sessions/store'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
 import { HeldInputControls } from '@/features/terminal/components/held-input-controls'
+import { UnsentNotice } from '@/features/terminal/components/unsent-notice'
 import { InputBar } from '@/features/terminal/components/input-bar'
-import { SendNowButton, SendNowLine } from '@/features/terminal/components/send-now'
+import { SendNowButton, SendNowChip, SendNowLine } from '@/features/terminal/components/send-now'
 import { TerminalMenuItems } from '@/features/terminal/components/terminal-menu-items'
 import { TerminalView } from '@/features/terminal/components/terminal-view'
 import { useSendNow } from '@/features/terminal/hooks/use-send-now'
 import { useSessionTerminal } from '@/features/terminal/hooks/use-session-terminal'
 import { draftKey, useDrafts, useTerminalPrefs } from '@/features/terminal/store'
 import { MicButton } from '@/features/voice/components/mic-button'
-import { LiveBar, LiveButton } from '@/features/voice/components/live'
+import { LiveBar, LiveButton, LiveChip } from '@/features/voice/components/live'
 import { PlayButton, PlayMenuItem, ReadAloudDock } from '@/features/voice/components/play-button'
-import { PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { useControlSize } from '@/lib/use-control-size'
 import { DictionaryQuickAdd } from '@/features/voice/components/dictionary'
 import { useLive } from '@/features/voice/live/engine'
 import { setLiveOps, setLiveTarget } from '@/features/voice/live/engine'
@@ -160,14 +161,13 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     session.pending?.takes_text && session.matched_rule ? { rule: session.matched_rule, login: !!session.pending.login } : undefined
   const outgoing = useOutgoing(daemonId, session.id, hasConversation ? conversation.data : undefined, active, atPrompt)
   // What waits in the agent's queue can be sent in now: under its message in the conversation, else (the
-  // terminal, or a message not sent from this page) over the message box.
+  // terminal, or a message not sent from this page) as a chip in the composer's toolbar.
   const now = useSendNow(daemonId, session.id, session.queue)
   const nowAction = <SendNowButton now={now} />
   const nowLine = <SendNowLine now={now} />
   const queuedShown = view === 'conversation' && outgoing.pending.some((m) => m.state === 'queued')
-  const queuedNote = queuedShown
-    ? null
-    : (now.note ?? (session.queue === 'ready' || session.queue === 'draft' ? 'A message is queued' : null))
+  // The composer's chips: Live while it is on, Send now while a message is queued (and not shown with Send now under it).
+  const nowChip = !queuedShown && (session.queue === 'ready' || session.queue === 'draft')
   const setFit = useTerminalPrefs((s) => s.setFit)
   const pullDrawer = useLayoutDrawer((s) => s.pull) // a swipe right on the first page: the panes the layout hides
   const { listInDrawer } = usePanes(true)
@@ -185,6 +185,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     setDraft(key, typed ? `${typed} ${said}` : said)
   })
   const writable = !session.archived_at && !session.offline && !session.interrupted_at
+  const liveChip = dictation.available && liveOn
   // Live mode (hands-free voice): this page is the one in front while it shows, and its box takes the words.
   useEffect(() => {
     if (!writable) return
@@ -237,7 +238,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // What the header shows follows the width (a phone's keeps the view switch and the menu; read aloud goes into
   // the menu); how large its controls are follows the pointer (40 px for a finger).
   const phone = useMediaQuery(PHONE_QUERY)
-  const controlSize: ControlSize = useMediaQuery(TOUCH_QUERY) ? 'md' : 'sm'
+  const controlSize = useControlSize()
   const play = { daemonId, sessionId: session.id, reply: session.last_message, name: session.name }
   const playItem = phone && !!session.last_message
   // The header grid: with the list in the drawer, the header's lead zone holds what shows it (a back
@@ -365,6 +366,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     onSendAgain={writable ? reply : undefined}
                     queued={{ note: now.note, action: nowAction, detail: nowLine }}
                     source={{ daemonId, sessionId: session.id }}
+                    working={session.state === 'busy'}
                   />
                 </>
               ) : null}
@@ -411,20 +413,38 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               track={textDialog ? undefined : outgoing.track} // a code typed into a dialog is never shown as a message
               suggestion={dialogShown ? null : session.suggestion}
               keySends={!liveOn || !liveBusyNow} // Live busy with speech: ⌘↵ sends that; idle: it takes the suggestion
+              chips={
+                // Only while one shows (Live on; a message queued, not shown under its message): the box is two rows then.
+                liveChip || nowChip ? (
+                  <>
+                    {liveChip ? <LiveChip /> : null}
+                    {nowChip ? <SendNowChip now={now} short={phone} /> : null}
+                  </>
+                ) : null
+              }
+              above={
+                <>
+                  {!queuedShown && now.note ? (
+                    <Banner tone="warning" aligned>
+                      {now.note}
+                    </Banner>
+                  ) : null}
+                  <UnsentNotice daemonId={daemonId} session={session} writable={writable} />
+                </>
+              }
               extra={
                 dictation.available ? (
                   <>
-                    <LiveButton />
                     <MicButton dictation={dictation} />
+                    <LiveButton />
                   </>
                 ) : null
               }
               cover={!textDialog && dictation.active ? <VoiceBar dictation={dictation} /> : null}
               mention={textDialog ? undefined : mention}
               guard={guardKey}
-              note={queuedNote ?? composerNote(session)}
-              noteDetail={queuedNote ? nowLine : null}
-              noteAction={queuedNote ? nowAction : <ContinueLink daemonId={daemonId} session={session} />}
+              note={composerNote(session)}
+              noteAction={<ContinueLink daemonId={daemonId} session={session} />}
             />
           </FooterBar>
         </>

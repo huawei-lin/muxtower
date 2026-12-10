@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { setStreamStatus } from '@/lib/api/stream-status'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
+import { useOutbox } from '@/lib/outbox'
 import { wrapper } from '@/test/render'
 import { server } from '@/test/server'
 import { CHECK_MS, useConversation } from './use-conversation'
@@ -51,7 +52,7 @@ function hub(id: string) {
     for (let i = 0; i < n; i++) items.push({ seq: (items.at(-1)?.seq ?? 0) + 16, kind: 'reply', text })
   }
   const asked: string[] = []
-  const state = { unknown: false } // just restarted: it knows no session yet
+  const state = { unknown: false, thread: 'one' } // unknown: just restarted, it knows no session yet
   server.use(
     http.get('http://a.test/v1/sessions/cse_1/conversation', ({ request }) => {
       if (state.unknown) return HttpResponse.json({ detail: 'no such session' }, { status: 404 })
@@ -63,6 +64,7 @@ function hub(id: string) {
       return HttpResponse.json({
         session_id: 'cse_1',
         latest_seq: items.at(-1)?.seq ?? 0,
+        thread: state.thread,
         items: after === 0 ? newer.slice(-limit) : newer.slice(0, limit),
       })
     }),
@@ -155,5 +157,23 @@ describe('an open conversation whose stream stopped carrying it', () => {
     h.add(2, 'after the restart')
     rerender({ idle: true })
     await waitFor(() => expect(result.current.data?.at(-1)?.text).toBe('after the restart'))
+  })
+
+  it('shows the conversation the agent started again (/clear) in place of all, its seqs starting again', async () => {
+    const id = daemon()
+    const h = hub(id)
+    h.add(40, 'before')
+    const { result, rerender } = renderHook(({ idle }) => useConversation(id, 'cse_1', true, idle), {
+      wrapper: wrapper(),
+      initialProps: { idle: false },
+    })
+    await waitFor(() => expect(result.current.data).toHaveLength(40))
+    const { add, settle } = useOutbox.getState()
+    for (const text of ['/clear', 'and the budget?']) settle(`${id}/cse_1`, add(`${id}/cse_1`, text, 640))
+    h.items.splice(0, h.items.length, { seq: 32, kind: 'prompt', text: '/clear' }) // a new transcript
+    h.state.thread = 'two'
+    rerender({ idle: true })
+    await waitFor(() => expect(result.current.data?.map((i) => i.text)).toEqual(['/clear']))
+    expect(useOutbox.getState().sent[`${id}/cse_1`]?.map((m) => m.text)).toEqual(['and the budget?']) // /clear ran
   })
 })

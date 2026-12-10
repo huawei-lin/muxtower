@@ -271,7 +271,12 @@ def create_app(
         settings, daemon_name, hub, nodes, node_api, feature_settings, push, remote_control, accounts, specs
     )
     update_check = wire_update_check(settings, db, hub_store, feature_settings)
-    monitor.after_tick = directory.deliver_held  # the owner's messages held for a dialog go in after it
+    monitor.after_tick = [
+        directory.deliver_held,  # the owner's messages held for a dialog go in after it
+        terminal.submits.check,  # a message typed and not sent gets one more Enter, else says so
+    ]
+    terminal.submits.input_lock = directory.input_lock
+    sessions.prompt_submitted = terminal.submits.submitted
 
     teams = TeamService(directory, SqliteTeamRepository(db), transcript_of=directory.local.transcript_of)
     teams.ask_place = lambda node, cwd: node_sessions.call(node, "place", {"cwd": cwd}, 10.0)

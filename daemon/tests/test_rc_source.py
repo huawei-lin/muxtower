@@ -1,8 +1,12 @@
+import asyncio
+from typing import Any
+
 import pytest
 
 from muxtower.errors import Conflict, Invalid
+from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.models import ItemStatus
+from muxtower.sessions.models import ConversationNews, ItemStatus
 from muxtower.sources.remote_control.ports import RawEvent
 from muxtower.sources.remote_control.service import RemoteControlSource
 from tests.rc_fakes import FakeRemoteControl, answered, assistant, permission, session, user
@@ -124,3 +128,25 @@ def test_long_gaps_are_read_page_by_page() -> None:
     port.events["cse_1"] = [user(n, f"message {n}") for n in range(1, 451)]
     port.sessions = [session("cse_1", last_event_at="2026-10-18T11:00:00Z")]
     assert len(src.tick().conversation["cse_1"]) == 450
+
+
+def test_the_poll_loop_publishes_its_items_as_conversation_news() -> None:
+    """Every source tells a conversation's news one way (`ConversationNews`); Remote Control's names no thread."""
+    port = FakeRemoteControl()
+    port.sessions = [session("cse_1")]
+    port.events = {"cse_1": [user(1, "Plan the launch")]}
+    source = RemoteControlSource(port, {})
+
+    async def first() -> tuple[str, Any]:
+        bus = EventBus()
+        heard: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        bus.subscribe("conversation:*", heard)
+        loop = asyncio.create_task(source.run_loop(bus, 0.01))
+        try:
+            return await asyncio.wait_for(heard.get(), 5)
+        finally:
+            loop.cancel()
+
+    topic, news = asyncio.run(first())
+    assert topic == "conversation:cse_1" and isinstance(news, ConversationNews) and news.thread is None
+    assert [i.text for i in news.items] == ["Plan the launch"]

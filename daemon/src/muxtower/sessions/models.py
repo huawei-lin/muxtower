@@ -1,5 +1,6 @@
 """API schemas for sessions (what clients see)."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
@@ -10,6 +11,7 @@ from muxtower.runtimes.models import AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
 from muxtower.sessions.ports import SessionSource
 from muxtower.shared.models import SharedFile
+from muxtower.teams.heads import read_head
 
 
 class StateSource(StrEnum):
@@ -184,6 +186,14 @@ class UnansweredPrompt(BaseModel):
     images: int = Field(default=0, description="pictures sent with it, which Retry does not send again")
 
 
+class UnsentInput(BaseModel):
+    """The owner's message typed into its agent's input box, still there after its Enter and one more
+    (`terminal/submit.py`): typed but not sent. POST …/unsent/{id}/send presses Enter alone; DELETE lets it be."""
+
+    id: str
+    at: datetime
+
+
 class Session(BaseModel):
     id: str
     name: str
@@ -227,6 +237,11 @@ class Session(BaseModel):
     held_inputs: list[HeldInputView] = Field(default_factory=list, description="the owner's messages held for a dialog")
 
     login_input_notice_id: str | None = Field(default=None, description="identifies a login discard notice")
+    unsent: UnsentInput | None = Field(
+        default=None,
+        description="the owner's last message sits in its agent's input box, typed but not sent (its Enter was not "
+        "taken, nor one more); gone once the box changes",
+    )
     unanswered: UnansweredPrompt | None = Field(
         default=None, description="its last turn ended with no reply to the owner's last message: that message"
     )
@@ -478,6 +493,17 @@ class MediaRef(BaseModel):
     media_type: str | None = Field(default=None, description="inline: as the content says, e.g. image/png")
 
 
+class TeamSender(BaseModel):
+    """Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from
+    the sender's identity, never what the text says of itself."""
+
+    via: Literal["task", "message"] = Field(description="send_task or send_message")
+    name: str = Field(description="the sending session's name, or the device an agent wrote with")
+    role: str | None = None
+    session_id: str | None = Field(default=None, description="None: an agent on a device's token, not a session")
+    body_at: int = Field(description="where the words themselves start in the prompt's `text`, past the head")
+
+
 class ConversationItem(BaseModel):
     """One normalized entry of a session's conversation. `seq` orders items; an item can be sent again
     with the same `seq` when its status changes (a tool finishing, a prompt being answered)."""
@@ -508,6 +534,19 @@ class ConversationItem(BaseModel):
     shared: SharedFile | None = Field(
         default=None, description="shared: the file, for GET /v1/sessions/{id}/shared/{file_id}"
     )
+    team: TeamSender | None = Field(
+        default=None,
+        description="prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the "
+        "owner's own. The agent's items after it, until the next prompt, are that teammate's turn",
+    )
+
+    @model_validator(mode="after")
+    def _team(self) -> "ConversationItem":
+        if self.kind == ConversationItemKind.PROMPT and self.team is None and (head := read_head(self.text)):
+            self.team = TeamSender(
+                via=head.via, name=head.name, role=head.role, session_id=head.session_id, body_at=head.body_at
+            )
+        return self
 
     @model_validator(mode="after")
     def _images(self) -> "ConversationItem":
@@ -525,3 +564,17 @@ class Conversation(BaseModel):
     session_id: str
     items: list[ConversationItem]
     latest_seq: int
+    thread: str | None = Field(
+        default=None,
+        description="which of the agent's conversations the items are of, where it starts new ones (Claude Code: on "
+        "/clear, a new transcript): items of another one replace all shown (their seqs are their own, from its start)",
+    )
+
+
+@dataclass(frozen=True)
+class ConversationNews:
+    """What the bus carries on `conversation:<session id>`, from every source: new or changed items, and the thread
+    they are of (`Conversation.thread`; None where the source names none)."""
+
+    items: list[ConversationItem]
+    thread: str | None = None

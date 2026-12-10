@@ -51,8 +51,9 @@ from muxtower.sessions.models import CreateSession
 METHOD_SINCE = {
     "owner_input": 3, "resolve_held_input": 3, "send_if_no_dialog": 3,
     "account_logins": 4, "start_account_login": 4, "account_login_screen": 4, "account_login_input": 4,
+    "resolve_unsent": 5,
 }  # fmt: skip
-PROTOCOL = 4
+PROTOCOL = 5
 assert PROTOCOL == max(METHOD_SINCE.values())
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
@@ -67,6 +68,7 @@ METHODS = frozenset({
     "settings", "set_settings", "mint_token", "revoke_token", "names", "default_folder", "ended_bridges",
     "carries", "attachment", "place", "claude_conversation", "shared", "media", "owner_input", "resolve_held_input",
     "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
+    "resolve_unsent",
 })  # fmt: skip
 
 

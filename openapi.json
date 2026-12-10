@@ -562,7 +562,8 @@
           "agent_login_unreadable",
           "account_unavailable",
           "account_mismatch",
-          "recovery_incomplete"
+          "recovery_incomplete",
+          "input_box_taken"
         ],
         "title": "ConflictCode",
         "type": "string"
@@ -771,6 +772,18 @@
           "session_id": {
             "title": "Session Id",
             "type": "string"
+          },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "which of the agent's conversations the items are of, where it starts new ones (Claude Code: on /clear, a new transcript): items of another one replace all shown (their seqs are their own, from its start)",
+            "title": "Thread"
           }
         },
         "required": [
@@ -794,6 +807,18 @@
           "session_id": {
             "title": "Session Id",
             "type": "string"
+          },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the conversation the items are of (`Conversation.thread`): another one than shown is read again, in place of all shown",
+            "title": "Thread"
           },
           "type": {
             "const": "conversation",
@@ -899,6 +924,17 @@
                 "type": "null"
               }
             ]
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamSender"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the owner's own. The agent's items after it, until the next prompt, are that teammate's turn"
           },
           "text": {
             "anyOf": [
@@ -1849,6 +1885,15 @@
         ],
         "title": "HeldInputView",
         "type": "object"
+      },
+      "HeldReason": {
+        "description": "Why a held task waits.",
+        "enum": [
+          "prompt",
+          "input_box"
+        ],
+        "title": "HeldReason",
+        "type": "string"
       },
       "HideSession": {
         "properties": {
@@ -5157,6 +5202,17 @@
             "title": "Unread",
             "type": "boolean"
           },
+          "unsent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnsentInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the owner's last message sits in its agent's input box, typed but not sent (its Enter was not taken, nor one more); gone once the box changes"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -6114,6 +6170,60 @@
         "title": "TeamMessage",
         "type": "object"
       },
+      "TeamSender": {
+        "description": "Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from\nthe sender's identity, never what the text says of itself.",
+        "properties": {
+          "body_at": {
+            "description": "where the words themselves start in the prompt's `text`, past the head",
+            "title": "Body At",
+            "type": "integer"
+          },
+          "name": {
+            "description": "the sending session's name, or the device an agent wrote with",
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None: an agent on a device's token, not a session",
+            "title": "Session Id"
+          },
+          "via": {
+            "description": "send_task or send_message",
+            "enum": [
+              "task",
+              "message"
+            ],
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "via",
+          "name",
+          "body_at"
+        ],
+        "title": "TeamSender",
+        "type": "object"
+      },
       "TeamTask": {
         "properties": {
           "at": {
@@ -6148,6 +6258,29 @@
           "from_label": {
             "title": "From Label",
             "type": "string"
+          },
+          "held_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it waits, in English for an agent (its receiver's name, the cause), while held; an app words it itself from `held_reason`",
+            "title": "Held Note"
+          },
+          "held_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeldReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it waits, while held"
           },
           "id": {
             "title": "Id",
@@ -6883,6 +7016,26 @@
           "text"
         ],
         "title": "UnansweredPrompt",
+        "type": "object"
+      },
+      "UnsentInput": {
+        "description": "The owner's message typed into its agent's input box, still there after its Enter and one more\n(`terminal/submit.py`): typed but not sent. POST \u2026/unsent/{id}/send presses Enter alone; DELETE lets it be.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at"
+        ],
+        "title": "UnsentInput",
         "type": "object"
       },
       "UpdateNotice": {
@@ -11369,6 +11522,102 @@
         "summary": "Update Team",
         "tags": [
           "teams"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/unsent/{unsent_id}": {
+      "delete": {
+        "description": "Let a message typed but not sent be: it stays in the input box, no longer reported.",
+        "operationId": "dismiss_unsent_v1_sessions__session_id__unsent__unsent_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "unsent_id",
+            "required": true,
+            "schema": {
+              "title": "Unsent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Unsent",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/unsent/{unsent_id}/send": {
+      "post": {
+        "description": "Press Enter alone for a message typed but not sent (`Session.unsent`), after reading its input box again:\nonly while the box still holds exactly that message (409 otherwise). Its sending is then checked again.",
+        "operationId": "send_unsent_v1_sessions__session_id__unsent__unsent_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "unsent_id",
+            "required": true,
+            "schema": {
+              "title": "Unsent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such message waits"
+          },
+          "409": {
+            "description": "its input box changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Unsent",
+        "tags": [
+          "sessions"
         ]
       }
     },

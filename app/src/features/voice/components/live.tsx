@@ -14,12 +14,12 @@ import { play } from '../live/play'
 import { chooseHubVoice } from '../live/hub-voice'
 import type { Command } from '../live/commands'
 import { enabledPacks } from '../live/packs'
-import { composerColumns } from '@/components/ui/bar'
+import { ChipButton, ToolbarButton, ToolbarChip } from '@/components/ui/composer-toolbar'
+import { useFirstUseTip } from '@/lib/use-first-use-tip'
 import { Dot } from '@/components/ui/indicators'
-import { ink, liveRow, look } from '@/components/ui/intents'
+import { ink, look } from '@/components/ui/intents'
 import { keepFocus } from '@/components/ui/gesture'
 
-const NOTE_KEY = 'muxtower.live.phone-note'
 const FEEDBACK_MS = 2000 // how long what became of the last thing heard stays in place of the hint
 const SHORTCUT = keysOf('live')
 const SEND = keysOf('liveSend') // ⌘↵ wherever focus is (`sendKey`)
@@ -51,7 +51,6 @@ export function sendKey(e: KeyboardEvent): boolean {
 export function LiveButton() {
   const phase = useLive((s) => s.phase)
   const on = phase !== 'off' && phase !== 'error'
-  const commandsOnly = phase === 'paused'
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!matches('live', e)) return
@@ -77,67 +76,24 @@ export function LiveButton() {
       window.removeEventListener('keydown', onSend, true)
     }
   }, [])
+  if (on) return null // on: the Live chip in the toolbar says so, and turns it off (`LiveChip`)
   return (
-    <Button
-      variant={on ? 'secondary' : 'ghost'}
-      size="icon"
-      // Writing: the accent and the waveform. Commands only: muted, an ear (it listens, writes nothing).
-      tone={commandsOnly ? 'muted' : on ? 'accent' : undefined}
-      className="shrink-0"
-      aria-label={!on ? 'Turn Live on' : commandsOnly ? 'Live: commands only. Turn Live off' : 'Live: writing. Turn Live off'}
-      aria-pressed={on}
-      title={
-        !on
-          ? `Live: speak hands-free into the message box (${SHORTCUT})`
-          : commandsOnly
-            ? `Live, commands only: nothing is written (${SHORTCUT} writes again)`
-            : `Live, writing what you say: ${SEND} sends (${SHORTCUT} turns it off)`
-      }
+    <ToolbarButton
+      aria-label="Turn Live on"
+      aria-pressed={false}
+      title={`Live: speak hands-free into the message box (${SHORTCUT})`}
       onPointerDown={keepFocus} // keep the phone keyboard as it is
       onClick={() => void toggleLive()}
     >
-      {commandsOnly ? <Ear /> : <AudioLines />}
-    </Button>
+      <AudioLines />
+    </ToolbarButton>
   )
 }
 
-/** What Live is doing, over the message box, in one row that never grows: writing (the accent, what is
- *  said goes into the box; its title follows the moment: speak to write, hearing you, writing…) or commands only (paused: muted, an ear, nothing written or uploaded; only
- *  "resume" is heard, or a tap). After its title, a hint; for a moment after something is heard, what
- *  became of it instead ("✓ sent", "nothing to send"), then the hint again. Loading, downloading and
- *  transcribing take the hint's place. On a phone, once: it needs the page in front and the screen on. */
-export function LiveBar({
-  daemonId = '',
-  sessionId = '',
-  reply = null,
-  name = '',
-}: {
-  daemonId?: string
-  sessionId?: string
-  /** The session's latest reply: Play and Read all have something to say. */
-  reply?: string | null
-  /** The session's name: whose words the caption and the phone's media controls show. */
-  name?: string
-}) {
-  const { phase, speaking, pending, then, error, commands, heard } = useLive()
-  const readAloud = useSpeech((s) => s.readAloud)
-  const setReadAloud = useSpeech((s) => s.setReadAloud)
-  const talking = useSpeech((s) => s.speaking)
-  const key = `${daemonId}/${sessionId}`
-  const isNew = useSpeech((s) => Boolean(s.unheard[key]))
-  const voiceNote = useSpeech((s) => s.note)
-  // Whose voice: the hub's (its daemon's, when it has one), else the phone's.
-  useEffect(() => {
-    if (readAloud) void chooseHubVoice(daemonId || null)
-  }, [readAloud, daemonId])
-  // The session in front and its latest reply: what Play and Read all are about.
-  useEffect(() => {
-    useSpeech.setState({ front: { key, daemonId, sessionId, name, reply: reply ?? null } })
-    return () => {
-      useSpeech.setState({ front: null })
-    }
-  }, [key, reply, daemonId, sessionId, name])
-  const big = readAloud && phase !== 'starting'
+/** What Live is doing now, in words: `title` (what it does), `hint` (what to say), `feedback` (for a moment
+ *  after something is heard, what became of it), `label` (the chip's few words). */
+function useLiveStatus() {
+  const { phase, speaking, pending, then, commands, heard } = useLive()
   const [, tick] = useState(0)
   useEffect(() => {
     if (!heard) return
@@ -145,36 +101,8 @@ export function LiveBar({
     return () => clearTimeout(timer)
   }, [heard])
   const feedback = heard && Date.now() - heard.at < FEEDBACK_MS ? feedbackOf(heard.event, liveDetails()) : null
-  // A command as its words in the languages chosen ("send", or one per language, joined by " / ").
-  const say = (command: Command) =>
-    enabledPacks()
-      .map((p) => p.say[command])
-      .join(' / ')
-  const mb = (bytes = 0) => (bytes / 1e6).toFixed(1)
   const phone = useMediaQuery(TOUCH_QUERY)
-  const [note, setNote] = useState(() => {
-    try {
-      return !localStorage.getItem(NOTE_KEY)
-    } catch {
-      return false
-    }
-  })
-  useEffect(() => () => void (useLive.getState().phase === 'error' && stopLive()), [])
-  if (phase === 'off') return null
-  if (phase === 'error')
-    return error ? (
-      <Banner tone="error" aligned>
-        {error}
-      </Banner>
-    ) : null
-  const dismiss = () => {
-    setNote(false)
-    try {
-      localStorage.setItem(NOTE_KEY, '1')
-    } catch {
-      // storage blocked: shown again next time
-    }
-  }
+  const mb = (bytes = 0) => (bytes / 1e6).toFixed(1)
   const status =
     commands.state === 'loading'
       ? commands.received
@@ -205,9 +133,147 @@ export function LiveBar({
         : pending
           ? `Live · writing…${pending > 1 ? ` (${pending})` : ''}${then === 'send' ? ' then sending' : ''}`
           : 'Live · speak to write'
+  const label =
+    feedback ??
+    (paused
+      ? title
+      : phase === 'starting'
+        ? 'Starting…'
+        : commands.state === 'loading'
+          ? 'Live · loading…'
+          : then === 'send' && (speaking || pending)
+            ? 'Live · sending…'
+            : 'Live')
+  return { phase, paused, speaking, commands, title, hint, feedback, label }
+}
+
+/** A command as its words in the languages chosen ("send", or one per language, joined by " / "). */
+const say = (command: Command) =>
+  enabledPacks()
+    .map((p) => p.say[command])
+    .join(' / ')
+
+/** Live in the composer's toolbar, while it is on: "● Live" (its dot pulsing while it hears you; for a moment
+ *  after something is heard, what became of it: "✓ sent"), with Read aloud (mute) and pause inside it. Paused
+ *  (commands only): muted, an ear, and resume in pause's place. The words to say are in its tooltip and,
+ *  once, in a tip over the box (`LiveBar`). Its label turns Live off, as Alt+L does. */
+export function LiveChip() {
+  const { phase, paused, speaking, commands, title, hint, feedback, label } = useLiveStatus()
+  const readAloud = useSpeech((s) => s.readAloud)
+  const setReadAloud = useSpeech((s) => s.setReadAloud)
+  if (phase === 'off' || phase === 'error') return null
+  const words = `${title}${hint ? ` · ${hint}` : ''}`
+  return (
+    <ToolbarChip tone={paused ? 'muted' : 'accent'} data-component="live chip">
+      {/* What it is doing, said to a screen reader as it changes (the chip shows it short). */}
+      <span role="status" aria-live="polite" className="sr-only">
+        {title}
+        {feedback ?? (hint ? `· ${hint}` : '')}
+      </span>
+      <ChipButton
+        aria-pressed
+        aria-label={paused ? 'Live: commands only. Turn Live off' : 'Live: writing. Turn Live off'}
+        title={`${words}\n${paused ? `${SHORTCUT} writes again` : `${SHORTCUT} turns it off`}; tap to turn Live off`}
+        onPointerDown={keepFocus}
+        onClick={() => void stopLive()}
+      >
+        {paused ? (
+          commands.state === 'ready' ? (
+            <Ear />
+          ) : (
+            <Pause />
+          )
+        ) : (
+          <Dot tone={phase === 'starting' ? 'idle' : 'accent'} pulse={speaking} />
+        )}
+        <span className={cn('min-w-0 truncate', feedback ? ink.normal : undefined)}>{label}</span>
+      </ChipButton>
+      {phase === 'listening' || paused ? (
+        <>
+          <ChipButton
+            icon
+            aria-pressed={readAloud}
+            aria-label={readAloud ? 'Read aloud: on. Turn it off' : 'Read aloud: say each turn of this session when it ends'}
+            title={readAloud ? 'Read aloud: on (停 / stop, 再说一遍 / say again, 读全文 / read all)' : 'Read aloud each turn when it ends'}
+            onPointerDown={keepFocus}
+            onClick={() => setReadAloud(!readAloud)}
+          >
+            {readAloud ? <Volume2 /> : <VolumeX />}
+          </ChipButton>
+          {paused ? (
+            <ChipButton
+              icon
+              aria-label={commands.state === 'ready' ? 'Write again' : 'Resume'}
+              title={commands.state === 'ready' ? `Write again (or say ${say('resume')})` : 'Resume'}
+              onPointerDown={keepFocus}
+              onClick={resumeLive}
+            >
+              <Play />
+            </ChipButton>
+          ) : (
+            <ChipButton
+              icon
+              aria-label="Stop writing (commands only)"
+              title="Stop writing: only commands are heard until you resume"
+              onPointerDown={keepFocus}
+              onClick={pauseLive}
+            >
+              <Pause />
+            </ChipButton>
+          )}
+        </>
+      ) : null}
+    </ToolbarChip>
+  )
+}
+
+/** What Live adds over the message box, apart from its chip (`LiveChip`): its error; once, the first time it
+ *  is on, a tip with the words to say (on a phone also that it needs the page in front and the screen on);
+ *  and with Read aloud on, its controls, big enough to hit without looking long. */
+export function LiveBar({
+  daemonId = '',
+  sessionId = '',
+  reply = null,
+  name = '',
+}: {
+  daemonId?: string
+  sessionId?: string
+  /** The session's latest reply: Play and Read all have something to say. */
+  reply?: string | null
+  /** The session's name: whose words the caption and the phone's media controls show. */
+  name?: string
+}) {
+  const { phase, error } = useLive()
+  const readAloud = useSpeech((s) => s.readAloud)
+  const talking = useSpeech((s) => s.speaking)
+  const key = `${daemonId}/${sessionId}`
+  const isNew = useSpeech((s) => Boolean(s.unheard[key]))
+  const voiceNote = useSpeech((s) => s.note)
+  // Whose voice: the hub's (its daemon's, when it has one), else the phone's.
+  useEffect(() => {
+    if (readAloud) void chooseHubVoice(daemonId || null)
+  }, [readAloud, daemonId])
+  // The session in front and its latest reply: what Play and Read all are about.
+  useEffect(() => {
+    useSpeech.setState({ front: { key, daemonId, sessionId, name, reply: reply ?? null } })
+    return () => {
+      useSpeech.setState({ front: null })
+    }
+  }, [key, reply, daemonId, sessionId, name])
+  const big = readAloud && phase !== 'starting'
+  const phone = useMediaQuery(TOUCH_QUERY)
+  const [tip, dismiss] = useFirstUseTip('live')
+  useEffect(() => () => void (useLive.getState().phase === 'error' && stopLive()), [])
+  if (phase === 'off') return null
+  if (phase === 'error')
+    return error ? (
+      <Banner tone="error" aligned>
+        {error}
+      </Banner>
+    ) : null
   return (
     <>
-      {phone && note ? (
+      {tip ? (
         <Banner
           tone="info"
           aligned
@@ -217,71 +283,14 @@ export function LiveBar({
             </Button>
           }
         >
-          <span className="min-w-0 flex-1">Live works only with this page in front and the screen on.</span>
+          <span className="min-w-0 flex-1">
+            Live: say {say('send')}
+            {phone ? '' : ` or press ${SEND}`} to send, {say('pause')} to stop writing.
+            {phone ? ' It works only with this page in front and the screen on.' : ''}
+          </span>
         </Banner>
       ) : null}
-      {/* One row, its height set by its one line: nothing appears or disappears around it. Lined up with the
-          message box (its + column, then where its text starts), its box the same in every state: its border
-          only shows while paused. */}
       {/* The caption floats above the footer (`ReadAloudDock`, the session page's). */}
-      <div className="relative">
-        <div role="status" aria-live="polite" className={liveRow({ paused })}>
-          <span aria-hidden className={cn(composerColumns.leadInBox, 'gap-1')}>
-            {paused ? (
-              commands.state === 'ready' ? (
-                <Ear className="size-4" />
-              ) : (
-                <Pause className="size-4" />
-              )
-            ) : (
-              <>
-                <Dot tone={phase === 'starting' ? 'idle' : 'accent'} pulse={speaking} />
-                <AudioLines className={cn('size-4', phase === 'starting' ? ink.quiet : ink.accent)} />
-              </>
-            )}
-          </span>
-          <span className={cn('flex min-w-0 flex-1 items-center gap-2', composerColumns.inset, paused && 'pr-1')}>
-            <span className={cn('shrink-0', paused ? ink.strong : phase === 'starting' ? ink.quiet : ink.highlight)}>{title}</span>
-            <span className={cn('min-w-0 flex-1 truncate', feedback ? ink.normal : ink.meta)} title={feedback ?? hint}>
-              {feedback ?? (hint ? `· ${hint}` : '')}
-            </span>
-            {paused ? (
-              <Button variant="secondary" size="sm" className="shrink-0" onClick={resumeLive}>
-                <Play /> {commands.state === 'ready' ? 'Write again' : 'Resume'}
-              </Button>
-            ) : null}
-          </span>
-          {/* Its pause in the send button's column, like a banner's close; Read aloud beside it. */}
-          {phase === 'listening' || paused ? (
-            <span className={composerColumns.trails}>
-              <Button
-                variant="ghost"
-                size={big ? 'icon' : 'icon-sm'}
-                aria-pressed={readAloud}
-                tone={readAloud ? 'accent' : undefined}
-                aria-label={readAloud ? 'Read aloud: on. Turn it off' : 'Read aloud: say each turn of this session when it ends'}
-                title={
-                  readAloud ? 'Read aloud: on (停 / stop, 再说一遍 / say again, 读全文 / read all)' : 'Read aloud each turn when it ends'
-                }
-                onClick={() => setReadAloud(!readAloud)}
-              >
-                {readAloud ? <Volume2 /> : <VolumeX />}
-              </Button>
-              {!paused ? (
-                <Button
-                  variant="ghost"
-                  size={big ? 'icon' : 'icon-sm'}
-                  aria-label="Stop writing (commands only)"
-                  title="Stop writing: only commands are heard until you resume"
-                  onClick={pauseLive}
-                >
-                  <Pause />
-                </Button>
-              ) : null}
-            </span>
-          ) : null}
-        </div>
-      </div>
       {big ? (
         // Read aloud: what it can do, big enough to hit without looking long.
         <div className="flex flex-wrap gap-2 px-2 pb-1" role="group" aria-label="Read aloud">
