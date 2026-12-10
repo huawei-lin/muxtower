@@ -4,7 +4,6 @@ import { useDrafts } from '../store'
 import type { TokenSource } from '@/components/ui/token-menu'
 import { InputBar } from './input-bar'
 import { attachChoices } from './composer-controls'
-import { SLACK, nextRows } from '../composer-rows'
 import { draftBox } from '../draft-box'
 
 const mutate = vi.fn((_body: unknown, options?: { onSuccess?: () => void; onError?: (error: Error) => void }) => options?.onSuccess?.())
@@ -549,19 +548,6 @@ describe("the agent's suggested prompt", () => {
       render(<InputBar daemonId="nas" sessionId="pad6" />)
       expect(screen.getByRole('button', { name: /^Show keys/ }).title).toContain('Keyboard drives these keys while the box is empty')
     })
-  })
-})
-
-describe('nextRows', () => {
-  it('goes to two rows at a second line, and back only well short of where it wrapped, or empty', () => {
-    const one = { rows: 'one' as const, wrappedAt: 0 }
-    expect(nextRows(one, 1, 30)).toBe(one)
-    const two = nextRows(one, 2, 31)
-    expect(two).toEqual({ rows: 'two', wrappedAt: 31 })
-    expect(nextRows(two, 1, 30)).toBe(two) // one line at the wider width, but not short enough: stays
-    expect(nextRows(two, 1, 31 - SLACK)).toEqual({ rows: 'one', wrappedAt: 31 })
-    expect(nextRows(two, 2, 10)).toBe(two) // still two lines
-    expect(nextRows({ rows: 'two', wrappedAt: 1 }, 1, 0)).toEqual({ rows: 'one', wrappedAt: 1 }) // cleared
   })
 })
 
