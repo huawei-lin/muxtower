@@ -19,6 +19,7 @@ export function session(id: string, over: Partial<Session> = {}): Session {
       holds_dialog_input: false,
       left_backgrounds: false,
       linked_thread: false,
+      side_chat: false,
       resize: false,
       terminate: false,
       rename: false,

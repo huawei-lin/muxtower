@@ -1,0 +1,102 @@
+import { RotateCcw, X } from 'lucide-react'
+import { useState } from 'react'
+import { FooterBar } from '@/components/ui/bar'
+import { Button } from '@/components/ui/button'
+import { PaneBody, PaneHeader } from '@/components/ui/pane'
+import { SidePanel } from '@/components/ui/side-panel'
+import type { AskSideChat } from '@/lib/api/types'
+import { SIDEBAR_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { useAskSideChat, useClearSideChat, useSideChat } from '../api/use-side-chat'
+import { useSideChatStore } from '../store'
+import { SideChatComposer } from './side-chat-composer'
+import { SideChatMessages } from './side-chat-messages'
+
+/** Side chat panel: docked beside the session on desktop (`SIDEBAR_QUERY`), right-edge drawer on smaller screens. */
+export function SideChatPanel({
+  daemonId,
+  sessionId,
+  sessionKey,
+  enabled,
+}: {
+  daemonId: string
+  sessionId: string
+  sessionKey: string
+  enabled: boolean
+}) {
+  const open = useSideChatStore((s) => Boolean(s.openByKey[sessionKey]))
+  const quote = useSideChatStore((s) => s.quoteByKey[sessionKey] ?? null)
+  const draft = useSideChatStore((s) => s.draftByKey[sessionKey] ?? '')
+  const focusTick = useSideChatStore((s) => s.focusTick)
+  const close = useSideChatStore((s) => s.close)
+  const setQuote = useSideChatStore((s) => s.setQuote)
+  const setDraft = useSideChatStore((s) => s.setDraft)
+  const docked = useMediaQuery(SIDEBAR_QUERY)
+
+  const thread = useSideChat(daemonId, sessionId, enabled && open)
+  const ask = useAskSideChat(daemonId, sessionId)
+  const clear = useClearSideChat(daemonId, sessionId)
+  const [failed, setFailed] = useState<AskSideChat | null>(null)
+
+  const messages = thread.data?.messages ?? []
+  const busy = ask.isPending || clear.isPending
+
+  const send = (question: string, attachedQuote: string | null = quote) => {
+    const payload: AskSideChat = attachedQuote ? { question, quote: attachedQuote } : { question }
+    setFailed(null)
+    setDraft(sessionKey, '')
+    setQuote(sessionKey, null)
+    ask.mutate(payload, {
+      onError: () => setFailed(payload),
+    })
+  }
+
+  const error = ask.error?.message ?? clear.error?.message ?? thread.error?.message ?? null
+
+  return (
+    <SidePanel open={enabled && open} docked={docked} onOpenChange={(next) => !next && close(sessionKey)} label="Side chat">
+      <PaneHeader
+        title="Side chat"
+        subtitle="Ask alongside · no tools"
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={busy || messages.length === 0}
+              aria-label="New side chat"
+              title="Clear and start a new side chat"
+              onClick={() => {
+                setFailed(null)
+                clear.mutate()
+              }}
+            >
+              <RotateCcw aria-hidden />
+            </Button>
+            <Button variant="ghost" size="icon-sm" aria-label="Close side chat" title="Close" onClick={() => close(sessionKey)}>
+              <X aria-hidden />
+            </Button>
+          </>
+        }
+      />
+      <PaneBody>
+        <SideChatMessages
+          messages={messages}
+          pending={ask.isPending ? ask.variables : null}
+          error={error}
+          onRetry={failed ? () => send(failed.question, failed.quote ?? null) : undefined}
+        />
+      </PaneBody>
+      <FooterBar>
+        <SideChatComposer
+          quote={quote}
+          draft={draft}
+          busy={busy}
+          focusTick={focusTick}
+          onQuoteClear={() => setQuote(sessionKey, null)}
+          onDraftChange={(value) => setDraft(sessionKey, value)}
+          onSend={(question) => send(question)}
+        />
+      </FooterBar>
+    </SidePanel>
+  )
+}

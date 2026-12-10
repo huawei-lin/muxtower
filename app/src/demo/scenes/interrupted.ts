@@ -10,7 +10,7 @@ const LEFT = 'Two of the four migrations are in. Next: backfill the new column, 
 const STOPPED: Session['capabilities'] = {
   screen: false, conversation: false, keys: [], resize: false, terminate: true, rename: false, archive: false, archive_ends: true,
   place: false, images: false, resume: false, continue_terminal: false, bang_commands: false, holds_dialog_input: false,
-  left_backgrounds: false, linked_thread: false,
+  left_backgrounds: false, linked_thread: false, side_chat: false,
 } // prettier-ignore
 
 /** A session the laptop's restart cut short: it waits, with its role and folder, to be started again. */

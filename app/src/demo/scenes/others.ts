@@ -129,6 +129,7 @@ export function releaseNotes(): Scene {
         holds_dialog_input: false,
         left_backgrounds: false,
         linked_thread: false,
+        side_chat: true,
       },
       origin: 'claude_desktop',
       machine: 'mac',
