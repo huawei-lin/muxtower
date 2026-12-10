@@ -1564,6 +1564,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/unsent/{unsent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Dismiss Unsent
+         * @description Let a message typed but not sent be: it stays in the input box, no longer reported.
+         */
+        delete: operations["dismiss_unsent_v1_sessions__session_id__unsent__unsent_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{session_id}/unsent/{unsent_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Unsent
+         * @description Press Enter alone for a message typed but not sent (`Session.unsent`), after reading its input box again:
+         *     only while the box still holds exactly that message (409 otherwise). Its sending is then checked again.
+         */
+        post: operations["send_unsent_v1_sessions__session_id__unsent__unsent_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/settings": {
         parameters: {
             query?: never;
@@ -2267,7 +2308,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -2341,6 +2382,11 @@ export interface components {
             latest_seq: number;
             /** Session Id */
             session_id: string;
+            /**
+             * Thread
+             * @description which of the agent's conversations the items are of, where it starts new ones (Claude Code: on /clear, a new transcript): items of another one replace all shown (their seqs are their own, from its start)
+             */
+            thread?: string | null;
         };
         /**
          * ConversationFrame
@@ -2351,6 +2397,11 @@ export interface components {
             items: components["schemas"]["ConversationItem"][];
             /** Session Id */
             session_id: string;
+            /**
+             * Thread
+             * @description the conversation the items are of (`Conversation.thread`): another one than shown is read again, in place of all shown
+             */
+            thread?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2396,6 +2447,8 @@ export interface components {
             /** @description shared: the file, for GET /v1/sessions/{id}/shared/{file_id} */
             shared?: components["schemas"]["SharedFile"] | null;
             status?: components["schemas"]["ItemStatus"] | null;
+            /** @description prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the owner's own. The agent's items after it, until the next prompt, are that teammate's turn */
+            team?: components["schemas"]["TeamSender"] | null;
             /** Text */
             text?: string | null;
             /** Tool Name */
@@ -2839,6 +2892,12 @@ export interface components {
             /** Id */
             id: string;
         };
+        /**
+         * HeldReason
+         * @description Why a held task waits.
+         * @enum {string}
+         */
+        HeldReason: "prompt" | "input_box";
         /** HideSession */
         HideSession: {
             /**
@@ -4333,6 +4392,8 @@ export interface components {
              * @default false
              */
             unread: boolean;
+            /** @description the owner's last message sits in its agent's input box, typed but not sent (its Enter was not taken, nor one more); gone once the box changes */
+            unsent?: components["schemas"]["UnsentInput"] | null;
             /**
              * Updated At
              * Format: date-time
@@ -4788,6 +4849,36 @@ export interface components {
             /** To Id */
             to_id: string;
         };
+        /**
+         * TeamSender
+         * @description Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from
+         *     the sender's identity, never what the text says of itself.
+         */
+        TeamSender: {
+            /**
+             * Body At
+             * @description where the words themselves start in the prompt's `text`, past the head
+             */
+            body_at: number;
+            /**
+             * Name
+             * @description the sending session's name, or the device an agent wrote with
+             */
+            name: string;
+            /** Role */
+            role?: string | null;
+            /**
+             * Session Id
+             * @description None: an agent on a device's token, not a session
+             */
+            session_id?: string | null;
+            /**
+             * Via
+             * @description send_task or send_message
+             * @enum {string}
+             */
+            via: "task" | "message";
+        };
         /** TeamTask */
         TeamTask: {
             /**
@@ -4804,6 +4895,13 @@ export interface components {
             from_id: string | null;
             /** From Label */
             from_label: string;
+            /**
+             * Held Note
+             * @description why it waits, in English for an agent (its receiver's name, the cause), while held; an app words it itself from `held_reason`
+             */
+            held_note?: string | null;
+            /** @description why it waits, while held */
+            held_reason?: components["schemas"]["HeldReason"] | null;
             /** Id */
             id: number;
             /**
@@ -5092,6 +5190,20 @@ export interface components {
             images: number;
             /** Text */
             text: string;
+        };
+        /**
+         * UnsentInput
+         * @description The owner's message typed into its agent's input box, still there after its Enter and one more
+         *     (`terminal/submit.py`): typed but not sent. POST …/unsent/{id}/send presses Enter alone; DELETE lets it be.
+         */
+        UnsentInput: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: string;
         };
         /** UpdateNotice */
         UpdateNotice: {
@@ -8205,6 +8317,80 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Session"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_unsent_v1_sessions__session_id__unsent__unsent_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                unsent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_unsent_v1_sessions__session_id__unsent__unsent_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                unsent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such message waits */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description its input box changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

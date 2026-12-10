@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react'
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useDaemonsStore } from '@/lib/daemons/store'
+import { useOutbox } from '@/lib/outbox'
 import { daemonKey, queryClient } from '@/lib/query'
 import type { StreamStatus } from './stream-status'
 import type { ServerFrame, StreamSubscribe } from './types'
@@ -101,4 +102,47 @@ it('forgets a refused conversation once it is no longer subscribed: not sent aga
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('reads a conversation again, merging nothing, when its items start again (/clear: a new transcript)', async () => {
+  const { useDaemonStreams } = await import('./streams')
+  useDaemonsStore.setState({ daemons: [] })
+  const id = useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' }).id
+  const refetch = vi.spyOn(queryClient, 'refetchQueries').mockResolvedValue()
+  const key = daemonKey(id, 'conversation', 's1')
+  queryClient.setQueryData(key, [
+    { seq: 16, kind: 'prompt', text: 'Plan the launch' },
+    { seq: 9000, kind: 'reply', text: 'Here is the plan.' },
+  ])
+  const { unmount } = renderHook(() => useDaemonStreams())
+  const { onFrame } = made.at(-1)!
+  act(() => onFrame({ type: 'conversation', session_id: 's1', items: [{ seq: 9016, kind: 'prompt', text: 'and the budget?' }] }))
+  expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(3)
+  expect(refetch).not.toHaveBeenCalled()
+  act(() => onFrame({ type: 'conversation', session_id: 's1', items: [{ seq: 32, kind: 'prompt', text: '/clear' }] }))
+  expect(refetch).toHaveBeenCalledWith({ queryKey: key, exact: true })
+  expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(3)
+  unmount()
+})
+
+it('tells a conversation started again by its thread, when the frame and the one shown name one', async () => {
+  const { useDaemonStreams } = await import('./streams')
+  const { threads } = await import('./conversation')
+  useDaemonsStore.setState({ daemons: [] })
+  const id = useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' }).id
+  const refetch = vi.spyOn(queryClient, 'refetchQueries').mockResolvedValue()
+  const key = daemonKey(id, 'conversation', 's1')
+  queryClient.setQueryData(key, [{ seq: 16, kind: 'prompt', text: 'Plan the launch' }])
+  threads.set(`${id}/s1`, 'one')
+  const { unmount } = renderHook(() => useDaemonStreams())
+  const { onFrame } = made.at(-1)!
+  act(() => onFrame({ type: 'conversation', session_id: 's1', thread: 'one', items: [{ seq: 32, kind: 'reply', text: 'ok' }] }))
+  expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(2)
+  const { add, settle } = useOutbox.getState()
+  for (const text of ['/clear', 'and the budget?']) settle(`${id}/s1`, add(`${id}/s1`, text, 16))
+  act(() => onFrame({ type: 'conversation', session_id: 's1', thread: 'two', items: [{ seq: 48, kind: 'prompt', text: '/clear' }] }))
+  expect(refetch).toHaveBeenCalledWith({ queryKey: key, exact: true }) // newer seq, but another conversation
+  expect(useOutbox.getState().sent[`${id}/s1`]?.map((m) => m.text)).toEqual(['and the budget?']) // /clear went in
+  expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(2)
+  unmount()
 })

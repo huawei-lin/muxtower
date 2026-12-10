@@ -13,7 +13,7 @@ import pytest
 
 import muxtower
 from muxtower.agents.codex.rollout import tool_of
-from muxtower.claude_conversation import _typed
+from muxtower.claude_conversation import SLASH, _typed
 from muxtower.runtimes.spec import ANSI, left_of_preview
 from muxtower.sessions.images import shown_media
 
@@ -95,7 +95,8 @@ def timed(read: Callable[[str], Any], text: str) -> None:
     ("read", "seed"),
     [
         (_typed, "<command-name>"), (_typed, "<command-name>x</command-name><command-args>"),
-        (_typed, "<pasted_content "), (media, "!["), (media, "![a]("), (media, "![a](a.png \""),
+        (_typed, "<pasted_content "), (_typed, "<bash-input>"), (SLASH.match, "/a"),
+        (media, "!["), (media, "![a]("), (media, "![a](a.png \""),
         (codex_tool, "tools.a({"), (media, "a="), (media, "iVBORw0KGgo+AAAA/NSUhEUg"), (media, "=a/.png"),
         (menu_lines, " "),  # one line: `capture-pane -J` joins wrapped rows
         (plain, "\x1b]8;;https://example.com/a"), (plain, "\x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\"),
@@ -116,6 +117,8 @@ def test_what_they_read_is_as_before() -> None:
     command = "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
     assert _typed(command + "<command-args>5m check\nthe build</command-args>") == "/loop 5m check\nthe build"
     assert _typed(command) == "/loop" and _typed("<command-name> cost </command-name>") == "/cost"
+    assert _typed("<bash-input>git status</bash-input>") == "!git status"
+    assert _typed("<bash-stdout>x</bash-stdout>") is None
     assert _typed('<pasted_content id="1">\nhello\n</pasted_content id="1">') == "hello"
     assert media("see ![a chart](out/a.png) and ![](<b.png>)") == ["out/a.png", "b.png"]
     assert codex_tool('tools.exec_command({"cmd": "ls"})')[0] == "exec_command"

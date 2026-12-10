@@ -215,6 +215,25 @@ describe('TeamDialog', () => {
     expect(within(recent()).getByRole('button', { name: 'Show 3 more' })).toBeInTheDocument()
   })
 
+  it('says why a held task waits in its own words, by the receiver’s name (not the daemon’s held_note)', () => {
+    const held = { held_reason: 'input_box' as const, held_note: 'for agents' }
+    tasksIn = { 24: [{ ...task(1, 'billing', 'meter', 'Add retries', 2, 'held'), ...held }] }
+    const { unmount } = open()
+    expect(
+      screen.getByText('seat meter’s input box holds text (a draft or a message not sent): the task goes once it is empty.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/for agents/)).toBeNull()
+    unmount()
+
+    entries = entries.map((e) =>
+      e.session.id === 'meter' ? { ...e, session: { ...e.session, unsent: { id: 'u1', at: '2026-11-20T09:00:00Z' } } } : e,
+    )
+    open()
+    expect(
+      screen.getByText('seat meter’s input box holds a message typed but not sent: the task goes once that is sent or cleared.'),
+    ).toBeInTheDocument()
+  })
+
   it('says how a team starts when its sessions never sent each other anything', () => {
     open()
     expect(within(screen.getByRole('region', { name: 'Recent tasks' })).getByText(NO_TASKS_YET)).toBeInTheDocument()

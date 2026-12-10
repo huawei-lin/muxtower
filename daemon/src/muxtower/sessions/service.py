@@ -82,6 +82,8 @@ class SessionService:
         self.archived_accounts: Callable[[str, str], list[AccountBinding | None]] = lambda _runtime, _agent: []
         self.live: dict[str, LiveSession] = {}
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
+        # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
+        self.prompt_submitted: Callable[[str], None] = lambda _: None
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
@@ -415,6 +417,8 @@ class SessionService:
             live.hook_transcript = event.transcript_path
         before = self.effective(record).state
         hooks = harness(runtime.config.hooks) if (runtime := self.runtime_of(record)) else None
+        if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
+            self.prompt_submitted(session_id)
         live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
         if live.hook is not None and live.hook.last_message:
             live.last_message = live.hook.last_message

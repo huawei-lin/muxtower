@@ -35,10 +35,21 @@ class RawEvent:
 SLOTS = 16
 MAX_ITEMS = 400
 # Injected context, not something a person typed.
-SYNTHETIC_PREFIXES = ("<command-", "<local-command", "<system-reminder", "<task-notification", "Caveat:")
+SYNTHETIC_PREFIXES = (
+    "<command-", "<local-command", "<bash-stdout", "<bash-stderr", "<system-reminder", "<task-notification", "Caveat:"
+)  # fmt: skip
 # A slash command as typed (`/loop 5m check the build`). What it expands to (a skill's prompt) comes in
 # the next event, marked `isSynthetic` (`isMeta` in a transcript), and is not shown.
 COMMAND = re.compile(r"<command-name>\s*([^\s<]+)\s*</command-name>")
+# Claude Code's own commands (`/compact`, `/clear`, `/model`, a `!` shell line) ask the model nothing: their turn ends
+# with no reply by design. Told by what Claude Code writes: the command as typed (`<command-name>`), its output (a user
+# message, or a `local_command` system event, that starts with one of LOCAL_OUTPUT), a compaction the owner asked for
+# (a `compact_boundary` not marked `auto`). Only a message a controller sent, of which Claude Code wrote nothing (yet),
+# is taken for one by its words (SLASH: one word after the slash, never a path).
+SLASH = re.compile(r"/[^\s/]+(?:\s|$)")
+LOCAL_OUTPUT = ("<local-command-stdout", "<local-command-stderr", "<bash-stdout", "<bash-stderr")
+# A `!` line run in Claude Code's shell mode, as it records it: shown as typed.
+BASH_INPUT = re.compile(r"<bash-input>(.*?)</bash-input>", re.DOTALL)
 # Claude Code records pasted text wrapped as `<pasted_content id="…">…</pasted_content id="…">`: shown as typed.
 PASTED = re.compile(r"\n?</?pasted_content\b[^<>]*>\n?")
 QUESTION_TOOLS = {"AskUserQuestion"}
@@ -83,6 +94,8 @@ def _typed(text: str) -> str | None:
         return f"{name} {args.strip() if closed else ''}".strip()
     if text.startswith(SYNTHETIC_PREFIXES):
         return None
+    if text.startswith("<bash-input>") and (line := BASH_INPUT.match(text)):
+        return f"!{line[1]}"
     return PASTED.sub("\n", text).strip() if "<pasted_content" in text else text
 
 
@@ -116,6 +129,8 @@ class ConversationBuilder(Finding):
     _next_steps: list[int] = field(default_factory=list)  # next_step items nobody has answered yet
     _taken_in: TakenIn = field(default_factory=TakenIn)  # which controllers' messages went in
     _images: dict[int, int] = field(default_factory=dict)  # prompt item seq -> pictures sent with it
+    _local: set[int] = field(default_factory=set)  # prompts (item seq) that ran a local command: no reply asked
+    _last_prompt: int | None = None  # the newest prompt's item seq, while no turn ended since
     _turn_end: tuple[int, TurnEnd | None] | None = None  # (latest_event_seq it was read at, what it said)
 
     def _went_in(self, taken: list[Waiting]) -> list[ConversationItem]:
@@ -132,7 +147,7 @@ class ConversationBuilder(Finding):
     def turn_end(self) -> TurnEnd | None:
         """How the last turn ended (`turn_end`), read again only after new events: asked at every listing."""
         if self._turn_end is None or self._turn_end[0] != self.latest_event_seq:
-            self._turn_end = (self.latest_event_seq, turn_end(self.items, self._images))
+            self._turn_end = (self.latest_event_seq, turn_end(self.items, self._images, self._local))
         return self._turn_end[1]
 
     @property
@@ -165,6 +180,7 @@ class ConversationBuilder(Finding):
         for seq in sorted(self.items)[:-MAX_ITEMS]:
             del self.items[seq]
             self._images.pop(seq, None)
+            self._local.discard(seq)
         return [touched[s] for s in sorted(touched)]
 
     def _set_status(self, item_seq: int, status: ItemStatus) -> ConversationItem | None:
@@ -172,6 +188,20 @@ class ConversationBuilder(Finding):
         if item is None or item.status == status:
             return None
         return item.model_copy(update={"status": status})
+
+    def _local_command(self, payload: dict[str, Any]) -> None:
+        """What a message says of the newest prompt, its turn not ended yet: a command's local output (no reply asked
+        of the model), or what a command expands into (a skill's prompt, `isSynthetic`/`isMeta`), which asks one."""
+        if self._last_prompt is None:
+            return
+        if payload.get("type") == "system":
+            texts = [str(payload.get("content") or "").strip()]
+        else:
+            texts = [str(b.get("text") or "").strip() for b in _blocks(payload) if b.get("type") == "text"]
+        if any(t.startswith(LOCAL_OUTPUT) for t in texts):
+            self._local.add(self._last_prompt)
+        elif (payload.get("isSynthetic") or payload.get("isMeta")) and any(_typed(t) for t in texts):
+            self._local.discard(self._last_prompt)
 
     def _apply(self, event: RawEvent) -> list[ConversationItem]:
         payload, kind = event.payload, event.payload.get("type")
@@ -181,8 +211,12 @@ class ConversationBuilder(Finding):
         if event.source != "client":
             out += self._went_in(self._taken_in.read(payload))
 
-        if kind == "user":
+        if kind == "user" and payload.get("isCompactSummary"):
+            pass  # the summary a compaction starts the conversation again with: no one typed it
+        elif kind == "user":
             texts = []
+            self._local_command(payload)
+            commanded = False  # Claude Code wrote it as its own command
             for block in _blocks(payload):
                 if block.get("type") == "tool_result":
                     seq = self._tools.get(str(block.get("tool_use_id")))
@@ -197,12 +231,16 @@ class ConversationBuilder(Finding):
                         if done := self._inline(done or (self.items.get(seq) if images else None), seq, images):
                             out.append(done)
                 elif block.get("type") == "text" and not (payload.get("isSynthetic") or payload.get("isMeta")):
-                    if text := _typed(str(block.get("text") or "").strip()):
+                    raw = str(block.get("text") or "").strip()
+                    commanded = commanded or COMMAND.search(raw) is not None
+                    if text := _typed(raw):
                         texts.append(text)
             text = "\n".join(texts)
             if texts and event.source == "worker":
                 copy = Repeated(str(payload.get("uuid")), text, at, by_words=bool(payload.get("origin")))
                 if (again := self._taken_in.repeated(copy)) is not None:  # that message: not a second one
+                    if commanded:
+                        self._local.update(w.item_seq for w in again)
                     return out + self._went_in(again)
             if texts:
                 uuid = payload.get("uuid")
@@ -210,6 +248,10 @@ class ConversationBuilder(Finding):
                 status = ItemStatus.PENDING if held else None
                 prompt = ConversationItem(seq=base, at=at, kind=ConversationItemKind.PROMPT, text=text, status=status)
                 out.append(prompt)
+                self._last_prompt = base
+                # Local unless it expands into a prompt (`_local_command`, on the next message).
+                if commanded or (event.source == "client" and SLASH.match(text)):
+                    self._local.add(base)
                 if pictures := sum(1 for b in _blocks(payload) if b.get("type") == "image"):
                     self._images[base] = pictures
                 if held:
@@ -290,7 +332,17 @@ class ConversationBuilder(Finding):
             if cancelled is not None and (changed := self._set_status(cancelled.item_seq, ItemStatus.CANCELLED)):
                 out.append(changed)
 
+        elif kind == "system" and payload.get("subtype") == "compact_boundary":
+            metadata = payload.get("compact_metadata") or payload.get("compactMetadata")
+            auto = isinstance(metadata, dict) and metadata.get("trigger") == "auto"  # mid-turn, not asked for
+            if self._last_prompt is not None and not auto:
+                self._local.add(self._last_prompt)
+
+        elif kind == "system" and payload.get("subtype") == "local_command":
+            self._local_command(payload)
+
         elif kind == "result":
+            self._last_prompt = None  # its turn ended: what comes later says nothing of it
             ok = payload.get("subtype") == "success" and not payload.get("is_error")
             out.append(
                 ConversationItem(

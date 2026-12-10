@@ -1,6 +1,7 @@
 import { ArrowDown } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { conversationMedia } from '../model/gallery'
@@ -9,6 +10,9 @@ import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
 import { NextStepCard } from './next-step-card'
+import { TeamGroupRow, TeamPrompt } from './team-group'
+import { groupHas, teamKey } from '../model/team'
+import { useTeamOpen } from '../team-open'
 import { ink, look } from '@/components/ui/intents'
 import { Banner } from '@/components/ui/banner'
 import { Spinner } from '@/components/ui/indicators'
@@ -34,8 +38,10 @@ function byItems<T>(cache: WeakMap<ConversationItem[], T>, items: ConversationIt
   return made
 }
 
-/** Whether a row shows the item `seq` (a tool run: any of its calls). */
-const rowHas = (row: Row, seq: number) => (row.kind === 'tools' ? row.items.some((t) => t.seq === seq) : row.item.seq === seq)
+/** Whether a row shows the item `seq` (a tool run: any of its calls; a team group's header none: its rows,
+ *  open, do). */
+const rowHas = (row: Row, seq: number) =>
+  row.kind === 'team' ? false : row.kind === 'tools' ? row.items.some((t) => t.seq === seq) : row.item.seq === seq
 
 /** The conversation as readable text: prompts, replies, folded tool runs, prompts to answer, then what
  *  was sent and is not in it yet (`pending`), or else the next step the agent offers (`onReply` sends a
@@ -55,6 +61,7 @@ export function ConversationView({
   onSendAgain,
   queued,
   backgroundTasks = [],
+  working = false,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -76,6 +83,8 @@ export function ConversationView({
   queued?: QueuedOffer
   /** Running background tasks, timers, shells, or subagents read from the terminal's status area. */
   backgroundTasks?: string[]
+  /** The agent is at work: a team group at the end is still going on. */
+  working?: boolean
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -91,7 +100,33 @@ export function ConversationView({
     marksOf.set(shown, { today, marks: made })
     return made
   }, [shown, today])
-  const entries = useMemo(() => conversationEntries(shown, marks, pending, !!earlier), [shown, marks, pending, earlier])
+  // Team groups, closed unless the reader opened one here (kept per session on this device), or a search led
+  // into it: that one opens in the same render the list is made in, so the jump lands once, on its row.
+  // Keyed by the agent's conversation too (`threads`, read with the items): after a /clear, seqs start again.
+  const groupPrefix = useMemo(() => {
+    if (!source) return ''
+    const session = `${source.daemonId}/${source.sessionId}`
+    const thread = threads.get(session)
+    return thread ? `${session}/${thread}/` : `${session}/`
+  }, [source?.daemonId, source?.sessionId, items]) // eslint-disable-line react-hooks/exhaustive-deps -- `threads` is set as the items are read
+  const openKeys = useTeamOpen((s) => s.open)
+  const setGroupOpen = useTeamOpen((s) => s.set)
+  const focusGroup = useMemo(() => {
+    const row = focus === undefined ? undefined : shown.find((r) => r.kind === 'team' && groupHas(r.group, focus))
+    return row?.kind === 'team' ? teamKey(row.group) : undefined
+  }, [shown, focus])
+  const [ledInto, setLedInto] = useState<string | undefined>(undefined)
+  const forced = focusGroup !== undefined && ledInto !== `${focus}:${focusGroup}` ? focusGroup : undefined
+  useEffect(() => {
+    if (focusGroup === undefined) return
+    setGroupOpen(groupPrefix + focusGroup, true) // kept open from now on: the reader may close it again
+    setLedInto(`${focus}:${focusGroup}`)
+  }, [focus, focusGroup, groupPrefix, setGroupOpen])
+  const isOpen = useMemo(() => {
+    const open = new Set(openKeys)
+    return (key: string) => key === forced || open.has(groupPrefix + key)
+  }, [openKeys, forced, groupPrefix])
+  const entries = useMemo(() => conversationEntries(shown, marks, pending, !!earlier, isOpen), [shown, marks, pending, earlier, isOpen])
   // Text selected while the phone's keyboard goes down (or comes up for Reply) stays under the finger.
   const { release, holding } = useHoldSelection(scroller)
   // What the reader opened (tool runs, long prompts), by row: a row drawn again opens as it was left.
@@ -150,9 +185,16 @@ export function ConversationView({
     const { row, mark } = entry
     const key = entryKey(entry)
     return (
-      <div className="flex flex-col gap-3">
+      <div className={entry.group ? `${look.rule.left} ml-2 flex flex-col gap-3 pl-3` : 'flex flex-col gap-3'} data-in-group={entry.group}>
         {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
-        {row.kind === 'tools' ? (
+        {row.kind === 'team' ? (
+          <TeamGroupRow
+            group={row.group}
+            open={isOpen(key)}
+            inProgress={working && row.group.atEnd}
+            onToggle={(open) => setGroupOpen(groupPrefix + key, open)}
+          />
+        ) : row.kind === 'tools' ? (
           <ToolRun tools={row.items} source={source} opened={opened.current.has(key)} onToggle={(open) => toggle(key, open)} />
         ) : row.kind === 'next' ? (
           <NextStepCard item={row.item} onReply={onReply} />
@@ -160,10 +202,17 @@ export function ConversationView({
           <div
             data-seq={row.item.seq}
             data-time={(!mark && row.item.at) || undefined}
-            data-time-side={row.item.kind === 'prompt' ? 'end' : undefined}
+            data-time-side={row.item.kind === 'prompt' && !row.item.team ? 'end' : undefined}
           >
             {row.item.kind === 'prompt' && row.item.status === 'pending' ? (
               <WaitingPrompt item={row.item} waiting={waiting} onSendAgain={onSendAgain} />
+            ) : row.item.kind === 'prompt' && row.item.team ? (
+              <TeamPrompt
+                item={row.item}
+                focused={row.item.seq === focused}
+                opened={opened.current.has(key)}
+                onToggle={(open) => toggle(key, open)}
+              />
             ) : (
               <ItemView
                 item={row.item}

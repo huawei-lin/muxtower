@@ -31,3 +31,17 @@ it('says Retry sends the text only when the message had a picture', () => {
   rerender(<UnansweredNotice session={session({ unanswered: { text: 'hi', images: 0 } })} onRetry={retry} />)
   expect(screen.queryByText(/add the picture again/)).toBeNull()
 })
+
+it('never offers Retry for a slash command, which asks the agent for no reply', () => {
+  const retry = vi.fn()
+  const { rerender } = render(<UnansweredNotice session={session({ unanswered: { text: '/compact', images: 0 } })} onRetry={retry} />)
+  expect(screen.getByText(/No reply/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  rerender(<UnansweredNotice session={session({ unanswered: { text: '/model opus', images: 1 } })} onRetry={retry} />)
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  expect(screen.queryByText(/add the picture again/)).toBeNull()
+  // A path is a message: Retry as for any other.
+  rerender(<UnansweredNotice session={session({ unanswered: { text: '/etc/hosts is empty, why?', images: 0 } })} onRetry={retry} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(retry).toHaveBeenCalledWith('/etc/hosts is empty, why?')
+})

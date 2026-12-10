@@ -31,7 +31,7 @@ from muxtower.nodes.protocol import CLOSE_REVOKED, OLDEST, Hello, agree
 from muxtower.nodes.repository import NodeRecord, NodeRepository
 from muxtower.nodes.update import newer
 from muxtower.runtimes.models import RuntimeInfo
-from muxtower.sessions.models import ConversationItem, Session
+from muxtower.sessions.models import ConversationItem, ConversationNews, Session
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.usage.models import MachineUsage
 
@@ -366,4 +366,5 @@ class Nodes:
             items = [ConversationItem.model_validate(i) for i in data.get("items") or []]
         except ValidationError:
             return
-        self.bus.publish(topic, items)
+        thread = data.get("thread")  # an older node tells none
+        self.bus.publish(topic, ConversationNews(items, thread if isinstance(thread, str) else None))

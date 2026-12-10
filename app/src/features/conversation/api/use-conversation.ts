@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { unwrap } from '@/lib/api/client'
-import { caughtUp } from '@/lib/api/conversation'
+import { caughtUp, otherThread, threads } from '@/lib/api/conversation'
 import { resubscribe, useStreamStatus, useStreamSubscription } from '@/lib/api/streams'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
+import { ranCommands } from '@/lib/outbox'
 import { daemonKey } from '@/lib/query'
 
 /** How many of the latest items are read over HTTP. */
@@ -23,7 +24,8 @@ export const CHECK_MS = 60_000
  *  not know the session yet; an older daemon then never sends it). So every `CHECK_MS`, and when the
  *  session turns `idle` (a turn that ended has items to show), it asks the daemon for one item newer than
  *  the newest shown; if there is one, the stream fell behind: it subscribes again (what opening the view
- *  again does) and reads the latest again. */
+ *  again does) and reads the latest again. So too when the agent started another conversation (its `thread`: Claude
+ *  Code's /clear), which is then shown in place of all: the seqs of two say nothing of their order. */
 export function useConversation(daemonId: string, sessionId: string, enabled: boolean, idle = false) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
@@ -38,12 +40,17 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
     refetchOnMount: 'always', // then as it is: its stream was not subscribed meanwhile
     refetchInterval: status === 'open' ? false : status === 'blocked' ? 60_000 : 4000,
     queryFn: async () => {
-      const { items } = unwrap(
+      const asked = Date.now()
+      const { items, thread } = unwrap(
         await client!.GET('/v1/sessions/{session_id}/conversation', {
           params: { path: { session_id: sessionId }, query: { limit: LATEST } },
         }),
       )
-      return caughtUp(queryClient.getQueryData<ConversationItem[]>(key), items)
+      const before = threads.get(`${daemonId}/${sessionId}`)
+      threads.set(`${daemonId}/${sessionId}`, thread ?? null)
+      if (!otherThread(before, thread)) return caughtUp(queryClient.getQueryData<ConversationItem[]>(key), items)
+      ranCommands(`${daemonId}/${sessionId}`, thread!, asked)
+      return items
     },
   })
 
@@ -59,12 +66,15 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
       const last = queryClient.getQueryData<ConversationItem[]>(queryKey)?.at(-1)?.seq
       if (last === undefined) return
       try {
-        const { items } = unwrap(
+        const asked = Date.now()
+        const { items, thread } = unwrap(
           await client!.GET('/v1/sessions/{session_id}/conversation', {
             params: { path: { session_id: sessionId }, query: { after: last, limit: 1 } },
           }),
         )
-        if (stopped || !items.some((item) => item.seq > last)) return
+        const another = otherThread(threads.get(`${daemonId}/${sessionId}`), thread)
+        if (stopped || (!another && !items.some((item) => item.seq > last))) return
+        if (another) ranCommands(`${daemonId}/${sessionId}`, thread!, asked)
         resubscribe(daemonId, { type: 'subscribe', topic: 'conversation', session_id: sessionId, history: 0 })
         void queryClient.refetchQueries({ queryKey, exact: true })
       } catch {

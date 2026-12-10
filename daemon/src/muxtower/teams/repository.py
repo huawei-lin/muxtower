@@ -58,7 +58,9 @@ TEXT_KEPT = 200  # of a delivered task's text; a held one is kept whole until it
 def _task(r: sqlite3.Row) -> Task:
     delivered = datetime.fromisoformat(r["delivered_at"]) if r["delivered_at"] else None
     at = datetime.fromisoformat(r["at"])
-    return Task(r["id"], at, r["from_id"], r["from_label"], r["to_id"], r["text"], r["status"], delivered)
+    return Task(
+        r["id"], at, r["from_id"], r["from_label"], r["to_id"], r["text"], r["status"], delivered, r["held_reason"]
+    )
 
 
 class SqliteTaskRepository:
@@ -85,8 +87,14 @@ class SqliteTaskRepository:
         text = task.text if task.status == "held" else task.text[:TEXT_KEPT]
         with self.db.connect() as conn:
             conn.execute(
-                "UPDATE team_tasks SET text = ?, status = ?, delivered_at = ? WHERE id = ?",
-                (text, task.status, task.delivered_at.isoformat() if task.delivered_at else None, task.id),
+                "UPDATE team_tasks SET text = ?, status = ?, delivered_at = ?, held_reason = ? WHERE id = ?",
+                (
+                    text,
+                    task.status,
+                    task.delivered_at.isoformat() if task.delivered_at else None,
+                    task.held_reason,
+                    task.id,
+                ),
             )
 
     def held(self) -> list[Task]:
