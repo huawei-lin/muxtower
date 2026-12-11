@@ -176,6 +176,22 @@ export const bubble = ({ state, focused = false }: { state: 'prompt' | 'pending'
       : cn(box({ ground: 'accent', faded: state === 'pending' ? 'half' : undefined }), text({ tone: 'onAccent' })),
   )
 
+/** A run of team traffic as one card on a quiet ground (`TeamGroupRow`), up to the reading width (48rem, never past its column):
+ *  closed, one card that fits its header (`whole`); open, drawn a part per row of the list, as each row is
+ *  an entry of its own (`top` its header, then `middle`, and `bottom` the last), each part below the top
+ *  reaching up over the list's gap between rows (`ROW_GAP`, 12 px) with its ground and side rules, so the
+ *  parts join into one frame. Not `panel`: one box around what it holds, never cut across rows. */
+export const groupCard = (part: 'whole' | 'top' | 'middle' | 'bottom') =>
+  cn(
+    'relative max-w-[min(100%,48rem)] bg-surface-muted border-border',
+    part === 'whole' ? 'w-fit rounded-lg border' : 'w-full',
+    part === 'top' && 'rounded-t-lg border border-b-0',
+    part === 'middle' && 'border-x',
+    part === 'bottom' && 'rounded-b-lg border border-t-0',
+    (part === 'middle' || part === 'bottom') &&
+      "before:pointer-events-none before:absolute before:inset-x-[-1px] before:bottom-full before:h-3 before:border-x before:border-border before:bg-surface-muted before:content-['']",
+  )
+
 /** What is cut off at the bottom fades out (any ground: a mask, not a painted gradient): a clamped
  *  message (`Clamp`). */
 export const fadeOut = '[mask-image:linear-gradient(to_bottom,black_calc(100%-2.5em),transparent)]'

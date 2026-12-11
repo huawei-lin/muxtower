@@ -40,6 +40,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await merged.click()
     await expect(merged).toHaveAttribute('aria-expanded', 'true')
     await expect(log.locator('[data-team-prompt]').first()).toContainText('→')
+    // Its card, open or closed, stays inside the column: nothing to scroll sideways.
+    expect(await log.evaluate((l) => l.scrollWidth - l.clientWidth)).toBe(0)
     await merged.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/team-opened-${colorScheme}.png` })
     await merged.click() // the same row closes it
@@ -47,6 +49,47 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await context.close()
   })
 }
+
+// A group is a card (`groupCard`): on a wide window up to the reading width, not across the window, its chevron
+// beside its words; opened, its rows are drawn inside the card's frame, the last reply below it, outside.
+test('a group is a card at the reading width, its chevron by its words; opened, its rows inside it', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const page = await context.newPage()
+  await page.goto(`${DEMO}#/d/demo/s/lead`)
+  const pick = page.getByRole('radio', { name: 'Conversation' })
+  await expect(pick).toBeVisible({ timeout: 30_000 })
+  if ((await pick.getAttribute('aria-checked')) !== 'true') await pick.click()
+  await page.getByRole('radio', { name: 'Session only', exact: true }).click()
+  const log = page.getByRole('log', { name: 'Conversation' })
+  const card = log.locator('[data-team-group]').last()
+  await expect(card).toContainText('5 messages')
+  await expect.poll(async () => (await log.boundingBox())!.width).toBeGreaterThan(1200) // the session alone, wide
+  const READING = 768 // 48rem
+  const box = (await card.boundingBox())!
+  expect(box.width).toBeLessThanOrEqual(READING + 0.5)
+  const chevron = (await card.locator('svg').last().boundingBox())!
+  const title = (await card.getByText(/^5 messages/).boundingBox())!
+  expect(chevron.x + chevron.width).toBeLessThanOrEqual(box.x + box.width) // within the card
+  expect(chevron.x - (title.x + title.width)).toBeLessThan(24) // beside the words, not at the window's edge
+
+  await card.click()
+  await expect(card).toHaveAttribute('aria-expanded', 'true')
+  const rows = log.locator('[data-in-group]')
+  await expect(rows.first()).toBeVisible()
+  const top = (await card.boundingBox())!
+  expect(top.width).toBeLessThanOrEqual(READING + 0.5)
+  for (const row of await rows.all()) {
+    if (!(await row.isVisible())) continue
+    const r = (await row.locator('> div').boundingBox())!
+    expect(r.x).toBeGreaterThanOrEqual(top.x - 0.5)
+    expect(r.x + r.width).toBeLessThanOrEqual(top.x + top.width + 0.5)
+  }
+  // The run's last reply stays outside the card.
+  const reply = log.getByText('Sent the PM the status')
+  await reply.scrollIntoViewIfNeeded()
+  await expect(reply.locator('xpath=ancestor::*[@data-in-group]')).toHaveCount(0)
+  await context.close()
+})
 
 async function long(page: Page) {
   await page.setViewportSize({ width: 1280, height: 900 })

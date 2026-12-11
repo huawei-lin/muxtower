@@ -5,7 +5,7 @@ import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { conversationMedia } from '../model/gallery'
-import { conversationEntries, entryKey, estimateEntry } from '../model/entries'
+import { conversationEntries, entryKey, estimateEntry, type Entry } from '../model/entries'
 import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
@@ -13,13 +13,14 @@ import { NextStepCard } from './next-step-card'
 import { TeamGroupRow, TeamPrompt } from './team-group'
 import { groupHas, senderOf, teamKey } from '../model/team'
 import { useTeamOpen } from '../team-open'
-import { ink, look } from '@/components/ui/intents'
+import { groupCard, ink, look } from '@/components/ui/intents'
+import { cn } from '@/lib/cn'
 import { Banner } from '@/components/ui/banner'
 import { useHoldSelection } from '@/components/ui/use-hold-selection'
 import { TimeCard } from '@/components/ui/time-card'
 import { TimeDivider } from '@/components/ui/time-divider'
 import { VirtualRows, type VirtualRowsHandle } from '@/components/ui/virtual-rows'
-import { fullTime, timeMarks } from '../model/times'
+import { fullTime, timeMarks, type Mark } from '../model/times'
 import { useToday } from '../hooks/use-today'
 
 const BOTTOM_SLACK = 24
@@ -180,8 +181,25 @@ export function ConversationView({
       )
     const { row, mark } = entry
     const key = entryKey(entry)
+    const body = rowView(entry, key, mark)
+    if (entry.group) {
+      // An open group's row: a part of its card, the last one closing it.
+      const next = entries[i + 1]
+      const last = next?.kind !== 'row' || next.group !== entry.group
+      return (
+        <div className={last ? 'pb-1' : undefined} data-in-group={entry.group}>
+          <div className={cn(groupCard(last ? 'bottom' : 'middle'), 'flex flex-col gap-3 px-3', last && 'pb-3')}>{body}</div>
+        </div>
+      )
+    }
+    // A group's card stands a little apart from its neighbours (open, its last row closes it).
+    const apart = row.kind === 'team' ? (isOpen(key) ? 'pt-1' : 'py-1') : undefined
+    return <div className={cn('flex flex-col gap-3', apart)}>{body}</div>
+  }
+  const rowView = (entry: Extract<Entry, { kind: 'row' }>, key: string, mark: Mark | null) => {
+    const { row } = entry
     return (
-      <div className={entry.group ? `${look.rule.left} ml-2 flex flex-col gap-3 pl-3` : 'flex flex-col gap-3'} data-in-group={entry.group}>
+      <>
         {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
         {row.kind === 'team' ? (
           <TeamGroupRow
@@ -220,7 +238,7 @@ export function ConversationView({
             )}
           </div>
         )}
-      </div>
+      </>
     )
   }
 
