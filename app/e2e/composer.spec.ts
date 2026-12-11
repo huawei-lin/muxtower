@@ -249,3 +249,19 @@ for (const [label, options] of [
     expect(overflow).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   })
+
+// Live paused (commands only): the whole label where the pill has room for it; its first word where it would be
+// cut; none where even that would be (the ear and the chip's name say it then). Never an ellipsis. Measured in the
+// page, never by a width breakpoint: a finger's 40 px controls leave less room than a mouse's 34 px ones.
+for (const [width, touch, words] of [
+  [1280, false, 'Commands only'],
+  [390, false, 'Commands'],
+  [390, true, ''],
+] as const)
+  test(`${width} px ${touch ? 'touch' : 'mouse'}, Live paused: the label reads "${words}", whole`, async ({ browser }) => {
+    const page = await open(browser, width, touch, { queued: false })
+    await page.evaluate(() => (window as unknown as { muxtowerClip: { live: (s: object) => void } }).muxtowerClip.live({ phase: 'paused' }))
+    const label = page.locator('[data-component="live chip"] [data-words]')
+    await expect(label).toHaveText(words)
+    await expect.poll(() => label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true) // not cut
+  })

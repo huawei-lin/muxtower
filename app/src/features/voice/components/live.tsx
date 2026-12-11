@@ -151,7 +151,9 @@ function useLiveStatus() {
           : then === 'send' && (speaking || pending)
             ? 'Live · sending…'
             : 'Live')
-  return { phase, paused, speaking, commands, title, hint, feedback, label }
+  // Where the pill has no room for the whole label (a narrow phone, measured: `CrossFadeText`), its first word.
+  const shortLabel = !feedback && paused && commands.state === 'ready' ? 'Commands' : undefined
+  return { phase, paused, speaking, commands, title, hint, feedback, label, shortLabel }
 }
 
 /** A command as its words in the languages chosen ("send", or one per language, joined by " / "). */
@@ -186,7 +188,7 @@ export function LiveChip() {
   const last = useRef(live)
   const leaving = live.phase === 'off' || live.phase === 'error'
   if (!leaving) last.current = live
-  const { phase, paused, speaking, commands, title, hint, feedback, label } = leaving ? last.current : live
+  const { phase, paused, speaking, commands, title, hint, feedback, label, shortLabel } = leaving ? last.current : live
   // Live just turned on (it starts first): the chip comes in. A page opened with Live on shows it at once.
   const [appear] = useState(live.phase === 'starting')
   if (leaving && last.current.phase === 'off') return null // never on here: nothing to fade out
@@ -211,7 +213,7 @@ export function LiveChip() {
           covered={paused}
           cover={commands.state === 'ready' ? <Ear /> : <Pause />}
         />
-        <CrossFadeText text={label} strong={!!feedback} />
+        <CrossFadeText text={label} short={shortLabel} strong={!!feedback} />
       </ChipButton>
       {phase === 'listening' || paused ? (
         <>

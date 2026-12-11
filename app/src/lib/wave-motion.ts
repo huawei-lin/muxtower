@@ -22,10 +22,13 @@ export const SETTLE_MS = 280 // a spring's change (colour, wave ↔ cover): 95 %
 export const CYCLE_MS = 700 // one wavelength travels past in this long
 export const MAX_STEP_MS = 64 // a longer gap between frames (a busy page) is taken as this, not jumped across
 
-// The level, in dBFS, that is flat and the one that is full height: below a room's hum, and a voice at
-// speaking distance from a phone's microphone. Between, the height is linear in dB, as loudness is heard.
-const FLOOR_DB = -50
-const FULL_DB = -26
+// The level, in dBFS, from flat to full height, as the VAD's frames (32 ms) measure it with Live's default voice
+// processing (auto gain on): a noise-suppressed room about -60 to -50, ordinary speech at a phone about -26 to
+// -22 (syllables louder, the gaps between them quieter). Linear in dB between (loudness as it is heard), the
+// floor low enough that a room's hum is a barely moving line (under 2 px) and ordinary speech lands at 75-90 %
+// of full height (10-14 px from crest to trough).
+const FLOOR_DB = -54
+const FULL_DB = -18
 
 /** The height a level asks for (0 flat … 1 full), by its loudness. */
 export function targetAmplitude(level: number): number {
@@ -115,7 +118,13 @@ export interface PathShape {
 }
 
 export const WAVE_BOX = { width: 24, height: 16 }
-const SAMPLES = 12 // points along it, joined by curves (Catmull-Rom as cubic Béziers): smooth, few
+/** The wave in front: 2.5 wavelengths across, up to 14 px from crest to trough (with its 2 px line, the box). */
+export const WAVE_FRONT: PathShape = { ...WAVE_BOX, cycles: 2.5, inset: 1.5, reach: 7 }
+/** The fainter wave behind, for depth: fewer wavelengths, this much of the height, this far behind (radians). */
+export const WAVE_BACK: PathShape = { ...WAVE_BOX, cycles: 2, inset: 2, reach: 7 }
+export const BACK_SHARE = 0.75
+export const BACK_LAG = 2.1
+const SAMPLES = 28 // points along it (about 11 a wavelength), joined by curves (Catmull-Rom as cubic Béziers)
 
 /** The wave as an SVG path: a sine under an envelope that tapers it to the middle line at both ends, its
  *  points joined by cubic curves. `amp` 0 is a straight line. */
@@ -126,7 +135,7 @@ export function wavePath(amp: number, phase: number, shape: PathShape): string {
   const pts: [number, number][] = []
   for (let i = 0; i <= SAMPLES; i++) {
     const t = i / SAMPLES
-    const envelope = Math.sin(Math.PI * t) ** 1.2
+    const envelope = Math.sin(Math.PI * t) ** 0.5 // broad in the middle, to 0 at the ends
     pts.push([inset + span * t, mid - amp * reach * envelope * Math.sin(2 * Math.PI * cycles * t - phase)])
   }
   const f = (n: number) => (Math.round(n * 100) / 100).toString()

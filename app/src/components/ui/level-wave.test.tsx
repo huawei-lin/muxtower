@@ -62,7 +62,7 @@ it('follows the level frame by frame without rendering React, and goes flat (and
   frames(40) // the colour settles in; then nothing to do
   expect(pending).toHaveLength(0)
   expect(flat()).toBe(true)
-  act(() => mic.set(0.002)) // a room's hum: below what moves it, so not even a frame is asked for
+  act(() => mic.set(0.0015)) // a room's hum (-56 dBFS): below what moves it, so not even a frame is asked for
   expect(pending).toHaveLength(0)
   const before = renders()
   const seen = new Set<string>()

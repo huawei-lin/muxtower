@@ -27,6 +27,7 @@ export function usePresenceWidth(
 ) {
   const was = useRef<boolean | null>(null) // `present` as last applied; null before the first
   const hide = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const eased = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useLayoutEffect(() => {
     const box = outer.current
     const content = inner.current
@@ -64,7 +65,7 @@ export function usePresenceWidth(
       hide.current = setTimeout(() => void (box.style.display = 'none'), PRESENCE_MS)
     }
     was.current = present
-    box.style.width = present ? `${measure()}px` : '0px'
+    resize(box, present ? `${measure()}px` : '0px')
     box.style.opacity = present ? '1' : '0'
     box.style.scale = present || still ? '1' : '0.96'
     if (!present || typeof ResizeObserver === 'undefined') return
@@ -75,8 +76,7 @@ export function usePresenceWidth(
     const watch = new ResizeObserver(() => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const width = `${measure()}px`
-        if (box.style.width !== width) box.style.width = width
+        resize(box, `${measure()}px`)
       })
     })
     for (const child of Array.from(content.children)) watch.observe(child)
@@ -85,5 +85,20 @@ export function usePresenceWidth(
       watch.disconnect()
     }
   })
-  useLayoutEffect(() => () => clearTimeout(hide.current), [])
+  /** A new width, eased to; meanwhile the box says so (`data-easing`): its words clip rather than show an
+   *  ellipsis on the way (tokens.css). */
+  function resize(box: HTMLElement, width: string) {
+    if (box.style.width === width) return
+    box.style.width = width
+    box.dataset.easing = ''
+    clearTimeout(eased.current)
+    eased.current = setTimeout(() => delete box.dataset.easing, PRESENCE_MS)
+  }
+  useLayoutEffect(
+    () => () => {
+      clearTimeout(hide.current)
+      clearTimeout(eased.current)
+    },
+    [],
+  )
 }

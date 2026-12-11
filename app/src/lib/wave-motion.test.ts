@@ -9,25 +9,51 @@ import {
   follow,
   targetAmplitude,
   wavePath,
+  WAVE_FRONT,
   type WaveInput,
 } from './wave-motion'
 
-const SHAPE = { width: 24, height: 16, cycles: 1.25, inset: 1.5, reach: 6.5 }
+const SHAPE = WAVE_FRONT
 /** The y of every point a path goes through (its curves' end points and controls). */
 const ys = (d: string) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2]))
+/** The y of the points on the curve itself (each segment's end), not its controls. */
+const ends = (d: string) =>
+  d
+    .split(/[MC]/)
+    .filter(Boolean)
+    .map((seg) => Number(seg.trim().split(' ').at(-1)))
 const db = (n: number) => 10 ** (n / 20)
+/** The front wave's height from crest to trough (px) at an amplitude, the most over its phases. */
+const height = (amp: number) =>
+  Math.max(
+    ...Array.from({ length: 16 }, (_, i) => wavePath(amp, (i * Math.PI) / 8, SHAPE)).map(
+      (d) => Math.max(...ends(d)) - Math.min(...ends(d)),
+    ),
+  )
 
 describe('level → amplitude', () => {
-  it('is flat below a room’s hum, full at a voice close by, and in between by loudness', () => {
+  it('is flat below a room’s hum, full at a loud voice, and in between by loudness', () => {
     expect(targetAmplitude(0)).toBe(0)
     expect(targetAmplitude(NaN)).toBe(0)
-    expect(targetAmplitude(db(-60))).toBe(0)
-    expect(targetAmplitude(db(-50))).toBe(0)
-    expect(targetAmplitude(db(-38))).toBeCloseTo(0.5)
-    expect(targetAmplitude(db(-26))).toBe(1)
+    expect(targetAmplitude(db(-70))).toBe(0)
+    expect(targetAmplitude(db(-54))).toBe(0)
+    expect(targetAmplitude(db(-18))).toBe(1)
     expect(targetAmplitude(0.9)).toBe(1)
-    const steps = [-48, -40, -32, -24].map((n) => targetAmplitude(db(n)))
+    const steps = [-52, -46, -38, -30, -22].map((n) => targetAmplitude(db(n)))
     expect(steps).toEqual([...steps].sort((a, b) => a - b)) // louder is taller
+  })
+
+  // What the VAD's rms() gives with Live's default voice processing (auto gain): ordinary speech at a phone
+  // about -26 to -22 dBFS, a noise-suppressed room about -60 to -50.
+  it('ordinary speech fills most of the box (10-14 px crest to trough); a room’s hum moves it 2 px at most', () => {
+    for (const n of [-26, -24, -22]) {
+      const amp = targetAmplitude(db(n))
+      expect(amp, `${n} dBFS`).toBeGreaterThanOrEqual(0.75)
+      expect(amp, `${n} dBFS`).toBeLessThanOrEqual(0.9)
+      expect(height(amp), `${n} dBFS`).toBeGreaterThanOrEqual(10)
+      expect(height(amp), `${n} dBFS`).toBeLessThanOrEqual(14)
+    }
+    for (const n of [-60, -55, -50]) expect(height(targetAmplitude(db(n))), `${n} dBFS`).toBeLessThanOrEqual(2)
   })
 })
 
@@ -82,7 +108,7 @@ describe('the wave', () => {
     for (let t = 0; t < ms; t += 16) done = m.step(16, input)
     return done
   }
-  const loud: WaveInput = { level: db(-28), state: 'listening', covered: false, still: false }
+  const loud: WaveInput = { level: db(-24), state: 'listening', covered: false, still: false }
 
   it('ripples with the level, flat when quiet, and then needs no more frames', () => {
     const m = new WaveMotion()
@@ -135,6 +161,14 @@ describe('the wave', () => {
 })
 
 describe('the path', () => {
+  it('reads as a wave: 2-3 wavelengths across', () => {
+    const y = ends(wavePath(1, 0.3, SHAPE))
+    let crests = 0
+    for (let i = 1; i < y.length - 1; i++) if (y[i] < y[i - 1] && y[i] <= y[i + 1]) crests++
+    expect(crests).toBeGreaterThanOrEqual(2)
+    expect(crests).toBeLessThanOrEqual(3)
+  })
+
   it('is a straight line at the middle when flat', () => {
     expect(new Set(ys(wavePath(0, 1, SHAPE)))).toEqual(new Set([8]))
   })

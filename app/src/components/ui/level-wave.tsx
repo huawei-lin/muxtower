@@ -1,11 +1,17 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { WAVE_BOX, WaveMotion, targetAmplitude, wavePath, type LevelSource, type PathShape, type WaveState } from '@/lib/wave-motion'
-
-const FRONT: PathShape = { ...WAVE_BOX, cycles: 1.25, inset: 1.5, reach: 6.5 }
-const BACK: PathShape = { ...WAVE_BOX, cycles: 0.95, inset: 2.5, reach: 6.5 }
-const BACK_SHARE = 0.6 // the fainter wave behind: this much of the height,
-const BACK_LAG = 2.1 // this far behind in phase (radians)
+import {
+  BACK_LAG,
+  BACK_SHARE,
+  WAVE_BACK as BACK,
+  WAVE_BOX,
+  WAVE_FRONT as FRONT,
+  WaveMotion,
+  targetAmplitude,
+  wavePath,
+  type LevelSource,
+  type WaveState,
+} from '@/lib/wave-motion'
 
 const reducedQuery = () =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null

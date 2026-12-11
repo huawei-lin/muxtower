@@ -87,3 +87,34 @@ it('a slot mounted without its control never shows it coming in; it comes and go
   expect(slot().style.display).toBe('none')
   vi.useRealTimers()
 })
+
+it('the short words show, without an ellipsis, only where the whole text does not fit; none where they do not either (measured)', () => {
+  motion(false)
+  let room = 200
+  const widths: Record<string, number> = { whole: 120, short: 70 } // each text's own width
+  const scroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!
+  const client = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!
+  Object.defineProperty(Element.prototype, 'scrollWidth', {
+    configurable: true,
+    get(this: Element) {
+      return widths[this.getAttribute('data-sizer') ?? ''] ?? 0
+    },
+  })
+  Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => room })
+  try {
+    const words = () => document.querySelector('[data-words]')!.textContent
+    const first = render(<CrossFadeText text="Commands only" short="Commands" />)
+    expect(words()).toBe('Commands only') // room for it: the whole text
+    first.unmount()
+    room = 90
+    const second = render(<CrossFadeText text="Commands only" short="Commands" />)
+    expect(words()).toBe('Commands') // no room: the short words, not "Comm…"
+    second.unmount()
+    room = 50
+    render(<CrossFadeText text="Commands only" short="Commands" />)
+    expect(words()).toBe('') // not even for those: none, rather than "Co…"
+  } finally {
+    Object.defineProperty(Element.prototype, 'scrollWidth', scroll)
+    Object.defineProperty(Element.prototype, 'clientWidth', client)
+  }
+})

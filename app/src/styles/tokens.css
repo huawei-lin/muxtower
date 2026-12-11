@@ -270,11 +270,17 @@
   opacity: calc(1 - var(--wave-cover, 0));
 }
 .level-wave-back {
-  stroke-opacity: 0.35;
+  stroke-opacity: 0.45;
 }
 .level-wave-cover {
   display: inline-flex;
   opacity: var(--wave-cover, 0);
+}
+
+/* A toolbar chip easing to a new width (`components/ui/presence.ts`): its words are clipped on the way, not
+   cut with an ellipsis that would show for a moment. */
+[data-easing] [data-words] {
+  text-overflow: clip;
 }
 
 /* A CJK character in the terminal (lib/ansi.ts): drawn exactly its two cells by scaling its font, so a
