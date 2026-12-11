@@ -5,6 +5,7 @@ import type { TokenSource } from '@/components/ui/token-menu'
 import { InputBar } from './input-bar'
 import { attachChoices } from './composer-controls'
 import { draftBox } from '../draft-box'
+import { fontsLoading } from '@/test/fonts'
 
 const mutate = vi.fn((_body: unknown, options?: { onSuccess?: () => void; onError?: (error: Error) => void }) => options?.onSuccess?.())
 const acceptSuggestion = vi.fn()
@@ -264,6 +265,27 @@ describe('InputBar', () => {
     expect(composer.getAttribute('data-rows')).toBe('two') // emptied (a send): not in the frame the message lands
     await act(() => new Promise((done) => requestAnimationFrame(() => done(undefined))))
     expect(composer.getAttribute('data-rows')).toBe('one')
+  })
+
+  it('a late web font that wraps the words onto a second line makes it two rows (no resize of the box)', () => {
+    device(false)
+    let lines = 1 // the fallback: the words on one line
+    vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(() => lines * 20)
+    const fonts = fontsLoading('loaded')
+    try {
+      render(<InputBar daemonId="nas" sessionId="s1" />)
+      const composer = document.querySelector('[data-component="composer"]')!
+      const field = box()
+      field.style.lineHeight = '20px' // jsdom lays nothing out: one line is 20 px
+      fireEvent.change(field, { target: { value: 'words that take one line in the fallback' } })
+      expect(composer.getAttribute('data-rows')).toBe('one')
+      lines = 2 // the web font in, wider: they wrap
+      fonts.loaded()
+      expect(composer.getAttribute('data-rows')).toBe('two')
+    } finally {
+      fonts.restore()
+      vi.restoreAllMocks()
+    }
   })
 
   it('takes pasted pictures where the session does, shows them over the words and sends them along', async () => {

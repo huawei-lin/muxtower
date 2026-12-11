@@ -386,14 +386,13 @@ export function InputBar({
     let later = 0
     if (!el.value && wrap.rows === 'two') later = requestAnimationFrame(measure)
     else measure()
-    if (typeof ResizeObserver === 'undefined') return () => cancelAnimationFrame(later)
-    const watch = new ResizeObserver(() => el.value && measure())
-    watch.observe(el)
     // The web font arriving re-wraps the text inside a box that keeps its size: no resize to hear of it.
     const stopFonts = onFontsLoaded(() => el.value && measure())
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => el.value && measure())
+    watch?.observe(el)
     return () => {
       cancelAnimationFrame(later)
-      watch.disconnect()
+      watch?.disconnect()
       stopFonts()
     }
   }, [draft, rows, wrap.rows])

@@ -70,9 +70,10 @@ export function ScrollRow({ ref, className, children }: { ref?: Ref<HTMLDivEleme
   )
 }
 
-/** Whether a sideways scroller has more to show before and after what is in view: on scrolling, on a resize,
- *  when the web font arrives, and after each render (what it holds may have changed), then at the next frame: read during a commit, its
- *  width forced a layout of the whole page in the middle of a chip or session switch. */
+/** Whether a sideways scroller has more to show before and after what is in view: on scrolling; at the next
+ *  frame on a resize, when the web font arrives and after each render (what it holds may have changed): read
+ *  during a commit, its width forced a layout of the whole page in the middle of a chip or session switch, and
+ *  inside the observer's callback what it shows (the fades, ‹ ›) would be a layout within the observers' loop. */
 function useMoreToScroll(ref: RefObject<HTMLElement | null>) {
   const [more, setMore] = useState({ start: false, end: false })
   const measure = useCallback(() => {
@@ -91,11 +92,17 @@ function useMoreToScroll(ref: RefObject<HTMLElement | null>) {
     const el = ref.current
     if (!el) return
     const update = measure
+    let frame = 0
+    const later = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    }
     el.addEventListener('scroll', update, { passive: true })
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later)
     resize?.observe(el)
-    const stopFonts = onFontsLoaded(update) // what it holds widening with the web font, the row itself not
+    const stopFonts = onFontsLoaded(later) // what it holds widening with the web font, the row itself not
     return () => {
+      cancelAnimationFrame(frame)
       el.removeEventListener('scroll', update)
       resize?.disconnect()
       stopFonts()

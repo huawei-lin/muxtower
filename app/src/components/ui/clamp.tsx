@@ -38,11 +38,19 @@ export function Clamp({
     if (!el || open) return
     const measure = () => setCut(el.scrollHeight > el.clientHeight + 1)
     measure()
+    // Later on, in the next frame: never inside the observer's callback, where what it changes in the box (the
+    // fade, Show more) would be a layout within the observers' own loop.
+    let frame = 0
+    const later = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    }
     // A web font arriving: the text's height changes inside a box held at its clamp, which does not resize.
-    const stopFonts = onFontsLoaded(measure)
-    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    const stopFonts = onFontsLoaded(later)
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later)
     watch?.observe(el)
     return () => {
+      cancelAnimationFrame(frame)
       watch?.disconnect()
       stopFonts()
     }
