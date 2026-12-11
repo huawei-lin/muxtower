@@ -1,22 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { onFontsLoaded } from '@/lib/fonts'
 
 /** How long a toolbar control takes to come, go or change its width (`--ease-settle`). */
 export const PRESENCE_MS = 280
-
-/** Calls `then` whenever web fonts finish loading (and once they are ready, if some are still loading now),
- *  until the returned function is called: text measured in a fallback font is measured again in its own. */
-export function onFontsLoaded(then: () => void): () => void {
-  const fonts = typeof document === 'undefined' ? undefined : document.fonts
-  if (!fonts?.addEventListener) return () => {}
-  let live = true
-  const call = () => void (live && then())
-  fonts.addEventListener('loadingdone', call)
-  if (fonts.status === 'loading') void fonts.ready.then(call)
-  return () => {
-    live = false
-    fonts.removeEventListener('loadingdone', call)
-  }
-}
 
 const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 

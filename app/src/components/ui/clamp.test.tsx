@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { fontsLoading } from '@/test/fonts'
 import { Clamp } from './clamp'
 
 // jsdom draws nothing: a text's height is made up from its line count, 20px a line, clamped at 8.
@@ -56,4 +57,25 @@ it('opens when find in page scrolls into the cut-off part', () => {
     body.dispatchEvent(new Event('scroll'))
   })
   expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument()
+})
+
+it('a late web font that makes the text taller cuts it then: Show more comes (no resize of the clamped box)', () => {
+  let perLine = 1 // the fallback: each line of text drawn on one line
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return (this.textContent ?? '').split('\n').length * LINE * perLine
+  })
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    const full = (this.textContent ?? '').split('\n').length * LINE * perLine
+    return this.style.maxHeight ? Math.min(full, 8 * LINE) : full
+  })
+  const fonts = fontsLoading('loaded')
+  try {
+    render(<Clamp>{[...Array(6)].map((_, i) => `line ${i}`).join('\n')}</Clamp>)
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull() // 6 lines: whole
+    perLine = 2 // the web font in, wider: each wraps onto two
+    fonts.loaded()
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument()
+  } finally {
+    fonts.restore()
+  }
 })

@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
+import { onFontsLoaded } from '@/lib/fonts'
 import { Button } from './button'
 import { reducedMotion, useWheelScrollsX } from './use-wheel-scrolls-x'
 
@@ -70,7 +71,7 @@ export function ScrollRow({ ref, className, children }: { ref?: Ref<HTMLDivEleme
 }
 
 /** Whether a sideways scroller has more to show before and after what is in view: on scrolling, on a resize,
- *  and after each render (what it holds may have changed), then at the next frame: read during a commit, its
+ *  when the web font arrives, and after each render (what it holds may have changed), then at the next frame: read during a commit, its
  *  width forced a layout of the whole page in the middle of a chip or session switch. */
 function useMoreToScroll(ref: RefObject<HTMLElement | null>) {
   const [more, setMore] = useState({ start: false, end: false })
@@ -93,9 +94,11 @@ function useMoreToScroll(ref: RefObject<HTMLElement | null>) {
     el.addEventListener('scroll', update, { passive: true })
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
     resize?.observe(el)
+    const stopFonts = onFontsLoaded(update) // what it holds widening with the web font, the row itself not
     return () => {
       el.removeEventListener('scroll', update)
       resize?.disconnect()
+      stopFonts()
     }
   }, [ref, measure])
   return more

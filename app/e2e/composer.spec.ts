@@ -5,6 +5,7 @@
 // chip, driven by `muxtowerClip.live`), `?queued=<id>` a message waiting in the agent's queue (Send now).
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { DEMO } from './demo'
+import { holdWebFont } from './fonts'
 import { settled } from './settled'
 
 async function open(browser: Browser, width: number, touch: boolean, { live = true, queued = true, height = 844 } = {}) {
@@ -292,38 +293,23 @@ for (const width of [1280, 1440])
       await expect.poll(() => liveLabel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     })
 
-// The web font late (a slow link): the chip is first laid out in the fallback, here one much narrower than Inter
-// (as a desktop's own sans can be), then the font comes. Its words change width, nothing else does: the chip
-// still ends as wide as they are.
+// The web font late (`holdWebFont`): the chip is first laid out in a fallback much narrower than Inter, then the
+// font comes. Its words change width, nothing else does: the chip still ends as wide as they are.
 for (const [state, live, words] of LIVE_STATES)
   test(`1440 px mouse, Live ${state}, the web font late: the label ends "${words}", whole`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 844 } })
     const page = await context.newPage()
-    let release = () => {}
-    const held = new Promise<void>((go) => (release = go))
-    await page.route(/InterVariable[^/]*\.woff2/, async (route) => {
-      await held
-      await route.continue()
-    })
-    await page.addInitScript(() =>
-      document.addEventListener('DOMContentLoaded', () => {
-        const style = document.createElement('style')
-        style.textContent = `@font-face { font-family: 'Narrow fallback'; src: url('/src/assets/fonts/JetBrainsMono-Regular.woff2'); size-adjust: 50% }
-          html:root { --font-sans: 'Inter', 'Narrow fallback', sans-serif }`
-        document.head.append(style)
-      }),
-    )
+    const font = await holdWebFont(page)
     await page.goto(`${DEMO}?clip#/d/demo/s/web-app`)
     await expect(text(page)).toBeVisible({ timeout: 20_000 })
-    await page.evaluate(() => document.fonts.load("14px 'Narrow fallback'"))
+    await font.fallback()
     await setLive(page, LIVE_STATES[0][1])
     if (state === 'paused') await setLive(page, live)
     await settled(page)
     await expect(liveLabel(page)).toHaveText(words)
-    expect(await page.evaluate(() => document.fonts.check('14px Inter'))).toBe(false) // still the fallback
+    expect(await font.interIn()).toBe(false) // still the fallback
     const before = await liveChip(page).evaluate((el) => el.offsetWidth)
-    release()
-    await page.evaluate(() => document.fonts.load('14px Inter'))
+    await font.release()
     await expect.poll(() => liveChip(page).evaluate((el) => el.offsetWidth)).toBeGreaterThan(before) // Inter: wider
     await settled(page)
     await expect(liveLabel(page)).toHaveText(words)

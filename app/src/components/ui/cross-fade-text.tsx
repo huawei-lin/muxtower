@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { ink } from './intents'
-import { onFontsLoaded, PRESENCE_MS } from './presence'
+import { onFontsLoaded } from '@/lib/fonts'
+import { PRESENCE_MS } from './presence'
 
 // The old words mostly gone before the new ones show: never two words legible over each other.
 const IN_MS = 200

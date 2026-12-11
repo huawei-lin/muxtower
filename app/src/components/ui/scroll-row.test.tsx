@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fontsLoading } from '@/test/fonts'
 import { ScrollRow } from './scroll-row'
 
 /** A row laid out as a browser would: `width` in view of `content`, scrolled to `left`. jsdom has no layout. */
@@ -122,4 +123,26 @@ describe('where there is more to scroll', () => {
     expect(next.className).toMatch(/group-hover\/scroll-row:visible/) // Tailwind's hover: only where hover is real
     expect(next).toHaveAttribute('tabindex', '-1')
   })
+})
+
+it('the web font arriving widens what it holds, not the row: measured again, so the fade and › show', () => {
+  const fonts = fontsLoading('loaded')
+  try {
+    render(
+      <ScrollRow>
+        <span>one</span>
+      </ScrollRow>,
+    )
+    const el = document.querySelector<HTMLElement>('[data-scroll-row]')!
+    let content = 180 // the fallback: it fits
+    Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => 200 })
+    Object.defineProperty(el, 'scrollWidth', { configurable: true, get: () => Math.max(200, content) })
+    act(() => fireEvent.scroll(el))
+    expect(el).not.toHaveAttribute('data-more-end')
+    content = 260 // the web font in: wider, and no resize of the row to hear of it
+    fonts.loaded()
+    expect(el).toHaveAttribute('data-more-end')
+  } finally {
+    fonts.restore()
+  }
 })

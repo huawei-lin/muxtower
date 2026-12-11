@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ToolbarChip, ToolbarSlot } from './composer-toolbar'
 import { CrossFadeText } from './cross-fade-text'
 import { PRESENCE_MS } from './presence'
+import { fontsLoading } from '@/test/fonts'
 
 const motion = (reduced: boolean) =>
   vi.stubGlobal('matchMedia', (q: string) => ({
@@ -246,20 +247,6 @@ it('a chip follows what it holds without redoing its presence on every render', 
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offset)
   }
 })
-
-/** `document.fonts` as a page loading a web font has it: `status`, `ready`, and its `loadingdone` event. */
-function fontsLoading(status: 'loading' | 'loaded') {
-  const fonts = Object.assign(new EventTarget(), { status, ready: Promise.resolve() })
-  const own = Object.getOwnPropertyDescriptor(document, 'fonts')
-  Object.defineProperty(document, 'fonts', { configurable: true, value: fonts })
-  vi.stubGlobal('requestAnimationFrame', (then: FrameRequestCallback) => (then(0), 1))
-  const loaded = () => act(() => void fonts.dispatchEvent(new Event('loadingdone')))
-  const restore = () => {
-    if (own) Object.defineProperty(document, 'fonts', own)
-    else Reflect.deleteProperty(document, 'fonts')
-  }
-  return { loaded, restore }
-}
 
 it('a chip measured in the fallback font is measured again once the web font has loaded', async () => {
   motion(false)
