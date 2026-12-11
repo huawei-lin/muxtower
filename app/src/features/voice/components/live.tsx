@@ -1,22 +1,26 @@
 import { AudioLines, BookOpenText, Ear, Pause, Play, Square, Volume2, VolumeX, X } from 'lucide-react'
 import { keysOf, matches, overlayOpen } from '@/lib/shortcuts'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/cn'
 import { TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { SEND_KEYS, isSendShortcut } from '@/lib/send-keys'
 import { takeSuggestion } from '@/lib/suggestion-key'
-import { cancelArmedSend, liveBusy, pauseLive, resumeLive, sendFromKey, stopLive, toggleLive, useLive } from '../live/engine'
+import { cancelArmedSend, liveBusy, pauseLive, resumeLive, sendFromKey, stopLive, toggleLive, useLive, type Phase } from '../live/engine'
 import { feedbackOf, liveDetails } from '../live/feedback'
 import { readAll, stopSpeaking, useSpeech } from '../live/speech'
 import { play } from '../live/play'
 import { chooseHubVoice } from '../live/hub-voice'
 import type { Command } from '../live/commands'
 import { enabledPacks } from '../live/packs'
-import { ChipButton, ToolbarButton, ToolbarChip } from '@/components/ui/composer-toolbar'
+import { ChipButton, ToolbarButton, ToolbarChip, ToolbarSlot } from '@/components/ui/composer-toolbar'
 import { useFirstUseTip } from '@/lib/use-first-use-tip'
-import { Dot } from '@/components/ui/indicators'
+import { LevelWave } from '@/components/ui/level-wave'
+import { CrossFadeText } from '@/components/ui/cross-fade-text'
+import { PRESENCE_MS } from '@/components/ui/presence'
+import { useLingering } from '@/lib/use-lingering'
+import type { WaveState } from '@/lib/wave-motion'
+import { micLevel } from '../live/level'
 import { ink, look } from '@/components/ui/intents'
 import { keepFocus } from '@/components/ui/gesture'
 
@@ -76,17 +80,20 @@ export function LiveButton() {
       window.removeEventListener('keydown', onSend, true)
     }
   }, [])
-  if (on) return null // on: the Live chip in the toolbar says so, and turns it off (`LiveChip`)
+  // On: the Live chip in the toolbar says so, and turns it off (`LiveChip`). The toggle shrinks away (and
+  // comes back) instead of leaving a gap at once, so the controls beside it slide.
   return (
-    <ToolbarButton
-      aria-label="Turn Live on"
-      aria-pressed={false}
-      title={`Live: speak hands-free into the message box (${SHORTCUT})`}
-      onPointerDown={keepFocus} // keep the phone keyboard as it is
-      onClick={() => void toggleLive()}
-    >
-      <AudioLines />
-    </ToolbarButton>
+    <ToolbarSlot present={!on}>
+      <ToolbarButton
+        aria-label="Turn Live on"
+        aria-pressed={false}
+        title={`Live: speak hands-free into the message box (${SHORTCUT})`}
+        onPointerDown={keepFocus} // keep the phone keyboard as it is
+        onClick={() => void toggleLive()}
+      >
+        <AudioLines />
+      </ToolbarButton>
+    </ToolbarSlot>
   )
 }
 
@@ -153,18 +160,39 @@ const say = (command: Command) =>
     .map((p) => p.say[command])
     .join(' / ')
 
-/** Live in the composer's toolbar, while it is on: "● Live" (its dot pulsing while it hears you; for a moment
- *  after something is heard, what became of it: "✓ sent"), with Read aloud (mute) and pause inside it. Paused
- *  (commands only): muted, an ear, and resume in pause's place. The words to say are in its tooltip and,
- *  once, in a tip over the box (`LiveBar`). Its label turns Live off, as Alt+L does. */
+/** Whether Live's chip is in the toolbar: while Live is on, and for as long after as it takes to fade out. */
+export const useLiveChipShown = (on: boolean) => useLingering(on, PRESENCE_MS)
+
+/** The wave's state: flat in the idle tone while starting, paused, leaving, or while Read aloud speaks (the
+ *  microphone is not listened to then); else the microphone's level, in the accent once speech is heard. */
+export function waveState(phase: Phase, speaking: boolean, readingAloud: boolean): WaveState {
+  if (phase !== 'listening' || readingAloud) return 'idle'
+  return speaking ? 'hearing' : 'listening'
+}
+
+/** Live in the composer's toolbar, while it is on: "∿ Live", a small wave drawn by the microphone's level
+ *  (flat when quiet; rippling as high as what it hears, before the VAD calls it speech too, so a wrong or muted
+ *  microphone stays flat; in the accent once it hears you; `LevelWave`), and for a moment after something is
+ *  heard, what became of it ("✓ sent", cross-faded), with Read aloud (mute) and pause inside it. Paused
+ *  (commands only): muted, an ear over the flattened wave, and resume in pause's place. It fades in and out,
+ *  and its width eases to what it holds (`ToolbarChip`). The words to say are in its tooltip and, once, in a
+ *  tip over the box (`LiveBar`). Its label turns Live off, as Alt+L does. */
 export function LiveChip() {
-  const { phase, paused, speaking, commands, title, hint, feedback, label } = useLiveStatus()
+  const live = useLiveStatus()
   const readAloud = useSpeech((s) => s.readAloud)
   const setReadAloud = useSpeech((s) => s.setReadAloud)
-  if (phase === 'off' || phase === 'error') return null
+  const talking = useSpeech((s) => s.speaking)
+  // Leaving (Live off), it fades out as it last was.
+  const last = useRef(live)
+  const leaving = live.phase === 'off' || live.phase === 'error'
+  if (!leaving) last.current = live
+  const { phase, paused, speaking, commands, title, hint, feedback, label } = leaving ? last.current : live
+  // Live just turned on (it starts first): the chip comes in. A page opened with Live on shows it at once.
+  const [appear] = useState(live.phase === 'starting')
+  if (leaving && last.current.phase === 'off') return null // never on here: nothing to fade out
   const words = `${title}${hint ? ` · ${hint}` : ''}`
   return (
-    <ToolbarChip tone={paused ? 'muted' : 'accent'} data-component="live chip">
+    <ToolbarChip tone={paused ? 'muted' : 'accent'} present={!leaving} appear={appear} data-component="live chip">
       {/* What it is doing, said to a screen reader as it changes (the chip shows it short). */}
       <span role="status" aria-live="polite" className="sr-only">
         {title}
@@ -177,16 +205,13 @@ export function LiveChip() {
         onPointerDown={keepFocus}
         onClick={() => void stopLive()}
       >
-        {paused ? (
-          commands.state === 'ready' ? (
-            <Ear />
-          ) : (
-            <Pause />
-          )
-        ) : (
-          <Dot tone={phase === 'starting' ? 'idle' : 'accent'} pulse={speaking} />
-        )}
-        <span className={cn('min-w-0 truncate', feedback ? ink.normal : undefined)}>{label}</span>
+        <LevelWave
+          source={micLevel}
+          state={leaving ? 'idle' : waveState(phase, speaking, talking)}
+          covered={paused}
+          cover={commands.state === 'ready' ? <Ear /> : <Pause />}
+        />
+        <CrossFadeText text={label} strong={!!feedback} />
       </ChipButton>
       {phase === 'listening' || paused ? (
         <>

@@ -41,7 +41,7 @@ import { useSendNow } from '@/features/terminal/hooks/use-send-now'
 import { useSessionTerminal } from '@/features/terminal/hooks/use-session-terminal'
 import { draftKey, useDrafts, useTerminalPrefs } from '@/features/terminal/store'
 import { MicButton } from '@/features/voice/components/mic-button'
-import { LiveBar, LiveButton, LiveChip } from '@/features/voice/components/live'
+import { LiveBar, LiveButton, LiveChip, useLiveChipShown } from '@/features/voice/components/live'
 import { PlayButton, PlayMenuItem, ReadAloudDock } from '@/features/voice/components/play-button'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useControlSize } from '@/lib/use-control-size'
@@ -187,7 +187,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     setDraft(key, typed ? `${typed} ${said}` : said)
   })
   const writable = !session.archived_at && !session.offline && !session.interrupted_at
-  const liveChip = dictation.available && liveOn
+  // Live's chip stays while it fades out (`useLiveChipShown`): the box keeps its two rows until it has gone.
+  const liveChipShown = useLiveChipShown(liveOn)
+  const liveChip = dictation.available && liveChipShown
   // Live mode (hands-free voice): this page is the one in front while it shows, and its box takes the words.
   useEffect(() => {
     if (!writable) return

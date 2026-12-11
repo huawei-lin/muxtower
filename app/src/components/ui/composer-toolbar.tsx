@@ -1,7 +1,8 @@
 import { cva } from 'class-variance-authority'
-import { createContext, useContext, type HTMLAttributes, type ReactNode } from 'react'
+import { createContext, useContext, useRef, type HTMLAttributes, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Button, type ButtonProps, type ControlSize } from './button'
+import { usePresenceWidth } from './presence'
 
 /**
  * The composer's toolbar (beside the text in one row, or under it in two): every control in it is one height, the
@@ -74,6 +75,10 @@ export function ToolbarPill({ className, variant = 'secondary', ...props }: Omit
   )
 }
 
+// Its ground eases between tones; its width follows its content and it comes and goes (`usePresenceWidth`).
+const MOTION =
+  'transition-[width,opacity,scale,background-color,color] duration-[280ms] ease-settle motion-reduce:transition-[opacity,background-color,color]'
+
 const chip = cva('inline-flex min-w-0 shrink items-center overflow-hidden rounded-full text-sm', {
   variants: {
     tone: {
@@ -87,10 +92,57 @@ const chip = cva('inline-flex min-w-0 shrink items-center overflow-hidden rounde
 })
 
 /** A chip of the toolbar: a pill at the toolbar's height holding a few controls (`ChipButton`), e.g. Live
- *  with its mute and pause. */
-export function ToolbarChip({ tone, className, ...props }: HTMLAttributes<HTMLDivElement> & { tone?: 'accent' | 'muted' }) {
+ *  with its mute and pause. Its width eases to what it holds, so new words or controls never make it jump; it
+ *  fades and grows in when it comes (`appear`), and out when `present` turns false (its owner unmounts it
+ *  after `PRESENCE_MS`; meanwhile it takes no input). */
+export function ToolbarChip({
+  tone,
+  present = true,
+  appear = false,
+  className,
+  children,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & {
+  tone?: 'accent' | 'muted'
+  present?: boolean
+  /** Just asked for (Live just turned on): it comes in animated; else, mounted, it is simply there. */
+  appear?: boolean
+}) {
   const size = useToolbarSize()
-  return <div data-toolbar-control="" className={cn(chip({ tone }), TOOLBAR_HEIGHT[size], className)} {...props} />
+  const outer = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
+  usePresenceWidth(outer, inner, present, appear)
+  return (
+    <div
+      ref={outer}
+      data-toolbar-control=""
+      data-present={present}
+      inert={!present}
+      className={cn(chip({ tone }), TOOLBAR_HEIGHT[size], MOTION, className)}
+      {...props}
+    >
+      <div ref={inner} className="inline-flex h-full w-max max-w-full min-w-0 items-center overflow-hidden">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** A place in the toolbar for a control that comes and goes (Live's toggle while Live is off): it grows from
+ *  nothing and shrinks back, fading, so the controls beside it slide instead of jumping. Gone, it is not
+ *  displayed, takes no input and is hidden from assistive technology; a page opened without it never shows it
+ *  coming in. */
+export function ToolbarSlot({ present, children }: { present: boolean; children: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
+  usePresenceWidth(outer, inner, present)
+  return (
+    <div ref={outer} inert={!present} aria-hidden={!present || undefined} className={cn('inline-flex shrink-0 overflow-hidden', MOTION)}>
+      <div ref={inner} className="inline-flex w-max">
+        {children}
+      </div>
+    </div>
+  )
 }
 
 /** A button inside a `ToolbarChip`, the chip's full height: round with an icon alone (`icon`), else its words. */

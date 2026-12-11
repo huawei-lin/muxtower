@@ -11,6 +11,7 @@ import { logMedia } from './media-log'
 import { play } from './play'
 import { wireCarMedia } from './car-media'
 import { micClosed, openMic, vadStreamOptions } from './mic'
+import { publishLevel } from './level'
 import { spokenListeners } from '@/lib/api/streams'
 import { entryKey } from '@/features/sessions/model/facets'
 import { LivePipeline, SHORT_MS, type Ask, type BoxOps, type Cue, type Heard, type Target } from './pipeline'
@@ -192,6 +193,9 @@ export async function toggleLive() {
       positiveSpeechThreshold: 0.5,
       negativeSpeechThreshold: 0.35,
       onFrameProcessed: (p: { isSpeech: number }, frame: Float32Array) => {
+        // Its loudness for the chip's wave, speech or not (a wrong or muted microphone stays flat); none while
+        // Read aloud speaks (its own voice is not the owner's).
+        publishLevel(quiet() ? 0 : rms(frame))
         const pcm = utterance.frame(p.isSpeech, frame)
         if (!pcm || !spotter || quiet()) return // Read aloud speaking: no command is heard either
         // Short, then a pause: a command said on its own is done now, not after the segment's end.
@@ -283,6 +287,7 @@ export async function stopLive() {
   watchDevices(false)
   await liveChanged(false)
   logMedia('live', { ev: 'stop' })
+  publishLevel(0)
   useLive.setState({ phase: 'off', speaking: false })
 }
 

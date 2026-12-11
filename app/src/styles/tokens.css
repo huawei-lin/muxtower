@@ -52,6 +52,8 @@
   --color-accent-fg: oklch(0.99 0 0);
   /* The accent faintly over the page: the ground of what is open (the selected row). */
   --color-accent-soft: color-mix(in oklab, var(--color-accent) 11%, var(--color-bg));
+  /* A light tint of the accent: Live's wave while the microphone is open and nothing is said. */
+  --color-accent-tint: color-mix(in oklab, var(--color-accent) 45%, transparent);
   --color-danger: oklch(0.58 0.2 27);
   --color-danger-hover: oklch(0.53 0.2 27);
   --color-danger-fg: oklch(0.99 0 0);
@@ -125,6 +127,9 @@
   --radius-lg: 0.875rem;
 
   --shadow-card: 0 1px 2px oklch(0 0 0 / 0.06), 0 1px 3px oklch(0 0 0 / 0.08);
+
+  /* A change of state settling: eases out, never past its end (no overshoot), in about 280 ms. */
+  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
@@ -243,6 +248,33 @@
   .animate-pulse {
     animation: none;
   }
+}
+
+/* A level wave (`components/ui/level-wave.tsx`): its colour mixed from the idle tone through the accent's
+   tint to the accent by the springs it sets each frame (`--wave-live`, `--wave-hot`, 0…1), and its cover
+   (an icon in its place) cross-faded by `--wave-cover`. Round caps, a 2 px line; the wave behind fainter. */
+.level-wave > * {
+  grid-area: 1 / 1;
+}
+.level-wave-lines {
+  overflow: visible;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--color-accent) calc(var(--wave-hot, 0) * 100%), var(--color-accent-tint)) calc(var(--wave-live, 0) * 100%),
+    var(--color-state-idle)
+  );
+  opacity: calc(1 - var(--wave-cover, 0));
+}
+.level-wave-back {
+  stroke-opacity: 0.35;
+}
+.level-wave-cover {
+  display: inline-flex;
+  opacity: var(--wave-cover, 0);
 }
 
 /* A CJK character in the terminal (lib/ansi.ts): drawn exactly its two cells by scaling its font, so a

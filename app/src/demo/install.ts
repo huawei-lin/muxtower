@@ -1,6 +1,8 @@
 import type { ConversationItem, Session, TeamTask } from '@/lib/api/types'
 import { draftBox } from '@/features/terminal/draft-box'
 import { useLive } from '@/features/voice/live/engine'
+import { publishLevel } from '@/features/voice/live/level'
+import { useSpeech } from '@/features/voice/live/speech'
 import type { Heard } from '@/features/voice/live/pipeline'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { scenes } from './scenes'
@@ -113,6 +115,10 @@ export function installDemo() {
         // Live mode as the recorder tells it: what it is doing, and what it heard (no microphone, no ASR).
         live: (state: Partial<ReturnType<typeof useLive.getState>>) => useLive.setState(state),
         heard: (event: Heard) => useLive.setState({ heard: { event, at: Date.now() } }),
+        // The microphone's loudness (RMS) for Live's wave, as the VAD's frames would hand it over.
+        level: (rms: number) => publishLevel(rms),
+        // Read aloud speaking (or not): Live's microphone is not listened to meanwhile.
+        speaking: (on: boolean) => useSpeech.setState({ speaking: on }),
         land: (sessionId: string, text: string) => draftBox.append({ daemonId: DEMO_DAEMON.id, sessionId }, text),
         send: (sessionId: string) => draftBox.send({ daemonId: DEMO_DAEMON.id, sessionId }),
       },
