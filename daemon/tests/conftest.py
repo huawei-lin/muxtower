@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
 from muxtower.config import load_settings
+from muxtower.mcp.caller import CALLER, Caller
 from tests.fakes import FakeTmux
 from tests.plan_fakes import NoLogins, refusing_transport
 
@@ -30,6 +31,16 @@ def no_real_plans(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(wiring, "CliLogins", lambda home: NoLogins())
     monkeypatch.setattr(wiring, "ProviderClient", lambda: ProviderClient(refusing_transport()))
+
+
+@pytest.fixture(autouse=True)
+def no_caller_left_over() -> Iterator[None]:
+    """Each test starts as no MCP caller and leaves none behind: one set by a test (`CALLER.set`) would otherwise
+    be the next test's caller in the same worker, which runs which test after which by the machine's load (a
+    concierge's own `list_events` read as another session's watching)."""
+    token = CALLER.set(Caller("unknown"))
+    yield
+    CALLER.reset(token)
 
 
 @pytest.fixture

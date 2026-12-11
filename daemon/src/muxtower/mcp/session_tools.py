@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
+from muxtower.mcp.sender import caller_label, head
 from muxtower.mcp.tool import Tool
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
@@ -134,6 +135,9 @@ class SessionTools:
         session that start made. Once a session exists the call never fails: what could not be done after
         (its name, role, project) is said in the answer instead."""
         key = self.key_of(args)
+        if args.prompt:  # an agent's first words to it: headed with who sent them, as send_message heads its own
+            label = caller_label(CALLER.get(), self.directory, self.teams)
+            args = args.model_copy(update={"prompt": head(args.prompt, label)})
         with self._lock:
             now = self.clock()
             self._started = {k: v for k, v in self._started.items() if now - v[0] < SAME_START_SECONDS}

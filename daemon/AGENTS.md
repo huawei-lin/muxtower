@@ -142,6 +142,12 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - One capture loop serves every consumer (list, stream, push, auto-approve) through a shared in-memory cache owned by `terminal/`; consumers never call tmux on their own cadence. A session source works the same way: one poll loop fills its cache, everything else reads it. A cache shared by a loop thread and request threads is guarded by a lock that is never held across I/O.
 - A source routes nothing itself: `sessions/directory.py` checks capabilities and dispatches; routes call the directory, never a source.
 - Anything that sends keys or answers a prompt re-reads live state immediately before sending.
+- Text the daemon types into a session, or starts one with, that the owner did not write opens with muxtower's
+  own head (`teams/heads.py`: a teammate's, an event's, a trigger's), so the conversation tells it from the
+  owner's words; a head the text brings is taken off first (`strip_brought`). `scripts/check-daemon-writes.py`
+  (in `make check`) finds each `SendInput(text=…)` and `prompt=` and fails unless
+  `scripts/daemon-writes-allowed.txt` names its head function, or why it has none (the owner's route, a slash
+  command, a node forwarding).
 - Adapters translate their client's failures into domain errors (`Unavailable` → 502 for an upstream failure); vendor or httpx exceptions never reach a route.
 
 ## Auth & security

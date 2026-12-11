@@ -3,7 +3,9 @@
   <label>]\\n…` (`send_message`, `mcp/sender.py`), the label the daemon's, from the caller's identity;
 - an event: `[muxtower event #N · time] …` (a watched session's, `sessions/watches.py`, and the concierge's,
   `concierge/events.py`), and `[muxtower events] …` (the concierge's catch-up line);
-- a trigger's delivery: `[trigger <name>] …` (`triggers/framing.py`, sent as a task with that label).
+- a trigger's delivery: `[trigger <name>] …` (`triggers/framing.py`, sent as a task with that label), and the
+  first prompt of a session a trigger starts;
+- the Inbox's weekly reminder to the concierge: a task from `REMINDER`, read as an event.
 
 Written, read and stripped here, so they agree: the conversation tells the owner's prompts from everything
 else by them (`ConversationItem.team`, with its `kind`). A task head whose label names no session, no device
@@ -29,6 +31,7 @@ TASK = "[muxtower task from"
 MESSAGE = "[muxtower message from"
 EVENT = "[muxtower event"
 EVENT_LABEL = "muxtower"  # who an event is from, as the conversation says it
+REMINDER = "muxtower (Inbox reminder)"  # the Inbox's weekly nudge to the concierge: muxtower's, not the owner's
 TRIGGER_NAME = r"[a-z0-9][a-z0-9_-]{0,47}"  # a trigger's name (`triggers/models.py` NAME)
 DEVICE = "(a device, not a session)"
 NO_ROLE = "no role"
@@ -138,6 +141,8 @@ def read_head(text: str | None) -> Head | None:
         return Head(via, device, None, None, head.end()) if device else None
     if trigger := _TRIGGER_LABEL.match(label):  # a trigger's task, headed
         return Head(via, trigger["trigger"], None, None, head.end(), "trigger")
+    if label == REMINDER:
+        return Head(via, EVENT_LABEL, None, None, head.end(), "event")
     session = _SESSION.match(label)
     if session is None:
         return None

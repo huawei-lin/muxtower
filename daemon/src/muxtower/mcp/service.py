@@ -11,7 +11,7 @@ from muxtower.errors import Invalid
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, line
 from muxtower.mcp.reach import events_everywhere, listing_everywhere, reaching, starting_anywhere
-from muxtower.mcp.sender import HEAD, headed, sender_label
+from muxtower.mcp.sender import HEAD, caller_label, headed
 from muxtower.mcp.session_tools import SessionTools
 from muxtower.mcp.team_tools import Forward, TeamTools
 from muxtower.mcp.tool import Tool
@@ -202,14 +202,7 @@ class McpTools:
 
     def send_message(self, args: MessageArgs) -> str:
         s = self._target(args.session_id)
-        caller = CALLER.get()
-        name = role = None
-        if caller.session_id:
-            found = self.directory.find(caller.session_id)
-            kept = self.teams.kept(caller.session_id) if self.teams else None
-            name = found.name if found else None
-            role = kept.role if kept and kept.role else ("concierge" if found and found.role else None)
-        label = sender_label(name, role, caller.session_id, caller.actor)
+        label = caller_label(CALLER.get(), self.directory, self.teams)
         text = headed(args.text, label, s.needs_attention, self._offered(s))
         self.directory.send_input(s.id, SendInput(text=text, enter=True))
         said = f"Typed into {s.name} directly" + (

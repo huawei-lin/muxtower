@@ -12,3 +12,11 @@ export function addDaemon(token: string | null = 'good') {
   useDaemonsStore.setState({ daemons: [] })
   return useDaemonsStore.getState().add({ name: 'box', url: DAEMON_URL, token })
 }
+
+/** For a test that renders a route's own component: the router plugin splits it into a chunk of its own
+ *  (`autoCodeSplitting`), loaded on its first render, so a test would wait in a findBy for its modules to be
+ *  transformed (seconds under load). Loaded once before, in `beforeAll` (with a timeout of its own, as
+ *  loading), the tests time the page alone: `beforeAll(() => preloadRoute(Route), 60_000)`. */
+export async function preloadRoute(route: { options: { component?: unknown } }): Promise<void> {
+  await (route.options.component as { preload?: () => Promise<void> } | undefined)?.preload?.()
+}

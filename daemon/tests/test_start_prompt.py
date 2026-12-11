@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from muxtower.errors import Conflict
 from muxtower.infra.tmux import literal
 from muxtower.mcp.session_tools import StartArgs
+from muxtower.teams.heads import read_head
 from tests.fakes import FakeTmux
 
 PROMPT = (
@@ -32,7 +33,10 @@ def test_the_first_prompt_is_the_last_argument_after_every_option(
     said = tools.start_session(StartArgs(cwd=str(tmp_path), prompt=PROMPT))
     created = next(s for s in app.state.directory.list() if s.id in said)
     argv = _argv(tmux, created.id)
-    assert "--mcp-config" in argv and argv[-2:] == ["--", PROMPT]
+    assert "--mcp-config" in argv and argv[-2] == "--"
+    # Whole, after the head that says which caller started it (an agent's words, not the owner's).
+    head = read_head(argv[-1])
+    assert head is not None and argv[-1][head.body_at :] == PROMPT
     assert len(PROMPT.encode()) > 3000
 
 

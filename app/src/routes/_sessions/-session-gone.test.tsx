@@ -5,17 +5,14 @@ import { beforeAll, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
 import { useSessionViews } from '@/features/sessions/store'
 import { useOutbox } from '@/lib/outbox'
-import { addDaemon, wrapper } from '@/test/render'
+import { addDaemon, preloadRoute, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { Route } from './d.$daemonId.s.$sessionId'
 
 vi.mock('@/features/terminal/components/terminal-view', () => ({ TerminalView: () => null }))
 
-// The router plugin splits a route's component into a chunk of its own (`autoCodeSplitting`), loaded on its first
-// render: here, the page's ~240 modules transformed then, 2 s on a quiet machine and many more under load, all
-// inside a findBy's 1 s wait (which found an empty body). Loaded once before, as loading, so the tests time the
-// page alone.
-beforeAll(() => (Route.options.component as { preload?: () => Promise<void> }).preload?.(), 60_000)
+// The page's own chunk (~240 modules, seconds under load), loaded before the tests time it (`preloadRoute`).
+beforeAll(() => preloadRoute(Route), 60_000)
 
 // The real page, under the ids the app's route tree gives it.
 function openSession(daemonId: string, sessionId: string) {

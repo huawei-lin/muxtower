@@ -33,6 +33,9 @@ class Hub:
     def get(self, session_id: str) -> Session:
         return self.made[session_id]
 
+    def find(self, session_id: str) -> Session | None:  # who a caller is, for the head on its prompt
+        return self.made.get(session_id)
+
     def update(self, session_id: str, patch: Any) -> Session:
         self.made[session_id].name = patch.name
         return self.made[session_id]

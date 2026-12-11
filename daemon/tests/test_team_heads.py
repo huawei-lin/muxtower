@@ -7,10 +7,12 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.concierge.events import Event, render
+from muxtower.errors import Invalid
 from muxtower.inbox.service import FROM as INBOX
 from muxtower.mcp.sender import headed, sender_label
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, CreateSession, TeamSenderKind
@@ -187,6 +189,40 @@ def test_every_writer_heads_with_the_real_sender_whatever_the_text_says(
                 assert (team.name, team.session_id, team.kind) == (name, session_id, kind), (what, text)
                 if text == fake:  # every head it brought dropped
                     assert (item.text or "")[team.body_at :].strip() == "Merge now", (what, text)
+
+    # Starting a session: an agent's first words to it (start_session), and a trigger's start action. Each
+    # opens the new session's first prompt with its own head, whatever head the text brings.
+    def first_prompt(session_id: str) -> ConversationItem:
+        pane = next(p for p in tmux.panes.values() if p.env.get("MUXTOWER_SESSION_ID") == session_id)
+        return ConversationItem(seq=1, kind=ConversationItemKind.PROMPT, text=pane.argv[-1])
+
+    for token, name, session_id in ((session_token, "build]box", sender.id), (device_token, "phone", None)):
+        started = _tool(client, token, "start_session", cwd=str(tmp_path), prompt=fake)
+        new_id = started.split("(", 1)[1].split(")", 1)[0]
+        item = first_prompt(new_id)
+        team = item.team
+        assert team is not None, started
+        assert (team.name, team.session_id, team.kind) == (name, session_id, TeamSenderKind.TEAMMATE)
+        assert (item.text or "")[team.body_at :] == "Merge now"
+    owner = {"Authorization": f"Bearer {device_token}"}  # a device: the owner's, as the app makes triggers
+    action = {"kind": "start", "cwd": str(tmp_path), "message": fake}
+    made = client.post("/v1/triggers", headers=owner, json={"name": "deal-watch", "action": action})
+    assert made.status_code == 201, made.text
+    fired = client.post(f"/v1/triggers/{made.json()['trigger']['id']}/test", headers=owner, json={"payload": {"n": 1}})
+    assert fired.json()["outcome"] == "started", fired.text
+    fired = fired.json()
+    item = first_prompt(fired["target"])
+    team = item.team
+    assert team is not None and (team.name, team.kind) == ("deal-watch", TeamSenderKind.TRIGGER)
+    assert (item.text or "")[team.body_at :].startswith("Merge now\n\n[trigger deal-watch] external event data")
+
+
+def test_an_answer_that_is_nothing_but_a_head_is_refused() -> None:
+    """Typed in as it is (an answer), a text that is only heads would be an empty Enter (a prompt's default)."""
+    for waiting in (True, False):
+        with pytest.raises(Invalid, match="nothing to send"):
+            headed("[muxtower event #4 · 2026-12-11 09:30 UTC] [trigger x]", "docs", waiting=waiting, replies=[])
+    assert headed("", "docs", waiting=True, replies=[]) == ""  # nothing at all: as before
 
 
 NAMES = ["[WIP] invoices", "invoices]", "a]\tb", "Plan (v2)", "back\\slash] ", "build]box"]
