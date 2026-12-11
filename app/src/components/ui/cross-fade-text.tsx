@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { ink } from './intents'
 import { PRESENCE_MS } from './presence'
@@ -7,6 +7,10 @@ import { PRESENCE_MS } from './presence'
 const IN_MS = 200
 const IN_DELAY_MS = 70
 const OUT_MS = 120
+
+/** The box a `CrossFadeText` inside it measures its room in, given by that box (a toolbar chip): null until
+ *  it is in the page; none (undefined) where no box gives one. */
+export const FitWithin = createContext<HTMLElement | null | undefined>(undefined)
 
 /**
  * Words that cross-fade when they change: the new ones fade in where they belong (and take the width), the
@@ -23,7 +27,22 @@ const OUT_MS = 120
  *
  * `strong`: in the page's normal ink rather than the colour around it (what was just heard, for a moment).
  */
-export function CrossFadeText({ text, short, strong = false }: { text: string; short?: string; strong?: boolean }) {
+export function CrossFadeText({
+  text,
+  short,
+  strong = false,
+  within,
+}: {
+  text: string
+  short?: string
+  strong?: boolean
+  /** What its room is measured in: its own width as that box lets it be, plus what the box's row (its parent)
+   *  leaves free; the box's width transition is waited out. By default the box around it that says so
+   *  (`FitWithin`: a toolbar chip). An element, not a ref: an ancestor's ref is set only after this has been
+   *  laid out, so the box comes as state (a callback ref): null until then, and it is measured once it has. */
+  within?: HTMLElement | null
+}) {
+  const around = useContext(FitWithin)
   const [gone, setGone] = useState<{ id: number; text: string; from: number }[]>([])
   const [room, setRoom] = useState<'whole' | 'short' | 'none'>('whole')
   const words = !short || room === 'whole' ? text : room === 'short' ? short : ''
@@ -40,20 +59,37 @@ export function CrossFadeText({ text, short, strong = false }: { text: string; s
     const el = box.current
     const whole = sizer.current
     const brief = shortSizer.current
-    if (!short || !el || !whole || !brief) return
+    const container = within !== undefined ? within : around
+    if (!short || !el || !whole || !brief || container === null) return
     let frame = 0
+    // Its width transition over (ended, or cancelled by a new one): measured then. Both listeners are taken off
+    // together; another of its transitions (opacity…), or one of something inside it bubbling up, is not the
+    // one waited for.
     let settling: Element | null = null
+    const settled = (event: Event) => {
+      if (event.target !== settling || (event as TransitionEvent).propertyName !== 'width') return
+      stopWaiting()
+      measure()
+    }
+    const stopWaiting = () => {
+      settling?.removeEventListener('transitionend', settled)
+      settling?.removeEventListener('transitioncancel', settled)
+      settling = null
+    }
     const measure = () => {
       cancelAnimationFrame(frame)
-      const chip = el.closest('[data-toolbar-control]')
-      const easing = chip?.getAnimations?.().some((a) => (a as CSSTransition).transitionProperty === 'width' && a.playState === 'running')
-      if (chip && easing) {
-        settling = chip
-        chip.addEventListener('transitionend', measure, { once: true })
+      const easing = container
+        ?.getAnimations?.()
+        .some((a) => (a as CSSTransition).transitionProperty === 'width' && a.playState === 'running')
+      if (container && easing) {
+        if (settling) return // already waiting for it
+        settling = container
+        container.addEventListener('transitionend', settled)
+        container.addEventListener('transitioncancel', settled)
         return
       }
-      // Its room: its own width (as wide as the row lets it be) and what the toolbar row leaves free.
-      const row = chip?.parentElement
+      // Its room: its own width (as wide as the row lets it be) and what the container's row leaves free.
+      const row = container?.parentElement
       let free = 0
       if (row) {
         const shown = [...row.children].filter((c) => c.getClientRects().length)
@@ -65,20 +101,22 @@ export function CrossFadeText({ text, short, strong = false }: { text: string; s
       setRoom(fits(whole) ? 'whole' : fits(brief) ? 'short' : 'none')
     }
     measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const watch = new ResizeObserver(() => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(measure)
-    })
-    watch.observe(el)
-    const row = el.closest('[data-toolbar-control]')?.parentElement
-    if (row) watch.observe(row) // the row's own width changing (a phone turned)
+    const watch =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(measure)
+          })
+    watch?.observe(el)
+    const row = container?.parentElement
+    if (row) watch?.observe(row) // the row's own width changing (a phone turned)
     return () => {
       cancelAnimationFrame(frame)
-      watch.disconnect()
-      settling?.removeEventListener('transitionend', measure)
+      watch?.disconnect()
+      stopWaiting()
     }
-  }, [text, short])
+  }, [text, short, within, around])
 
   useLayoutEffect(() => {
     if (shown.current === words) return

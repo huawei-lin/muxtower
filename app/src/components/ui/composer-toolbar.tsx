@@ -1,7 +1,8 @@
 import { cva } from 'class-variance-authority'
-import { createContext, useContext, useRef, type HTMLAttributes, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Button, type ButtonProps, type ControlSize } from './button'
+import { FitWithin } from './cross-fade-text'
 import { usePresenceWidth } from './presence'
 
 /**
@@ -112,9 +113,15 @@ export function ToolbarChip({
   const outer = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   usePresenceWidth(outer, inner, present, appear)
+  // The chip as state too, for the words inside it (`FitWithin`): set once it is in the page.
+  const [box, setBox] = useState<HTMLDivElement | null>(null)
+  const place = useCallback((node: HTMLDivElement | null) => {
+    outer.current = node
+    setBox(node)
+  }, [])
   return (
     <div
-      ref={outer}
+      ref={place}
       data-toolbar-control=""
       data-present={present}
       inert={!present}
@@ -122,7 +129,8 @@ export function ToolbarChip({
       {...props}
     >
       <div ref={inner} className="inline-flex h-full w-max max-w-full min-w-0 items-center overflow-hidden">
-        {children}
+        {/* Words inside that shorten when cut measure their room in the chip (`CrossFadeText`). */}
+        <FitWithin.Provider value={box}>{children}</FitWithin.Provider>
       </div>
     </div>
   )

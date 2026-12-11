@@ -28,6 +28,7 @@ export function usePresenceWidth(
   const was = useRef<boolean | null>(null) // `present` as last applied; null before the first
   const hide = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const eased = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // Run when it comes or goes; what it holds is followed by observers, not by every render.
   useLayoutEffect(() => {
     const box = outer.current
     const content = inner.current
@@ -68,23 +69,39 @@ export function usePresenceWidth(
     resize(box, present ? `${measure()}px` : '0px')
     box.style.opacity = present ? '1' : '0'
     box.style.scale = present || still ? '1' : '0.96'
-    if (!present || typeof ResizeObserver === 'undefined') return
-    // Its content changing size on its own (a font loading, a child's own change): followed. Written in the
-    // next frame, not inside the observer: the box's new width resizes what it observes (a label truncating),
-    // which inside the callback would be a ResizeObserver loop.
+    if (!present) return
+    // What it holds changing: words or controls coming and going (a mutation: measured at once, before the
+    // frame is drawn, so the width eases from the same frame), or a child resizing on its own (a font loading;
+    // written in the next frame, not inside the ResizeObserver: the box's new width resizes what it observes,
+    // a label truncating, which inside the callback would be a ResizeObserver loop). Attributes are not
+    // watched: the wave redraws its path every frame, and this hook's own measuring writes styles.
     let frame = 0
-    const watch = new ResizeObserver(() => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        resize(box, `${measure()}px`)
-      })
-    })
-    for (const child of Array.from(content.children)) watch.observe(child)
+    const sizes =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(() => resize(box, `${measure()}px`))
+          })
+    const watchChildren = () => {
+      sizes?.disconnect()
+      for (const child of Array.from(content.children)) sizes?.observe(child)
+    }
+    watchChildren()
+    const changes =
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver(() => {
+            watchChildren()
+            resize(box, `${measure()}px`)
+          })
+    changes?.observe(content, { childList: true, subtree: true, characterData: true })
     return () => {
       cancelAnimationFrame(frame)
-      watch.disconnect()
+      sizes?.disconnect()
+      changes?.disconnect()
     }
-  })
+  }, [present, appear, outer, inner])
   /** A new width, eased to; meanwhile the box says so (`data-easing`): its words clip rather than show an
    *  ellipsis on the way (tokens.css). */
   function resize(box: HTMLElement, width: string) {
