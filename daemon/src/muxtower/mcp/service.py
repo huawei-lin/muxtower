@@ -11,7 +11,7 @@ from muxtower.errors import Invalid
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, line
 from muxtower.mcp.reach import events_everywhere, listing_everywhere, reaching, starting_anywhere
-from muxtower.mcp.sender import headed, sender_label
+from muxtower.mcp.sender import HEAD, headed, sender_label
 from muxtower.mcp.session_tools import SessionTools
 from muxtower.mcp.team_tools import Forward, TeamTools
 from muxtower.mcp.tool import Tool
@@ -213,7 +213,7 @@ class McpTools:
         text = headed(args.text, label, s.needs_attention, self._offered(s))
         self.directory.send_input(s.id, SendInput(text=text, enter=True))
         said = f"Typed into {s.name} directly" + (
-            "." if text != args.text else ", as it is (it answers what it asks, or is a command)."
+            "." if text.startswith(HEAD) else ", as it is (it answers what it asks, or is a command)."
         )
         if s.needs_attention and ("\n" in args.text.strip() or len(args.text) > LOOKS_LIKE_AN_ANSWER):
             said += (

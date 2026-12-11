@@ -934,7 +934,7 @@
                 "type": "null"
               }
             ],
-            "description": "prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the owner's own. The agent's items after it, until the next prompt, are that teammate's turn"
+            "description": "prompt: not the owner's own words (a teammate's task or message, muxtower's event, a trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn"
           },
           "text": {
             "anyOf": [
@@ -6226,15 +6226,20 @@
         "type": "object"
       },
       "TeamSender": {
-        "description": "Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from\nthe sender's identity, never what the text says of itself.",
+        "description": "Who a prompt that is not the owner's own words is from: muxtower's own head on it (`teams/heads.py`),\nwritten by the daemon (from the sender's identity, the event, the trigger), never what the text says of\nitself.",
         "properties": {
           "body_at": {
             "description": "where the words themselves start in the prompt's `text`, past the head",
             "title": "Body At",
             "type": "integer"
           },
+          "kind": {
+            "$ref": "#/components/schemas/TeamSenderKind",
+            "default": "teammate",
+            "description": "who it is: a teammate (session or device), muxtower's event, a trigger. Absent from a daemon before it: a teammate"
+          },
           "name": {
-            "description": "the sending session's name, or the device an agent wrote with",
+            "description": "the sending session's name, or the device an agent wrote with; an event: muxtower; a trigger: its name",
             "title": "Name",
             "type": "string"
           },
@@ -6258,11 +6263,11 @@
                 "type": "null"
               }
             ],
-            "description": "None: an agent on a device's token, not a session",
+            "description": "None: an agent on a device's token, an event or a trigger: not a session",
             "title": "Session Id"
           },
           "via": {
-            "description": "send_task or send_message",
+            "description": "send_task (a trigger's delivery too) or send_message (typed in at once: an event too)",
             "enum": [
               "task",
               "message"
@@ -6278,6 +6283,15 @@
         ],
         "title": "TeamSender",
         "type": "object"
+      },
+      "TeamSenderKind": {
+        "enum": [
+          "teammate",
+          "event",
+          "trigger"
+        ],
+        "title": "TeamSenderKind",
+        "type": "string"
       },
       "TeamTask": {
         "properties": {

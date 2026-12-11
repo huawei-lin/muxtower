@@ -4,7 +4,7 @@ added here, from the caller's identity: what the text says of its sender is not 
 
 Left without a head, as the receiver must get it exactly (and still audited, with the sender): a slash
 command on one line (`/compact`), and an answer to what the session asks right now (it waits on a prompt,
-or the text is exactly one of the replies its next step offers)."""
+or the text is exactly one of the replies its next step offers); still without a head the text brings."""
 
 import re
 from collections.abc import Iterable
@@ -23,7 +23,7 @@ def sender_label(name: str | None, role: str | None, session_id: str | None, dev
 
 def headed(text: str, label: str, waiting: bool, replies: Iterable[str]) -> str:
     """The text as typed into the session: headed with who sent it, unless it must arrive as it is."""
-    body = strip_brought(text) or text
+    body = strip_brought(text) or text  # unheaded too: a head it brings would say it is someone else's
     if SLASH.match(text.strip()) or waiting or text.strip() in {r.strip() for r in replies}:
-        return text
+        return body
     return f"{HEAD} {head_label(label)}]\n{body}"

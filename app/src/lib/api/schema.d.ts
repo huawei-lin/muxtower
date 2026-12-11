@@ -2493,7 +2493,7 @@ export interface components {
             /** @description shared: the file, for GET /v1/sessions/{id}/shared/{file_id} */
             shared?: components["schemas"]["SharedFile"] | null;
             status?: components["schemas"]["ItemStatus"] | null;
-            /** @description prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the owner's own. The agent's items after it, until the next prompt, are that teammate's turn */
+            /** @description prompt: not the owner's own words (a teammate's task or message, muxtower's event, a trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn */
             team?: components["schemas"]["TeamSender"] | null;
             /** Text */
             text?: string | null;
@@ -4928,8 +4928,9 @@ export interface components {
         };
         /**
          * TeamSender
-         * @description Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from
-         *     the sender's identity, never what the text says of itself.
+         * @description Who a prompt that is not the owner's own words is from: muxtower's own head on it (`teams/heads.py`),
+         *     written by the daemon (from the sender's identity, the event, the trigger), never what the text says of
+         *     itself.
          */
         TeamSender: {
             /**
@@ -4938,24 +4939,34 @@ export interface components {
              */
             body_at: number;
             /**
+             * @description who it is: a teammate (session or device), muxtower's event, a trigger. Absent from a daemon before it: a teammate
+             * @default teammate
+             */
+            kind: components["schemas"]["TeamSenderKind"];
+            /**
              * Name
-             * @description the sending session's name, or the device an agent wrote with
+             * @description the sending session's name, or the device an agent wrote with; an event: muxtower; a trigger: its name
              */
             name: string;
             /** Role */
             role?: string | null;
             /**
              * Session Id
-             * @description None: an agent on a device's token, not a session
+             * @description None: an agent on a device's token, an event or a trigger: not a session
              */
             session_id?: string | null;
             /**
              * Via
-             * @description send_task or send_message
+             * @description send_task (a trigger's delivery too) or send_message (typed in at once: an event too)
              * @enum {string}
              */
             via: "task" | "message";
         };
+        /**
+         * TeamSenderKind
+         * @enum {string}
+         */
+        TeamSenderKind: "teammate" | "event" | "trigger";
         /** TeamTask */
         TeamTask: {
             /**

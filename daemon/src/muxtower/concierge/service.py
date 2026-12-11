@@ -14,7 +14,7 @@ from typing import Any
 from muxtower.auth.service import TokenService
 from muxtower.concierge.events import Event, render
 from muxtower.concierge.ports import ConciergeEvents, ConciergeStore, RecordedEvent
-from muxtower.concierge.prompt import INSTRUCTIONS, UPDATE_PREFIX
+from muxtower.concierge.prompt import INSTRUCTIONS
 from muxtower.config import ConciergeSettings
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.infra.bus import EventBus
@@ -22,6 +22,7 @@ from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.sessions.service import SessionService
+from muxtower.teams.heads import events_head
 from muxtower.terminal.models import SendInput
 
 logger = logging.getLogger("muxtower.concierge")
@@ -201,7 +202,7 @@ class ConciergeService:
         lines = [e.line for e in waiting[-SEND_AT_MOST:]]
         if (skipped := len(waiting) - SEND_AT_MOST) > 0:
             since, until = waiting[0].number - 1, waiting[skipped - 1].number
-            lines.insert(0, f"{UPDATE_PREFIX}s] {skipped} earlier: list_events(after={since}) up to #{until}")
+            lines.insert(0, f"{events_head()} {skipped} earlier: list_events(after={since}) up to #{until}")
         text = ("\n" if concierge.remote_id else " | ").join(lines)
         try:
             self.directory.send_input(concierge.id, SendInput(text=text, enter=True))

@@ -11,7 +11,7 @@ import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
 import { NextStepCard } from './next-step-card'
 import { TeamGroupRow, TeamPrompt } from './team-group'
-import { groupHas, teamKey } from '../model/team'
+import { groupHas, senderOf, teamKey } from '../model/team'
 import { useTeamOpen } from '../team-open'
 import { ink, look } from '@/components/ui/intents'
 import { Banner } from '@/components/ui/banner'
@@ -198,11 +198,11 @@ export function ConversationView({
           <div
             data-seq={row.item.seq}
             data-time={(!mark && row.item.at) || undefined}
-            data-time-side={row.item.kind === 'prompt' && !row.item.team ? 'end' : undefined}
+            data-time-side={row.item.kind === 'prompt' && !senderOf(row.item) ? 'end' : undefined}
           >
             {row.item.kind === 'prompt' && row.item.status === 'pending' ? (
               <WaitingPrompt item={row.item} waiting={waiting} onSendAgain={onSendAgain} />
-            ) : row.item.kind === 'prompt' && row.item.team ? (
+            ) : senderOf(row.item) ? (
               <TeamPrompt
                 item={row.item}
                 focused={row.item.seq === focused}

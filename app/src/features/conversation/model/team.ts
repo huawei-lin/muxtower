@@ -1,17 +1,30 @@
-import type { ConversationItem } from '@/lib/api/types'
+import type { ConversationItem, TeamSender, TeamSenderKind } from '@/lib/api/types'
 import type { Row } from './rows'
 import { clock, dayLabel, timeOf } from './times'
 
-/** Team traffic, told from what the daemon says, never from the words: a prompt is a teammate's when it
- *  carries `team` (muxtower's own head on a task or message, written by the daemon from the sender's
- *  identity), and the agent's replies and tool calls after it, until the next prompt, are that teammate's
- *  turn. The owner's prompts and their turns, approvals, questions and files shared with the owner never
- *  are. Each item of team traffic, by seq, with whose turn it is. */
+/** What folds, by who sent it (`team.kind`): a teammate's task or message, muxtower's event (a watched
+ *  session's, the concierge's), a trigger's delivery. The owner has not decided whether triggers count: to
+ *  show their deliveries as the owner's prompts are shown, take 'trigger' out of this line. */
+const FOLDED: ReadonlySet<TeamSenderKind> = new Set<TeamSenderKind>(['teammate', 'event', 'trigger'])
+
+/** Who a prompt is from, when it is not the owner's own words and folds: the daemon's `team`, never the text.
+ *  A daemon from before `kind` marks teammates only, and says no kind. */
+export function senderOf(item: ConversationItem): TeamSender | undefined {
+  const team = item.kind === 'prompt' ? item.team : undefined
+  return team && FOLDED.has((team.kind as TeamSenderKind | undefined) ?? 'teammate') ? team : undefined
+}
+
+/** Team traffic, told from what the daemon says, never from the words: a prompt is team traffic when it
+ *  carries `team` (muxtower's own head on it, written by the daemon: a teammate's task or message, an
+ *  event, a trigger's delivery: everything the owner did not send), and the agent's replies and tool calls
+ *  after it, until the next prompt, are that sender's turn. The owner's prompts (typed, or their Inbox handing
+ *  an item over) and their turns, approvals, questions and files shared with the owner never are. Each item
+ *  of team traffic, by seq, with whose turn it is. */
 export function teamSenders(items: ConversationItem[]): Map<number, string> {
   const out = new Map<number, string>()
   let turn: string | null = null
   for (const item of items) {
-    if (item.kind === 'prompt') turn = item.team?.name ?? null
+    if (item.kind === 'prompt') turn = senderOf(item)?.name ?? null
     if (turn === null) continue
     if (item.kind === 'prompt' || item.kind === 'reply' || item.kind === 'tool') out.set(item.seq, turn)
   }
@@ -19,7 +32,7 @@ export function teamSenders(items: ConversationItem[]): Map<number, string> {
 }
 
 /** A run of team traffic folded into one row: what is in it (`rows`, in order), who it was with, when, and
- *  the first words of its first and last teammate messages. `atEnd`: nothing came after it but its last reply
+ *  the first words of its first and last messages (an event's only when it has nothing else). `atEnd`: nothing came after it but its last reply
  *  (yet), so it may still be going on. */
 export interface TeamGroup {
   items: ConversationItem[]
@@ -35,7 +48,7 @@ export interface TeamGroup {
 const GIST_WORDS = 5
 const GIST_CHARS = 36
 
-/** A teammate's words, past the head muxtower put on them. */
+/** A sender's words, past the head muxtower put on them. */
 export const teamBody = (item: ConversationItem) => (item.text ?? '').slice(item.team?.body_at ?? 0).trim()
 
 /** The first words of a message, on one line, cut between words. */
@@ -61,7 +74,10 @@ export function teamGroup(
   if (!items.length) return { last }
   const prompts = items.filter((i) => i.kind === 'prompt')
   const times = items.map((i) => timeOf(i.at)).filter((d): d is Date => !!d)
-  const gist = [...new Set([prompts[0], prompts[prompts.length - 1]].filter((p) => !!p).map((p) => firstWords(teamBody(p))))]
+  // An event's line is muxtower's ids and fields: someone's words say more, when the run has any.
+  const worded = prompts.filter((p) => senderOf(p)?.kind !== 'event')
+  const said = worded.length ? worded : prompts
+  const gist = [...new Set([said[0], said[said.length - 1]].filter((p) => !!p).map((p) => firstWords(teamBody(p))))]
   return {
     group: {
       items,
@@ -79,12 +95,12 @@ export function teamGroup(
 
 const MAX_NAMES = 3
 
-/** "3 team messages · docs, build" (a run with no teammate message in it, the rest of a turn an approval
- *  cut: "Team work · docs"). */
+/** "3 messages · muxtower, docs" (a run with no message in it, the rest of a turn an approval cut: "Team
+ *  work · docs"). */
 export function teamTitle(group: TeamGroup): string {
   const shown = group.names.slice(0, MAX_NAMES).join(', ')
   const more = group.names.length > MAX_NAMES ? ` +${group.names.length - MAX_NAMES}` : ''
-  const what = group.messages ? `${group.messages} team message${group.messages === 1 ? '' : 's'}` : 'Team work'
+  const what = group.messages ? `${group.messages} message${group.messages === 1 ? '' : 's'}` : 'Team work'
   return `${what} · ${shown}${more}`
 }
 

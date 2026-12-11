@@ -133,7 +133,9 @@ class TaskService:
         delivered, waiting (the receiver waits on the owner), undeliverable, or queued (not yet known).
         `from_label`: who it is from, said as given (a trigger), instead of the sender's or device's. `wait`
         false: queued, without waiting (a caller that may be on the event loop the delivery loop runs on)."""
-        body = strip_brought(text.strip()).strip()  # a head the text brings is not believed: the real one goes first
+        # A head the text brings is not believed: the real one goes first (a trigger's own, which it opens with, kept).
+        given = from_label if from_label and not names_sender(from_label) else None
+        body = strip_brought(text.strip(), given).strip()
         if not body:
             raise Invalid("a task needs some text")
         if len(body) > TEXT_CHARS:

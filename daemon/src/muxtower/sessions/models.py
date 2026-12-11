@@ -493,15 +493,34 @@ class MediaRef(BaseModel):
     media_type: str | None = Field(default=None, description="inline: as the content says, e.g. image/png")
 
 
-class TeamSender(BaseModel):
-    """Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from
-    the sender's identity, never what the text says of itself."""
+class TeamSenderKind(StrEnum):
+    TEAMMATE = "teammate"  # a session's (or an agent's on a device token) send_task or send_message
+    EVENT = "event"  # muxtower's own: a watched session's event, the concierge's
+    TRIGGER = "trigger"  # a trigger's delivery
 
-    via: Literal["task", "message"] = Field(description="send_task or send_message")
-    name: str = Field(description="the sending session's name, or the device an agent wrote with")
+
+class TeamSender(BaseModel):
+    """Who a prompt that is not the owner's own words is from: muxtower's own head on it (`teams/heads.py`),
+    written by the daemon (from the sender's identity, the event, the trigger), never what the text says of
+    itself."""
+
+    via: Literal["task", "message"] = Field(
+        description="send_task (a trigger's delivery too) or send_message (typed in at once: an event too)"
+    )
+    name: str = Field(
+        description="the sending session's name, or the device an agent wrote with; an event: muxtower; a "
+        "trigger: its name"
+    )
     role: str | None = None
-    session_id: str | None = Field(default=None, description="None: an agent on a device's token, not a session")
+    session_id: str | None = Field(
+        default=None, description="None: an agent on a device's token, an event or a trigger: not a session"
+    )
     body_at: int = Field(description="where the words themselves start in the prompt's `text`, past the head")
+    kind: TeamSenderKind = Field(
+        default=TeamSenderKind.TEAMMATE,
+        description="who it is: a teammate (session or device), muxtower's event, a trigger. Absent from a daemon "
+        "before it: a teammate",
+    )
 
 
 class ConversationItem(BaseModel):
@@ -536,15 +555,21 @@ class ConversationItem(BaseModel):
     )
     team: TeamSender | None = Field(
         default=None,
-        description="prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the "
-        "owner's own. The agent's items after it, until the next prompt, are that teammate's turn",
+        description="prompt: not the owner's own words (a teammate's task or message, muxtower's event, a "
+        "trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their "
+        "Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn",
     )
 
     @model_validator(mode="after")
     def _team(self) -> "ConversationItem":
         if self.kind == ConversationItemKind.PROMPT and self.team is None and (head := read_head(self.text)):
             self.team = TeamSender(
-                via=head.via, name=head.name, role=head.role, session_id=head.session_id, body_at=head.body_at
+                via=head.via,
+                name=head.name,
+                role=head.role,
+                session_id=head.session_id,
+                body_at=head.body_at,
+                kind=TeamSenderKind(head.kind),
             )
         return self
 

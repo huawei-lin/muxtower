@@ -8,10 +8,10 @@ import { Chevron, Spinner } from '@/components/ui/indicators'
 import { found, ink } from '@/components/ui/intents'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
-import { teamBody, teamLine, teamTitle, type TeamGroup } from '../model/team'
+import { senderOf, teamBody, teamLine, teamTitle, type TeamGroup } from '../model/team'
 
-/** "3 team messages · docs, build", and under it, quiet, when and the first words of its first and last
- *  teammate messages ("in progress" while it goes on). A tap opens it in place, and closes it again. */
+/** "3 messages · muxtower, docs", and under it, quiet, when and the first words of its first and last
+ *  messages ("in progress" while it goes on). A tap opens it in place, and closes it again. */
 export const TeamGroupRow = memo(function TeamGroupRow({
   group,
   open,
@@ -42,7 +42,8 @@ export const TeamGroupRow = memo(function TeamGroupRow({
   )
 })
 
-/** A teammate's task or message inside an open group: "docs →" and their words, past muxtower's head. */
+/** A teammate's task or message, an event or a trigger's delivery inside an open group: "docs →" and their
+ *  words, past muxtower's head. */
 export const TeamPrompt = memo(function TeamPrompt({
   item,
   focused = false,
@@ -56,7 +57,7 @@ export const TeamPrompt = memo(function TeamPrompt({
 }) {
   return (
     <div className={cn(ink.body, 'flex flex-col gap-0.5', found(focused))} data-team-prompt>
-      <span className={ink.strong}>{item.team?.name ?? 'Teammate'} →</span>
+      <span className={ink.strong}>{senderOf(item)?.name ?? 'Teammate'} →</span>
       <div className={ink.quiet}>
         <Clamp key={String(focused)} lines={4} open={focused || opened} onToggle={onToggle}>
           {teamBody(item)}

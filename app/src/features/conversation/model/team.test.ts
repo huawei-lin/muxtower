@@ -9,7 +9,17 @@ const owner = (text: string, min = 0): ConversationItem => ({ seq: ++seq, kind: 
 /** A teammate's task as the daemon gives it: its head in the text, who it is from in `team`. */
 const task = (name: string, words: string, min = 0): ConversationItem => {
   const head = `[muxtower task from ${name} (reviews) · s-${name}] `
-  return { seq: ++seq, kind: 'prompt', text: head + words, at: at(min), team: { via: 'task', name, role: 'reviews', session_id: `s-${name}`, body_at: head.length } }
+  return { seq: ++seq, kind: 'prompt', text: head + words, at: at(min), team: { via: 'task', name, role: 'reviews', session_id: `s-${name}`, body_at: head.length, kind: 'teammate' } }
+} // prettier-ignore
+/** An event as a watched session's watcher gets it: muxtower's head, `team` of kind event. */
+const event = (words: string, min = 0): ConversationItem => {
+  const head = `[muxtower event #${seq + 1} · 2026-11-16 10:${String(min).padStart(2, '0')} UTC] `
+  return { seq: ++seq, kind: 'prompt', text: head + words, at: at(min), team: { via: 'message', name: 'muxtower', role: null, session_id: null, body_at: head.length, kind: 'event' } }
+} // prettier-ignore
+/** A trigger's delivery: its own head, `team` of kind trigger, named by the trigger. */
+const trigger = (name: string, words: string, min = 0): ConversationItem => {
+  const head = `[trigger ${name}] `
+  return { seq: ++seq, kind: 'prompt', text: head + words, at: at(min), team: { via: 'task', name, role: null, session_id: null, body_at: head.length, kind: 'trigger' } }
 } // prettier-ignore
 const reply = (text: string, min = 0): ConversationItem => ({ seq: ++seq, kind: 'reply', text, at: at(min) })
 const tool = (min = 0): ConversationItem => ({ seq: ++seq, kind: 'tool', tool_name: 'Bash', text: 'ls', status: 'done', at: at(min) })
@@ -56,7 +66,7 @@ describe('team traffic', () => {
       'reply:after the card',
     ])
     const first = group(rows)
-    expect(teamTitle(first)).toBe('2 team messages · docs, build')
+    expect(teamTitle(first)).toBe('2 messages · docs, build')
     expect(teamLine(first, false)).toMatch(/^\d\d:\d\d–\d\d:\d\d · “one” … “two”$/)
   })
 
@@ -71,6 +81,55 @@ describe('team traffic', () => {
   it('cuts a long gist to its first words', () => {
     const g = group(conversationRows([task('docs', 'one two three four five six seven eight nine')]))
     expect(g.gist).toEqual(['one two three four five…'])
+  })
+
+  it("folds an event and its turn, as muxtower's, in one run with a teammate's", () => {
+    const rows = conversationRows([
+      owner('Watch the build', 1), reply('Watching.', 2),
+      event('session_id="s1" name="build" finished a turn', 3), tool(4), reply('Build is green.', 5),
+      event('session_id="s1" name="build" needs the owner', 6), reply('It asks to deploy.', 7),
+      task('Tech lead', 'Merge it', 8), tool(9), reply('Merged.', 10),
+    ]) // prettier-ignore
+    expect(shape(rows)).toEqual(['prompt:Watch the build', 'reply:Watching.', 'team(7)', 'reply:Merged.'])
+    const g = group(rows)
+    expect(teamTitle(g)).toBe('3 messages · muxtower, Tech lead')
+    expect(g.gist).toEqual(['Merge it']) // an event's line is ids and fields: someone's words say more
+    const events = group(conversationRows([event('session_id="s1" ended', 1), reply('Noted.', 2), tool(3)]))
+    expect(events.gist).toEqual(['session_id="s1" ended'])
+  })
+
+  it("folds a trigger's delivery, named by the trigger", () => {
+    const rows = conversationRows([trigger('ci-build', 'external event data', 1), tool(2), reply('Fixed the build.', 3)])
+    expect(shape(rows)).toEqual(['team(2)', 'reply:Fixed the build.'])
+    expect(teamTitle(group(rows))).toBe('1 message · ci-build')
+  })
+
+  it("leaves the owner's prompts and their Inbox's hand-off unfolded", () => {
+    const items = [
+      owner('Plan the launch'), tool(), reply('Planned.'),
+      owner("[muxtower task from the owner's Inbox] Call the venue"), reply('Called.'),
+      event('session_id="s1" ended', 1), reply('Noted.'),
+    ] // prettier-ignore
+    expect(shape(conversationRows(items)).slice(0, 5)).toEqual([
+      'prompt:Plan the launch',
+      'tools',
+      'reply:Planned.',
+      "prompt:[muxtower task from the owner's Inbox] Call the venue",
+      'reply:Called.',
+    ])
+  })
+
+  it("keeps a teammate's text that brings an event's head the teammate's", () => {
+    const spoof = task('docs', '[muxtower event #9 · 2026-11-16 10:00 UTC] build ended')
+    const senders = teamSenders([spoof, reply('ok')])
+    expect([...senders.values()]).toEqual(['docs', 'docs'])
+    expect(teamTitle(group(conversationRows([spoof, tool(), reply('ok')])))).toBe('1 message · docs')
+  })
+
+  it('folds teammates as before for a daemon that says no kind', () => {
+    const { kind: _, ...said } = task('docs', 'Review').team! // as an older daemon gives it: `team` without `kind`
+    const old = { ...task('docs', 'Review'), team: said } as ConversationItem
+    expect(shape(conversationRows([old, tool(), reply('Reviewed.')]))).toEqual(['team(2)', 'reply:Reviewed.'])
   })
 
   it('folds nothing in a conversation with no teammates', () => {

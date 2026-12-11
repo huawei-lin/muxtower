@@ -9,7 +9,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
-NAME = r"^[a-z0-9][a-z0-9_-]{0,47}$"
+from muxtower.teams.heads import TRIGGER_NAME
+
+NAME = rf"^{TRIGGER_NAME}$"
 SECRET_HEADER = "X-Muxtower-Trigger-Secret"  # noqa: S105 - a header name
 MAX_BODY = 64 * 1024  # what a firing may carry
 MAX_CONDITIONS = 8

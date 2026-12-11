@@ -30,7 +30,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(log.getByText('Anything blocked?')).toBeVisible()
     await expect(log.getByText('Only the tax tests: they wait on the renderer rounding fix')).toBeVisible()
     const last = groups.last()
-    await expect(last).toContainText('2 team messages · shop-api, Plan 2.5')
+    // Watch events (muxtower's) and a trigger's delivery fold with the teammates' messages, in one run.
+    await expect(last).toContainText('5 messages · muxtower, shop-api, nightly-deploy +1')
     await expect(log.getByText('Sent the PM the status')).toBeVisible() // the run's last reply, under it
     await expect(log.locator('[data-in-group]')).toHaveCount(0)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/team-collapsed-${colorScheme}.png` })

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from muxtower.concierge.prompt import UPDATE_PREFIX
+from muxtower.teams.heads import event_head
 
 DATA_CHARS = 300  # each quoted piece of a session's text; read_session has the rest
 
@@ -37,7 +38,7 @@ class Event:
 
 
 def render(event: Event) -> str:
-    head = f"{UPDATE_PREFIX} #{event.number} · {event.at.astimezone():%Y-%m-%d %H:%M %Z}]"
+    head = event_head(event.number, event.at)
     who = f'session_id="{event.session_id}" name={quoted(event.name, 80)}'
     if event.watched_as:
         who += f" (watched as {quoted(event.watched_as, 80)})"
