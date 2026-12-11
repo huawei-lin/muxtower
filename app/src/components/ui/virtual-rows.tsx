@@ -16,6 +16,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
   type Ref,
   type RefObject,
@@ -278,7 +279,8 @@ export function VirtualRows({
   )
 
   return (
-    <div className="relative w-full shrink-0" style={{ height: virtualizer.getTotalSize() }}>
+    // `--row-gap`: the space between its rows, for a row drawn across it (a team group's card, `groupCard`).
+    <div className="relative w-full shrink-0" style={{ height: virtualizer.getTotalSize(), '--row-gap': `${GAP}px` } as CSSProperties}>
       {virtualizer.getVirtualItems().map((row) => (
         <div
           key={row.key}

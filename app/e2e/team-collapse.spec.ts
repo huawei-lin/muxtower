@@ -64,7 +64,12 @@ test('a group is a card at the reading width, its chevron by its words; opened, 
   const card = log.locator('[data-team-group]').last()
   await expect(card).toContainText('5 messages')
   await expect.poll(async () => (await log.boundingBox())!.width).toBeGreaterThan(1200) // the session alone, wide
-  const READING = 768 // 48rem
+  // The reading width, as the theme names it (`--width-reading`, in rem).
+  const READING = await page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement)
+    return parseFloat(root.getPropertyValue('--width-reading')) * parseFloat(root.fontSize)
+  })
+  expect(READING).toBeGreaterThan(0)
   const box = (await card.boundingBox())!
   expect(box.width).toBeLessThanOrEqual(READING + 0.5)
   const chevron = (await card.locator('svg').last().boundingBox())!
