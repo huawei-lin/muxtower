@@ -9,6 +9,7 @@ import { DemoSettings } from './settings'
 import { dictionary, saveDictionary } from './dictionary'
 import { triggers } from './triggers'
 import { inboxRoute } from './inbox'
+import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
 import { mediaRoute } from './media'
 import { keptSpoken, speakLatest } from './spoken'
@@ -183,6 +184,8 @@ const SESSION_ROUTES: Record<string, Handler> = {
     return pending ? json({ session_id: id, state: pending.state, option: null }) : refuse(409, 'nothing to deny')
   },
   'POST input': (world, id, body) => {
+    const runtime = world.session(id)?.runtime
+    if (runtime && body.enter === true && typeof body.text === 'string') sentSlash(world, runtime, body.text)
     world.input(id, withAttachments(world, typeof body.text === 'string' ? body.text : null, body.attachments), body.enter === true)
     return empty()
   },
@@ -436,6 +439,8 @@ export async function respond(world: World, request: Request): Promise<Response>
     const answer = triggers(world, method, pathname, body)
     if (answer) return answer
   }
+  const slash = pathname.startsWith('/v1/slash-commands') ? slashRoute(world, method, pathname, url) : null
+  if (slash) return slash
   if (pathname.startsWith('/v1/inbox') || /^\/v1\/projects\/.+\/handoff(-targets)?$/.test(pathname)) {
     const sent = method === 'GET' || method === 'DELETE' ? '' : await request.text()
     let body: Record<string, unknown> = {}

@@ -5702,6 +5702,61 @@
         "title": "SideChatThread",
         "type": "object"
       },
+      "SlashCommand": {
+        "properties": {
+          "command": {
+            "description": "the word after the slash: \"compact\" for /compact",
+            "title": "Command",
+            "type": "string"
+          },
+          "last_used": {
+            "format": "date-time",
+            "title": "Last Used",
+            "type": "string"
+          },
+          "runtime": {
+            "description": "the runtime id of the sessions it was sent to (`Session.runtime`)",
+            "title": "Runtime",
+            "type": "string"
+          },
+          "text": {
+            "description": "what to offer, the slash included: \"/model opus\" once that full text was sent twice in a row (among its sends with an argument), else the command alone",
+            "title": "Text",
+            "type": "string"
+          },
+          "uses": {
+            "description": "how many times the owner sent it to sessions of this runtime",
+            "title": "Uses",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runtime",
+          "command",
+          "text",
+          "uses",
+          "last_used"
+        ],
+        "title": "SlashCommand",
+        "type": "object"
+      },
+      "SlashCommands": {
+        "properties": {
+          "commands": {
+            "description": "used at least 2 times, the most used first, then the latest used",
+            "items": {
+              "$ref": "#/components/schemas/SlashCommand"
+            },
+            "title": "Commands",
+            "type": "array"
+          }
+        },
+        "required": [
+          "commands"
+        ],
+        "title": "SlashCommands",
+        "type": "object"
+      },
       "SlowRule": {
         "description": "The screen rule that took longest in the latest ticks.",
         "properties": {
@@ -10503,6 +10558,69 @@
         ]
       }
     },
+    "/v1/sessions/{session_id}/file": {
+      "get": {
+        "description": "A local file linked in the session's conversation, read from the machine the session runs on (proxied\nfrom its node when remote). Streamed in pieces; never cached long-term since agents may edit files.",
+        "operationId": "get_session_file_v1_sessions__session_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "the linked file"
+          },
+          "400": {
+            "description": "not a regular file, or cannot be read"
+          },
+          "404": {
+            "description": "the conversation links no such file"
+          },
+          "409": {
+            "description": "the session's machine cannot be reached now (a node whose link is down)"
+          },
+          "410": {
+            "description": "the file is no longer there"
+          },
+          "413": {
+            "description": "larger than 25 MB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Session File",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/v1/sessions/{session_id}/held-inputs/{input_id}": {
       "delete": {
         "operationId": "cancel_held_input_v1_sessions__session_id__held_inputs__input_id__delete",
@@ -10687,6 +10805,7 @@
     },
     "/v1/sessions/{session_id}/input": {
       "post": {
+        "description": "The owner's message (or key) from a device. A message sent that is a slash command is counted for its\nsession's runtime, on the hub (`slash/`), once this has answered; agents' and teams' sends never come here.",
         "operationId": "send_input_v1_sessions__session_id__input_post",
         "parameters": [
           {
@@ -12121,6 +12240,99 @@
         "summary": "Change Settings",
         "tags": [
           "settings"
+        ]
+      }
+    },
+    "/v1/slash-commands": {
+      "get": {
+        "description": "The slash commands the owner sent to sessions of `runtime` at least twice, the most used first (then the\nlatest), each with its text to offer (an argument only once sent twice: `SlashCommand.text`); the same on\nevery device (kept on the hub).",
+        "operationId": "get_slash_commands_v1_slash_commands_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Runtime",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlashCommands"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Slash Commands",
+        "tags": [
+          "slash-commands"
+        ]
+      }
+    },
+    "/v1/slash-commands/{runtime}/{command}": {
+      "delete": {
+        "description": "Forgets one: it is no longer suggested, and counts from nothing if sent again.",
+        "operationId": "forget_slash_command_v1_slash_commands__runtime___command__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "command",
+            "required": true,
+            "schema": {
+              "title": "Command",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "not kept"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Slash Command",
+        "tags": [
+          "slash-commands"
         ]
       }
     },

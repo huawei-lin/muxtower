@@ -2,7 +2,7 @@ import asyncio
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel, Field
 
 from muxtower.approval.models import ApprovalResult, Approve
@@ -30,6 +30,7 @@ from muxtower.sessions.models import (
 )
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.service import SessionService
+from muxtower.slash import routes as slash_routes
 from muxtower.terminal.models import Resize, Screen, SendInput
 
 router = APIRouter(prefix="/v1", tags=["sessions"])
@@ -253,7 +254,17 @@ def get_screen(session_id: str, _: CurrentDevice, directory: Directory, history:
     status_code=204,
     responses={202: {"description": "held for a dialog; see held_inputs on the session"}},
 )
-def send_input(session_id: str, body: SendInput, device: CurrentDevice, directory: Directory, audit: Audit) -> Response:
+def send_input(
+    session_id: str,
+    body: SendInput,
+    request: Request,
+    device: CurrentDevice,
+    directory: Directory,
+    audit: Audit,
+    after: BackgroundTasks,
+) -> Response:
+    """The owner's message (or key) from a device. A message sent that is a slash command is counted for its
+    session's runtime, on the hub (`slash/`), once this has answered; agents' and teams' sends never come here."""
     # The typed text itself is never logged.
     what = f"key={body.key}" if body.key else f"text chars={len(body.text or '')} enter={body.enter}"
     try:
@@ -263,6 +274,8 @@ def send_input(session_id: str, body: SendInput, device: CurrentDevice, director
         audit.record(device.name, "input failed", session_id, f"status={status_of(error)} {what}")
         raise
     audit.record(device.name, "input", session_id, what + (" held" if held else ""))
+    if body.text and body.enter and not held and (session := directory.find(session_id)) is not None:
+        after.add_task(slash_routes.record, request, session.runtime, body.text)
     return Response(status_code=202 if held else 204)
 
 

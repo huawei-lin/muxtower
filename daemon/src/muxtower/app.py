@@ -111,6 +111,9 @@ from muxtower.side_chat.cli import CliSideChatRunner
 from muxtower.side_chat.ports import SideChatRunner
 from muxtower.side_chat.repository import SqliteSideChatStore
 from muxtower.side_chat.service import SideChatService
+from muxtower.slash.key import SlashKey
+from muxtower.slash.service import SlashMemory
+from muxtower.slash.store import SlashCommandStore
 from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.codex.shared import SharedCodexSource
 from muxtower.sources.remote_control.lineage_store import SqliteLineageStore, SqlitePlaceStore
@@ -551,6 +554,7 @@ def create_app(
         direct=DirectAccess(nodes, node_sessions.call), feature_settings=feature_settings,
         chip_groups=chip_groups, project_order=project_order, playbook=playbook,
         project_colours=project_colours, inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
+        slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,

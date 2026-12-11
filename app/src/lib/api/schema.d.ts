@@ -1103,6 +1103,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session File
+         * @description A local file linked in the session's conversation, read from the machine the session runs on (proxied
+         *     from its node when remote). Streamed in pieces; never cached long-term since agents may edit files.
+         */
+        get: operations["get_session_file_v1_sessions__session_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/held-inputs/{input_id}": {
         parameters: {
             query?: never;
@@ -1187,7 +1208,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send Input */
+        /**
+         * Send Input
+         * @description The owner's message (or key) from a device. A message sent that is a slash command is counted for its
+         *     session's runtime, on the hub (`slash/`), once this has answered; agents' and teams' sends never come here.
+         */
         post: operations["send_input_v1_sessions__session_id__input_post"];
         delete?: never;
         options?: never;
@@ -1675,6 +1700,48 @@ export interface paths {
          * @description Changes some (all or none); a key the config file sets is refused. Each change is audited.
          */
         patch: operations["change_settings_v1_settings_patch"];
+        trace?: never;
+    };
+    "/v1/slash-commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Slash Commands
+         * @description The slash commands the owner sent to sessions of `runtime` at least twice, the most used first (then the
+         *     latest), each with its text to offer (an argument only once sent twice: `SlashCommand.text`); the same on
+         *     every device (kept on the hub).
+         */
+        get: operations["get_slash_commands_v1_slash_commands_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/slash-commands/{runtime}/{command}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Forget Slash Command
+         * @description Forgets one: it is no longer suggested, and counts from nothing if sent again.
+         */
+        delete: operations["forget_slash_command_v1_slash_commands__runtime___command__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/stream/cookie": {
@@ -4679,6 +4746,42 @@ export interface components {
             /** Session Id */
             session_id: string;
         };
+        /** SlashCommand */
+        SlashCommand: {
+            /**
+             * Command
+             * @description the word after the slash: "compact" for /compact
+             */
+            command: string;
+            /**
+             * Last Used
+             * Format: date-time
+             */
+            last_used: string;
+            /**
+             * Runtime
+             * @description the runtime id of the sessions it was sent to (`Session.runtime`)
+             */
+            runtime: string;
+            /**
+             * Text
+             * @description what to offer, the slash included: "/model opus" once that full text was sent twice in a row (among its sends with an argument), else the command alone
+             */
+            text: string;
+            /**
+             * Uses
+             * @description how many times the owner sent it to sessions of this runtime
+             */
+            uses: number;
+        };
+        /** SlashCommands */
+        SlashCommands: {
+            /**
+             * Commands
+             * @description used at least 2 times, the most used first, then the latest used
+             */
+            commands: components["schemas"]["SlashCommand"][];
+        };
         /**
          * SlowRule
          * @description The screen rule that took longest in the latest ticks.
@@ -7511,6 +7614,74 @@ export interface operations {
             };
         };
     };
+    get_session_file_v1_sessions__session_id__file_get: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the linked file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description not a regular file, or cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the conversation links no such file */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the session's machine cannot be reached now (a node whose link is down) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the file is no longer there */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description larger than 25 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     cancel_held_input_v1_sessions__session_id__held_inputs__input_id__delete: {
         parameters: {
             query?: never;
@@ -8718,6 +8889,74 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MachineSettings"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_slash_commands_v1_slash_commands_get: {
+        parameters: {
+            query: {
+                runtime: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlashCommands"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_slash_command_v1_slash_commands__runtime___command__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runtime: string;
+                command: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not kept */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

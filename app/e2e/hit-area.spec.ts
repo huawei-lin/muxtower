@@ -4,6 +4,7 @@
 // and under a message sent meanwhile), `?fail=input` (a message that fails on its way: Retry).
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { DEMO } from './demo'
+import { settled } from './settled'
 
 /** A context whose main pointer is a finger (`isMobile` with `hasTouch`: `pointer: coarse`) or a mouse. */
 async function start(browser: Browser, width: number, touch: boolean, query = '', path = '/d/demo/s/web-app') {
@@ -62,6 +63,7 @@ const all = { up: true, down: true, left: true, right: true }
 /** Drawn small, yet a 40 px target over nothing else. */
 async function expectTarget(button: Locator) {
   await expect(button).toBeVisible({ timeout: 15_000 })
+  await settled(button.page())
   expect((await button.boundingBox())!.height).toBeLessThan(30)
   expect(await tapsAround(button)).toEqual(all)
   expect(await under(button)).toEqual([])
@@ -75,6 +77,7 @@ for (const width of [390, 880]) {
   test(`touch ${width}: Send now in the toolbar is a 40 px target, over nothing else`, async ({ browser }) => {
     const now = inToolbar(await start(browser, width, true, '?queued=web-app'))
     await expect(now).toBeVisible({ timeout: 15_000 })
+    await settled(now.page()) // the chip its own size: not still coming in
     expect((await now.boundingBox())!.height).toBeCloseTo(40, 0)
     expect(await tapsAround(now)).toEqual(all)
   })
@@ -127,6 +130,7 @@ for (const width of [1280, 390]) {
   test(`mouse ${width}: Send now in the toolbar is the toolbar's 34 px, its own size as its target`, async ({ browser }) => {
     const now = inToolbar(await start(browser, width, false, '?queued=web-app'))
     await expect(now).toBeVisible({ timeout: 15_000 })
+    await settled(now.page()) // the chip its own size: not still coming in
     expect((await now.boundingBox())!.height).toBeCloseTo(34, 0)
     const around = await tapsAround(now)
     expect(around.up || around.down).toBe(false) // 19 px above or below a 34 px button: not it

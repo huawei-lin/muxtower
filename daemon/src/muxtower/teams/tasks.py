@@ -35,6 +35,7 @@ logger = logging.getLogger("muxtower.teams")
 
 PREFIX = TASK
 TEXT_CHARS = 20000
+CONCIERGE = "concierge"  # the `to` that reaches the concierge, whatever it is named
 RETRY_SECONDS = 30.0  # held tasks are tried again this often, besides on a new task and every change of state
 ANSWER_SECONDS = 3.0  # how long `send` waits for the loop to say what became of its task
 
@@ -90,7 +91,14 @@ class TaskService:
     def receiver(self, to: str, sender: Member | None) -> Member:
         """Blocking. A session id; else `role@project` (split at the last @, both without regard to case); else
         a role among the sender's project (every project's, for a device). A role with an @ in it, whose last
-        part names no project, is still found in the sender's own."""
+        part names no project, is still found in the sender's own. `concierge`: the concierge, as its service
+        records its session (on a node: the hub's, which answers its sessions' tasks), never a session by name
+        or role."""
+        if " ".join(to.split()).lower() == CONCIERGE:
+            concierge = self.directory.find(self.directory.concierge_id) if self.directory.concierge_id else None
+            if concierge is None:
+                raise NotFound("no concierge is running")
+            return self.teams.member(concierge)
         if session := self.directory.find(to):
             return self.teams.member(session)
         everyone = self.teams.members()

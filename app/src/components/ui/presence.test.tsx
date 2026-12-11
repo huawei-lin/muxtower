@@ -1,0 +1,248 @@
+import { act, render } from '@testing-library/react'
+import { useCallback, useState } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { ToolbarChip, ToolbarSlot } from './composer-toolbar'
+import { CrossFadeText } from './cross-fade-text'
+import { PRESENCE_MS } from './presence'
+
+const motion = (reduced: boolean) =>
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: reduced && q.includes('reduced-motion'),
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+afterEach(() => vi.unstubAllGlobals())
+
+const chip = () => document.querySelector<HTMLElement>('[data-toolbar-control]')!
+
+it('a chip comes in from nothing (faded, 0.96) and goes back to it; its width is its content’s', () => {
+  motion(false)
+  const { rerender } = render(<ToolbarChip>Live</ToolbarChip>)
+  expect(chip().style.opacity).toBe('1')
+  expect(chip().style.scale).toBe('1')
+  expect(chip().style.width).toMatch(/px$/) // measured, not a fixed max-width
+  rerender(<ToolbarChip present={false}>Live</ToolbarChip>)
+  expect(chip().style.opacity).toBe('0')
+  expect(chip().style.scale).toBe('0.96')
+  expect(chip().style.width).toBe('0px')
+  expect(chip().hasAttribute('inert')).toBe(true)
+})
+
+it('reduced motion: it still fades, but does not scale', () => {
+  motion(true)
+  const { rerender } = render(<ToolbarChip>Live</ToolbarChip>)
+  rerender(<ToolbarChip present={false}>Live</ToolbarChip>)
+  expect(chip().style.opacity).toBe('0')
+  expect(chip().style.scale).toBe('1')
+})
+
+it('words cross-fade: the old ones fade out over the new from where they were, then go', () => {
+  vi.useFakeTimers()
+  const played: { from: unknown; to: unknown }[] = []
+  Element.prototype.animate = function (frames: Keyframe[]) {
+    played.push({ from: frames[0].opacity, to: frames[1].opacity })
+    return { cancel() {} } as Animation
+  }
+  Element.prototype.getAnimations = () => []
+  const { rerender, container } = render(<CrossFadeText text="Live" />)
+  rerender(<CrossFadeText text="✓ sent" />)
+  expect(container.textContent).toBe('✓ sentLive') // the new in the flow, the old over it
+  expect(container.querySelector('[aria-hidden]')!.textContent).toBe('Live')
+  expect(played).toEqual([
+    { from: 0, to: 1 }, // the new fades in
+    { from: 1, to: 0 }, // the old fades out from the opacity it had
+  ])
+  act(() => void vi.advanceTimersByTime(PRESENCE_MS + 10))
+  expect(container.textContent).toBe('✓ sent')
+  delete (Element.prototype as Partial<Element>).animate
+  delete (Element.prototype as Partial<Element>).getAnimations
+  vi.useRealTimers()
+})
+
+it('a slot mounted without its control never shows it coming in; it comes and goes when asked', () => {
+  vi.useFakeTimers()
+  motion(false)
+  const slot = () => document.querySelector<HTMLElement>('[data-testid="slot"]')!.parentElement!.parentElement!
+  const { rerender } = render(
+    <ToolbarSlot present={false}>
+      <span data-testid="slot">L</span>
+    </ToolbarSlot>,
+  )
+  expect(slot().style.display).toBe('none') // no gap in its row
+  expect(slot().getAttribute('aria-hidden')).toBe('true')
+  rerender(
+    <ToolbarSlot present>
+      <span data-testid="slot">L</span>
+    </ToolbarSlot>,
+  )
+  expect(slot().style.display).toBe('')
+  expect(slot().style.opacity).toBe('1')
+  rerender(
+    <ToolbarSlot present={false}>
+      <span data-testid="slot">L</span>
+    </ToolbarSlot>,
+  )
+  expect(slot().style.display).toBe('') // fading out
+  expect(slot().style.opacity).toBe('0')
+  act(() => void vi.advanceTimersByTime(PRESENCE_MS + 10))
+  expect(slot().style.display).toBe('none')
+  vi.useRealTimers()
+})
+
+it('the short words show, without an ellipsis, only where the whole text does not fit; none where they do not either (measured)', () => {
+  motion(false)
+  let room = 200
+  const widths: Record<string, number> = { whole: 120, short: 70 } // each text's own width
+  const scroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!
+  const client = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!
+  Object.defineProperty(Element.prototype, 'scrollWidth', {
+    configurable: true,
+    get(this: Element) {
+      return widths[this.getAttribute('data-sizer') ?? ''] ?? 0
+    },
+  })
+  Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => room })
+  try {
+    const words = () => document.querySelector('[data-words]')!.textContent
+    const first = render(<CrossFadeText text="Commands only" short="Commands" />)
+    expect(words()).toBe('Commands only') // room for it: the whole text
+    first.unmount()
+    room = 90
+    const second = render(<CrossFadeText text="Commands only" short="Commands" />)
+    expect(words()).toBe('Commands') // no room: the short words, not "Comm…"
+    second.unmount()
+    room = 50
+    render(<CrossFadeText text="Commands only" short="Commands" />)
+    expect(words()).toBe('') // not even for those: none, rather than "Co…"
+  } finally {
+    Object.defineProperty(Element.prototype, 'scrollWidth', scroll)
+    Object.defineProperty(Element.prototype, 'clientWidth', client)
+  }
+})
+
+/** Each text's own width (by its sizer), and one width for every box measured. */
+function widthsOf(room: () => number) {
+  const widths: Record<string, number> = { whole: 120, short: 70 }
+  const scroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!
+  const client = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!
+  Object.defineProperty(Element.prototype, 'scrollWidth', {
+    configurable: true,
+    get(this: Element) {
+      return widths[this.getAttribute('data-sizer') ?? ''] ?? 0
+    },
+  })
+  Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: room })
+  return () => {
+    Object.defineProperty(Element.prototype, 'scrollWidth', scroll)
+    Object.defineProperty(Element.prototype, 'clientWidth', client)
+  }
+}
+
+/** `CrossFadeText` measuring its room in the box around it, as a callback ref hands it over. */
+function InBox({ watch }: { watch?: (box: HTMLDivElement) => void }) {
+  const [box, setBox] = useState<HTMLDivElement | null>(null)
+  const place = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node) watch?.(node)
+      setBox(node)
+    },
+    [watch],
+  )
+  return (
+    <div>
+      <div ref={place}>
+        <CrossFadeText text="Commands only" short="Commands" within={box} />
+      </div>
+    </div>
+  )
+}
+const words = () => document.querySelector('[data-words]')!.textContent
+
+it('its room is measured in the box it is given, with what that box’s row leaves free (not a toolbar’s markup)', () => {
+  motion(false)
+  const restore = widthsOf(() => 50) // every box 50 wide: its own and its row
+  try {
+    const alone = render(<CrossFadeText text="Commands only" short="Commands" />)
+    expect(words()).toBe('') // 50: not even the short words
+    alone.unmount()
+    render(<InBox />)
+    expect(words()).toBe('Commands') // 50 of its own and 50 its row leaves free: the short words fit
+  } finally {
+    restore()
+  }
+})
+
+it('it waits out the box’s width transition, ended or cancelled, and lets go of both listeners', () => {
+  motion(false)
+  let easing = true
+  const restore = widthsOf(() => 50)
+  let box: HTMLDivElement | null = null
+  const watch = (node: HTMLDivElement) => {
+    box = node
+    node.getAnimations = () => (easing ? [{ transitionProperty: 'width', playState: 'running' } as unknown as Animation] : [])
+    vi.spyOn(node, 'addEventListener')
+    vi.spyOn(node, 'removeEventListener')
+  }
+  try {
+    const { unmount } = render(<InBox watch={watch} />)
+    const target = box!
+    const events = (fn: unknown) =>
+      (fn as { mock: { calls: [string][] } }).mock.calls.map((c) => c[0]).filter((e) => e.startsWith('transition'))
+    expect(events(target.addEventListener).sort()).toEqual(['transitioncancel', 'transitionend'])
+    expect(words()).toBe('Commands only') // not measured yet: as it was
+    // Another of its transitions ending is not the one waited for.
+    act(() => void target.dispatchEvent(Object.assign(new Event('transitionend'), { propertyName: 'opacity' })))
+    expect(words()).toBe('Commands only')
+    // Its width cancelled by a new one, which has settled: measured, and both listeners taken off.
+    easing = false
+    act(() => void target.dispatchEvent(Object.assign(new Event('transitioncancel'), { propertyName: 'width' })))
+    expect(words()).toBe('Commands')
+    expect(events(target.removeEventListener).sort()).toEqual(['transitioncancel', 'transitionend'])
+    // Unmounted while waiting: both taken off too.
+    easing = true
+    unmount()
+    const again = render(<InBox watch={watch} />)
+    const next = box!
+    again.unmount()
+    expect(events(next.removeEventListener).sort()).toEqual(['transitioncancel', 'transitionend'])
+  } finally {
+    restore()
+  }
+})
+
+it('a chip follows what it holds without redoing its presence on every render', async () => {
+  motion(false)
+  let observers = 0
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor() {
+        observers++
+      }
+      observe() {}
+      disconnect() {}
+    },
+  )
+  const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return (this.textContent ?? '').length * 10
+    },
+  })
+  try {
+    const { rerender } = render(<ToolbarChip>Live</ToolbarChip>)
+    expect(chip().style.width).toBe('40px')
+    const after = observers
+    rerender(<ToolbarChip>Live</ToolbarChip>) // a render that changes nothing it holds
+    expect(observers).toBe(after)
+    rerender(<ToolbarChip>✓ sent</ToolbarChip>) // what it holds changing: followed, from its content
+    await act(async () => {})
+    expect(chip().style.width).toBe('60px')
+    expect(observers).toBe(after)
+    rerender(<ToolbarChip present={false}>✓ sent</ToolbarChip>) // its presence changing: done again
+    expect(chip().style.width).toBe('0px')
+  } finally {
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offset)
+  }
+})

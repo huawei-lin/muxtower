@@ -10,7 +10,10 @@ import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
 import { hasHtmlTag, remarkSafeHtml } from './markdown-html'
 import { MarkdownImg } from './markdown-image'
+import { MarkdownLink } from './markdown-link'
 import { hasCodeFence, hasMathSyntax, normalizeMath } from './markdown-math'
+
+export { MarkdownLinkContext, type MarkdownLinkHandler } from './markdown-link'
 
 export { MarkdownImageContext, type MarkdownImageRenderer } from './markdown-image'
 
@@ -48,20 +51,7 @@ const components: Components = {
   u: styled('u', 'underline underline-offset-2'),
   details: styled('details', 'rounded-md border border-border bg-surface-muted px-2.5 py-1.5 [&>:not(summary)]:mt-2'),
   summary: styled('summary', 'font-medium text-fg select-none'),
-  a: ({ node: _node, href, className, children, ...props }) => {
-    const internal = typeof href === 'string' && href.startsWith('#')
-    return (
-      <a
-        {...props}
-        href={href}
-        target={internal ? undefined : '_blank'}
-        rel={internal ? undefined : 'noreferrer noopener'}
-        className={cn('text-accent underline underline-offset-2', className)}
-      >
-        {children}
-      </a>
-    )
-  },
+  a: MarkdownLink,
   img: MarkdownImg,
   code: ({ node: _node, className, children }) => (
     <code className={cn('rounded bg-surface-muted px-1 py-0.5 font-mono', className)}>{children}</code>
@@ -74,10 +64,10 @@ const components: Components = {
   ),
 }
 
-/** Keeps `file:///` image URLs so `MarkdownImg` can resolve local daemon-served images, while preserving
- *  `react-markdown`'s default URL sanitization (`javascript:`, `vbscript:`, `data:` stay blocked). */
+/** Keeps `file:///` image and link URLs so `MarkdownImg` and `MarkdownLink` can resolve daemon-served local
+ *  files, while preserving `react-markdown`'s default URL sanitization (`javascript:`, `vbscript:`, `data:` stay blocked). */
 function urlTransform(url: string, key: string): string {
-  if (key === 'src' && url.trim().slice(0, 8).toLowerCase() === 'file:///') return url.trim()
+  if ((key === 'src' || key === 'href') && url.trim().slice(0, 8).toLowerCase() === 'file:///') return url.trim()
   return defaultUrlTransform(url)
 }
 

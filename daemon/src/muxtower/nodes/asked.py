@@ -21,6 +21,8 @@ from muxtower.nodes import protocol
 from muxtower.nodes.source import SEPARATOR
 from muxtower.playbook import routes as playbook_routes
 from muxtower.playbook.service import PlaybookStore
+from muxtower.slash import routes as slash_routes
+from muxtower.slash.service import SlashMemory
 
 logger = logging.getLogger("muxtower.nodes")
 
@@ -90,7 +92,7 @@ async def answer(
     tools: McpTools, node: str, frame: dict[str, Any], chips: ChipGroupStore | None = None,
     playbook: PlaybookStore | None = None, triggers: TriggerAnswer | None = None,
     order: ProjectOrderStore | None = None, colours: ProjectColourStore | None = None,
-    inbox: InboxService | None = None,
+    inbox: InboxService | None = None, slash: SlashMemory | None = None,
 ) -> str:  # fmt: skip
     """The reply frame to a node's request."""
     method, params = frame.get("method"), frame.get("params") or {}
@@ -103,6 +105,8 @@ async def answer(
             return protocol.answer(frame["id"], await asyncio.to_thread(_triggers, triggers, node, params))
         if method == "inbox":
             return protocol.answer(frame["id"], await asyncio.to_thread(_inbox, inbox, node, params))
+        if method == "slash_commands":
+            return protocol.answer(frame["id"], await asyncio.to_thread(slash_routes.answer, slash, params))
         if method == "chip_groups":
             return protocol.answer(frame["id"], await asyncio.to_thread(_chip_groups, chips, params))
         if method == "project_order":

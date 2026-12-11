@@ -1,6 +1,7 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
+import { Button } from './button'
 import { keepFocus } from './gesture'
 
 /** One row of a token menu: something to insert (`text`), or a group folded to one row (`group`: chosen, it
@@ -10,6 +11,8 @@ export interface TokenRow {
   label: ReactNode
   text?: string
   group?: string
+  /** An × at the row's end that takes it out of what is offered (`label`: its accessible name). */
+  remove?: { label: string; run: () => void }
 }
 
 /** What a token menu offers, given what is typed after its trigger and the groups opened. */
@@ -173,6 +176,22 @@ function TokenMenu({
           >
             <span className="flex min-w-0 flex-1 items-center gap-2">{row.label}</span>
             {row.group ? <ChevronRight className="size-3.5 shrink-0 text-fg-muted" aria-hidden /> : null}
+            {row.remove ? (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={row.remove.label}
+                title={row.remove.label}
+                className="shrink-0 pointer-coarse:size-8"
+                onPointerDown={keepFocus}
+                onClick={(e) => {
+                  e.stopPropagation() // forgets it; the row is not picked
+                  row.remove?.run()
+                }}
+              >
+                <X aria-hidden />
+              </Button>
+            ) : null}
           </li>
         ))
       ) : (

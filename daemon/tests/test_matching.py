@@ -15,7 +15,9 @@ import muxtower
 from muxtower.agents.codex.rollout import tool_of
 from muxtower.claude_conversation import SLASH, _typed
 from muxtower.runtimes.spec import ANSI, left_of_preview
+from muxtower.sessions.files import linked_files
 from muxtower.sessions.images import shown_media
+from muxtower.slash.service import parse as slash_command
 
 # `re` given a pattern that is not written out there, and why that is fine.
 ALLOWED = {
@@ -96,10 +98,13 @@ def timed(read: Callable[[str], Any], text: str) -> None:
     [
         (_typed, "<command-name>"), (_typed, "<command-name>x</command-name><command-args>"),
         (_typed, "<pasted_content "), (_typed, "<bash-input>"), (SLASH.match, "/a"),
+        (slash_command, "/a"), (slash_command, "/a \t"), (slash_command, "/a\n"),
         (media, "!["), (media, "![a]("), (media, "![a](a.png \""),
         (codex_tool, "tools.a({"), (media, "a="), (media, "iVBORw0KGgo+AAAA/NSUhEUg"), (media, "=a/.png"),
         (menu_lines, " "),  # one line: `capture-pane -J` joins wrapped rows
         (plain, "\x1b]8;;https://example.com/a"), (plain, "\x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\"),
+        (linked_files, "["), (linked_files, "[a]("), (linked_files, "[a](<"), (linked_files, "[a](a.md \""),
+        (linked_files, "[a](x"),
     ],
 )  # fmt: skip
 def test_reading_a_message_made_to_be_slow_is_quick(read: Callable[[str], Any], seed: str) -> None:

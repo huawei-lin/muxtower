@@ -13,6 +13,24 @@ from importlib import resources
 from pathlib import Path
 
 
+def _comment_only(chunk: str) -> bool:
+    return all(not line.strip() or line.strip().startswith("--") for line in chunk.splitlines())
+
+
+def statements(script: str) -> list[str]:
+    """A migration's statements, one by one: cut at each ";" that ends a complete statement for SQLite
+    (`sqlite3.complete_statement`), so one inside a comment, a string literal or a trigger's body is not a cut.
+    Empty and comment-only pieces are dropped; a last statement without its ";" is kept."""
+    found: list[str] = []
+    start = 0
+    for at, char in enumerate(script):
+        if char == ";" and sqlite3.complete_statement(script[start : at + 1]):
+            found.append(script[start : at + 1])
+            start = at + 1
+    found.append(script[start:])
+    return [s.strip() for s in found if s.strip() and not _comment_only(s)]
+
+
 class Database:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -94,7 +112,6 @@ class Database:
                 version = script.name.removesuffix(".sql")
                 if version in applied:
                     continue
-                for statement in script.read_text().split(";"):
-                    if statement.strip():
-                        conn.execute(statement)
+                for statement in statements(script.read_text()):  # one by one: executescript would commit
+                    conn.execute(statement)
                 conn.execute("INSERT INTO schema_migrations (version) VALUES (?)", (version,))

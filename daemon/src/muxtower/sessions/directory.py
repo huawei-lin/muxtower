@@ -24,6 +24,7 @@ from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.decorate import decorate
+from muxtower.sessions.file_reading import FileReading
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
 from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.marks import SessionMarks
@@ -106,7 +107,7 @@ class HeldInput:
     deliver_after: bool
 
 
-class SessionDirectory(OwnerMarks, Sharing, MediaReading):
+class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
     def __init__(
         self,
         local: SessionService,
@@ -132,6 +133,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.transcripts = transcripts
         self.archive_store = archive
         self._media_init()
+        self._file_init()
         self.anchors = ProjectAnchors()
         self.folder_paths = FolderPaths()
         self._folder_spelling: FolderSpelling | None = None
@@ -399,6 +401,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def _shown_earlier(self, session_id: str, written: str) -> bool:
         path = self._transcript_of(self.get(session_id))
         return bool(path and self.transcripts and self.transcripts.shows(path, written))
+
+    def _linked_earlier(self, session_id: str, target: str) -> bool:
+        path = self._transcript_of(self.get(session_id))
+        return bool(path and self.transcripts and self.transcripts.links(path, target))
 
     def _inline_data(self, session_id: str, seq: int, index: int) -> str:
         """The base64 of an image inside a tool's result, read again where the conversation is: its transcript (a

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from muxtower.concierge.service import ConciergeService
 from muxtower.errors import Invalid
 from muxtower.mcp.caller import CALLER, Caller
-from muxtower.mcp.describe import line
+from muxtower.mcp.describe import NOT_THE_CONCIERGE, line
 from muxtower.mcp.reach import events_everywhere, listing_everywhere, reaching, starting_anywhere
 from muxtower.mcp.sender import headed, sender_label
 from muxtower.mcp.session_tools import SessionTools
@@ -144,14 +144,16 @@ class McpTools:
     def _target(self, session_id: str) -> Session:
         session = self.directory.get(session_id)
         if self.concierge and session.id == self.concierge.session_id:
-            raise Invalid("that is the concierge itself")
+            if CALLER.get().session_id == session.id:
+                raise Invalid("that is you, the concierge")
+            raise Invalid(NOT_THE_CONCIERGE)
         return session
 
     def list_sessions(self, args: ListArgs) -> str:
+        # The concierge is listed (marked, `describe.named`) for the others to find, but not to itself.
         concierge = self.concierge.session_id if self.concierge else None
-        sessions = [
-            s for s in self.directory.list() if s.id != concierge and (args.all or s.listing is Listing.LISTED)
-        ]  # fmt: skip
+        hide = concierge if concierge and CALLER.get().session_id == concierge else None
+        sessions = [s for s in self.directory.list() if s.id != hide and (args.all or s.listing is Listing.LISTED)]
         sessions.sort(key=lambda s: (not s.needs_attention, -s.updated_at.timestamp()))
         return "\n".join(line(s, self.hub) for s in sessions) or "No sessions."
 

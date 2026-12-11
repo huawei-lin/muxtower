@@ -421,6 +421,43 @@ describe('InputBar', () => {
       expect(reply()).toHaveFocus()
     })
   })
+
+  describe('slash commands', () => {
+    const commands: TokenSource = {
+      label: 'Slash commands used before',
+      at: (value, caret) => (/^\/\S*$/.test(value) && caret > 0 ? { start: 0, query: value.slice(1) } : null),
+      rows: () => [{ key: 'model', label: '/model opus', text: '/model opus' }],
+    }
+    const typeIn = (value: string) => {
+      fireEvent.change(box(), { target: { value } })
+      ;(box() as HTMLTextAreaElement).setSelectionRange(value.length, value.length)
+      fireEvent.select(box())
+    }
+
+    it('Enter on the open list puts the command in the box and sends nothing; Enter again sends it', () => {
+      device(false)
+      render(<InputBar daemonId="nas" sessionId="s1" commands={commands} />)
+      box().focus()
+      typeIn('/')
+      expect(screen.getByRole('listbox', { name: 'Slash commands used before' })).toBeInTheDocument()
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      expect(box()).toHaveValue('/model opus ')
+      expect(mutate).not.toHaveBeenCalled()
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      expect(mutate.mock.calls[0]![0]).toEqual({ text: '/model opus', enter: true })
+    })
+
+    it('Esc closes the list and keeps the box as typed', () => {
+      device(false)
+      render(<InputBar daemonId="nas" sessionId="s1" commands={commands} />)
+      box().focus()
+      typeIn('/mo')
+      fireEvent.keyDown(box(), { key: 'Escape' })
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(box()).toHaveValue('/mo')
+      expect(mutate).not.toHaveBeenCalled()
+    })
+  })
 })
 
 describe("the agent's suggested prompt", () => {

@@ -20,12 +20,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from urllib.parse import quote
 
 from muxtower.agents.antigravity import AntigravityTranscript
 from muxtower.agents.codex.rollout import RolloutBuilder
 from muxtower.claude_conversation import SLOTS, ConversationBuilder, RawEvent
 from muxtower.errors import NotFound
 from muxtower.infra.bus import EventBus
+from muxtower.sessions.file_reading import item_linked_files
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, MediaSource
 
 logger = logging.getLogger("muxtower.transcripts")
@@ -229,6 +231,31 @@ class Transcripts:
                     builder._seq = n - 1  # type: ignore[attr-defined]
                     items = builder.feed_lines([raw])
                     if any(m.source == MediaSource.FILE and m.path == written for i in items for m in i.media):
+                        return True
+        except OSError:
+            return False
+        return False
+
+    def links(self, path: str, target: str) -> bool:
+        """Blocking: whether an item of the whole transcript links the local file `target` (`sessions/files.py`),
+        by the same rules as the items kept. For a file linked further back than the items kept in memory."""
+        base = os.path.basename(target.rstrip("/")) or target
+        encoded = quote(base, safe="")
+        needles = {
+            base.encode(),
+            json.dumps(base)[1:-1].encode(),
+            encoded.encode(),
+            json.dumps(encoded)[1:-1].encode(),
+        }
+        try:
+            with open(path, "rb") as f:
+                for n, raw in enumerate(f, 1):
+                    if not any(needle in raw for needle in needles):
+                        continue
+                    builder = builder_for(path)
+                    builder._seq = n - 1  # type: ignore[attr-defined]
+                    items = builder.feed_lines([raw])
+                    if any(target in item_linked_files(item) for item in items):
                         return True
         except OSError:
             return False

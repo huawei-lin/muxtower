@@ -1,8 +1,11 @@
 import { setSuggestionTaker } from '@/lib/suggestion-key'
+import { Profiler } from 'react'
 import { act, render, screen } from '@testing-library/react'
+import { PRESENCE_MS } from '@/components/ui/presence'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLive } from '../live/engine'
-import { LiveBar, LiveButton, LiveChip, sendKey } from './live'
+import { publishLevel } from '../live/level'
+import { LiveBar, LiveButton, LiveChip, sendKey, useLiveChipShown, waveState } from './live'
 
 /** What the chip says to a screen reader: its state in full, then the words to say (or what was heard). */
 const status = () => document.querySelector('[data-component="live chip"] [role="status"]')!.textContent
@@ -136,4 +139,74 @@ it("⌘↵ with Live on: takes the agent's suggestion only while Live is idle; b
   press()
   expect(take).toHaveBeenCalledTimes(1)
   setSuggestionTaker(null)
+})
+
+// --- the wave: what it says, and that it never renders the chip per frame --------------------------------------
+
+const waveOf = () => document.querySelector('[data-component="live chip"] [data-wave-state]')!.getAttribute('data-wave-state')
+
+it('the wave: flat while starting, paused or while Read aloud speaks; the level while listening; the accent once it hears you', async () => {
+  const { useSpeech } = await import('../live/speech')
+  expect(waveState('starting', false, false)).toBe('idle')
+  expect(waveState('paused', true, false)).toBe('idle')
+  expect(waveState('listening', true, true)).toBe('idle') // Read aloud speaking: the microphone is gated
+  expect(waveState('listening', false, false)).toBe('listening')
+  expect(waveState('listening', true, false)).toBe('hearing')
+  useLive.setState({ phase: 'starting', commands: { state: 'ready' } })
+  render(<LiveChip />)
+  expect(waveOf()).toBe('idle')
+  act(() => useLive.setState({ phase: 'listening' }))
+  expect(waveOf()).toBe('listening')
+  act(() => useLive.setState({ speaking: true }))
+  expect(waveOf()).toBe('hearing')
+  act(() => useSpeech.setState({ speaking: true }))
+  expect(waveOf()).toBe('idle')
+  act(() => useSpeech.setState({ speaking: false }))
+  act(() => useLive.setState({ phase: 'paused', speaking: false }))
+  expect(waveOf()).toBe('idle')
+  expect(document.querySelector('.level-wave-cover')!.hasAttribute('inert')).toBe(false) // the ear over it
+})
+
+it('levels streaming from the microphone draw the wave without one render of the chip', () => {
+  const pending: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => pending.push(cb))
+  vi.stubGlobal('cancelAnimationFrame', () => void pending.splice(0))
+  useLive.setState({ phase: 'listening', commands: { state: 'ready' } })
+  let renders = 0
+  render(
+    <Profiler id="chip" onRender={() => void (renders += 1)}>
+      <LiveChip />
+    </Profiler>,
+  )
+  const before = renders
+  const d = () => document.querySelector('.level-wave-front')!.getAttribute('d')
+  const first = d()
+  for (let i = 0; i < 50; i++) {
+    act(() => publishLevel(0.05, performance.now()))
+    pending.splice(0).forEach((cb) => cb(performance.now() + i * 16))
+  }
+  expect(renders).toBe(before)
+  expect(d()).not.toBe(first) // it moved
+  vi.unstubAllGlobals()
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+})
+
+it('turned off, the chip fades out as it last was (taking no input), and the page lets it go after', () => {
+  vi.useFakeTimers()
+  useLive.setState({ phase: 'listening', commands: { state: 'ready' } })
+  function Page() {
+    const on = useLive((s) => s.phase !== 'off')
+    return useLiveChipShown(on) ? <LiveChip /> : null
+  }
+  render(<Page />)
+  const chip = () => document.querySelector('[data-component="live chip"]')
+  expect(chip()!.getAttribute('data-present')).toBe('true')
+  act(() => useLive.setState({ phase: 'off' }))
+  expect(chip()!.getAttribute('data-present')).toBe('false')
+  expect(chip()!.hasAttribute('inert')).toBe(true)
+  expect(chip()).toHaveTextContent('Live') // as it was
+  expect(waveOf()).toBe('idle')
+  act(() => void vi.advanceTimersByTime(PRESENCE_MS + 10))
+  expect(chip()).toBeNull()
+  vi.useRealTimers()
 })

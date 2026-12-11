@@ -77,6 +77,7 @@ export function InputBar({
   extra,
   cover,
   mention,
+  commands,
   guard,
   suggestion,
   keySends = true,
@@ -95,6 +96,8 @@ export function InputBar({
   cover?: ReactNode
   /** What `@` offers to mention, in the textarea and in each quote's reply (from another feature, as a slot). */
   mention?: TokenSource
+  /** What `/` offers at the start of the empty box: slash commands sent before (a pick inserts, never sends). */
+  commands?: TokenSource
   /** Why a key of the pad should ask before it goes (a second tap sends it), or null: `useGuardedKeys`. */
   guard?: (key: string) => string | null
   /** The prompt the agent suggests while it waits at its prompt: Send on the empty box sends it, and ⌘↵
@@ -261,6 +264,7 @@ export function InputBar({
   }
 
   const mentions = useTokenMenu(mention, textarea, draft, setText)
+  const slash = useTokenMenu(textDialog ? undefined : commands, textarea, draft, setText)
   const editing = useComposerKeys(textarea, draftKey, draft, setText) // Ctrl+U, ↑/↓ through what was sent
   // Words written in from outside (Live mode): the textarea's border glows a moment, in place of an echo.
   const landed = useDrafts((s) => s.landed[draftKey] ?? 0)
@@ -341,6 +345,7 @@ export function InputBar({
       return
     }
     if (mentions.onKeyDown(e)) return // the mention menu's: Up/Down, Enter/Tab to insert, Esc
+    if (slash.onKeyDown(e)) return // the slash commands' the same: Enter inserts, never sends
     if (!textDialog && editing.onKeyDown(e)) return
     const command = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
     if (e.key === 'Enter' && command && !e.shiftKey && !e.altKey && keySends && takeRef.current()) {
@@ -517,10 +522,14 @@ export function InputBar({
               onChange={(e) => setText(e.target.value)}
               onKeyDown={keyDown}
               onKeyUp={() => setHeld(null)}
-              onSelect={mentions.sync}
+              onSelect={() => {
+                mentions.sync()
+                slash.sync()
+              }}
               onBlur={() => {
                 setHeld(null)
                 mentions.close()
+                slash.close()
               }}
               onPaste={(e) => {
                 if (!e.clipboardData.files.length) return
@@ -531,6 +540,7 @@ export function InputBar({
               className={composerText({ rows, size })}
             />
             {mentions.menu}
+            {slash.menu}
             <AttachPickers
               refs={pickers}
               onPicked={(list) => {
