@@ -35,11 +35,12 @@ const composer = (page: Page) => page.locator('[data-component="composer"]')
 const text = (page: Page) => page.getByPlaceholder('Message the agent')
 const rows = (page: Page) => composer(page).getAttribute('data-rows')
 
-/** Every control of the composer (buttons, chips, the buttons inside a chip): its height and box. */
+/** Every control of the composer (buttons, chips, the buttons inside a chip): its height and box. A leaving
+ *  slot (inert while it eases out) holds no control the owner can use, so it is not one. */
 async function controls(page: Page) {
   return composer(page).evaluate((form) =>
     [...form.querySelectorAll<HTMLElement>('[data-toolbar-control], [data-toolbar-control] button')]
-      .filter((el) => el.getClientRects().length)
+      .filter((el) => el.getClientRects().length && !el.closest('[inert]'))
       .map((el) => {
         const r = el.getBoundingClientRect()
         const name = el.getAttribute('aria-label') ?? el.textContent?.trim() ?? el.tagName
