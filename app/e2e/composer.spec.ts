@@ -5,6 +5,7 @@
 // chip, driven by `muxtowerClip.live`), `?queued=<id>` a message waiting in the agent's queue (Send now).
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { DEMO } from './demo'
+import { settled } from './settled'
 
 async function open(browser: Browser, width: number, touch: boolean, { live = true, queued = true, height = 844 } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })
@@ -26,6 +27,7 @@ async function open(browser: Browser, width: number, touch: boolean, { live = tr
     while (await gotIt.count()) await gotIt.first().click()
   }
   if (queued) await expect(composer(page).getByRole('button', { name: 'Send now', exact: true })).toBeVisible({ timeout: 15_000 })
+  await settled(page) // its controls their own size: none still coming or going
   return page
 }
 
@@ -142,6 +144,7 @@ test('360×520, keyboard up, a message typed but not sent: its banner just over 
   expect(await rows(page)).toBe('one')
   const banner = page.locator('[data-unsent]')
   await expect(banner).toContainText('Typed but not sent')
+  await settled(page)
   const [b, box] = [(await banner.boundingBox())!, (await composer(page).boundingBox())!]
   expect(b.y + b.height).toBeLessThanOrEqual(box.y) // over the box, in its slot
   expect(box.y - (b.y + b.height)).toBeLessThan(16) // nothing between them
@@ -201,6 +204,7 @@ test('two rows: the box grows upward with the text; the toolbar stays at its bot
   const [box, bar] = [(await composer(page).boundingBox())!, (await send.boundingBox())!]
   await text(page).fill(Array.from({ length: 6 }, (_, i) => `Line ${i + 1} of a long message`).join('\n'))
   await expect.poll(async () => (await composer(page).boundingBox())!.height).toBeGreaterThan(box.height + 80)
+  await settled(page)
   const [grown, barNow] = [(await composer(page).boundingBox())!, (await send.boundingBox())!]
   expect(grown.y + grown.height).toBeCloseTo(box.y + box.height, 0) // its bottom stays: it grew upward
   expect(barNow.y).toBeCloseTo(bar.y, 0) // the toolbar did not move
@@ -261,6 +265,7 @@ for (const [width, touch, words] of [
   test(`${width} px ${touch ? 'touch' : 'mouse'}, Live paused: the label reads "${words}", whole`, async ({ browser }) => {
     const page = await open(browser, width, touch, { queued: false })
     await page.evaluate(() => (window as unknown as { muxtowerClip: { live: (s: object) => void } }).muxtowerClip.live({ phase: 'paused' }))
+    await settled(page)
     const label = page.locator('[data-component="live chip"] [data-words]')
     await expect(label).toHaveText(words)
     await expect.poll(() => label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true) // not cut
