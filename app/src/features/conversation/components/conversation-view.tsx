@@ -1,6 +1,7 @@
 import { ArrowDown } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { MarkdownLinkContext, type MarkdownLinkHandler } from '@/components/ui/markdown-link'
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
@@ -9,6 +10,7 @@ import { conversationEntries, entryKey, estimateEntry } from '../model/entries'
 import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
+import { FilePreviewDialog } from './file-preview-dialog'
 import { NextStepCard } from './next-step-card'
 import { TeamGroupRow, TeamPrompt } from './team-group'
 import { groupHas, teamKey } from '../model/team'
@@ -86,6 +88,8 @@ export function ConversationView({
   const list = useRef<VirtualRowsHandle>(null)
   const [focused, setFocused] = useState<number | undefined>(undefined)
   const [behind, setBehind] = useState(false)
+  const [previewPath, setPreviewPath] = useState<string | null>(null)
+  const openFile = useCallback<MarkdownLinkHandler>(({ path }) => setPreviewPath(path), [])
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
   // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
   const today = useToday()
@@ -272,9 +276,12 @@ export function ConversationView({
     </div>
   )
   return source ? (
-    <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
-      {view}
-    </ConversationGallery>
+    <MarkdownLinkContext.Provider value={openFile}>
+      <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
+        {view}
+      </ConversationGallery>
+      <FilePreviewDialog daemonId={source.daemonId} sessionId={source.sessionId} path={previewPath} onClose={() => setPreviewPath(null)} />
+    </MarkdownLinkContext.Provider>
   ) : (
     view
   )

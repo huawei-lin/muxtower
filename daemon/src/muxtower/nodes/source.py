@@ -262,6 +262,10 @@ class NodeSource(PaneInputSource):
         """An image or a video its session's conversation shows there (`sessions/media_reading.py`)."""
         return self._call(session_id, "media", params)
 
+    def file_step(self, session_id: str, params: dict[str, Any]) -> Any:
+        """A local file its session's conversation links there (`sessions/file_reading.py`)."""
+        return self._call(session_id, "file", params)
+
     def shared_step(self, session_id: str, params: dict[str, Any]) -> Any:
         """A file its session shared there (`shared/`): `stat`, or `read` one piece."""
         return self._call(session_id, "shared", params)

@@ -1,9 +1,12 @@
 import type { ComponentProps, ReactElement } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
+import { MarkdownLink } from './markdown-link'
+
+export { MarkdownLinkContext, type MarkdownLinkHandler } from './markdown-link'
 
 type Tag = 'h3' | 'h4' | 'h5' | 'p' | 'ul' | 'ol' | 'li' | 'blockquote' | 'th' | 'td'
 
@@ -33,11 +36,7 @@ const components: Components = {
   ),
   th: styled('th', 'border border-border bg-surface-muted px-2 py-1 text-left font-medium'),
   td: styled('td', 'border border-border px-2 py-1 align-top'),
-  a: ({ node: _node, href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer noopener" className="text-accent underline underline-offset-2">
-      {children}
-    </a>
-  ),
+  a: MarkdownLink,
   code: ({ node: _node, className, children }) => (
     <code className={cn('rounded bg-surface-muted px-1 py-0.5 font-mono', className)}>{children}</code>
   ),
@@ -47,6 +46,13 @@ const components: Components = {
       <table className="min-w-full border-collapse text-xs">{children}</table>
     </div>
   ),
+}
+
+/** Keeps `file:///` link URLs so `MarkdownLink` can open daemon-served local files, while preserving
+ *  `react-markdown`'s default URL sanitization (`javascript:`, `vbscript:`, `data:` stay blocked). */
+function urlTransform(url: string, key: string): string {
+  if (key === 'href' && url.trim().slice(0, 8).toLowerCase() === 'file:///') return url.trim()
+  return defaultUrlTransform(url)
 }
 
 /** Agents' replies are Markdown (GitHub flavour: tables, task lists, strikethrough). Raw HTML in them
@@ -68,7 +74,7 @@ const kept = new Map<string, ReactElement>()
 function parsed(text: string): ReactElement {
   let elements = kept.get(text)
   if (elements) kept.delete(text)
-  else elements = ReactMarkdown({ children: text, remarkPlugins: PLUGINS, components })
+  else elements = ReactMarkdown({ children: text, remarkPlugins: PLUGINS, urlTransform, components })
   kept.set(text, elements)
   if (kept.size > KEEP) kept.delete(kept.keys().next().value!)
   return elements

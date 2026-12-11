@@ -9,12 +9,15 @@ from typing import Any, TypeVar
 from muxtower.attachments.ports import Upload
 from muxtower.errors import Conflict, Unavailable
 from muxtower.nodes.attachments import NodeUpload
+from muxtower.nodes.file import node_read as file_read
+from muxtower.nodes.file import node_stat as file_stat
 from muxtower.nodes.media import node_read as media_read
 from muxtower.nodes.media import node_stat as media_stat
 from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.shared import node_read, node_stat
 from muxtower.nodes.source import NodeSource
 from muxtower.sessions.directory import PROMPT_STATES, SessionDirectory, shown_is_dialog
+from muxtower.sessions.files import SessionFileInfo
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
@@ -156,6 +159,16 @@ class HubDirectory(SessionDirectory):
         if not self._on_node(session_id):
             return super().read_media(session_id, ask, offset, length)
         return self._reach_node(session_id, lambda: media_read(self.nodes, session_id, ask, offset, length))
+
+    def file_info(self, session_id: str, path: str) -> SessionFileInfo:
+        if not self._on_node(session_id):
+            return super().file_info(session_id, path)
+        return self._reach_node(session_id, lambda: file_stat(self.nodes, session_id, path))
+
+    def read_session_file(self, session_id: str, path: str, offset: int, length: int) -> bytes:
+        if not self._on_node(session_id):
+            return super().read_session_file(session_id, path, offset, length)
+        return self._reach_node(session_id, lambda: file_read(self.nodes, session_id, path, offset, length))
 
     def _reach_node(self, session_id: str, ask: Callable[[], T]) -> T:
         """Asked of its node; Conflict when the node cannot be reached now (offline, or its link fails)."""

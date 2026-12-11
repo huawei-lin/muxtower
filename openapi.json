@@ -10295,6 +10295,69 @@
         ]
       }
     },
+    "/v1/sessions/{session_id}/file": {
+      "get": {
+        "description": "A local file linked in the session's conversation, read from the machine the session runs on (proxied\nfrom its node when remote). Streamed in pieces; never cached long-term since agents may edit files.",
+        "operationId": "get_session_file_v1_sessions__session_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "the linked file"
+          },
+          "400": {
+            "description": "not a regular file, or cannot be read"
+          },
+          "404": {
+            "description": "the conversation links no such file"
+          },
+          "409": {
+            "description": "the session's machine cannot be reached now (a node whose link is down)"
+          },
+          "410": {
+            "description": "the file is no longer there"
+          },
+          "413": {
+            "description": "larger than 25 MB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Session File",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/v1/sessions/{session_id}/held-inputs/{input_id}": {
       "delete": {
         "operationId": "cancel_held_input_v1_sessions__session_id__held_inputs__input_id__delete",
