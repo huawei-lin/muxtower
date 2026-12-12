@@ -83,7 +83,7 @@ export function LiveButton() {
   // On: the Live chip in the toolbar says so, and turns it off (`LiveChip`). The toggle shrinks away (and
   // comes back) instead of leaving a gap at once, so the controls beside it slide.
   return (
-    <ToolbarSlot present={!on}>
+    <ToolbarSlot present={!on} icon>
       <ToolbarButton
         aria-label="Turn Live on"
         aria-pressed={false}

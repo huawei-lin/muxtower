@@ -399,3 +399,52 @@ test('390 px mouse, Live paused, measured with the chips scaled: "Commands", who
   await expect(liveLabel(page)).toHaveText('Commands')
   await expectWhole(liveLabel(page))
 })
+
+/** The space between two controls of the composer (by their accessible names; `text` is the message box):
+ *  the left edge of the second less the right edge of the first. */
+async function space(page: Page, first: string, second: string) {
+  const box = async (name: string) =>
+    (await (name === 'text' ? text(page) : composer(page).getByRole('button', { name, exact: true })).boundingBox())!
+  const [a, b] = [await box(first), await box(second)]
+  return b.x - (a.x + a.width)
+}
+
+// Toolbar spacing. A ghost icon button is 20 px of icon in a 40 px target, so two side by side with the
+// group's gap read further apart than an icon is wide: under a finger, icon buttons next to each other abut
+// (an icon run); the gap beside anything else (the text, a chip, Send) stays. With a mouse, the gap everywhere.
+const ABUT = 0
+const GAP = 4 // gap-1
+for (const [label, width, touch, run] of [
+  ['touch 390', 390, true, ABUT],
+  ['touch 880', 880, true, ABUT],
+  ['mouse 1440', 1440, false, GAP],
+  ['mouse 390', 390, false, GAP],
+] as const) {
+  test(`${label}, one row: icon buttons side by side ${run} px apart, the gap beside the text and Send`, async ({ browser }) => {
+    const page = await open(browser, width, touch, { live: false, queued: false })
+    expect(await rows(page)).toBe('one')
+    const keys = (await composer(page)
+      .getByRole('button', { name: /^Show keys/ })
+      .getAttribute('aria-label'))!
+    expect(Math.abs((await space(page, keys, 'Add photos')) - run)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs((await space(page, 'Speak', 'Turn Live on')) - run)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs((await space(page, 'Turn Live on', 'Send')) - GAP)).toBeLessThanOrEqual(0.5)
+    // The text's own spacing, the row's, is the same either side and not the run's.
+    const [before, after] = [await space(page, 'Add photos', 'text'), await space(page, 'text', 'Speak')]
+    expect(Math.abs(before - after)).toBeLessThanOrEqual(0.5)
+    expect(before).toBeGreaterThan(ABUT + 0.5)
+  })
+
+  test(`${label}, two rows (Live, Send now): icon buttons ${run} px apart, the gap beside the chips and Send`, async ({ browser }) => {
+    const page = await open(browser, width, touch)
+    expect(await rows(page)).toBe('two')
+    const keys = (await composer(page)
+      .getByRole('button', { name: /^Show keys/ })
+      .getAttribute('aria-label'))!
+    expect(Math.abs((await space(page, keys, 'Add photos')) - run)).toBeLessThanOrEqual(0.5)
+    const chip = (await page.locator('[data-component="live chip"]').boundingBox())!
+    const photos = (await composer(page).getByRole('button', { name: 'Add photos', exact: true }).boundingBox())!
+    expect(Math.abs(chip.x - (photos.x + photos.width) - GAP)).toBeLessThanOrEqual(0.5) // a chip: the gap
+    expect(Math.abs((await space(page, 'Speak', 'Send')) - GAP)).toBeLessThanOrEqual(0.5) // Send: the gap
+  })
+}

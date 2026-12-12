@@ -29,7 +29,14 @@ export function ComposerSize({ size, children }: { size: ControlSize; children: 
   return <ToolbarSize.Provider value={size}>{children}</ToolbarSize.Provider>
 }
 
-const group = cva('flex min-w-0 items-center gap-1', {
+/** The toolbar's spacing: `gap-1` between its controls, except within an icon run. A ghost icon button is a 20 px
+ *  icon in a 40 px target, so under a finger two side by side with the gap read further apart than an icon is
+ *  wide: there, run members (`data-toolbar-run`) next to each other abut, their targets touching and their icons
+ *  one icon apart; everything else (a chip, a pill, Send, the text beside the group) keeps the gap. The gap is a
+ *  margin there, so it can be zero between two run members alone. With a mouse (34 px), the gap everywhere. */
+const SPACING = 'gap-1 pointer-coarse:gap-0 pointer-coarse:[&>*+*]:ms-1 pointer-coarse:[&>[data-toolbar-run]+[data-toolbar-run]]:ms-0'
+
+const group = cva(cn('flex min-w-0 items-center', SPACING), {
   variants: {
     side: { lead: '', end: 'shrink-0' },
     rows: { one: 'order-2', two: 'order-3' },
@@ -53,11 +60,20 @@ export function ToolbarGroup({ side, rows, children }: { side: 'lead' | 'end'; r
   )
 }
 
-/** A round icon button of the toolbar (+, photos, dictate, Live, Send). */
+/** A round icon button of the toolbar (+, photos, dictate, Live, Send). One without a filled ground (all but
+ *  `primary`: Send) is its icon alone, so it joins an icon run (`SPACING`); + stays in it while it shows open. */
 export function ToolbarButton({ className, variant = 'ghost', ...props }: Omit<ButtonProps, 'size' | 'round'>) {
   const size = useToolbarSize()
   return (
-    <Button data-toolbar-control="" variant={variant} size="icon" round className={cn(SQUARE[size], 'shrink-0', className)} {...props} />
+    <Button
+      data-toolbar-control=""
+      data-toolbar-run={variant === 'primary' ? undefined : ''}
+      variant={variant}
+      size="icon"
+      round
+      className={cn(SQUARE[size], 'shrink-0', className)}
+      {...props}
+    />
   )
 }
 
@@ -139,13 +155,19 @@ export function ToolbarChip({
 /** A place in the toolbar for a control that comes and goes (Live's toggle while Live is off): it grows from
  *  nothing and shrinks back, fading, so the controls beside it slide instead of jumping. Gone, it is not
  *  displayed, takes no input and is hidden from assistive technology; a page opened without it never shows it
- *  coming in. */
-export function ToolbarSlot({ present, children }: { present: boolean; children: ReactNode }) {
+ *  coming in. Holding a `ToolbarButton` (`icon`), it is one of an icon run. */
+export function ToolbarSlot({ present, icon = false, children }: { present: boolean; icon?: boolean; children: ReactNode }) {
   const outer = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   usePresenceWidth(outer, inner, present)
   return (
-    <div ref={outer} inert={!present} aria-hidden={!present || undefined} className={cn('inline-flex shrink-0 overflow-hidden', MOTION)}>
+    <div
+      ref={outer}
+      data-toolbar-run={icon ? '' : undefined}
+      inert={!present}
+      aria-hidden={!present || undefined}
+      className={cn('inline-flex shrink-0 overflow-hidden', MOTION)}
+    >
       <div ref={inner} className="inline-flex w-max">
         {children}
       </div>
