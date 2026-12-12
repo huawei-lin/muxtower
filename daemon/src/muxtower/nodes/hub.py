@@ -31,7 +31,7 @@ from muxtower.nodes.protocol import CLOSE_REVOKED, OLDEST, Hello, agree
 from muxtower.nodes.repository import NodeRecord, NodeRepository
 from muxtower.nodes.update import newer
 from muxtower.runtimes.models import RuntimeInfo
-from muxtower.sessions.models import ConversationItem, ConversationNews, Session
+from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.usage.models import MachineUsage
 
@@ -162,24 +162,28 @@ class Nodes:
 
     def infos(self) -> list[NodeInfo]:
         with self._lock:
-            return [
-                NodeInfo(
-                    name=name,
-                    online=node.online,
-                    version=node.record.version,
-                    update=__version__ if newer(__version__, node.record.version) else None,
-                    joined_at=node.record.joined_at,
-                    last_seen=None if node.online else node.record.last_seen,
-                    sessions=len(node.sessions),
-                    runtimes=[RuntimeInfo.model_validate(r) for r in node.record.runtimes],
-                    reported_url=node.record.reported_url,
-                    direct_url=node.record.direct_url,
-                    default_folder=node.default_folder,
-                    home_folder=node.home_folder,
-                    accounts=node.link.accounts if node.online and node.link else None,
-                )  # fmt: skip
-                for name, node in sorted(self.nodes.items())
-            ]
+            return [self._info(name, node) for name, node in sorted(self.nodes.items())]
+
+    @staticmethod
+    def _info(name: str, node: Node) -> NodeInfo:
+        # Archived sessions are counted apart: a machine keeps them by the hundred, and they run nothing.
+        archived = sum(1 for s in node.sessions.values() if s.listing is Listing.ARCHIVED)
+        return NodeInfo(
+            name=name,
+            online=node.online,
+            version=node.record.version,
+            update=__version__ if newer(__version__, node.record.version) else None,
+            joined_at=node.record.joined_at,
+            last_seen=None if node.online else node.record.last_seen,
+            sessions=len(node.sessions) - archived,
+            archived=archived,
+            runtimes=[RuntimeInfo.model_validate(r) for r in node.record.runtimes],
+            reported_url=node.record.reported_url,
+            direct_url=node.record.direct_url,
+            default_folder=node.default_folder,
+            home_folder=node.home_folder,
+            accounts=node.link.accounts if node.online and node.link else None,
+        )  # fmt: skip
 
     def set_default_folder(self, name: str, folder: str | None) -> None:
         """What a node now says its default folder is (its settings changed from the hub)."""

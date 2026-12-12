@@ -3093,6 +3093,18 @@
             "description": "Absent means unsupported. An empty list means Default only.",
             "title": "Accounts"
           },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its archived sessions (`listing` archived), apart from `sessions`; always sent now. Null (or absent): an older hub, whose `sessions` is then every session, archived included; never read it as 0",
+            "title": "Archived"
+          },
           "default_folder": {
             "anyOf": [
               {
@@ -3176,7 +3188,7 @@
             "type": "array"
           },
           "sessions": {
-            "description": "sessions it lists",
+            "description": "its sessions that are not archived (listed, hidden or interrupted); a daemon that sends no `archived` counted every session here",
             "title": "Sessions",
             "type": "integer"
           },

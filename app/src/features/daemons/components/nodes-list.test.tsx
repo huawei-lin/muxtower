@@ -17,9 +17,10 @@ vi.mock('../api/use-daemon-me', () => ({
 vi.mock('@/features/sessions/api/use-sessions', () => ({
   useDaemonSessions: () => ({
     data: [
-      { id: 'a', node: null },
-      { id: 'b', node: null },
-      { id: 'c', node: 'mac' },
+      { id: 'a', node: null, listing: 'listed' },
+      { id: 'b', node: null, listing: 'hidden' },
+      { id: 'd', node: null, listing: 'archived' },
+      { id: 'c', node: 'mac', listing: 'listed' },
     ],
   }),
 }))
@@ -31,11 +32,20 @@ vi.mock('@/lib/daemons/use-nodes', () => ({
         online: true,
         version: '0.1.66',
         update: '0.1.67',
-        sessions: 9,
+        sessions: 28,
+        archived: 204,
         default_folder: '/Users/me/workspace',
         last_seen: null,
       },
-      { name: 'old', online: false, version: '0.1.60', update: null, sessions: 0, default_folder: null, last_seen: '2026-11-01T10:00:00Z' },
+      {
+        name: 'old',
+        online: false,
+        version: '0.1.60',
+        update: null,
+        sessions: 232,
+        default_folder: null,
+        last_seen: '2026-11-01T10:00:00Z',
+      },
     ],
   }),
 }))
@@ -54,17 +64,19 @@ it('lists the daemon itself and each joined computer as equal machines, each wit
   render(<MachinesList daemonId="hub" url="https://hub.example" />)
   const hub = within(row('nas'))
   expect(hub.getByText('this daemon')).toBeInTheDocument()
-  expect(row('nas').textContent).toContain('v0.1.67 · 2 sessions')
+  expect(row('nas').textContent).toContain('v0.1.67 · 2 sessions · 1 archived') // hidden counted, archived apart
   expect(row('nas').textContent).toContain('New sessions in /home/me')
   expect(hub.getByRole('link', { name: 'Settings of nas' })).toHaveAttribute('data-node', '')
   expect(hub.queryByRole('button', { name: /More for/ })).toBeNull() // the daemon itself cannot be removed
   const mac = within(row('mac'))
-  expect(row('mac').textContent).toContain('v0.1.66 · 9 sessions')
+  expect(row('mac').textContent).toContain('v0.1.66 · 28 sessions · 204 archived')
   expect(row('mac').textContent).toContain('New sessions in /Users/me/workspace')
   expect(mac.getByRole('link', { name: 'Settings of mac' })).toHaveAttribute('data-node', 'mac')
   expect(row('mac').textContent).toContain('pipx install --force muxtower==0.1.67') // its update, under it
   expect(within(row('old')).queryByRole('link', { name: /Settings/ })).toBeNull() // offline: nothing to set
   expect(row('old').textContent).toContain('offline since')
+  expect(row('old').textContent).toContain('v0.1.60 · 232 sessions') // an older node sends no `archived`: as given
+  expect(row('old').textContent).not.toContain('archived')
   expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull() // never a bare Remove beside Settings
 })
 

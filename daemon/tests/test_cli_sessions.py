@@ -42,6 +42,7 @@ class Daemon:
     settings = load_settings(config_file=Path("/nonexistent/muxtower.toml"), env={})
     version = __version__
     sessions = SESSIONS
+    nodes: list[dict[str, Any]] = []
 
     def running(self) -> bool:
         return True
@@ -49,7 +50,7 @@ class Daemon:
     def request(self, method: str, path: str, body: Any = None) -> Any:
         return {
             "/v1/sessions": [s.model_dump(mode="json") for s in self.sessions],
-            "/v1/health": {"version": self.version}, "/v1/hub": {}, "/v1/nodes": [],
+            "/v1/health": {"version": self.version}, "/v1/hub": {}, "/v1/nodes": self.nodes,
         }[path]  # fmt: skip
 
 
@@ -78,6 +79,19 @@ def test_status_lists_live_sessions_and_one_line_for_the_rest(capsys: pytest.Cap
     assert "old-worker" not in out and "old-review" not in out and "side-pane" not in out
     assert "interrupted" not in out  # an archived one is not offered to start again
     assert out.count("2 archived (in the app's Archived), 1 hidden") == 1
+
+
+def test_status_counts_a_nodes_archived_sessions_apart(capsys: pytest.CaptureFixture[str]) -> None:
+    daemon = Daemon()
+    daemon.nodes = [
+        {"name": "build-box", "online": True, "sessions": 28, "archived": 204},
+        {"name": "acme-mini", "online": False, "sessions": 3, "archived": 0},
+        {"name": "old-node", "online": True, "sessions": 7},  # a hub before `archived`: the count as given
+    ]
+    assert cli_main.cmd_status(argparse.Namespace(), daemon) == 0
+    out = capsys.readouterr().out
+    assert "node build-box: online, 28 sessions, 204 archived" in out
+    assert "node acme-mini: offline, 3 sessions\n" in out and "node old-node: online, 7 sessions\n" in out
 
 
 def test_attach_picks_from_live_sessions_only(attached: list[str]) -> None:

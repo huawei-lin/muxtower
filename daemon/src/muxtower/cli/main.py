@@ -77,7 +77,9 @@ def cmd_status(_: argparse.Namespace, daemon: Daemon) -> int:
         if hub.get("update"):
             print(f"  the hub runs muxtower {hub['update']}: pipx install --force muxtower=={hub['update']}")
     for node in daemon.request("GET", "/v1/nodes"):
-        print(f"node {node['name']}: {'online' if node['online'] else 'offline'}, {node['sessions']} sessions")
+        archived = f", {node['archived']} archived" if node.get("archived") else ""  # none from an older hub
+        state = "online" if node["online"] else "offline"
+        print(f"node {node['name']}: {state}, {node['sessions']} sessions{archived}")
         if node.get("update"):
             print(f"  runs muxtower {node['version']}; this daemon runs {node['update']}")
     if not sessions:

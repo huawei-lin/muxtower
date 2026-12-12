@@ -3,6 +3,7 @@ import type { components } from '@/lib/api/schema'
 import { APP_VERSION } from '@/lib/app-update'
 import type { MachineUsage, NodeInfo, RuntimeInfo, Session, TeamTask } from '@/lib/api/types'
 import { DEMO_DAEMON, HOME, NODE } from './scenes/session'
+import { countsOf } from '@/features/daemons/model/machine-sessions'
 import { startedScene } from './scenes/started'
 import { plain } from './scenes/terminal'
 import { DemoSettings } from './settings'
@@ -326,8 +327,13 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
   'POST /v1/sessions': start,
   'GET /v1/runtimes': () => json(RUNTIMES),
   // `?look=update`: the laptop runs an older version than the hub, so the Daemons page wants a look (its dot, e2e).
-  'GET /v1/nodes': () =>
-    json(new URLSearchParams(location.search).get('look') === 'update' ? NODES.map((n) => ({ ...n, update: '9.9.9' })) : NODES),
+  // Each node's counts from its sessions in the demo, as a hub counts them (archived apart).
+  'GET /v1/nodes': (world) => {
+    const update = new URLSearchParams(location.search).get('look') === 'update'
+    return json(
+      NODES.map((n) => ({ ...n, ...countsOf(world.sessions().filter((s) => s.node === n.name)), ...(update ? { update: '9.9.9' } : {}) })),
+    )
+  },
   'GET /v1/devices': () => json([{ name: 'This browser', created_at: new Date().toISOString(), last_used_at: null, current: true }]),
   'GET /v1/usage': () => json(USAGE()),
   'GET /v1/settings': (_, __, url) => json(SETTINGS.list(url.searchParams.get('node') || DEMO_DAEMON.name)),

@@ -11,10 +11,10 @@ import { useDaemonSessions } from '@/features/sessions/api/use-sessions'
 import { useDaemonMe } from '../api/use-daemon-me'
 import { useJoinCode, useRemoveNode } from '../api/use-nodes'
 import { NodeAddress } from './node-address'
+import { countsOf, machineSessions } from '../model/machine-sessions'
 import { ink, look } from '@/components/ui/intents'
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : 'never')
-const count = (n: number) => `${n} session${n === 1 ? '' : 's'}`
 
 /** One machine, the daemon itself or a computer joined to it, as equals: its state and what it runs on
  *  the left (wrapping under on a phone), its Settings and ⋯ on the right. `below`: under the row. */
@@ -83,7 +83,7 @@ function SettingsLink({ daemonId, node, name }: { daemonId: string; node?: strin
  *  sessions. */
 export function MachinesList({ daemonId, url }: { daemonId: string; url: string }) {
   const me = useDaemonMe(daemonId).data
-  const own = (useDaemonSessions(daemonId).data ?? []).filter((s) => !s.node).length
+  const own = countsOf((useDaemonSessions(daemonId).data ?? []).filter((s) => !s.node))
   const nodes = useNodes(daemonId)
   const remove = useRemoveNode(daemonId)
   const join = useJoinCode(daemonId)
@@ -103,7 +103,7 @@ export function MachinesList({ daemonId, url }: { daemonId: string; url: string 
           name={hub}
           tag="this daemon"
           online
-          facts={[me?.version ? `v${me.version}` : null, count(own)]}
+          facts={[me?.version ? `v${me.version}` : null, machineSessions(own.sessions, own.archived)]}
           folder={me?.default_folder}
           settings={<SettingsLink daemonId={daemonId} name={hub} />}
         />
@@ -112,7 +112,11 @@ export function MachinesList({ daemonId, url }: { daemonId: string; url: string 
             key={n.name}
             name={n.name}
             online={n.online}
-            facts={[n.online ? null : `offline since ${when(n.last_seen)}`, n.version ? `v${n.version}` : null, count(n.sessions)]}
+            facts={[
+              n.online ? null : `offline since ${when(n.last_seen)}`,
+              n.version ? `v${n.version}` : null,
+              machineSessions(n.sessions, n.archived),
+            ]}
             folder={n.default_folder}
             settings={n.online ? <SettingsLink daemonId={daemonId} node={n.name} name={n.name} /> : null}
             menu={

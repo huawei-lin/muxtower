@@ -71,6 +71,24 @@ def test_its_sessions_are_listed_under_hub_ids_and_offline_from_its_last_report(
     assert restarted.owns("mac~a1") and not restarted.owns("a1")  # a plain id is this daemon's own
 
 
+def test_a_node_counts_its_archived_sessions_apart(tmp_path: Path) -> None:
+    hub, _, _ = nodes(tmp_path)
+    name, _ = hub.claim("build-box")
+    ended = "2026-01-02T03:04:05+00:00"
+    hub.on_event(name, "sessions", [
+        report(id="live"),
+        report(id="hid", hidden=True),  # hidden: still on the machine, counted with the others
+        report(id="cut", interrupted_at=ended),  # interrupted: waits to be started again, not archived
+        report(id="old1", archived_at=ended),
+        report(id="old2", archived_at=ended, hidden=True),  # archived wins over hidden
+    ])  # fmt: skip
+    (info,) = hub.infos()
+    assert (info.sessions, info.archived) == (3, 2)
+
+    hub.on_event(name, "sessions", [report(id="live")])
+    assert (hub.infos()[0].sessions, hub.infos()[0].archived) == (1, 0)
+
+
 def test_the_hub_only_reads_git_for_its_own_folders(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:
     app = make_app()
     cwd = str(tmp_path)

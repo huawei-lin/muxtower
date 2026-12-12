@@ -3464,6 +3464,11 @@ export interface components {
              */
             accounts?: components["schemas"]["AccountInfo"][] | null;
             /**
+             * Archived
+             * @description its archived sessions (`listing` archived), apart from `sessions`; always sent now. Null (or absent): an older hub, whose `sessions` is then every session, archived included; never read it as 0
+             */
+            archived?: number | null;
+            /**
              * Default Folder
              * @description where a new session starts there when given none
              */
@@ -3504,7 +3509,7 @@ export interface components {
             runtimes?: components["schemas"]["RuntimeInfo"][];
             /**
              * Sessions
-             * @description sessions it lists
+             * @description its sessions that are not archived (listed, hidden or interrupted); a daemon that sends no `archived` counted every session here
              */
             sessions: number;
             /**
