@@ -22,6 +22,7 @@ from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthori
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
 from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch, session_token
+from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.sessions.interrupted import agent_id_of, launch_options
@@ -274,7 +275,7 @@ class SessionService:
                 url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
                 argv += harnessed.launch_args(HookLaunch(session_id, hook_token, url, self.hook_files, mcp))
             if mcp and (harnessed or runtime.config.mcp_env):
-                env.update({key: value.replace("{mcp_url}", mcp) for key, value in runtime.config.mcp_env.items()})
+                env.update(mcp_env(runtime.config, mcp, lambda key: self.tmux.inherited(self.config.socket, key)))
                 env[MCP_TOKEN_ENV] = session_token(session_id, hook_token)
         # Started again: its name, if it was given one (one taken from its folder is no name).
         given = (again.name if again.named or again.named_at else None) if again else name

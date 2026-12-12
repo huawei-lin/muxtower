@@ -8,9 +8,11 @@
 |---|---|---|
 | Claude Code | hooks (exact tool and command) + screen rules | yes |
 | Codex | hooks (exact tool and command, questions) + screen rules; also Codex's own app-server (see below) | yes |
-| OpenCode | none yet: terminal and input only | add screen rules |
+| OpenCode | none yet: state is `unknown` (terminal and input only); team tools work | not yet (add screen rules) |
 
 For Claude Code, `muxtower run claude` passes `--settings` with HTTP hooks pointing at the daemon; nothing is written to your own `settings.json`. For Codex it passes the same hooks on the command line (`-c hooks=…`, trusted for that session only); nothing is written to `~/.codex`.
+
+**OpenCode.** Install and configure `opencode` first (its provider and model, with `opencode auth login` or its own config), then start it from New session or `muxtower run opencode`. muxtower gives it its team tools: muxtower's MCP server is passed in `OPENCODE_CONFIG_CONTENT`, merged into the one you already set if you set one (your other keys and MCP servers stay; only the `muxtower` entry is muxtower's), with the session's token read from `MUXTOWER_MCP_TOKEN`, so the configuration holds no secret. If your own `OPENCODE_CONFIG_CONTENT` is not a JSON object, muxtower leaves it as it is and the session starts without the team tools (logged, without the value). A first prompt goes in with `--prompt`, so a team member started with `start_session` begins on its task. OpenCode has no hooks yet: its state stays `unknown`, nothing is approved from the phone, and there is no structured conversation history or resume yet; you see and type into its terminal.
 
 For more than one login, configure [CLI accounts per machine](design.md#multiple-cli-accounts-per-machine).
 In New session, choose an Account independently of the Directory. Settings lists each

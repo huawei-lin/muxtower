@@ -226,6 +226,57 @@ def test_opencode_joins_the_team_without_hooks(
         assert prompt not in str(app.state.sessions.record(session.id).launch_args)
 
 
+def _opencode_env(app: FastAPI, tmux: FakeTmux, cwd: Path) -> dict[str, str]:
+    session = app.state.sessions.create(CreateSession(runtime="opencode", cwd=str(cwd)))
+    return next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session).env
+
+
+def test_opencode_without_a_config_of_its_own_gets_muxtowers(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    config = json.loads(_opencode_env(app, tmux, tmp_path)["OPENCODE_CONFIG_CONTENT"])
+    assert list(config) == ["mcp"] and list(config["mcp"]) == ["muxtower"]
+
+
+def test_opencode_keeps_the_owners_config_and_servers_with_muxtowers_added(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    theirs = {"model": "acme/large", "mcp": {"docs": {"type": "local", "command": ["docs-mcp"]}}}
+    tmux.inherited_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(theirs)
+    config = json.loads(_opencode_env(app, tmux, tmp_path)["OPENCODE_CONFIG_CONTENT"])
+    assert config["model"] == "acme/large"
+    assert config["mcp"]["docs"] == theirs["mcp"]["docs"]
+    assert config["mcp"]["muxtower"]["url"] == f"{app.state.settings.local_url}/v1/mcp"
+
+
+def test_opencode_replaces_the_owners_own_muxtower_entry_whole(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    theirs = {"mcp": {"muxtower": {"type": "remote", "url": "https://app.example/v1/mcp", "enabled": False}}}
+    tmux.inherited_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(theirs)
+    ours = json.loads(_opencode_env(app, tmux, tmp_path)["OPENCODE_CONFIG_CONTENT"])["mcp"]["muxtower"]
+    assert ours["url"] == f"{app.state.settings.local_url}/v1/mcp"
+    assert "enabled" not in ours
+    assert ours["headers"] == {"Authorization": "Bearer {env:MUXTOWER_MCP_TOKEN}"}
+
+
+@pytest.mark.parametrize("theirs", ['{"mcp": {"docs": ', "[1, 2]", '{"x": 1} // a comment'])
+def test_opencode_leaves_an_unreadable_config_of_the_owners_alone_and_never_logs_it(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture, theirs: str
+) -> None:
+    app = make_app()
+    secret = "sk-not-for-the-log"
+    tmux.inherited_env["OPENCODE_CONFIG_CONTENT"] = theirs.replace("docs", secret)
+    with caplog.at_level("WARNING"):
+        env = _opencode_env(app, tmux, tmp_path)
+    assert "OPENCODE_CONFIG_CONTENT" not in env  # the session inherits theirs as it is
+    assert "OPENCODE_CONFIG_CONTENT" in caplog.text and "no JSON object" in caplog.text
+    assert secret not in caplog.text and "docs" not in caplog.text
+
+
 def test_a_session_on_another_machine_goes_by_its_folder_until_set() -> None:
     from datetime import UTC, datetime
     from types import SimpleNamespace

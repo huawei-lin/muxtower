@@ -51,6 +51,11 @@ class TmuxPort(Protocol):
 
     def finds(self, socket: str, binary: str) -> bool: ...
     def launch_env_matches(self, socket: str, expected: Mapping[str, str | None]) -> bool: ...
+    def inherited(self, socket: str, name: str) -> str | None:
+        """The value of `name` a new session of that server inherits (the server's global environment, or
+        this daemon's when no server runs yet); None when it has none."""
+        ...
+
     def server_id(self, socket: str) -> str | None:
         """Which tmux server runs on that socket (its pid and start time): another one after a restart.
         None when none answers there."""

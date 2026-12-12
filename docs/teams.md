@@ -18,6 +18,16 @@ Agents set this up themselves with MCP; you can set a session's role and project
 
 `/v1/mcp` offers muxtower's sessions as MCP tools (list, read, message, approve, deny, interrupt, start, watch) to any MCP client with a device token, e.g. `claude mcp add --transport http muxtower https://<daemon>/v1/mcp --header "Authorization: Bearer <token>"`.
 
+## OpenCode team members
+
+An OpenCode session muxtower starts gets the same team tools (`my_team`, `send_task`, …) through its MCP configuration ([agents.md › OpenCode](agents.md#agents)), and its first prompt as `--prompt`. A teammate can start one with a role and its task:
+
+```
+start_session(runtime="opencode", role="reviewer", prompt="Review the launch change on this branch and send_task your findings to the lead.")
+```
+
+Install and configure `opencode` on that machine first. Its state shows as `unknown` (no hooks yet), so muxtower cannot tell when it is stopped on a permission prompt: a task sent to it is typed in at once, where it could answer that prompt. Read it with `read_session` or its terminal.
+
 ## The concierge
 
 With `concierge.enabled`, muxtower keeps its own Claude Code session wired to these tools: talk to it (from the glasses, the apps, or Remote Control) and it relays to, reports on and answers for your other sessions.

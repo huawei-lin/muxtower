@@ -169,6 +169,14 @@ class TmuxCli:
         path = shown.stdout.strip().partition("=")[2] if shown.returncode == 0 else _ENV.get("PATH")
         return shutil.which(binary, path=path or None) is not None
 
+    def inherited(self, socket: str, name: str) -> str | None:
+        shown = self._run(socket, "show-environment", "-g", name, check=False)
+        if shown.returncode != 0:
+            no_server = "no server running" in shown.stderr or "No such file or directory" in shown.stderr
+            return _ENV.get(name) if no_server else None  # else: "unknown variable"
+        found, sep, value = shown.stdout.rstrip("\n").partition("=")
+        return value if sep and found == name else None  # "-NAME": removed from the server's environment
+
     def launch_env_matches(self, socket: str, expected: Mapping[str, str | None]) -> bool:
         # A new server inherits the client environment. An existing server can supply
         # its own values or take them from the client through update-environment.

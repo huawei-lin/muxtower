@@ -212,6 +212,25 @@ def test_an_agent_is_looked_up_on_the_path_the_tmux_server_runs_it_with(tmp_path
         _drop(socket)
 
 
+def test_what_a_new_session_inherits_is_read_from_the_server_once_it_runs(tmp_path: Path) -> None:
+    from muxtower.infra.tmux import TmuxCli
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    assert tmux.inherited(socket, "PATH") == os.environ["PATH"]  # no server yet: ours
+    assert tmux.inherited(socket, "MUXTOWER_TEST_NO_SUCH_VARIABLE") is None
+    tmux.new_session(socket, "agent", str(tmp_path), ["sleep", "30"], {}, 80, 24)
+    try:
+        set_env = ["tmux", "-L", socket, "set-environment", "-g"]
+        subprocess.run([*set_env, "MUXTOWER_TEST_CONFIG", '{"mcp": {}}'], check=True)
+        assert tmux.inherited(socket, "MUXTOWER_TEST_CONFIG") == '{"mcp": {}}'
+        subprocess.run([*set_env, "-r", "MUXTOWER_TEST_CONFIG"], check=True)
+        assert tmux.inherited(socket, "MUXTOWER_TEST_CONFIG") is None
+        assert tmux.inherited(socket, "MUXTOWER_TEST_NO_SUCH_VARIABLE") is None
+    finally:
+        _drop(socket)
+
+
 def test_a_long_first_prompt_arrives_whole_and_an_agent_that_exits_at_once_is_an_error(tmp_path: Path) -> None:
     import json
 

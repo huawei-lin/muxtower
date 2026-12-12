@@ -277,6 +277,10 @@ class RuntimeConfig(BaseModel):
     # An agent can connect to the team without reporting hook events. Its inline configuration
     # refers to the session token by environment variable, so it never contains credentials.
     mcp_env: Annotated[dict[str, str], SHIPPED] = Field(default_factory=dict)
+    # Variables of `mcp_env` holding JSON that the session may already inherit (the owner's own), each with
+    # the dotted path of the object whose entries muxtower's replace one by one ("mcp": its "muxtower"
+    # server replaces theirs; their other servers and keys stay). Not named here: muxtower's value replaces.
+    mcp_env_merge: Annotated[dict[str, str], SHIPPED] = Field(default_factory=dict)
     prompt_option: Annotated[str | None, SHIPPED] = None
     account_home_env: Annotated[str | None, SHIPPED] = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     account_default_folder: Annotated[str | None, SHIPPED] = None

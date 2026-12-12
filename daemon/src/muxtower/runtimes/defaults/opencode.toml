@@ -17,3 +17,7 @@ OPENCODE_CONFIG_CONTENT = """
   }
 }
 """
+
+# The owner's own OPENCODE_CONFIG_CONTENT is kept: muxtower's entry goes into its "mcp" object.
+[mcp_env_merge]
+OPENCODE_CONFIG_CONTENT = "mcp"
