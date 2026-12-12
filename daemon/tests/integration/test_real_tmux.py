@@ -270,3 +270,32 @@ def test_launch_marks_read_what_muxtower_left_on_a_pane(tmp_path: Path) -> None:
         assert tmux.launch_marks(pane) is None
     finally:
         _drop(socket)
+
+
+def test_a_launch_files_secrets_reach_the_agent_and_no_command_line(tmp_path: Path) -> None:
+    """The pane's command is the wrapper's: the token is in neither its command, tmux's environment nor any
+    file once the agent runs, and the agent's own environment holds it, which `agent_env` reads back."""
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.sessions.launch_files import LaunchFiles
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    files = LaunchFiles(tmp_path / "launch")
+    launch = files.write("0a1b2c3d4e5f", {"MUXTOWER_HOOK_TOKEN": "tok-a1b2c3"})
+    seen = tmp_path / "seen"
+    agent = ["sh", "-c", f'printf %s "$MUXTOWER_HOOK_TOKEN" > {seen}; sleep 30']
+    try:
+        pane = tmux.new_session(socket, "mxt-0a1b2c3d", str(tmp_path), agent, {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f"},
+                                80, 24, launch)  # fmt: skip
+        deadline = time.monotonic() + 10
+        while not (seen.exists() and seen.read_text()):
+            assert time.monotonic() < deadline, "the agent never started"
+            time.sleep(0.1)
+        assert seen.read_text() == "tok-a1b2c3" and not launch.exists()
+        marks = tmux.launch_marks(pane)
+        assert marks is not None and "tok-a1b2c3" not in marks.start_command
+        assert marks.env == {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f"}  # nothing secret on tmux
+        assert tmux.agent_env(pane, ("MUXTOWER_HOOK_TOKEN",)) == {"MUXTOWER_HOOK_TOKEN": "tok-a1b2c3"}
+        tmux.kill_pane(pane)
+    finally:
+        _drop(socket)

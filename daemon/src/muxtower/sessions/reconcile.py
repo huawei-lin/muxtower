@@ -20,6 +20,7 @@ from muxtower.agents.account_models import AccountBinding
 from muxtower.hooks.ports import MCP_TOKEN_ENV
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.interrupted import gone
+from muxtower.sessions.launch_files import unwrapped
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.sessions.service import SessionService
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
@@ -45,7 +46,8 @@ def runtime_started(command: str, runtimes: dict[str, Runtime]) -> Runtime | Non
     except ValueError:
         words = command.split()
     by_binary = {rt.config.binary: rt for rt in runtimes.values()}
-    return next((by_binary[w] for w in (os.path.basename(w) for w in words) if w in by_binary), None)
+    found = (os.path.basename(w) for w in unwrapped(words))  # never the wrapper's Python (a `python3` runtime)
+    return next((by_binary[w] for w in found if w in by_binary), None)
 
 
 def display_name(pane: PaneInfo) -> str:
@@ -209,5 +211,8 @@ class Reconciler:
             "session %s (%s): its pane %s still runs, but its session was missing or interrupted: restored",
             session_id, record.name, pane.pane_id,
         )  # fmt: skip
-        svc.restore(record, runtime, marks.env.get(TOKEN_ENV), MCP_TOKEN_ENV in marks.env)
+        # The token its process holds; a pane an older muxtower started also has it in tmux's environment.
+        held = svc.tmux.agent_env(PaneRef(pane.socket, pane.pane_id), (TOKEN_ENV, MCP_TOKEN_ENV))
+        token = held.get(TOKEN_ENV) or marks.env.get(TOKEN_ENV)
+        svc.restore(record, runtime, token, MCP_TOKEN_ENV in held or MCP_TOKEN_ENV in marks.env)
         return True

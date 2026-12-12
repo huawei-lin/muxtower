@@ -24,6 +24,7 @@ class HookLaunch:
 SESSION_TOKEN_PREFIX = "session."  # noqa: S105 - a prefix, not a secret
 MCP_SERVER = "muxtower"
 MCP_TOKEN_ENV = "MUXTOWER_MCP_TOKEN"  # noqa: S105 - the variable's name
+HOOK_TOKEN_ENV = "MUXTOWER_HOOK_TOKEN"  # noqa: S105 - the variable's name
 
 
 def session_token(session_id: str, hook_token: str) -> str:

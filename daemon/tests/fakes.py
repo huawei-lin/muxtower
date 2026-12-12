@@ -1,5 +1,8 @@
+import json
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
 
@@ -8,7 +11,11 @@ from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
 class FakePane:
     info: PaneInfo
     argv: list[str]
-    env: dict[str, str]
+    env: dict[str, str]  # what its process was started with: tmux's `-e` and what its wrapper exported
+    tmux_env: dict[str, str] = field(default_factory=dict)  # what went on tmux's command line (`-e`)
+    command: list[str] = field(default_factory=list)  # the pane's own command: the wrapper's argv, if any
+    launch_file_mode: int | None = None  # the launch file's mode, as its wrapper found it
+    process_env_readable: bool = True  # False: `agent_env` cannot read its process (no /proc)
     screen: str = ""
     ansi: str | None = None  # the screen with its colours, when a test gives one (else `screen`)
     sent: list[tuple[str, str]] = field(default_factory=list)  # ("text"|"key", value)
@@ -28,6 +35,7 @@ class FakeTmux:
         self.servers: dict[str, str | None] = {}  # socket -> server identity (`server_id`)
         self.exits_with: str | None = None  # the next session started exits at once, saying this
         self.unlisted: set[str] = set()  # pane ids left out of `list_panes` although they live (a bad listing)
+        self.wrapper_runs = True  # False: a new pane dies before its wrapper reads the launch file
 
     def add_pane(self, socket: str, session: str, command: str, cwd: str = "/tmp") -> FakePane:  # noqa: S108
         self._next += 1
@@ -39,10 +47,23 @@ class FakeTmux:
         return self.panes[(ref.socket, ref.pane_id)]
 
     def new_session(
-        self, socket: str, name: str, cwd: str, argv: list[str], env: dict[str, str], cols: int, rows: int
+        self,
+        socket: str,
+        name: str,
+        cwd: str,
+        argv: list[str],
+        env: dict[str, str],
+        cols: int,
+        rows: int,
+        launch_file: Path | None = None,
     ) -> PaneRef:
         pane = self.add_pane(socket, name, argv[0], cwd)
-        pane.argv, pane.env = argv, env
+        pane.argv, pane.tmux_env, pane.env = argv, dict(env), dict(env)
+        pane.command = ["python", "secret_env.py", str(launch_file), "--", *argv] if launch_file else list(argv)
+        if launch_file is not None and self.wrapper_runs:  # what `infra/secret_env.py` does, then execs argv
+            pane.launch_file_mode = stat.S_IMODE(launch_file.stat().st_mode)
+            pane.env.update(json.loads(launch_file.read_text()))
+            launch_file.unlink()
         pane.exits_with, self.exits_with = self.exits_with, None
         return PaneRef(socket, pane.info.pane_id)
 
@@ -77,8 +98,14 @@ class FakeTmux:
         found = self.panes.get((pane.socket, pane.pane_id))
         if found is None:
             return None
-        env = {k: v for k, v in found.env.items() if k.startswith("MUXTOWER_")}
-        return LaunchMarks(found.info.session_name, " ".join(found.argv), env, 1700000000.0)
+        env = {k: v for k, v in found.tmux_env.items() if k.startswith("MUXTOWER_")}
+        return LaunchMarks(found.info.session_name, " ".join(found.command or found.argv), env, 1700000000.0)
+
+    def agent_env(self, pane: PaneRef, names: tuple[str, ...]) -> dict[str, str]:
+        found = self.panes.get((pane.socket, pane.pane_id))
+        if found is None or not found.process_env_readable:
+            return {}
+        return {name: found.env[name] for name in names if name in found.env}
 
     def capture(self, pane: PaneRef, ansi: bool = False, history: int = 0) -> str | None:
         found = self.panes.get((pane.socket, pane.pane_id))

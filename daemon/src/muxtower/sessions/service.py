@@ -21,12 +21,13 @@ from muxtower.continuing.login import check_login
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
-from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch, session_token
+from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_SERVER, MCP_TOKEN_ENV, HookLaunch, session_token
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.sessions.interrupted import agent_id_of, launch_options
 from muxtower.sessions.launch import launch_args
+from muxtower.sessions.launch_files import LaunchFiles
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
@@ -267,7 +268,9 @@ class SessionService:
         session_id = again.id if again else uuid.uuid4().hex[:12]
         hook_token = secrets.token_urlsafe(24)
         argv = [runtime.config.binary]
-        env = {"MUXTOWER_SESSION_ID": session_id, "MUXTOWER_HOOK_TOKEN": hook_token}
+        # What marks the pane as muxtower's goes on tmux's command line; its secrets only into the launch file.
+        env = {"MUXTOWER_SESSION_ID": session_id}
+        secret = {HOOK_TOKEN_ENV: hook_token}
         if hooks:
             harnessed = harness(runtime.config.hooks)
             mcp = None if _brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
@@ -275,8 +278,9 @@ class SessionService:
                 url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
                 argv += harnessed.launch_args(HookLaunch(session_id, hook_token, url, self.hook_files, mcp))
             if mcp and (harnessed or runtime.config.mcp_env):
-                env.update(mcp_env(runtime.config, mcp, lambda key: self.tmux.inherited(self.config.socket, key)))
-                env[MCP_TOKEN_ENV] = session_token(session_id, hook_token)
+                # An `mcp_env` value may carry the owner's own config (merged in): a secret too.
+                secret.update(mcp_env(runtime.config, mcp, lambda key: self.tmux.inherited(self.config.socket, key)))
+                secret[MCP_TOKEN_ENV] = session_token(session_id, hook_token)
         # Started again: its name, if it was given one (one taken from its folder is no name).
         given = (again.name if again.named or again.named_at else None) if again else name
         argv += named(runtime.config, given, args) if hooks else []  # an agent session's, not a login's
@@ -288,7 +292,15 @@ class SessionService:
         if binding is not None:
             argv = AccountLaunch.apply(runtime.config, binding, env, argv)
         tmux_session = f"mxt-{session_id[:8]}"
-        pane = self.tmux.new_session(self.config.socket, tmux_session, cwd, argv, env, DEFAULT_COLS, DEFAULT_ROWS)
+        self.launch_files.sweep()
+        launch_file = self.launch_files.write(session_id, secret)
+        try:
+            pane = self.tmux.new_session(
+                self.config.socket, tmux_session, cwd, argv, env, DEFAULT_COLS, DEFAULT_ROWS, launch_file
+            )
+        except BaseException:
+            self.launch_files.remove(launch_file)
+            raise
         record = SessionRecord(
             id=session_id,
             name=again.name if again else name or os.path.basename(cwd.rstrip("/")) or cwd,
@@ -310,6 +322,7 @@ class SessionService:
         )
         self.repo.upsert(record)
         if (said := self.tmux.started(pane)) is not None:
+            self.launch_files.remove(launch_file)  # its wrapper may never have run
             if again is not None and again.interrupted_at:
                 self.repo.upsert(again)
             else:
@@ -388,6 +401,11 @@ class SessionService:
             hook_file.unlink(missing_ok=True)
 
     # --- hooks ---------------------------------------------------------------------------------
+
+    @property
+    def launch_files(self) -> LaunchFiles:
+        """Where a launch's secrets wait for its pane's wrapper (`sessions/launch_files.py`)."""
+        return LaunchFiles(self.config.state_dir / "launch")
 
     @property
     def hook_files(self) -> Path:

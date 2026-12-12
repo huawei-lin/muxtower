@@ -4,15 +4,18 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from muxtower.infra import secret_env
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
 
 logger = logging.getLogger("muxtower.tmux")
 
 DEFAULT_SOCKET = "default"
+SECRET_ENV = Path(secret_env.__file__)  # the launch wrapper, run by path with -I -S
 TIMEOUT_SECONDS = 3.0
 _FIELDS = (
     "#{pane_id}\t#{session_name}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{socket_path}"
@@ -103,15 +106,27 @@ class TmuxCli:
         return result
 
     def new_session(
-        self, socket: str, name: str, cwd: str, argv: list[str], env: dict[str, str], cols: int, rows: int
+        self,
+        socket: str,
+        name: str,
+        cwd: str,
+        argv: list[str],
+        env: dict[str, str],
+        cols: int,
+        rows: int,
+        launch_file: Path | None = None,
     ) -> PaneRef:
         env_args = [arg for key, value in env.items() for arg in ("-e", f"{key}={value}")]
         # A server already running keeps the environment it started with: whatever it has is unset too.
         shown = self._run(socket, "show-environment", "-g", check=False).stdout
         names = {line.lstrip("-").split("=", 1)[0] for line in shown.splitlines()} | set(os.environ)
         # Several command arguments make tmux exec them directly, without a shell. Its pane stays when what
-        # runs in it ends, till `started` has seen it start (or read why not).
-        command = [literal(arg) for arg in without_inside_claude(argv, names)]
+        # runs in it ends, till `started` has seen it start (or read why not). The secrets come through the
+        # wrapper, which execs the rest: never on this command line.
+        command = without_inside_claude(argv, names)
+        if launch_file is not None:
+            command = [sys.executable, "-I", "-S", str(SECRET_ENV), str(launch_file), "--", *command]
+        command = [literal(arg) for arg in command]
         new = [
             "new-session", "-d", "-s", name, "-c", cwd, "-x", str(cols), "-y", str(rows),
             *[literal(arg) for arg in env_args], "-P", "-F", "#{pane_id}", "--", *command,
@@ -228,6 +243,24 @@ class TmuxCli:
                 found[name] = value
         created = float(parts[2]) if parts[2].isdigit() else 0.0
         return LaunchMarks(session_name=parts[3], start_command=parts[4], env=found, created=created)
+
+    def agent_env(self, pane: PaneRef, names: tuple[str, ...]) -> dict[str, str]:
+        fields = "#{pane_id}\t#{pane_pid}"
+        shown = self._run(pane.socket, "display-message", "-p", "-t", pane.pane_id, fields, check=False)
+        parts = shown.stdout.strip().split("\t") if shown.returncode == 0 else []
+        if len(parts) != 2 or parts[0] != pane.pane_id or not parts[1].isdigit():
+            return {}
+        try:  # the wrapper and `env` exec what they run: the pane's process is the agent, its pid unchanged
+            raw = Path(f"/proc/{parts[1]}/environ").read_bytes()
+        except OSError:
+            return {}
+        wanted = {name.encode() for name in names}
+        found = {}
+        for entry in raw.split(b"\0"):
+            key, eq, value = entry.partition(b"=")
+            if eq and key in wanted:
+                found[key.decode()] = value.decode(errors="replace")
+        return found
 
     def capture(self, pane: PaneRef, ansi: bool = False, history: int = 0) -> str | None:
         """The pane's text (`ansi`: with its colors, for showing it). Plain text joins wrapped lines (-J),

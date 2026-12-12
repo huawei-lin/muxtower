@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 
@@ -39,8 +40,25 @@ class PaneRef:
 
 class TmuxPort(Protocol):
     def new_session(
-        self, socket: str, name: str, cwd: str, argv: list[str], env: dict[str, str], cols: int, rows: int
-    ) -> PaneRef: ...
+        self,
+        socket: str,
+        name: str,
+        cwd: str,
+        argv: list[str],
+        env: dict[str, str],
+        cols: int,
+        rows: int,
+        launch_file: Path | None = None,
+    ) -> PaneRef:
+        """`env` goes on tmux's command line (`-e`), so it holds nothing secret; secrets are in `launch_file`
+        (`sessions/launch_files.py`), which the pane's wrapper reads before it execs `argv`."""
+        ...
+
+    def agent_env(self, pane: PaneRef, names: tuple[str, ...]) -> dict[str, str]:
+        """Those of `names` the pane's process was started with (its own environment, not tmux's), for a pane
+        on this machine; empty when it cannot be read. Never more than the names asked for."""
+        ...
+
     def started(self, pane: PaneRef) -> str | None:
         """None once a new pane's program has been running a moment; else its last lines (the pane closed)."""
         ...
