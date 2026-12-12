@@ -185,6 +185,11 @@ A daemon can also be a hub: other computers' daemons join it as nodes (`docs/des
 - `useEffect` only to sync with external systems (the terminal DOM, service worker, socket); never to fetch or derive state.
 - No prop drilling past two levels.
 - Code that decides from a text's measured size (its `scrollWidth`/`scrollHeight` against a fixed or clamped box, or a px width written back from a measure) also measures again on `onFontsLoaded` (`lib/fonts.ts`), beside its ResizeObserver: a web font arriving late changes the text inside a box that does not resize, so the observer never hears of it (a chip left "Li…", a clamp without its Show more). `e2e/fonts.ts` (`holdWebFont`) holds Inter back behind a narrower fallback to test it.
+- Code that decides whether a text fits compares unrounded widths: layout widths (`components/ui/layout-width.ts`:
+  `layoutWidth`, `innerWidth`), or a range over the drawn text; `offsetWidth`, `clientWidth` and `scrollWidth` round
+  to whole pixels (27.08 px of "Live" in a 27 px box reads 27 <= 27, and shows "Li…"), so they are only for
+  whole-pixel layout or a check with a pixel of slack on purpose (`Truncated`'s tooltip). A width written back from
+  a measure is rounded up (`Math.ceil`), never down. In e2e, `expectWhole` (`e2e/text.ts`) checks a text is whole.
 
 ## State management
 

@@ -93,16 +93,7 @@ it('a slot mounted without its control never shows it coming in; it comes and go
 it('the short words show, without an ellipsis, only where the whole text does not fit; none where they do not either (measured)', () => {
   motion(false)
   let room = 200
-  const widths: Record<string, number> = { whole: 120, short: 70 } // each text's own width
-  const scroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!
-  const client = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!
-  Object.defineProperty(Element.prototype, 'scrollWidth', {
-    configurable: true,
-    get(this: Element) {
-      return widths[this.getAttribute('data-sizer') ?? ''] ?? 0
-    },
-  })
-  Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => room })
+  const restore = widthsOf(() => room) // each text's own width: 120 whole, 70 short
   try {
     const words = () => document.querySelector('[data-words]')!.textContent
     const first = render(<CrossFadeText text="Commands only" short="Commands" />)
@@ -116,27 +107,22 @@ it('the short words show, without an ellipsis, only where the whole text does no
     render(<CrossFadeText text="Commands only" short="Commands" />)
     expect(words()).toBe('') // not even for those: none, rather than "Co…"
   } finally {
-    Object.defineProperty(Element.prototype, 'scrollWidth', scroll)
-    Object.defineProperty(Element.prototype, 'clientWidth', client)
+    restore()
   }
 })
 
-/** Each text's own width (by its sizer), and one width for every box measured. */
-function widthsOf(room: () => number) {
-  const widths: Record<string, number> = { whole: 120, short: 70 }
-  const scroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!
-  const client = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!
-  Object.defineProperty(Element.prototype, 'scrollWidth', {
+/** Each text's own width (by its sizer: `text`, by default 120 whole and 70 short), and `room` for every other
+ *  box measured. jsdom lays nothing out (no computed width): a layout width is the box's offsetWidth. */
+function widthsOf(room: (this: HTMLElement) => number, text: (which: string) => number = (w) => ({ whole: 120, short: 70 })[w] ?? 0) {
+  const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
     configurable: true,
-    get(this: Element) {
-      return widths[this.getAttribute('data-sizer') ?? ''] ?? 0
+    get(this: HTMLElement) {
+      const which = this.getAttribute('data-sizer')
+      return which ? text(which) : room.call(this)
     },
   })
-  Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: room })
-  return () => {
-    Object.defineProperty(Element.prototype, 'scrollWidth', scroll)
-    Object.defineProperty(Element.prototype, 'clientWidth', client)
-  }
+  return () => Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offset)
 }
 
 /** `CrossFadeText` measuring its room in the box around it, as a callback ref hands it over. */
@@ -168,6 +154,25 @@ it('its room is measured in the box it is given, with what that box’s row leav
     alone.unmount()
     render(<InBox />)
     expect(words()).toBe('Commands') // 50 of its own and 50 its row leaves free: the short words fit
+  } finally {
+    restore()
+  }
+})
+
+it('its words fit by unrounded widths, with no slack: a part of a pixel short of the whole text, the short words', () => {
+  motion(false)
+  let whole = 100.3 // its room is 100: its own 50 and 50 its row leaves free
+  const restore = widthsOf(
+    () => 50,
+    (which) => (which === 'whole' ? whole : 70),
+  )
+  try {
+    const short = render(<InBox />)
+    expect(words()).toBe('Commands') // 0.3 px too wide: "Commands on…" otherwise
+    short.unmount()
+    whole = 100
+    render(<InBox />)
+    expect(words()).toBe('Commands only') // exactly its room: whole
   } finally {
     restore()
   }
@@ -280,17 +285,12 @@ it('a chip measured in the fallback font is measured again once the web font has
 
 it('its words decide again once the web font has loaded: the whole text where it now fits', () => {
   motion(false)
-  const restore = widthsOf(() => 50) // its own box and its row's slack: 100 in all
-  const fonts = fontsLoading('loaded')
-  const sizer = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!
   let whole = 120 // the fallback: wider than the web font
-  Object.defineProperty(Element.prototype, 'scrollWidth', {
-    configurable: true,
-    get(this: Element) {
-      const which = this.getAttribute('data-sizer')
-      return which === 'whole' ? whole : which === 'short' ? 70 : 0
-    },
-  })
+  const restore = widthsOf(
+    () => 50, // its own box and its row's slack: 100 in all
+    (which) => (which === 'whole' ? whole : 70),
+  )
+  const fonts = fontsLoading('loaded')
   try {
     render(<InBox />)
     expect(words()).toBe('Commands')
@@ -298,7 +298,6 @@ it('its words decide again once the web font has loaded: the whole text where it
     fonts.loaded()
     expect(words()).toBe('Commands only')
   } finally {
-    Object.defineProperty(Element.prototype, 'scrollWidth', sizer)
     restore()
     fonts.restore()
   }

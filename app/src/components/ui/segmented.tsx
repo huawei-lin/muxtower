@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { layoutWidth } from '@/lib/layout-width'
+import { layoutWidth } from './layout-width'
 import type { ControlSize } from './button'
 import { focusRing } from './styles'
 

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { cn } from '@/lib/cn'
 import { ink } from './intents'
 import { onFontsLoaded } from '@/lib/fonts'
-import { layoutWidth } from '@/lib/layout-width'
+import { innerWidth, layoutWidth } from './layout-width'
 import { PRESENCE_MS } from './presence'
 
 // The old words mostly gone before the new ones show: never two words legible over each other.
@@ -91,16 +91,18 @@ export function CrossFadeText({
         container.addEventListener('transitioncancel', settled)
         return
       }
-      // Its room: its own width (as wide as the row lets it be) and what the container's row leaves free.
+      // Its room: its own width (as wide as the row lets it be) and what the container's row leaves free. All in
+      // unrounded layout widths, with no slack: words a part of a pixel wider than their room show an ellipsis
+      // ("Commands on…"), so they do not fit (whole pixels, rounded alike, would say they do).
       const row = container?.parentElement
       let free = 0
       if (row) {
         const shown = [...row.children].filter((c) => c.getClientRects().length)
         const gap = parseFloat(getComputedStyle(row).columnGap) || 0
-        free = row.clientWidth - shown.reduce((sum, c) => sum + layoutWidth(c), 0) - gap * (shown.length - 1)
+        free = innerWidth(row) - shown.reduce((sum, c) => sum + layoutWidth(c), 0) - gap * (shown.length - 1)
       }
-      const space = el.clientWidth + Math.max(0, free)
-      const fits = (copy: HTMLElement) => copy.scrollWidth <= space + 0.5
+      const space = layoutWidth(el) + Math.max(0, free)
+      const fits = (copy: HTMLElement) => layoutWidth(copy) <= space + 0.01 // a sum's float error, no more
       setRoom(fits(whole) ? 'whole' : fits(brief) ? 'short' : 'none')
     }
     measure()

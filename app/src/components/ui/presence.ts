@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { onFontsLoaded } from '@/lib/fonts'
-import { layoutWidth } from '@/lib/layout-width'
+import { layoutWidth } from './layout-width'
 
 /** How long a toolbar control takes to come, go or change its width (`--ease-settle`). */
 export const PRESENCE_MS = 280

@@ -321,6 +321,42 @@ test('1440 px mouse, Live on, its natural width a fraction of a pixel: the label
   await expectWhole(liveLabel(page))
 })
 
+// Its room a fraction of a pixel short of "Commands only": the short words, never "Commands on…". The fit is
+// decided by unrounded widths with no slack (whole pixels rounded alike, or half a pixel allowed, judged words
+// 0.3 px too wide whole). A spacer in the toolbar row takes what leaves the label exactly that much short, on
+// every platform's font.
+test('1440 px mouse, Live paused, its room 0.3 px short of "Commands only": "Commands", whole', async ({ browser }) => {
+  const page = await open(browser, 1440, false, { queued: false })
+  await setLive(page, { phase: 'paused' })
+  await settled(page)
+  await expect(liveLabel(page)).toHaveText('Commands only')
+  // The room as the label has it now (its own width and what the row leaves free), against the whole words'.
+  const short = await liveChip(page).evaluate((chip) => {
+    const width = (el: Element) => parseFloat(getComputedStyle(el).width)
+    const row = chip.parentElement!
+    const style = getComputedStyle(row)
+    const gap = parseFloat(style.columnGap) || 0
+    const shown = [...row.children].filter((c) => c.getClientRects().length)
+    const inside = width(row) - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    const free = inside - shown.reduce((sum, c) => sum + width(c), 0) - gap * (shown.length - 1)
+    const label = chip.querySelector('[data-words]')!.parentElement!
+    const room = width(label) + Math.max(0, free)
+    const whole = width(chip.querySelector('[data-sizer="whole"]')!)
+    // A spacer as wide as the room to spare, and 0.3 px more; with its gap.
+    const spacer = document.createElement('span')
+    spacer.dataset.spacer = ''
+    spacer.style.cssText = `flex: none; width: ${room - whole + 0.3 - gap}px`
+    row.append(spacer)
+    return room - whole + 0.3 - gap
+  })
+  expect(short).toBeGreaterThan(0) // room to take
+  await setLive(page, LIVE_STATES[0][1]) // other words, then back: decided again, with the spacer
+  await setLive(page, { phase: 'paused' })
+  await settled(page)
+  await expect(liveLabel(page)).toHaveText('Commands')
+  await expectWhole(liveLabel(page))
+})
+
 // The web font late (`holdWebFont`): the chip is first laid out in a fallback much narrower than Inter, then the
 // font comes. Its words change width, nothing else does: the chip still ends as wide as they are.
 for (const [state, live, words] of LIVE_STATES)
