@@ -2,3 +2,18 @@
 # Add rules in ~/.config/muxtower/runtimes/opencode.toml (see claude-code.toml for the format).
 name = "opencode"
 binary = "opencode"
+prompt_option = "--prompt"
+
+[mcp_env]
+OPENCODE_CONFIG_CONTENT = """
+{
+  "mcp": {
+    "muxtower": {
+      "type": "remote",
+      "url": "{mcp_url}",
+      "oauth": false,
+      "headers": {"Authorization": "Bearer {env:MUXTOWER_MCP_TOKEN}"}
+    }
+  }
+}
+"""

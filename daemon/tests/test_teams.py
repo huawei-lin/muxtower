@@ -205,6 +205,27 @@ def test_codex_gets_the_same_mcp_with_its_token_from_the_environment(
     assert _tool(TestClient(app), token, "my_team").startswith(f"You: {started.id} · cx")
 
 
+def test_opencode_joins_the_team_without_hooks(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    client = TestClient(app)
+    prompt = "--help\nReview the 'launch' change;"
+    for name in ("reviewer", "worker"):
+        session = app.state.sessions.create(
+            CreateSession(runtime="opencode", cwd=str(tmp_path), name=name, prompt=prompt)
+        )
+        pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
+        assert pane.argv == ["opencode", f"--prompt={prompt}"]
+        config = json.loads(pane.env["OPENCODE_CONFIG_CONTENT"])["mcp"]["muxtower"]
+        assert config["type"] == "remote" and config["oauth"] is False
+        assert config["url"] == f"{app.state.settings.local_url}/v1/mcp"
+        assert config["headers"] == {"Authorization": "Bearer {env:MUXTOWER_MCP_TOKEN}"}
+        token = pane.env["MUXTOWER_MCP_TOKEN"]
+        assert _tool(client, token, "my_team").startswith(f"You: {session.id} · {name}")
+        assert prompt not in str(app.state.sessions.record(session.id).launch_args)
+
+
 def test_a_session_on_another_machine_goes_by_its_folder_until_set() -> None:
     from datetime import UTC, datetime
     from types import SimpleNamespace

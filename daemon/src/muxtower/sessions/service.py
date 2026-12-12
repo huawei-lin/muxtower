@@ -21,7 +21,7 @@ from muxtower.continuing.login import check_login
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
-from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch
+from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch, session_token
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.sessions.interrupted import agent_id_of, launch_options
@@ -259,28 +259,30 @@ class SessionService:
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
-        (its name, marks and team stay with it). `prompt`: its first message, last, after `--`: an option
-        that takes several values (Claude Code's `--mcp-config`) would take it for one more. Conflict, with
-        what it said, when it exits at once."""
+        (its name, marks and team stay with it). The first prompt comes last, with the
+        runtime's prompt option or after `--` so an option taking several values cannot consume it.
+        Conflict, with what the agent said, when it exits at once."""
         binding, home = self._launchable(runtime, hooks, again, account_id, resume)
         session_id = again.id if again else uuid.uuid4().hex[:12]
         hook_token = secrets.token_urlsafe(24)
         argv = [runtime.config.binary]
         env = {"MUXTOWER_SESSION_ID": session_id, "MUXTOWER_HOOK_TOKEN": hook_token}
-        if hooks and (harnessed := harness(runtime.config.hooks)):
-            url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
-            # muxtower's MCP too, reached as this session, unless its arguments bring their own (the concierge)
+        if hooks:
+            harnessed = harness(runtime.config.hooks)
             mcp = None if _brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
-            launch = HookLaunch(session_id, hook_token, url, self.hook_files, mcp)
-            argv += harnessed.launch_args(launch)
-            if mcp:
-                env[MCP_TOKEN_ENV] = launch.mcp_token
+            if harnessed:
+                url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
+                argv += harnessed.launch_args(HookLaunch(session_id, hook_token, url, self.hook_files, mcp))
+            if mcp and (harnessed or runtime.config.mcp_env):
+                env.update({key: value.replace("{mcp_url}", mcp) for key, value in runtime.config.mcp_env.items()})
+                env[MCP_TOKEN_ENV] = session_token(session_id, hook_token)
         # Started again: its name, if it was given one (one taken from its folder is no name).
         given = (again.name if again.named or again.named_at else None) if again else name
         argv += named(runtime.config, given, args) if hooks else []  # an agent session's, not a login's
         argv += args
         if prompt:
-            argv += ["--", prompt]
+            option = runtime.config.prompt_option
+            argv += [f"{option}={prompt}"] if option else ["--", prompt]
 
         if binding is not None:
             argv = AccountLaunch.apply(runtime.config, binding, env, argv)

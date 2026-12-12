@@ -274,6 +274,10 @@ class RuntimeConfig(BaseModel):
     name: str
     binary: str
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
+    # An agent can connect to the team without reporting hook events. Its inline configuration
+    # refers to the session token by environment variable, so it never contains credentials.
+    mcp_env: Annotated[dict[str, str], SHIPPED] = Field(default_factory=dict)
+    prompt_option: Annotated[str | None, SHIPPED] = None
     account_home_env: Annotated[str | None, SHIPPED] = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     account_default_folder: Annotated[str | None, SHIPPED] = None
     auth_overrides: Annotated[list[str], SHIPPED] = Field(default_factory=list)
