@@ -2,7 +2,7 @@
 # Add rules in ~/.config/muxtower/runtimes/opencode.toml (see claude-code.toml for the format).
 name = "opencode"
 binary = "opencode"
-prompt_option = "--prompt"
+prompt_args = ["--prompt={prompt}"]
 
 [mcp_env]
 OPENCODE_CONFIG_CONTENT = """

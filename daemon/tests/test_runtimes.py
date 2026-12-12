@@ -282,3 +282,30 @@ pattern = "^Your answer:"
     assert len(rt.rules) == 1
     assert rt.classify("Your answer:").takes_text
     assert caplog.text.count("ignoring invalid rule") == 2
+
+
+def test_an_mcp_env_template_that_cannot_be_merged_is_turned_off_and_the_rest_kept(
+    tmp_path: Path, caplog: LogCaptureFixture
+) -> None:
+    (tmp_path / "opencode.toml").write_text(
+        'name = "opencode"\nbinary = "opencode"\n'
+        '[mcp_env]\nGOOD = "{mcp_url}"\nBROKEN = "{ \\"mcp\\": "\nFLAT = \'{"mcp": "{mcp_url}"}\'\n'
+        '[mcp_env_merge]\nBROKEN = "mcp"\nFLAT = "mcp"\nMISSING = "mcp"\n'
+    )
+    config = load_runtimes(tmp_path)["opencode"].config
+    assert config.mcp_env == {"GOOD": "{mcp_url}"} and config.mcp_env_merge == {}
+    assert config.prompt_args == ["--prompt={prompt}"]  # the shipped one, inherited
+    for key in ("BROKEN", "FLAT", "MISSING"):
+        assert f"ignoring mcp_env {key} in runtime file opencode.toml" in caplog.text
+
+
+def test_the_shipped_mcp_env_templates_can_be_merged(caplog: LogCaptureFixture) -> None:
+    config = load_runtimes(None)["opencode"].config
+    assert set(config.mcp_env_merge) == {"OPENCODE_CONFIG_CONTENT"} <= set(config.mcp_env)
+    assert "ignoring" not in caplog.text
+
+
+def test_prompt_args_without_the_prompt_are_turned_off(tmp_path: Path, caplog: LogCaptureFixture) -> None:
+    (tmp_path / "acme.toml").write_text('name = "acme"\nbinary = "acme"\nprompt_args = ["--prompt"]\n')
+    assert load_runtimes(tmp_path)["acme"].config.prompt_args == []
+    assert "ignoring prompt_args in runtime file acme.toml" in caplog.text

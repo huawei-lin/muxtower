@@ -263,7 +263,34 @@ def test_opencode_replaces_the_owners_own_muxtower_entry_whole(
     assert ours["headers"] == {"Authorization": "Bearer {env:MUXTOWER_MCP_TOKEN}"}
 
 
-@pytest.mark.parametrize("theirs", ['{"mcp": {"docs": ', "[1, 2]", '{"x": 1} // a comment'])
+def test_opencode_with_no_tmux_server_yet_merges_the_daemons_own_config(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    tmux.servers[app.state.settings.tmux_socket] = None  # a new server starts with the daemon's environment
+    tmux.daemon_env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"model": "acme/large"})
+    tmux.inherited_env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"model": "acme/other"})
+    config = json.loads(_opencode_env(app, tmux, tmp_path)["OPENCODE_CONFIG_CONTENT"])
+    assert config["model"] == "acme/large" and list(config["mcp"]) == ["muxtower"]
+
+
+def test_a_prompt_given_as_an_argument_of_its_own_stays_one_argument(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "acme.toml").write_text('name = "acme"\nbinary = "acme"\nprompt_args = ["-p", "{prompt}"]\n')
+    app = make_app()
+    prompt = "Plan the launch --fast; {name}"
+    session = app.state.sessions.create(CreateSession(runtime="acme", cwd=str(tmp_path), prompt=prompt))
+    pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
+    assert pane.argv == ["acme", "-p", prompt]
+
+
+@pytest.mark.parametrize(
+    "theirs",
+    ['{"mcp": {"docs": ', "[1, 2]", '{"x": 1} // a comment', '{"mcp": null, "docs": 1}', '{"mcp": ["docs"]}'],
+)
 def test_opencode_leaves_an_unreadable_config_of_the_owners_alone_and_never_logs_it(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture, theirs: str
 ) -> None:

@@ -2,6 +2,7 @@
 by $XDG_CONFIG_HOME/muxtower/runtimes/<name>.toml. A user file with the same name replaces the shipped
 one entirely; a new file adds a runtime."""
 
+import json
 import logging
 import re
 import time
@@ -281,7 +282,9 @@ class RuntimeConfig(BaseModel):
     # the dotted path of the object whose entries muxtower's replace one by one ("mcp": its "muxtower"
     # server replaces theirs; their other servers and keys stay). Not named here: muxtower's value replaces.
     mcp_env_merge: Annotated[dict[str, str], SHIPPED] = Field(default_factory=dict)
-    prompt_option: Annotated[str | None, SHIPPED] = None
+    # The arguments that hand the agent its first prompt ("{prompt}" in them, as in `name_args`): one each, never
+    # split again, so `["--prompt={prompt}"]` and `["-p", "{prompt}"]` both work. Empty: it goes last, after `--`.
+    prompt_args: Annotated[list[str], SHIPPED] = Field(default_factory=list)
     account_home_env: Annotated[str | None, SHIPPED] = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     account_default_folder: Annotated[str | None, SHIPPED] = None
     auth_overrides: Annotated[list[str], SHIPPED] = Field(default_factory=list)
@@ -868,12 +871,44 @@ def _load_dir(
             if default is not None:
                 for name in inherited_fields():
                     data.setdefault(name, getattr(default.config, name))
-            config = RuntimeConfig.model_validate(data)
+            config = _checked_launch(RuntimeConfig.model_validate(data), entry.name)
             found[config.name] = Runtime(config, f"{source}:{entry.name}")
         except ValueError as exc:
             # A broken user file must not take the daemon down; log and keep the shipped default.
             logger.error("ignoring runtime file %s: %s", entry.name, exc)
     return found
+
+
+def merge_path(path: str) -> list[str]:
+    """The keys of an `mcp_env_merge` path ("mcp", "a.b")."""
+    return [part for part in path.split(".") if part]
+
+
+def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
+    """`config` without the launch entries it cannot use, each logged; the rest of the runtime stays. An
+    `mcp_env` value named in `mcp_env_merge` must be a JSON object with an object on its merge path once
+    `{mcp_url}` is filled in (else it could not be merged, and the owner's would be blamed): that variable goes.
+    `prompt_args` must take the prompt: else none are given, and the prompt goes after `--`."""
+    mcp_env, merge, prompt_args = dict(config.mcp_env), dict(config.mcp_env_merge), config.prompt_args
+    for key, path in config.mcp_env_merge.items():
+        try:
+            value: object = json.loads(mcp_env.get(key, "").replace("{mcp_url}", "http://127.0.0.1/v1/mcp"))
+        except ValueError:
+            value = None
+        for part in merge_path(path):
+            value = value.get(part) if isinstance(value, dict) else None
+        if not isinstance(value, dict):
+            logger.error(
+                "ignoring mcp_env %s in runtime file %s: not a JSON object with an object at %r", key, file, path
+            )
+            mcp_env.pop(key, None)
+            merge.pop(key)
+    if prompt_args and not any("{prompt}" in arg for arg in prompt_args):
+        logger.error("ignoring prompt_args in runtime file %s: none of them holds {prompt}", file)
+        prompt_args = []
+    if (mcp_env, merge, prompt_args) == (config.mcp_env, config.mcp_env_merge, config.prompt_args):
+        return config
+    return config.model_copy(update={"mcp_env": mcp_env, "mcp_env_merge": merge, "prompt_args": prompt_args})
 
 
 def load_runtimes(user_dir: Path | None) -> dict[str, Runtime]:

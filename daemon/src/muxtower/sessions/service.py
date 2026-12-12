@@ -261,7 +261,7 @@ class SessionService:
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
         (its name, marks and team stay with it). The first prompt comes last, with the
-        runtime's prompt option or after `--` so an option taking several values cannot consume it.
+        runtime's `prompt_args` or after `--` so an option taking several values cannot consume it.
         Conflict, with what the agent said, when it exits at once."""
         binding, home = self._launchable(runtime, hooks, again, account_id, resume)
         session_id = again.id if again else uuid.uuid4().hex[:12]
@@ -282,8 +282,8 @@ class SessionService:
         argv += named(runtime.config, given, args) if hooks else []  # an agent session's, not a login's
         argv += args
         if prompt:
-            option = runtime.config.prompt_option
-            argv += [f"{option}={prompt}"] if option else ["--", prompt]
+            given_prompt = [arg.replace("{prompt}", prompt) for arg in runtime.config.prompt_args]
+            argv += given_prompt or ["--", prompt]
 
         if binding is not None:
             argv = AccountLaunch.apply(runtime.config, binding, env, argv)

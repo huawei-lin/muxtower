@@ -22,7 +22,8 @@ class FakeTmux:
         self.panes: dict[tuple[str, str], FakePane] = {}
         self._next = 0
         self.launch_environment: dict[str, str] | None = None
-        self.inherited_env: dict[str, str] = {}  # what a new session inherits (`inherited`)
+        self.inherited_env: dict[str, str] = {}  # what a new session of a running server inherits (`inherited`)
+        self.daemon_env: dict[str, str] = {}  # what it inherits when no server runs: the daemon's own
         self.missing: set[str] = set()  # binaries not installed
         self.servers: dict[str, str | None] = {}  # socket -> server identity (`server_id`)
         self.exits_with: str | None = None  # the next session started exits at once, saying this
@@ -64,7 +65,7 @@ class FakeTmux:
         )
 
     def inherited(self, socket: str, name: str) -> str | None:
-        return self.inherited_env.get(name)
+        return (self.daemon_env if self.server_id(socket) is None else self.inherited_env).get(name)
 
     def finds(self, socket: str, binary: str) -> bool:
         return binary not in self.missing

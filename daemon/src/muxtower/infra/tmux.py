@@ -170,10 +170,11 @@ class TmuxCli:
         return shutil.which(binary, path=path or None) is not None
 
     def inherited(self, socket: str, name: str) -> str | None:
+        if self.server_id(socket) is None:
+            return _ENV.get(name)  # a new server starts with this daemon's environment
         shown = self._run(socket, "show-environment", "-g", name, check=False)
         if shown.returncode != 0:
-            no_server = "no server running" in shown.stderr or "No such file or directory" in shown.stderr
-            return _ENV.get(name) if no_server else None  # else: "unknown variable"
+            return None  # not in the server's environment
         found, sep, value = shown.stdout.rstrip("\n").partition("=")
         return value if sep and found == name else None  # "-NAME": removed from the server's environment
 
