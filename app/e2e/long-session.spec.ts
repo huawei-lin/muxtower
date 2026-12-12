@@ -16,6 +16,8 @@ const TARGET = process.env.MUXTOWER_LONG_URL || DEMO
 const MINUTES = Number(process.env.MUXTOWER_LONG_MINUTES || 0)
 const ROUNDS = MINUTES ? Infinity : 4
 const CPU = Number(process.env.MUXTOWER_LONG_CPU || 1)
+/** The session every round is counted on (see the test). */
+const START = '#/d/demo/s/web-app'
 
 /** Every element of the page counted by the area it is in (the first marker it is inside). */
 function countAreas(): Record<string, number> {
@@ -55,6 +57,33 @@ function countAreas(): Record<string, number> {
   }
   counts.total = document.getElementsByTagName('*').length
   return counts
+}
+
+/** What the open session shows, once it has painted: its name, and `terminal` once its output has a line or
+ *  `conversation` once that has a message (a Remote Control session has no terminal: it shows its
+ *  conversation). Null before: the views come in a render of their own after the header, and their content
+ *  after that, so a page counted then is short by a whole view. */
+function paintedView(): string | null {
+  const pane = document.querySelector('[data-component="session"]')
+  const shown = pane?.querySelector('[aria-label="Session views"] > div > [aria-hidden="false"]')
+  const view = shown?.querySelector('[aria-label="Session output"] > div:last-child > *')
+    ? 'terminal'
+    : shown?.querySelector(':not(svg)[aria-label="Conversation"] [data-index]')
+      ? 'conversation'
+      : null
+  return view && `${pane!.getAttribute('aria-label')}: ${view}`
+}
+
+/** The page counted by area once the open session has painted `expected` (when given): a round that cannot
+ *  paint it fails, named, rather than giving a short count to compare with. */
+async function measure(page: Page, round: number, expected?: string) {
+  await expect
+    .poll(() => page.evaluate(paintedView), { message: `round ${round}: the open session painted`, timeout: 15_000 })
+    .toEqual(expected ?? expect.any(String))
+  const counts = await page.evaluate(countAreas)
+  const view = await page.evaluate(paintedView)
+  expect(view, `round ${round}: still painted when counted`).toEqual(expected ?? expect.any(String))
+  return { view: view!, counts }
 }
 
 const list = (page: Page) => page.locator('section[aria-label="Sessions"]')
@@ -226,10 +255,20 @@ test('a long session: what grows, by area, and what is slow', async ({ page }) =
     page.on('console', (m) => m.type() === 'error' && console.log('console error', m.text().slice(0, 200)))
   }
   await page.addInitScript(recordInteractions)
-  await page.goto(`${TARGET}#/d/demo/s/web-app`)
+  await page.goto(`${TARGET}${START}`)
   await expect(page.locator('textarea').first()).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(1000)
-  const rows: Record<string, number>[] = [{ round: 0, ...(await page.evaluate(countAreas)) }]
+  // Every round counts the same page: the session it started on, in the view it showed then. A round ends on
+  // whatever session it opened last, and the demo's are of two kinds (a terminal of some 700 elements, or a
+  // Remote Control one with only its conversation): counted there, two rounds compare different pages.
+  const views: string[] = []
+  const counted = async (round: number) => {
+    if (round > 0) await page.evaluate((hash) => (location.hash = hash), START)
+    const { view, counts } = await measure(page, round, views[0])
+    views.push(view)
+    return counts
+  }
+  const rows: Record<string, number>[] = [{ round: 0, ...(await counted(0)) }]
   const timings: Timings = new Map()
   const started = Date.now()
   const until = started + MINUTES * 60_000
@@ -237,12 +276,12 @@ test('a long session: what grows, by area, and what is slow', async ({ page }) =
     await round(page, i, timings)
     await page.keyboard.press('Escape')
     await page.waitForTimeout(500)
-    rows.push({ round: i + 1, seconds: Math.round((Date.now() - started) / 1000), ...(await page.evaluate(countAreas)) })
+    rows.push({ round: i + 1, seconds: Math.round((Date.now() - started) / 1000), ...(await counted(i + 1)) })
     if (TRACE) console.log(`round ${i + 1} at ${rows.at(-1)!.seconds} s: ${rows.at(-1)!.total} elements`)
   }
   const areas = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((a) => a !== 'round' && a !== 'seconds')
-  console.log(['round', 's', ...areas].join('\t'))
-  for (const r of rows) console.log([r.round, r.seconds ?? 0, ...areas.map((a) => r[a] ?? 0)].join('\t'))
+  console.log(['round', 's', 'view', ...areas].join('\t'))
+  for (const [n, r] of rows.entries()) console.log([r.round, r.seconds ?? 0, views[n], ...areas.map((a) => r[a] ?? 0)].join('\t'))
   const sorted = (ms: number[]) => [...ms].sort((a, b) => a - b)
   console.log(`\nslowest interaction per step (ms, CPU ×${CPU}): median, max, and the worst`)
   for (const [name, { ms, worst }] of [...timings].sort((a, b) => Math.max(...b[1].ms) - Math.max(...a[1].ms)))
