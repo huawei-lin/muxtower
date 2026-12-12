@@ -194,7 +194,7 @@ def test_an_older_override_copy_keeps_what_the_agent_is_but_its_own_screen_readi
 OWN = {
     "name", "binary", "hooks", "default_state", "auto_approve_states", "rules", "prompt", "prompt_last_lines",
     "panel_rule", "panel_lines", "menu", "context", "suggestion", "send_queued", "approve", "deny",
-    "permission_modes",
+    "panel", "permission_modes",
 }  # fmt: skip
 
 

@@ -290,6 +290,10 @@ needs_answer = []
 [deny]
 send = [{ key = "Escape" }]
 
+[panel]
+# The keys that close its own panel the owner opened (/config, /status…: the rule with kind "panel"). Unset: [deny] send.
+close = [{ key = "Escape" }]
+
 # Permission modes a session can be started in, least to most permissive (`--permission-mode`). Without
 # one, Claude Code's own settings decide (`defaultMode` in ~/.claude/settings.json).
 [[permission_modes]]

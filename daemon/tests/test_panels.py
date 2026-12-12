@@ -96,8 +96,8 @@ def test_a_panel_needs_nobody_holds_what_is_typed_and_deny_closes_it(
 # The menu parser, for any runtime: lines in a list that are never a choice.
 
 
-def _labels(screen: str, runtime=None) -> list[str]:  # type: ignore[no-untyped-def]
-    menu = (runtime or claude()).parse_menu(screen)
+def _labels(screen: str, runtime=None, notes: bool = False) -> list[str]:  # type: ignore[no-untyped-def]
+    menu = (runtime or claude()).parse_menu(screen, notes)
     assert menu is not None
     return [o.label for o in menu.options]
 
@@ -115,7 +115,7 @@ def test_a_search_field_is_no_choice() -> None:
     ]
 
 
-def test_a_note_among_settings_is_no_choice() -> None:
+def test_a_note_among_settings_is_no_choice_where_a_rule_reads_settings() -> None:
     screen = (
         "  ❯ Auto-compact                  on\n"
         "    Show tips                     on\n"
@@ -123,7 +123,8 @@ def test_a_note_among_settings_is_no_choice() -> None:
         "    Thinking can't be turned off for this model\n"
         "    Verbose output                off\n"
     )
-    assert _labels(screen) == [
+    assert len(_labels(screen)) == 5  # not asked for (`menu_notes` off): every line is kept
+    assert _labels(screen, notes=True) == [
         "Auto-compact                  on",
         "Show tips                     on",
         "Thinking mode                 on",
@@ -140,7 +141,7 @@ def test_choices_without_values_are_all_kept() -> None:
 
 
 def test_the_real_config_list_reads_no_note_hint_or_search() -> None:
-    labels = _labels(screens.PANEL_CONFIG)  # nothing asks for it (a panel), but the parser reads it right
+    labels = _labels(screens.PANEL_CONFIG, notes=True)  # nothing reads it (a panel), but the parser can
     assert len(labels) == 29 and labels[0].startswith("Auto-compact ")
     assert not any("Thinking can't" in label or "more" in label or "Search" in label for label in labels)
 
@@ -149,3 +150,74 @@ def test_another_runtimes_menu_skips_them_too(tmp_path: Path) -> None:
     (tmp_path / "x.toml").write_text('name = "x"\nbinary = "x"\n[menu]\ncursor = ">"\n')
     rt = load_runtimes(tmp_path)["x"]
     assert _labels("Pick one\n  ⌕ filter\n  > first\n    second\n    ↓ 9 more\n", rt) == ["first", "second"]
+
+
+PERMISSION_ALIGNED = """\
+● Bash(cp build/app.js  dist/app.js)
+────────────────────────────────────────────────
+ Bash command
+
+   cp build/app.js  dist/app.js
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, allow  cp build/*  during this session
+   3. Yes, allow  cp dist/*   during this session
+   4. Yes, allow  cp src/*    during this session
+   5. Yes, allow  cp lib/*    during this session
+   6. No, and tell Claude what to do differently (esc)
+"""
+
+
+def test_a_permission_menu_with_aligned_gaps_keeps_every_choice() -> None:
+    # Labels with an aligned double space look like a list of settings; one without would be a "note".
+    found = claude().classify(PERMISSION_ALIGNED)
+    assert found.state == AgentState.NEEDS_PERMISSION
+    assert [o.key for o in found.options] == ["1", "2", "3", "4", "5", "6"]
+    assert found.options[0].label == "Yes" and found.options[5].label.startswith("No, and tell Claude")
+    # Read as a list of settings, its "No" would be a note: why that is a rule's to ask for.
+    assert [o.key for o in claude().parse_menu(PERMISSION_ALIGNED, True).options] == ["1", "2", "3", "4", "5"]
+
+
+def test_a_rule_reads_notes_only_when_it_says_so(tmp_path: Path) -> None:
+    rule = '[[rules]]\nname = "settings"\nstate = "needs_answer"\npattern = "Settings list"\nlast_lines = 10\n'
+    for flag, count in (("", 4), ("menu_notes = true\n", 3)):
+        (tmp_path / "x.toml").write_text('name = "x"\nbinary = "x"\n' + rule + flag)
+        screen = "Settings list\n ❯ Show tips      on\n   Reduce motion  off\n   A remark about them\n"
+        screen += "   Verbose        off\n"
+        assert len(load_runtimes(tmp_path)["x"].classify(screen).options) == count
+
+
+def _panel_session(app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux):  # type: ignore[no-untyped-def]
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.PANEL_CONFIG
+    app.state.monitor.tick()
+    pane.sent.clear()
+    return pane, client.get("/v1/sessions", headers=auth).json()[0]["id"]
+
+
+def test_closing_a_panel_reads_the_pane_once(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pane, sid = _panel_session(app, client, auth, tmux)
+    reads: list[bool] = []
+    capture = tmux.capture
+    monkeypatch.setattr(tmux, "capture", lambda *a, **k: reads.append(True) or capture(*a, **k))
+    assert client.post(f"/v1/sessions/{sid}/deny", headers=auth).status_code == 200
+    assert len(reads) == 1 and pane.sent == [("key", "Escape")]
+    pane.screen = screens.PERMISSION  # a prompt: denied after the same one read
+    reads.clear()
+    pane.sent.clear()
+    assert client.post(f"/v1/sessions/{sid}/deny", headers=auth).status_code == 200
+    assert len(reads) == 1 and pane.sent == [("key", "Escape")]
+
+
+def test_a_runtime_says_how_its_panel_closes(tmp_path: Path) -> None:
+    shipped = (Path(__file__).parents[1] / "src/muxtower/runtimes/defaults/claude-code.toml").read_text()
+    assert [s.key for s in claude().panel_close] == ["Escape"]
+    own = tmp_path / "claude-code.toml"
+    own.write_text(shipped.replace('close = [{ key = "Escape" }]', 'close = [{ key = "q" }]'))
+    assert [s.key for s in load_runtimes(tmp_path)["claude-code"].panel_close] == ["q"]
+    no_section = shipped.replace("[panel]\n", "").replace('close = [{ key = "Escape" }]\n', "")
+    own.write_text(no_section.replace('send = [{ key = "Escape" }]', 'send = [{ key = "C-c" }]'))
+    assert [s.key for s in load_runtimes(tmp_path)["claude-code"].panel_close] == ["C-c"]  # its deny keys

@@ -77,6 +77,10 @@ class RuleConfig(BaseModel):
     # agent's state is then what its hooks say, and no choices are read off it (`PANEL`).
     kind: str | None = None
     sender: str | None = None
+    # Its choices are a list of settings, each showing its value in one column ("Thinking mode     on"): a line
+    # there without a value is a note the list draws, never a choice (`_notes`). Off by default: in another menu
+    # (a permission's, a question's) labels with aligned gaps would lose a choice, and with it a way to answer.
+    menu_notes: StrictBool = False
     # What it is about, for a rule that knows better than `[context] detail`: tried in their place, on the
     # same text (the dialog from its top line). A dialog the rules do not know by name says its title.
     detail: list[str] | None = None
@@ -140,6 +144,13 @@ class ApproveConfig(BaseModel):
 
 class DenyConfig(BaseModel):
     send: list[Step] = Field(default_factory=lambda: [Step(key="Escape")])
+
+
+class PanelConfig(BaseModel):
+    """The agent's own panel the owner opened (a rule's `kind = "panel"`): the keys that close it. Unset: the
+    runtime's `[deny] send`."""
+
+    close: list[Step] | None = None
 
 
 class SuggestionConfig(BaseModel):
@@ -373,6 +384,7 @@ class RuntimeConfig(BaseModel):
     send_queued: SendQueuedConfig | None = None
     approve: ApproveConfig = Field(default_factory=ApproveConfig)
     deny: DenyConfig = Field(default_factory=DenyConfig)
+    panel: PanelConfig = Field(default_factory=PanelConfig)
     # The permission modes it can be started in, least to most permissive (`sessions/launch.py`).
     permission_modes: list[PermissionMode] = Field(default_factory=list)
 
@@ -557,7 +569,7 @@ class Runtime:
                 slowest = (rule.name, took)
             if found:
                 reads_menu = rule.state != AgentState.BUSY and not rule.takes_text and rule.kind != PANEL
-                menu = self.parse_menu(screen) if reads_menu else None
+                menu = self.parse_menu(screen, rule.menu_notes) if reads_menu else None
                 if rule.state in APPROVABLE_STATES and dialog is not None:
                     if rule.takes_text or rule.login:
                         # A text field can echo credentials. Its contents are never dialog detail.
@@ -689,18 +701,19 @@ class Runtime:
                 return tool, cut
         return tool, None
 
-    def parse_menu(self, screen: str) -> Menu | None:
-        """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input."""
+    def parse_menu(self, screen: str, notes: bool = False) -> Menu | None:
+        """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input. With
+        `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice."""
         lines = left_of_preview(screen.splitlines()[-self.config.menu.search_last_lines :])
         for cursor in (self.config.menu.cursor, *self.config.menu.other_cursors):
             for at in range(len(lines) - 1, -1, -1):
                 if lines[at].lstrip().startswith(cursor):
-                    menu = self._menu_at(lines, at, cursor)
+                    menu = self._menu_at(lines, at, cursor, notes)
                     if menu is not None and len(menu.options) >= 2:
                         return menu
         return None
 
-    def _menu_at(self, lines: list[str], at: int, cursor: str) -> Menu | None:
+    def _menu_at(self, lines: list[str], at: int, cursor: str, notes: bool = False) -> Menu | None:
         cursor_line = lines[at]
         if not cursor_line.lstrip()[len(cursor) :].strip():
             return None
@@ -739,7 +752,8 @@ class Runtime:
         while kind(lines[last]) == "gap":
             last -= 1
         spaced = any(kind(lines[i]) == "gap" for i in range(first, last + 1))
-        notes = _notes(lines, range(first, last + 1), at, column, lambda i: kind(lines[i]) == "choice")
+        block = range(first, last + 1)
+        dropped = _notes(lines, block, at, column, lambda i: kind(lines[i]) == "choice") if notes else set()
 
         # TUIs wrap at spaces and split a word only when it is longer than a whole line (long paths). So a
         # continuation joins without a space only after a full-width line that is one unbroken token. The
@@ -750,7 +764,7 @@ class Runtime:
         labels: list[str] = []
         cursor_index = 0
         for i in range(first, last + 1):
-            if kind(lines[i]) == "gap" or i in notes:
+            if kind(lines[i]) == "gap" or i in dropped:
                 continue
             text = lines[i][column:].strip()
             if kind(lines[i]) == "more" and labels:
@@ -775,6 +789,11 @@ class Runtime:
             if found is not None and found is not TIMED_OUT:
                 return True
         return False
+
+    @property
+    def panel_close(self) -> list[Step]:
+        """The keys that close the agent's own panel (`[panel] close`, else its deny keys)."""
+        return self.config.panel.close if self.config.panel.close is not None else self.config.deny.send
 
     def choose_option(self, state: AgentState, options: list[Option]) -> str | None:
         """A state listed under [approve.prefer] uses only its own patterns (an empty list means a
