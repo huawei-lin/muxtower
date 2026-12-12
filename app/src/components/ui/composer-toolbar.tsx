@@ -31,10 +31,21 @@ export function ComposerSize({ size, children }: { size: ControlSize; children: 
 
 /** The toolbar's spacing: `gap-1` between its controls, except within an icon run. A ghost icon button is a 20 px
  *  icon in a 40 px target, so under a finger two side by side with the gap read further apart than an icon is
- *  wide: there, run members (`data-toolbar-run`) next to each other abut, their targets touching and their icons
- *  one icon apart; everything else (a chip, a pill, Send, the text beside the group) keeps the gap. The gap is a
- *  margin there, so it can be zero between two run members alone. With a mouse (34 px), the gap everywhere. */
-const SPACING = 'gap-1 pointer-coarse:gap-0 pointer-coarse:[&>*+*]:ms-1 pointer-coarse:[&>[data-toolbar-run]+[data-toolbar-run]]:ms-0'
+ *  wide: there, run members (`data-toolbar-run`, `RUN_OUT`) next to each other abut, their targets touching and
+ *  their icons one icon apart; everything else (a chip, a pill, Send, the text beside the group) keeps the gap.
+ *  With a mouse (34 px), the gap everywhere.
+ *
+ *  Under a finger the gap is a margin before each control, so it can be zero between two run members alone. A
+ *  margin rule sees siblings that are not displayed, which a gap skips, so one that `usePresenceWidth` has hidden
+ *  (`data-gone`) is never a run member, a gone one between two run members still lets them abut, and a gone first
+ *  control leaves no margin before the next. Two or more gone controls in a row are not looked past: no order of
+ *  the toolbar has them (each side has one control that comes and goes, Live's toggle or its chip). */
+const SPACING = [
+  'gap-1 pointer-coarse:gap-0 pointer-coarse:[&>*+*]:ms-1',
+  'pointer-coarse:[&>[data-toolbar-run]:not([data-gone])+[data-toolbar-run]:not([data-gone])]:ms-0',
+  'pointer-coarse:[&>[data-toolbar-run]:not([data-gone])+[data-gone]+[data-toolbar-run]:not([data-gone])]:ms-0',
+  'pointer-coarse:[&>[data-gone]:first-child+*]:ms-0',
+].join(' ')
 
 const group = cva(cn('flex min-w-0 items-center', SPACING), {
   variants: {
@@ -60,14 +71,18 @@ export function ToolbarGroup({ side, rows, children }: { side: 'lead' | 'end'; r
   )
 }
 
-/** A round icon button of the toolbar (+, photos, dictate, Live, Send). One without a filled ground (all but
- *  `primary`: Send) is its icon alone, so it joins an icon run (`SPACING`); + stays in it while it shows open. */
+/** The `ToolbarButton` variants outside an icon run (`SPACING`): a filled ground is a shape of its own (Send),
+ *  not an icon alone. `secondary` is filled too but stays in, on purpose: it is + while its panel shows, and
+ *  leaving the run there would move Photos by the gap each time + is tapped. */
+const RUN_OUT: ReadonlySet<ButtonProps['variant']> = new Set(['primary', 'danger', 'approve'])
+
+/** A round icon button of the toolbar (+, photos, dictate, Live, Send); one of an icon run unless `RUN_OUT`. */
 export function ToolbarButton({ className, variant = 'ghost', ...props }: Omit<ButtonProps, 'size' | 'round'>) {
   const size = useToolbarSize()
   return (
     <Button
       data-toolbar-control=""
-      data-toolbar-run={variant === 'primary' ? undefined : ''}
+      data-toolbar-run={RUN_OUT.has(variant) ? undefined : ''}
       variant={variant}
       size="icon"
       round

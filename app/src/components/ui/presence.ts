@@ -5,13 +5,24 @@ import { layoutWidth } from './layout-width'
 /** How long a toolbar control takes to come, go or change its width (`--ease-settle`). */
 export const PRESENCE_MS = 280
 
+/** Not displayed, and marked so (`data-gone`); `displayed` undoes both. */
+function gone(box: HTMLElement) {
+  box.style.display = 'none'
+  box.dataset.gone = ''
+}
+function displayed(box: HTMLElement) {
+  box.style.display = ''
+  delete box.dataset.gone
+}
+
 const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 /**
  * A box (`outer`) whose width follows its content's (`inner`'s) natural width, animated by a CSS transition,
  * so a change of what it holds (other words, controls coming or going) never makes it jump; and which comes
  * and goes (`present`) from nothing: its width from 0, fading in and scaling up from 0.96. Gone, it is not
- * displayed (no gap left in its row). A transition changed mid-way carries on from where it is. Reduced
+ * displayed (no gap left in its row) and marked `data-gone`, for a rule that looks at its neighbours (a sibling
+ * selector, unlike a flex gap, still sees it). A transition changed mid-way carries on from where it is. Reduced
  * motion: fades only (no scale, the width at once).
  *
  * Mounted present, it is simply there, unless `appear` (it was just asked for: Live just turned on); so a
@@ -51,7 +62,7 @@ export function usePresenceWidth(
     /** Where it is now, at once (no transition). */
     const place = (shown: boolean) => {
       box.style.transition = 'none'
-      box.style.display = ''
+      displayed(box)
       box.style.width = shown ? `${measure()}px` : '0px'
       box.style.opacity = shown ? '1' : '0'
       box.style.scale = shown || still ? '1' : '0.96'
@@ -65,9 +76,9 @@ export function usePresenceWidth(
       else if (box.style.display === 'none' || first) place(false) // from nothing
     } else if (!present && first) {
       place(false)
-      box.style.display = 'none'
+      gone(box)
     } else if (!present && was.current) {
-      hide.current = setTimeout(() => void (box.style.display = 'none'), PRESENCE_MS)
+      hide.current = setTimeout(() => gone(box), PRESENCE_MS)
     }
     was.current = present
     resize(box, present ? `${measure()}px` : '0px')

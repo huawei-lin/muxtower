@@ -448,3 +448,44 @@ for (const [label, width, touch, run] of [
     expect(Math.abs((await space(page, 'Speak', 'Send')) - GAP)).toBeLessThanOrEqual(0.5) // Send: the gap
   })
 }
+
+// A margin rule sees a sibling that is not displayed, which a gap skips: a control `usePresenceWidth` has hidden
+// (`data-gone`; here Live's toggle while Live is on) is passed over. No order of the toolbar puts it in these
+// places today, so the page's own controls are moved there.
+test('touch 390: a gone control between two others is passed over, as a gap would', async ({ browser }) => {
+  const page = await open(browser, 390, true, { queued: false })
+  const left = (name: string) =>
+    composer(page)
+      .getByRole('button', { name, exact: true })
+      .evaluate((el) => el.getBoundingClientRect().left)
+  const right = (name: string) =>
+    composer(page)
+      .getByRole('button', { name, exact: true })
+      .evaluate((el) => el.getBoundingClientRect().right)
+  const keys = (await composer(page)
+    .getByRole('button', { name: /^Show keys/ })
+    .getAttribute('aria-label'))!
+  const move = (where: 'first in its group' | 'after keys' | 'after the chip, Photos after it') =>
+    composer(page).evaluate((form, where) => {
+      const slot = form.querySelector('[data-gone]')!
+      const keys = form.querySelector('[aria-label^="Show keys"]')!
+      const photos = form.querySelector('[aria-label="Add photos"]')!
+      const chip = form.querySelector('[data-component="live chip"]')!
+      if (where === 'first in its group') slot.parentElement!.prepend(slot)
+      else if (where === 'after keys') keys.after(slot)
+      else chip.after(slot, photos)
+    }, where)
+  // The slot first in the end group: dictate starts the group, no margin before it.
+  await move('first in its group')
+  const end = await composer(page)
+    .locator('[data-toolbar-group="end"]')
+    .evaluate((el) => el.getBoundingClientRect().left)
+  expect(Math.abs((await left('Speak')) - end)).toBeLessThanOrEqual(0.5)
+  // Between + and Photos: they still abut.
+  await move('after keys')
+  expect(Math.abs((await left('Add photos')) - (await right(keys)))).toBeLessThanOrEqual(0.5)
+  // Between the chip and Photos: the gap, not an icon run.
+  await move('after the chip, Photos after it')
+  const chip = (await page.locator('[data-component="live chip"]').boundingBox())!
+  expect(Math.abs((await left('Add photos')) - (chip.x + chip.width) - GAP)).toBeLessThanOrEqual(0.5)
+})

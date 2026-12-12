@@ -70,6 +70,7 @@ it('a slot mounted without its control never shows it coming in; it comes and go
     </ToolbarSlot>,
   )
   expect(slot().style.display).toBe('none') // no gap in its row
+  expect(slot().hasAttribute('data-gone')).toBe(true) // and marked so, for the toolbar's spacing
   expect(slot().getAttribute('aria-hidden')).toBe('true')
   rerender(
     <ToolbarSlot present>
@@ -77,6 +78,7 @@ it('a slot mounted without its control never shows it coming in; it comes and go
     </ToolbarSlot>,
   )
   expect(slot().style.display).toBe('')
+  expect(slot().hasAttribute('data-gone')).toBe(false)
   expect(slot().style.opacity).toBe('1')
   rerender(
     <ToolbarSlot present={false}>
@@ -84,9 +86,11 @@ it('a slot mounted without its control never shows it coming in; it comes and go
     </ToolbarSlot>,
   )
   expect(slot().style.display).toBe('') // fading out
+  expect(slot().hasAttribute('data-gone')).toBe(false)
   expect(slot().style.opacity).toBe('0')
   act(() => void vi.advanceTimersByTime(PRESENCE_MS + 10))
   expect(slot().style.display).toBe('none')
+  expect(slot().hasAttribute('data-gone')).toBe(true)
   vi.useRealTimers()
 })
 
