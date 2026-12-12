@@ -180,7 +180,13 @@ export function Pager({
     <div ref={root} role={label ? 'region' : undefined} aria-label={label} className={cn('flex min-h-0 overflow-clip', className)}>
       <div ref={track} className="flex min-h-0 w-full flex-1">
         {pages.map((page, i) => (
-          <div key={i} className="flex min-h-0 w-full shrink-0 flex-col" aria-hidden={i !== shown} inert={i !== shown}>
+          <div
+            key={i}
+            className="flex min-h-0 w-full shrink-0 flex-col"
+            aria-hidden={i !== shown}
+            inert={i !== shown}
+            data-current={i === shown || undefined} // the page shown, for whatever reads the page (diagnostics, tests)
+          >
             {page}
           </div>
         ))}

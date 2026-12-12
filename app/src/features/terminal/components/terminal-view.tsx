@@ -231,7 +231,8 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
         <div ref={emojiProbe} aria-hidden className="pointer-events-none invisible absolute w-max">
           💗💗💗💗💗💗💗💗💗💗
         </div>
-        <div ref={body} />
+        {/* One div per line, written by the effect above. */}
+        <div ref={body} data-lines />
       </div>
       {stale ? (
         <Badge className="pointer-events-none absolute top-2 right-3" aria-live="polite">

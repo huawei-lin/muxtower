@@ -22,6 +22,23 @@ describe('Pager and the browser’s back and forward swipe', () => {
     expect(swipe(-60)).toBe(false) // back, from the first page: the browser goes back in history
     expect(swipe(60)).toBe(true) // toward the conversation: the page turns
   })
+  it('marks the page shown (data-current), and only that one', () => {
+    const { rerender } = render(
+      <Pager label="Views" index={0}>
+        <p>terminal</p>
+        <p>conversation</p>
+      </Pager>,
+    )
+    const current = () => [...document.querySelectorAll('[data-current]')].map((el) => el.textContent)
+    expect(current()).toEqual(['terminal'])
+    rerender(
+      <Pager label="Views" index={1}>
+        <p>terminal</p>
+        <p>conversation</p>
+      </Pager>,
+    )
+    expect(current()).toEqual(['conversation'])
+  })
   it('one page: every swipe is the browser’s', () => {
     render(
       <Pager label="Views" index={0}>
