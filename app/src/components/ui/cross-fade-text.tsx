@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { cn } from '@/lib/cn'
 import { ink } from './intents'
 import { onFontsLoaded } from '@/lib/fonts'
+import { layoutWidth } from '@/lib/layout-width'
 import { PRESENCE_MS } from './presence'
 
 // The old words mostly gone before the new ones show: never two words legible over each other.
@@ -175,13 +176,6 @@ export function CrossFadeText({
       ))}
     </span>
   )
-}
-
-/** A box's width as laid out, before any transform or `scale` (a chip at 0.96 while it comes in): its used
- *  width, unrounded; `offsetWidth` where none is computed. */
-function layoutWidth(el: Element) {
-  const width = parseFloat(getComputedStyle(el).width)
-  return Number.isFinite(width) ? width : el instanceof HTMLElement ? el.offsetWidth : 0
 }
 
 /** Old words fading out from the opacity they had, once laid out. */

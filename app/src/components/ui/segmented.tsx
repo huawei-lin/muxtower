@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { layoutWidth } from '@/lib/layout-width'
 import type { ControlSize } from './button'
 import { focusRing } from './styles'
 
@@ -42,7 +43,8 @@ export function Segmented<T extends string>({
     const row = root.current
     const full = ghost.current
     if (!row || !full) return
-    const check = () => setSmall(full.offsetWidth > row.clientWidth)
+    // Laid-out widths, unrounded (both include the same padding): a label a fraction of a pixel too wide is too wide.
+    const check = () => setSmall(layoutWidth(full) > layoutWidth(row))
     check()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(check)

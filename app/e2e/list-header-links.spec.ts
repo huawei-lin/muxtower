@@ -5,6 +5,7 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 import { settled } from './settled'
+import { expectWhole } from './text'
 
 async function start(browser: Browser, width: number, height: number, touch = false, path = '#/') {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })
@@ -49,10 +50,10 @@ for (const width of [360, 390, 430]) {
     // The title and the count in full, between the panel-left and the Inbox.
     const h1 = header(page).getByRole('heading', { level: 1 })
     await expect(h1).toHaveText('All sessions')
-    expect(await h1.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await expectWhole(h1)
     const subtitle = h1.locator('xpath=../following-sibling::div[1]')
     await expect(subtitle).toHaveText(/^\d+ sessions?$/)
-    expect(await subtitle.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await expectWhole(subtitle)
     const title = (await h1.boundingBox())!
     expect(title.x).toBeGreaterThanOrEqual(boxes[0].x + boxes[0].w)
     expect(title.x + title.width).toBeLessThanOrEqual(boxes[1].x)

@@ -5,6 +5,7 @@
 // under the header on the same grid.
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { DEMO } from './demo'
+import { expectWhole } from './text'
 
 async function start(browser: Browser, width: number, height: number, touch = false, query = '', id = 'web-app') {
   const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })).newPage()
@@ -84,7 +85,7 @@ test('phone 390: a back chevron in the zone, the whole state first in the meta l
   }
   // The long state is whole (never cut); the machine is left out of the line (the ⓘ still says it).
   const state = meta.getByText('Has a question', { exact: true })
-  expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expectWhole(state)
   await expect(meta.locator('[data-tag="machine"]')).toHaveCount(0)
   // Every item there shows, each cut with its ellipsis: none is clipped off the line's end.
   const [project, items] = [await box(meta.locator('[data-tag="project"]')), await box(meta.locator('[data-tag]').first().locator('..'))]

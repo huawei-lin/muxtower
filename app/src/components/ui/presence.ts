@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { onFontsLoaded } from '@/lib/fonts'
+import { layoutWidth } from '@/lib/layout-width'
 
 /** How long a toolbar control takes to come, go or change its width (`--ease-settle`). */
 export const PRESENCE_MS = 280
@@ -40,7 +41,9 @@ export function usePresenceWidth(
       const { maxWidth, flexShrink } = content.style
       content.style.maxWidth = 'none'
       content.style.flexShrink = '0'
-      const width = content.offsetWidth
+      // Its laid-out width, unrounded (offsetWidth rounds: 149.08 px became 149 and "Live" read "Li…"), rounded
+      // up to a whole pixel so the words are never a fraction short; layout, not drawn (no scale).
+      const width = Math.ceil(layoutWidth(content))
       content.style.maxWidth = maxWidth
       content.style.flexShrink = flexShrink
       return width

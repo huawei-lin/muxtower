@@ -7,6 +7,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 import { holdWebFont } from './fonts'
 import { settled } from './settled'
+import { expectWhole } from './text'
 
 async function open(browser: Browser, width: number, touch: boolean, { live = true, queued = true, height = 844 } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })
@@ -270,7 +271,7 @@ for (const [width, touch, words] of [
     await settled(page)
     const label = page.locator('[data-component="live chip"] [data-words]')
     await expect(label).toHaveText(words)
-    await expect.poll(() => label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true) // not cut
+    await expectWhole(label) // not cut
   })
 
 const liveChip = (page: Page) => page.locator('[data-component="live chip"]')
@@ -290,8 +291,35 @@ for (const width of [1280, 1440])
       await setLive(page, live)
       await settled(page)
       await expect(liveLabel(page)).toHaveText(words)
-      await expect.poll(() => liveLabel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await expectWhole(liveLabel(page))
     })
+
+// Its width in fractions of a pixel: the chip is exactly as wide as what it holds, never a whole pixel rounded
+// down from it (on a Mac, Inter's "Live" is 27.08 px: a chip of 149 px for 149.08 showed "Li…"). Its words are
+// checked by their drawn text's width against the label's (`expectWhole`), since `scrollWidth` and `clientWidth`
+// round alike and miss a part of a pixel. The wave is given a margin that puts the chip's natural width a quarter
+// pixel past a whole one, whatever the platform's font gives "Live", so this holds on every runner.
+test('1440 px mouse, Live on, its natural width a fraction of a pixel: the label reads "Live", whole', async ({ browser }) => {
+  const page = await open(browser, 1440, false, { queued: false })
+  await setLive(page, LIVE_STATES[0][1])
+  await settled(page)
+  const natural = await liveChip(page).evaluate((chip) => {
+    const inner = chip.firstElementChild as HTMLElement
+    inner.style.maxWidth = 'none'
+    inner.style.flexShrink = '0'
+    const width = parseFloat(getComputedStyle(inner).width)
+    inner.style.maxWidth = ''
+    inner.style.flexShrink = ''
+    return width
+  })
+  const margin = (1.25 - (natural % 1)) % 1
+  await page.addStyleTag({ content: `[data-component="live chip"] .level-wave { margin-inline-end: ${margin}px }` })
+  await setLive(page, { phase: 'paused' }) // other words, then back: the chip measured again, with the margin
+  await setLive(page, LIVE_STATES[0][1])
+  await settled(page)
+  await expect(liveLabel(page)).toHaveText('Live')
+  await expectWhole(liveLabel(page))
+})
 
 // The web font late (`holdWebFont`): the chip is first laid out in a fallback much narrower than Inter, then the
 // font comes. Its words change width, nothing else does: the chip still ends as wide as they are.
@@ -313,7 +341,7 @@ for (const [state, live, words] of LIVE_STATES)
     await expect.poll(() => liveChip(page).evaluate((el) => el.offsetWidth)).toBeGreaterThan(before) // Inter: wider
     await settled(page)
     await expect(liveLabel(page)).toHaveText(words)
-    await expect.poll(() => liveLabel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await expectWhole(liveLabel(page))
     await context.close()
   })
 
@@ -333,5 +361,5 @@ test('390 px mouse, Live paused, measured with the chips scaled: "Commands", who
   })
   await page.setViewportSize({ width: 391, height: 844 }) // the row resized: measured again, scaled
   await expect(liveLabel(page)).toHaveText('Commands')
-  await expect.poll(() => liveLabel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expectWhole(liveLabel(page))
 })

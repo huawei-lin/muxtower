@@ -64,13 +64,13 @@ describe('Segmented', () => {
   })
 
   it('takes a smaller text size when the labels do not fit', () => {
-    const widths = { offsetWidth: 300, clientWidth: 200 } // the full labels need 300px, the row has 200
-    const spies = Object.entries(widths).map(([key, px]) =>
-      vi.spyOn(HTMLElement.prototype, key as 'offsetWidth' | 'clientWidth', 'get').mockReturnValue(px),
-    )
+    // The full labels need 300px, the row has 200 (jsdom computes no width: each box's offsetWidth stands in).
+    const spy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('role') === 'radiogroup' ? 200 : 300
+    })
     render(<Segmented aria-label="Show" value="a" onChange={() => {}} options={[{ value: 'a', label: 'Needs you' }]} />)
     expect(screen.getByRole('radio', { name: 'Needs you' })).toHaveClass('text-xs')
-    spies.forEach((spy) => spy.mockRestore())
+    spy.mockRestore()
   })
 })
 
