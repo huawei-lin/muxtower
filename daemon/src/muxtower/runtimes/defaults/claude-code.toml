@@ -83,7 +83,7 @@ last_lines = 12
 
 [[rules]]
 # AskUserQuestion: "Enter to select · ↑/↓ to navigate · Esc to cancel". Other menus say "to navigate" too
-# (/config, /mcp, a multi-select): those are dialogs (below), not a question.
+# (/config, /mcp, a multi-select): those are panels or dialogs (below), not a question.
 name = "question"
 state = "needs_answer"
 pattern = 'Enter\s+to\s+select\b[^\n]*\bto\s+navigate'
@@ -148,7 +148,20 @@ last_lines = 20
 pattern = '(?m)^[ \t]*Teach auto mode about your environment\?[ \t]*\n(?:[^\n]*\n){0,16}?[ \t]*(?:Enter to confirm|↑/↓ to navigate)[^\n]*Esc to cancel[ \t]*\Z'
 detail = ['(?m)^([ \t]*Teach auto mode about your environment\?)[ \t]*$']
 
-# Any other dialog of Claude Code's (a tip, /config, /model, /resume, "Resume this conversation?"…): the owner's
+[[rules]]
+# Its own tabbed panels the owner opens (/config, /status, /usage, /stats, /permissions): a row of tabs right
+# under the panel's top rule ("Settings  Status   Config   Usage   Stats"). Each tab has its own footer, and one
+# that scrolls shows none, so the tab row is the sign: three or more names, each a word or a few (single
+# spaces), two or more spaces apart. A question's tabs ("← ☐ Database  ☐ Auth  ✔ Submit →") start with no
+# letter. The agent asks nothing there: its state is what its hooks say, no choices are read off it, and
+# what is typed waits for the owner (kind "panel"). Which tab is selected shows only in colour.
+name = "panel-tabs"
+state = "idle"
+kind = "panel"
+replaces_prompt = true
+pattern = '(?m)^▔{8,}[ \t]*\n[ \t]*[A-Za-z][\w./()-]*(?: [\w./()-]+)*(?:[ \t]{2,}[A-Za-z][\w./()-]*(?: [\w./()-]+)*){2,}[ \t]*$'
+
+# Any other dialog of Claude Code's (a tip, /model, /resume, "Resume this conversation?"…): the owner's
 # to answer, and nothing typed goes into it. Tried after every dialog known by name, and seen only where a
 # dialog can be (the screen without its input box, or the panel framed right above the box): what a reply
 # quotes above the box is none. It says its title: the first line under its top rule.

@@ -14,7 +14,7 @@ from muxtower.nodes.media import node_stat as media_stat
 from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.shared import node_read, node_stat
 from muxtower.nodes.source import NodeSource
-from muxtower.sessions.directory import PROMPT_STATES, SessionDirectory, shown_is_dialog
+from muxtower.sessions.directory import SessionDirectory, at_prompt, shown_is_dialog
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
@@ -118,7 +118,7 @@ class HubDirectory(SessionDirectory):
             return sent
         # Older nodes accept plain input; use the state they last reported.
         session = self.get(session_id)
-        if session.needs_attention or (self._dialog_runtime(session) and session.state in PROMPT_STATES):
+        if session.needs_attention or (self._dialog_runtime(session) and at_prompt(session)):
             return False
         self.send_input(session_id, body)
         return True

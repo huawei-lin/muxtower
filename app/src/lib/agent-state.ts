@@ -17,6 +17,10 @@ export const STATE_LABEL: Record<AgentState, string> = {
 export const DIALOG_KIND = 'dialog'
 export const DIALOG_REASON = 'Waiting on a Claude Code dialog'
 
+/** The agent's own panel the owner opened (`pending.kind`: Claude Code's /config, /status, /usage): it asks
+ *  nothing, so it never needs the owner; what is typed waits until it closes, and Deny closes it (Esc). */
+export const PANEL_KIND = 'panel'
+
 /** A state's name, or "In a dialog" for such a dialog. */
 export function stateLabel(state: AgentState, kind?: string | null): string {
   return kind === DIALOG_KIND && state !== 'idle' && state !== 'busy' ? 'In a dialog' : STATE_LABEL[state]

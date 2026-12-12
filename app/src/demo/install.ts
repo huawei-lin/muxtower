@@ -24,6 +24,14 @@ const SESSION_KNOBS: Record<string, Partial<Session>> = {
   // Working, with a message waiting in its queue, ready to be sent in now (Send now over its message box, and
   // under a message sent to it meanwhile: small buttons' hit boxes).
   queued: { state: 'busy', needs_attention: false, pending: null, queue: 'ready' },
+  // The owner opened its agent's own panel (Claude Code's /config): idle, asking nothing, a line that says so
+  // with Esc to close it.
+  panel: {
+    state: 'idle',
+    needs_attention: false,
+    needs_you: false,
+    pending: { state: 'idle', kind: 'panel', detail: null, tool_name: null, recommended: null, questions: [], options: [] },
+  },
 }
 
 const knobFields = (query: URLSearchParams, id: string): Partial<Session> =>

@@ -6,7 +6,7 @@ import time
 from muxtower.approval.answers import TerminalAnswers, check_answers
 from muxtower.approval.models import ApprovalResult
 from muxtower.errors import Conflict, Invalid
-from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
+from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
 from muxtower.runtimes.spec import Runtime, Step
 from muxtower.sessions.live import ScreenState, merge
 from muxtower.sessions.models import StateSource
@@ -87,7 +87,14 @@ class ApprovalService:
         return ApprovalResult(session_id=session_id, state=state, option=chosen)
 
     def deny(self, session_id: str) -> ApprovalResult:
+        """Deny the prompt on screen; or close the agent's own panel the owner opened (`PANEL`), read live too."""
         record = self.sessions.record(session_id)
+        runtime = self.sessions.runtime_of(record)
+        if runtime is not None:
+            state, screen, _ = self._fresh(record, runtime)
+            if screen.classification.kind == PANEL:
+                self._send(record, runtime.config.deny.send)
+                return ApprovalResult(session_id=session_id, state=state, option=None)
         runtime, state, _ = self._check(record, strict=False)
         self._send(record, runtime.config.deny.send)
         return ApprovalResult(session_id=session_id, state=state, option=None)

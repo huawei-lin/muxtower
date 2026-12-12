@@ -3592,7 +3592,7 @@ export interface components {
             detail?: string | null;
             /**
              * Kind
-             * @description peer_message: a message from another agent session, held for the owner (`detail` is the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default
+             * @description peer_message: a message from another agent session, held for the owner (`detail` is the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default. dialog: a dialog of the agent's known only as one (`detail` its title). panel: the agent's own panel the owner opened (its settings, status, usage), asking nothing: the state is the agent's, nothing needs the owner, no options; deny closes it (Esc), and what is typed waits until it closes
              */
             kind?: string | null;
             /**

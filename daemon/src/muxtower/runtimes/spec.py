@@ -6,6 +6,7 @@ import logging
 import re
 import time
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
@@ -16,7 +17,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator, model_valida
 
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.matching import TIMED_OUT, Unfinished
-from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, AgentState, Option, Queue
+from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 
 logger = logging.getLogger("muxtower.runtimes")
@@ -68,10 +69,12 @@ class RuleConfig(BaseModel):
     takes_text: StrictBool = False
     login: StrictBool = False
     deliver_after: StrictBool = False
-    # This dialog replaces the normal input box, so it cannot be a panel above it.
+    # This dialog (or panel) replaces the normal input box, so it cannot be one above it: not tried while the box shows.
     replaces_prompt: StrictBool = False
     # What kind of prompt it is, when the app shows it its own way (`peer_message`: a message from another
-    # agent session, held for the owner to deliver or deny), and who it is from: group 1 of `sender`.
+    # agent session, held for the owner to deliver or deny), and who it is from: group 1 of `sender`. `panel`
+    # (with a state that asks nothing, `idle`): the agent's own screen the owner opened, e.g. its settings; the
+    # agent's state is then what its hooks say, and no choices are read off it (`PANEL`).
     kind: str | None = None
     sender: str | None = None
     # What it is about, for a rule that knows better than `[context] detail`: tried in their place, on the
@@ -80,10 +83,10 @@ class RuleConfig(BaseModel):
 
     @model_validator(mode="after")
     def dialog_flags(self) -> "RuleConfig":
-        if (
-            self.takes_text or self.login or self.replaces_prompt or self.deliver_after
-        ) and self.state not in APPROVABLE_STATES:
+        if (self.takes_text or self.login or self.deliver_after) and self.state not in APPROVABLE_STATES:
             raise ValueError("dialog flags require a dialog state")
+        if self.kind == PANEL and (self.state in APPROVABLE_STATES or self.takes_text or self.login or self.sender):
+            raise ValueError("a panel asks nothing: give it a state that is no prompt, and no dialog flags")
         if self.deliver_after and (self.takes_text or self.login):
             raise ValueError("text and login dialogs cannot deliver held input")
         return self
@@ -108,6 +111,20 @@ class MenuConfig(BaseModel):
     # first-start sign-in uses ">").
     other_cursors: list[str] = Field(default_factory=list)
     search_last_lines: int = 40
+    # Lines inside a list that are never a choice, whatever their column (searched in the stripped line): a
+    # scroll hint ("↓ 20 more", "▼ 3 more below"), a search field ("⌕ Search settings…"). They end the block.
+    not_choices: list[str] = Field(
+        default_factory=lambda: [
+            r"^[↑↓▲▼⬆⬇][ \t]*\d+[ \t]+more\b",
+            r"^\d+[ \t]+more[ \t]+(?:above|below)\b",
+            r"^[⌕🔍]",
+        ]
+    )
+
+    @field_validator("not_choices")
+    @classmethod
+    def anchored_not_choices(cls, patterns: list[str]) -> list[str]:
+        return [_anchored(p) for p in patterns]
 
 
 class ApproveConfig(BaseModel):
@@ -424,6 +441,27 @@ def left_of_preview(lines: list[str]) -> list[str]:
     return [line for line in out if not _NOTES.match(line)]
 
 
+_VALUE = re.compile(r"\S[ \t]{2,}(?=\S)")  # the gap between a setting's name and its value
+
+
+def _notes(lines: list[str], block: range, cursor: int, column: int, is_choice: Callable[[int], bool]) -> set[int]:
+    """The lines of a list of settings that are notes, not choices: where (nearly) every choice shows its value
+    in one column ("Thinking mode        on"), a line in that list without one ("Thinking can't be turned off
+    for this model") is a remark the list draws, which the cursor never lands on. Other lists have none."""
+    values: dict[int, int | None] = {}
+    for i in block:
+        if is_choice(i):
+            gap = _VALUE.search(lines[i], column)
+            values[i] = gap.end() if gap else None
+    columns = [c for c in values.values() if c is not None]
+    if len(columns) < 3:
+        return set()
+    common = max(set(columns), key=columns.count)
+    if columns.count(common) * 3 < len(values) * 2:
+        return set()
+    return {i for i, c in values.items() if c is None and i != cursor}
+
+
 CHOSEN = "✔"  # marks the choice in effect (Claude Code's theme), next to the cursor or on its own
 
 
@@ -467,6 +505,7 @@ class Runtime:
         self.context_tool = maybe("context.tool", context.tool)
         self.context_stop = maybe("context.tool_stop", context.tool_stop)
         self.context_detail = each("context.detail", context.detail)
+        self.not_choices = each("menu.not_choices", config.menu.not_choices)
 
     @property
     def name(self) -> str:
@@ -517,7 +556,8 @@ class Runtime:
             if slowest is None or took > slowest[1]:
                 slowest = (rule.name, took)
             if found:
-                menu = self.parse_menu(screen) if rule.state != AgentState.BUSY and not rule.takes_text else None
+                reads_menu = rule.state != AgentState.BUSY and not rule.takes_text and rule.kind != PANEL
+                menu = self.parse_menu(screen) if reads_menu else None
                 if rule.state in APPROVABLE_STATES and dialog is not None:
                     if rule.takes_text or rule.login:
                         # A text field can echo credentials. Its contents are never dialog detail.
@@ -549,7 +589,7 @@ class Runtime:
                         deliver_after=rule.deliver_after,
                         box_missing=missing,
                     )
-                return Classification(rule.state, rule.name, menu, slowest, box_missing=missing)
+                return Classification(rule.state, rule.name, menu, slowest, kind=rule.kind, box_missing=missing)
         return Classification(self.config.default_state, None, None, slowest, box_missing=missing)
 
     def suggestion_line_of(self, screen: str) -> str | None:
@@ -680,6 +720,8 @@ class Runtime:
                 return "gap" if numbered_menu else None
             if not body.strip() or head.replace(cursor, "").replace(CHOSEN, "").strip():
                 return None
+            if self._not_a_choice(body.strip()):  # a scroll hint, a search field: the list ends there
+                return None
             if body[:1].isspace():
                 return "more"
             # Among numbered choices a line without a number is not one: Codex asks "Implement this plan?"
@@ -697,6 +739,7 @@ class Runtime:
         while kind(lines[last]) == "gap":
             last -= 1
         spaced = any(kind(lines[i]) == "gap" for i in range(first, last + 1))
+        notes = _notes(lines, range(first, last + 1), at, column, lambda i: kind(lines[i]) == "choice")
 
         # TUIs wrap at spaces and split a word only when it is longer than a whole line (long paths). So a
         # continuation joins without a space only after a full-width line that is one unbroken token. The
@@ -707,7 +750,7 @@ class Runtime:
         labels: list[str] = []
         cursor_index = 0
         for i in range(first, last + 1):
-            if kind(lines[i]) == "gap":
+            if kind(lines[i]) == "gap" or i in notes:
                 continue
             text = lines[i][column:].strip()
             if kind(lines[i]) == "more" and labels:
@@ -725,6 +768,13 @@ class Runtime:
             key, text = (numbered.group(1), numbered.group(2)) if numbered else (str(position), label)
             options.append(Option(key=key, label=text.strip()))
         return Menu(options=options, cursor=cursor_index)
+
+    def _not_a_choice(self, text: str) -> bool:
+        for pattern in self.not_choices:
+            found = pattern.search(text)
+            if found is not None and found is not TIMED_OUT:
+                return True
+        return False
 
     def choose_option(self, state: AgentState, options: list[Option]) -> str | None:
         """A state listed under [approve.prefer] uses only its own patterns (an empty list means a

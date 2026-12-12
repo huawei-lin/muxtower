@@ -8,13 +8,14 @@ on screen for STALE_HOOK_SECONDS (e.g. the user answered at the keyboard and no 
 
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from muxtower.runtimes.models import (
     APPROVABLE_STATES,
     ATTENTION_STATES,
     DIALOG,
+    PANEL,
     AgentState,
     Option,
     PendingQuestion,
@@ -119,6 +120,8 @@ def merge(
     busy_stale: float = 0.0,
     busy_stale_hidden: float = 0.0,
 ) -> Effective:
+    if screen is not None and screen.classification.kind == PANEL:
+        return _with_panel(hook, screen, now, busy_stale, busy_stale_hidden)
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
     rule = screen.classification.rule if screen else None
@@ -179,3 +182,18 @@ def merge(
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)
     return Effective(screen_state, StateSource.DEFAULT, None, None)
+
+
+def _with_panel(
+    hook: HookState | None, screen: ScreenState, now: float, busy_stale: float, busy_stale_hidden: float
+) -> Effective:
+    """The agent's own panel the owner opened (`PANEL`: Claude Code's /config, /status…) asks nothing: the state
+    is what it would be with no rule matching the screen (its hooks', else the screen's), and the panel is said
+    as `pending.kind`, which no "needs you" counts. A prompt of the agent's that a hook still reports wins."""
+    c = screen.classification
+    plain = replace(screen, classification=replace(c, rule=None, kind=None, menu=None, detail=None))
+    under = merge(hook, plain, now, busy_stale, busy_stale_hidden)
+    if under.state in ATTENTION_STATES:
+        return under
+    source = StateSource.SCREEN if under.source == StateSource.DEFAULT else under.source
+    return Effective(under.state, source, c.rule, PendingAction(state=under.state, kind=PANEL, detail=c.detail))

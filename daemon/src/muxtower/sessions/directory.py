@@ -19,7 +19,7 @@ from muxtower.approval.service import ApprovalService
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
 from muxtower.errors import Conflict, NotFound
-from muxtower.runtimes.models import AgentState
+from muxtower.runtimes.models import PANEL, AgentState
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
 from muxtower.sessions.archive import SessionArchive
@@ -97,7 +97,13 @@ PROMPT_STATES = frozenset(
 
 
 def shown_is_dialog(shown: Classification | None) -> bool:
-    return shown is not None and shown.state in PROMPT_STATES
+    """A dialog or the agent's own panel shows: what is typed would land in it (`PANEL`, e.g. a settings search)."""
+    return shown is not None and (shown.state in PROMPT_STATES or shown.kind == PANEL)
+
+
+def at_prompt(session: Session) -> bool:
+    """What the session last said: it shows a dialog, or its agent's own panel."""
+    return session.state in PROMPT_STATES or bool(session.pending and session.pending.kind == PANEL)
 
 
 @dataclass
@@ -490,7 +496,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _at_prompt(self, session: Session) -> bool:
         runtime = self._dialog_runtime(session)
-        return bool(runtime and runtime.config.hold_dialog_input and session.state in PROMPT_STATES)
+        return bool(runtime and runtime.config.hold_dialog_input and at_prompt(session))
 
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
         """Send a teammate's message only after checking the pane under the same lock as owner input."""
@@ -514,7 +520,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if screen is None and required:
             raise Conflict("the terminal screen could not be checked")
         shown = runtime.classify(screen) if screen is not None else None
-        if shown and shown.state in PROMPT_STATES:
+        if shown_is_dialog(shown):
+            assert shown is not None
             if shown.login:
                 self._mark_login(session_id)
             elif not shown.deliver_after:
@@ -537,7 +544,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if self.get(session_id).state not in (AgentState.IDLE, AgentState.UNKNOWN):
             raise Conflict("it is not waiting at its prompt")
         ansi = self.local.tmux.capture(record.pane, ansi=True) or ""
-        if runtime.classify(ANSI.sub("", ansi)).state in PROMPT_STATES:
+        if shown_is_dialog(runtime.classify(ANSI.sub("", ansi))):
             raise Conflict("it is showing a dialog")
         if runtime.suggestion_of(ansi) != text.strip():
             raise Conflict("that suggestion is no longer there")

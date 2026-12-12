@@ -11,6 +11,8 @@ import { Segmented } from '@/components/ui/segmented'
 import { CodeActionContext, type CodeAction } from '@/components/ui/code-block'
 import { SelectionAction } from '@/components/ui/selection-action'
 import { PendingActionCard } from '@/features/approval/components/pending-action-card'
+import { PanelStrip } from '@/features/approval/components/panel-strip'
+import { PANEL_KIND } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
@@ -306,6 +308,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       ) : null}
 
       {session.held_inputs?.length || session.login_input_notice_id ? <HeldInputControls daemonId={daemonId} session={session} /> : null}
+
+      {!session.needs_attention && session.pending?.kind === PANEL_KIND ? (
+        // The agent's own panel the owner opened (/config…): nothing asked, only a way to close it.
+        <PanelStrip daemonId={daemonId} sessionId={session.id} pending={session.pending} />
+      ) : null}
 
       {session.in_background ? (
         // Claude Code moved the conversation to a process of its own: it runs on there, listed here as before.

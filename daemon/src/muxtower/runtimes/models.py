@@ -36,6 +36,10 @@ APPROVABLE_STATES = ATTENTION_STATES - {AgentState.ERROR}
 # The `kind` of a dialog the screen rules know only as one (a rule's `kind`): no tool call of the agent's,
 # nothing its hooks report, so a hook saying it is idle does not end it. Its detail is its title.
 DIALOG = "dialog"
+# The `kind` of the agent's own panel that the owner opened (Claude Code's /config, /status, /usage…): a screen of
+# its settings or figures, not a prompt. The agent asks nothing: its state stays what it is (idle, or working
+# behind it), nothing notifies, nothing is read as choices; what is typed waits, as it would land in the panel.
+PANEL = "panel"
 
 
 class Option(BaseModel):
