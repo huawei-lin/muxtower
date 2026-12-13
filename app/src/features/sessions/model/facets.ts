@@ -201,7 +201,9 @@ const ORIGINS: [RegExp, string][] = [
 export function sourceOf(session: Session): string {
   if (session.source === 'launched') return 'muxtower'
   if (session.source === 'adopted') return 'tmux'
-  if (session.source === 'codex') return 'Headless'
+  // Headless as its source says (`capabilities.headless`); an older daemon sends no such flag (it defaults to
+  // false, so not `??`): its headless source then is the one to go by.
+  if (session.capabilities?.headless || session.source === 'codex') return 'Headless'
   const origin = session.origin?.toLowerCase()
   const match = origin ? ORIGINS.find(([pattern]) => pattern.test(origin)) : undefined
   return match?.[1] ?? origin ?? 'Remote Control'

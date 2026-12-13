@@ -23,6 +23,8 @@ class PluginContext:
 
 
 def _claude(context: PluginContext) -> ClaudeProcessPort:
+    # context.binary is not needed: ClaudeProcesses knows Claude Code's processes by the files they write
+    # (`sessions/<pid>.json` in its home), not by their argv.
     from muxtower.sessions.claude_processes import ClaudeProcesses
 
     return ClaudeProcesses(context.home, context.proc)
