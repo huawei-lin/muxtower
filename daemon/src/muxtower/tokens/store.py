@@ -106,6 +106,16 @@ class TokenStore:
                 ).fetchall()
         return [_row(r) for r in rows]
 
+    def peaks(self, session_id: str) -> dict[str, int]:
+        """Each model's largest request (uncached input + cache read + cache write) of the session, every thread."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT model, MAX(input + cache_read + cache_write) AS peak FROM token_responses "
+                "WHERE session_id = ? AND model IS NOT NULL GROUP BY model",
+                (session_id,),
+            ).fetchall()
+        return {r["model"]: r["peak"] for r in rows}
+
     def sessions(self) -> set[str]:
         with self.db.connect() as conn:
             rows = conn.execute("SELECT session_id FROM token_logs UNION SELECT session_id FROM token_responses")

@@ -292,9 +292,23 @@ def test_a_bad_entry_is_dropped_alone_and_an_unknown_reader_turns_usage_off(capl
 # --- observed compactions and the precedence -------------------------------------------------------------------
 
 
-def boundary(at: str, trigger: str, pre: int) -> str:
-    meta = {"trigger": trigger, "preTokens": pre, "postTokens": 9_000}
-    return json.dumps({"type": "system", "subtype": "compact_boundary", "timestamp": at, "compactMetadata": meta})
+def boundary(at: str, trigger: str, pre: int, *, precomputed: bool = False, organizations: bool = False) -> str:
+    """A compaction boundary as Claude Code writes it (its keys as a real row has them, every value made up);
+    `precomputed` and `preCompactOrganizations` only on some."""
+    meta: dict[str, object] = {
+        "trigger": trigger, "preTokens": pre, "postTokens": 9_000, "cumulativeDroppedTokens": pre - 9_000,
+        "durationMs": 41_250, "preCompactDiscoveredTools": ["Read", "Edit"],
+        "preservedSegment": {"headUuid": "a1", "tailUuid": "a2"}, "preservedMessages": {"count": 4},
+    }  # fmt: skip
+    if precomputed:
+        meta["precomputed"] = True
+    if organizations:
+        meta["preCompactOrganizations"] = ["acme"]
+    return json.dumps({
+        "type": "system", "subtype": "compact_boundary", "level": "info", "parentUuid": None,
+        "logicalParentUuid": "b7", "isSidechain": False, "isMeta": False, "content": "Conversation compacted",
+        "timestamp": at, "uuid": "c9", "sessionId": "made-up-session", "version": "2.1.346", "compactMetadata": meta,
+    })  # fmt: skip
 
 
 def test_an_automatic_compaction_is_observed_for_its_model_and_a_manual_one_is_not(
@@ -376,11 +390,15 @@ def test_a_guess_the_context_went_past_is_passed_over_and_a_setting_is_kept_but_
     past = type(past)(past.tokens, past.at, "claude-test-2")  # the TOML guesses 400k for it, the window is 1M
     watched = watch(tmp_path / "t.jsonl", home=home)
     assert threshold_of(watched, past) == (1_000_000, ThresholdSource.MODEL)
-    # An observed compaction a later, larger context went past is wrong too; one after it still holds.
+    # So does one it went past before (its largest request on the model), now smaller; an observed one still holds.
+    small = type(past)(323_103, past.at, "claude-test-2")
+    assert threshold_of(watched, small) == (400_000, ThresholdSource.MODEL_DEFAULT)
+    assert threshold_of(watched, small, peak=487_258) == (1_000_000, ThresholdSource.MODEL)
     compacted = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
-    assert threshold_of(watched, past, observed=(450_000, compacted)) == (1_000_000, ThresholdSource.MODEL)
-    later = datetime(2026, 12, 10, 11, 0, tzinfo=UTC)
-    assert threshold_of(watched, past, observed=(450_000, later)) == (450_000, ThresholdSource.OBSERVED)
+    assert threshold_of(watched, small, observed=(450_000, compacted), peak=487_258) == (
+        450_000,
+        ThresholdSource.OBSERVED,
+    )
     # The owner's setting is kept: the card is told the context is over it, its share never past 1.
     (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 300_000}))
     assert threshold_of(watched, past) == (300_000, ThresholdSource.SETTING)
@@ -574,3 +592,166 @@ def test_a_long_read_is_kept_in_short_transactions(tmp_path: Path, store: TokenS
     assert store_module.CHUNK == 500
     assert len(store.responses("s1")) == 1203
     assert commits >= 3  # 500, 500, 203 (and the reads around them)
+
+
+def compactions_of(*lines: str) -> dict[str, tuple[int, datetime]]:
+    reader = ClaudeTranscriptReader(None)
+    for line in lines:
+        reader.feed(line.encode())
+    return ClaudeTranscriptReader(reader.state()).observed()  # and as kept between reads
+
+
+def test_the_latest_of_several_automatic_compactions_is_observed_not_the_largest() -> None:
+    seen = compactions_of(
+        assistant("msg_a", "2026-12-10T08:00:00Z", 8, 300_000, 0, 1),
+        boundary("2026-12-10T08:05:00Z", "auto", 470_000),
+        assistant("msg_b", "2026-12-10T09:00:00Z", 8, 300_000, 0, 1),
+        boundary("2026-12-10T09:05:00Z", "auto", 441_000, organizations=True),
+        assistant("msg_c", "2026-12-10T10:00:00Z", 8, 300_000, 0, 1),
+        boundary("2026-12-10T10:05:00Z", "auto", 412_000),
+        assistant("msg_d", "2026-12-10T10:06:00Z", 8, 30_000, 0, 1),
+    )
+    assert seen == {"claude-test-1": (412_000, datetime(2026, 12, 10, 10, 5, tzinfo=UTC))}
+
+
+def test_a_precomputed_or_manual_compaction_is_not_observed() -> None:
+    # A precomputed one is put in where the context had got to (near the window): not where it was set to compact.
+    seen = compactions_of(
+        assistant("msg_a", "2026-12-10T08:00:00Z", 8, 300_000, 0, 1),
+        boundary("2026-12-10T08:05:00Z", "auto", 410_000),
+        assistant("msg_b", "2026-12-10T09:00:00Z", 8, 300_000, 0, 1),
+        boundary("2026-12-10T09:05:00Z", "auto", 960_000, precomputed=True),
+        assistant("msg_c", "2026-12-10T10:00:00Z", 8, 300_000, 0, 1),
+        boundary("2026-12-10T10:05:00Z", "manual", 560_000),
+    )
+    assert seen == {"claude-test-1": (410_000, datetime(2026, 12, 10, 8, 5, tzinfo=UTC))}
+
+
+def test_a_compaction_is_proved_wrong_only_by_a_larger_context_after_it_in_its_own_log() -> None:
+    compacted = boundary("2026-12-10T08:05:00Z", "auto", 400_000)
+    before = assistant("msg_a", "2026-12-10T08:00:00Z", 8, 300_000, 0, 1)
+    # Larger contexts before it (the 487k that led there) say nothing of it.
+    early = assistant("msg_0", "2026-12-10T07:00:00Z", 8, 487_000, 250, 1)
+    assert compactions_of(early, before, compacted, assistant("msg_b", "2026-12-10T09:00:00Z", 8, 380_000, 0, 1))
+    # One past it after it, before the next, does: that agent compacts elsewhere.
+    past = assistant("msg_b", "2026-12-10T09:00:00Z", 8, 487_000, 250, 1)
+    assert compactions_of(before, compacted, past) == {}
+    # The next automatic compaction is a new fact, its own.
+    again = boundary("2026-12-10T09:05:00Z", "auto", 490_000)
+    assert compactions_of(before, compacted, past, again) == {
+        "claude-test-1": (490_000, datetime(2026, 12, 10, 9, 5, tzinfo=UTC))
+    }
+
+
+def test_a_compaction_before_any_response_of_its_log_is_the_next_responses_model() -> None:
+    seen = compactions_of(
+        boundary("2026-12-10T08:05:00Z", "auto", 405_000),
+        assistant("msg_a", "2026-12-10T08:06:00Z", 8, 30_000, 0, 1),
+    )
+    assert seen == {"claude-test-1": (405_000, datetime(2026, 12, 10, 8, 5, tzinfo=UTC))}
+
+
+def test_a_compaction_row_missing_keys_or_of_odd_types_is_passed_over() -> None:
+    before = assistant("msg_a", "2026-12-10T08:00:00Z", 8, 300_000, 0, 1)
+    odd = [
+        json.dumps({"type": "system", "subtype": "compact_boundary", "timestamp": "2026-12-10T08:05:00Z"}),
+        json.dumps({"type": "system", "subtype": "compact_boundary", "compactMetadata": "auto"}),
+        json.dumps({"type": "system", "subtype": "compact_boundary", "compactMetadata": {"trigger": "auto"}}),
+        json.dumps(
+            {
+                "type": "system",
+                "subtype": "compact_boundary",
+                "compactMetadata": {"trigger": "auto", "preTokens": "400000"},
+            }
+        ),  # fmt: skip
+        json.dumps(
+            {
+                "type": "system",
+                "subtype": "compact_boundary",
+                "compactMetadata": {"trigger": ["auto"], "preTokens": 400_000},
+            }
+        ),  # fmt: skip
+    ]
+    for line in odd:
+        assert compactions_of(before, line) == {}
+
+
+def test_a_compaction_kept_by_the_last_release_is_still_proved_wrong_by_its_logs_reading_since() -> None:
+    kept = {
+        "tokens": 487_258, "at": "2026-12-10T09:00:00+00:00", "model": "claude-test-1",
+        "observed": {"claude-test-1": {"tokens": 400_000, "at": "2026-12-10T08:05:00+00:00"}},
+    }  # fmt: skip
+    assert ClaudeTranscriptReader(kept).observed() == {}
+    kept["tokens"] = 300_000
+    assert ClaudeTranscriptReader(kept).observed() == {
+        "claude-test-1": (400_000, datetime(2026, 12, 10, 8, 5, tzinfo=UTC))
+    }
+
+
+def test_a_session_that_went_past_the_guess_before_keeps_it_passed_over_once_its_context_is_smaller(
+    tmp_path: Path, store: TokenStore
+) -> None:
+    two = lambda line: line.replace("claude-test-1", "claude-test-2")  # noqa: E731  the TOML guesses 400k for it
+    log = write(
+        tmp_path / "t1.jsonl",
+        two(assistant("msg_a", "2026-12-10T08:00:00Z", 8, 487_000, 250, 1)),
+        boundary("2026-12-10T08:05:00Z", "manual", 487_258),
+        two(assistant("msg_b", "2026-12-10T09:00:00Z", 3, 323_000, 100, 1)),
+    )
+    tokens = usage_of(store, [watch(log)])
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.tokens == 323_103
+    assert (context.threshold, context.threshold_source) == (1_000_000, ThresholdSource.MODEL)
+    # Its largest request is the session's, every thread's: read again from the store after a restart.
+    other = write(tmp_path / "t2.jsonl", two(assistant("msg_c", "2026-12-10T10:00:00Z", 3, 120_000, 0, 1)))
+    again = usage_of(store, [watch(other)])
+    again.poll()
+    context = again.context("s1")
+    assert context is not None and context.threshold_source == ThresholdSource.MODEL
+    # Another session on the model keeps the guess.
+    fresh = TokenStore(Database(tmp_path / "fresh.db"))
+    fresh.db.migrate()
+    alone = usage_of(fresh, [watch(other, sid="s2")])
+    alone.poll()
+    context = alone.context("s2")
+    assert context is not None and context.threshold_source == ThresholdSource.MODEL_DEFAULT
+
+
+def test_three_automatic_compactions_near_the_guess_give_the_latest_observed(tmp_path: Path, store: TokenStore) -> None:
+    two = lambda line: line.replace("claude-test-1", "claude-test-2")  # noqa: E731
+    log = write(
+        tmp_path / "t1.jsonl",
+        two(assistant("msg_a", "2026-12-10T06:00:00Z", 8, 487_000, 250, 1)),
+        boundary("2026-12-10T06:05:00Z", "auto", 470_100),
+        two(assistant("msg_b", "2026-12-10T07:00:00Z", 8, 300_000, 0, 1)),
+        boundary("2026-12-10T07:05:00Z", "auto", 452_300),
+        two(assistant("msg_c", "2026-12-10T08:00:00Z", 8, 300_000, 0, 1)),
+        boundary("2026-12-10T08:05:00Z", "auto", 411_900),
+        two(assistant("msg_d", "2026-12-10T09:00:00Z", 3, 323_000, 100, 1)),
+    )
+    tokens = usage_of(store, [watch(log)])
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None
+    assert (context.threshold, context.threshold_source) == (411_900, ThresholdSource.OBSERVED)
+
+
+def test_a_sessions_own_compaction_comes_before_a_later_one_of_another(tmp_path: Path, store: TokenStore) -> None:
+    mine = write(
+        tmp_path / "t1.jsonl",
+        assistant("msg_a", "2026-12-10T08:00:00Z", 8, 300_000, 0, 1),
+        boundary("2026-12-10T08:05:00Z", "auto", 420_000),
+        assistant("msg_b", "2026-12-10T08:06:00Z", 8, 20_000, 0, 1),
+    )
+    theirs = write(
+        tmp_path / "t2.jsonl",
+        assistant("msg_c", "2026-12-10T09:00:00Z", 8, 300_000, 0, 1),
+        boundary("2026-12-10T09:05:00Z", "auto", 355_000),
+        assistant("msg_d", "2026-12-10T09:06:00Z", 8, 20_000, 0, 1),
+    )
+    tokens = sessions_on(tmp_path, store, mine, theirs)
+    tokens.poll()
+    first, second = tokens.context("s1"), tokens.context("s2")
+    assert first is not None and (first.threshold, first.threshold_source) == (420_000, ThresholdSource.OBSERVED)
+    assert second is not None and second.threshold == 355_000

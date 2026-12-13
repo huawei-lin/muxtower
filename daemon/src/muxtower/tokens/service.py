@@ -60,16 +60,17 @@ def window_of(watched: Watched, reading: Reading | None) -> int | None:
 
 def threshold_of(
     watched: Watched, reading: Reading | None, read_window: Callable[..., int | None] = compact_window,
-    observed: tuple[int, datetime] | None = None,
+    observed: tuple[int, datetime] | None = None, peak: int = 0,
 ) -> tuple[int | None, ThresholdSource | None]:  # fmt: skip
     """Blocking (reads settings files). Where the agent compacts, most trusted first: the window its owner set,
     the context its last automatic compaction of this model was at (`observed`: the tokens, when), the TOML's
     guess at its own "auto" window, the model's window; never past the model's window. Else unknown.
 
-    A guess this session's context has gone past is proved wrong for it and passed over: an observed compaction
-    before a larger context, the TOML's guess below it. Never another session's context: it may have a window of
-    its own that is not read (its environment, a managed setting). The owner's setting is kept even then (the
-    context is said to be `over` it)."""
+    The TOML's guess is passed over once this session's context on that model went past it, now or ever (`peak`:
+    its largest request on the model): it compacts elsewhere. Never for another session's context: it may have a
+    window of its own that is not read (its environment, a managed setting). An observed compaction comes proved
+    right (a reader drops one a later context of its log went past before the next). The owner's setting is kept
+    even when the context is past it (it is said to be `over`)."""
     usage = watched.usage
     model = reading.model if reading else None
     tokens = reading.tokens if reading and reading.tokens else 0
@@ -83,10 +84,8 @@ def threshold_of(
         if (set_to := read_window(usage.compact, watched.home, watched.cwd, model)) is not None:
             return capped(set_to), ThresholdSource.SETTING
     if observed and observed[0]:
-        at_compaction, when = observed
-        if not (reading and tokens > at_compaction and reading.at > when):
-            return capped(at_compaction), ThresholdSource.OBSERVED
-    if entry and entry.auto_compact and tokens <= capped(entry.auto_compact):
+        return capped(observed[0]), ThresholdSource.OBSERVED
+    if entry and entry.auto_compact and max(tokens, peak) <= capped(entry.auto_compact):
         return capped(entry.auto_compact), ThresholdSource.MODEL_DEFAULT
     return (window, ThresholdSource.MODEL) if window else (None, None)
 
@@ -132,6 +131,7 @@ class TokenUsage:
         self._lock = threading.Lock()  # guards the caches below; never held across I/O
         self._logs: dict[str, dict[str, LogRead]] = {}  # session → path → how far read (loaded once from the store)
         self._contexts: dict[str, SessionContext] = {}
+        self._peaks: dict[str, dict[str, int]] = {}  # session → model → its largest request (loaded once)
         self._warned: dict[str, float] = {}
         self.behind = False  # a log's history was still being read at the last round
         self.budget = READ_BUDGET  # bytes the next round may read
@@ -195,6 +195,8 @@ class TokenUsage:
                 changed = True
             for gone in set(self._logs) - set(live):
                 del self._logs[gone]
+            for gone in set(self._peaks) - set(live):
+                del self._peaks[gone]
         slow = self.clock() - started > SLOW_ROUND  # a busy machine: read less a round until it is quick again
         self.budget = max(MIN_BUDGET, self.budget // 2) if slow else min(READ_BUDGET, self.budget * 2)
         return changed
@@ -272,6 +274,11 @@ class TokenUsage:
         log = LogRead(path, thread, _file_id(stat), offset + end, state, datetime.now(UTC))
         self.store.save(watched.session_id, log, list(responses.values()))
         known[path] = log
+        with self._lock:
+            if (peaks := self._peaks.get(watched.session_id)) is not None and reader.contexts_in_responses:
+                for r in responses.values():
+                    if r.model:
+                        peaks[r.model] = max(peaks.get(r.model, 0), r.request_input)
         return end
 
     def _reading(self, watched: Watched) -> tuple[Reading, dict[str, tuple[int, datetime]]] | None:
@@ -309,9 +316,10 @@ class TokenUsage:
         reading, seen = found
         assert reading.tokens is not None and watched.path is not None
         model = reading.model or ""
-        own, others = seen.get(model), pooled.get(model)
-        observed = max((o for o in (own, others) if o), key=lambda o: o[1], default=None)  # the latest
-        threshold, source = threshold_of(watched, reading, lambda *_: setting, observed=observed)
+        observed = seen.get(model) or pooled.get(model)  # its own, else the latest of the others'
+        threshold, source = threshold_of(
+            watched, reading, lambda *_: setting, observed=observed, peak=self._peak(watched, model)
+        )
         log = self._known(watched.session_id)[watched.path]
         return SessionContext(
             tokens=reading.tokens, threshold=threshold, threshold_source=source,
@@ -319,6 +327,18 @@ class TokenUsage:
             over=bool(threshold and reading.tokens > threshold), window=window_of(watched, reading),
             model=reading.model, read_at=reading.at, stale=bool(log.state.get("unreadable")),
         )  # fmt: skip
+
+    def _peak(self, watched: Watched, model: str) -> int:
+        """Blocking (the first time: the store). The session's largest request on the model, every thread."""
+        if not USAGE_READERS[watched.usage.reader](None).contexts_in_responses:
+            return 0
+        with self._lock:
+            peaks = self._peaks.get(watched.session_id)
+        if peaks is None:
+            loaded = self.store.peaks(watched.session_id)
+            with self._lock:
+                peaks = self._peaks.setdefault(watched.session_id, loaded)
+        return peaks.get(model, 0)
 
     def _warn(self, path: str, exc: OSError) -> None:
         now = time.monotonic()

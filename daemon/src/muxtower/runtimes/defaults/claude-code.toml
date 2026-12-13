@@ -344,7 +344,8 @@ context_window = 200000  # a model no entry below names
 # Its auto-compact window as its owner set it (/config "Auto-compact window", /autocompact): `autoCompactWindow`
 # in its settings files, per model under `modelSettings` (checked against Claude Code 2.1.346). "auto", or nothing
 # set, is a window Claude Code tunes per model and keeps to itself: then the context its last automatic compaction
-# of that model was at (in the session's transcripts) serves, else `auto_compact` below, else the model's window.
+# of that model was at (in the session's transcripts) serves, else `auto_compact` below (unless the session's
+# context on that model ever went past it), else the model's window.
 # Not read: CLAUDE_CODE_AUTO_COMPACT_WINDOW in the agent's environment, and managed (policy) settings.
 [usage.compact]
 format = "json"
