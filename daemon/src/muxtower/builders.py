@@ -3,6 +3,7 @@
 import logging
 import secrets
 import shutil
+from pathlib import Path
 
 from muxtower.asr.openai_compatible import OpenAICompatibleTranscriber
 from muxtower.asr.service import AsrService
@@ -103,9 +104,10 @@ def build_codex(settings: Settings) -> CodexSource | None:
     return CodexSource(server, FileThreadStore(home / "threads.json"), options)
 
 
-def build_codex_shared(settings: Settings) -> SharedCodexSource | None:
-    """The Codex threads of this machine's own Codex clients, when asked for and Codex is installed."""
+def build_codex_shared(settings: Settings, home: Path | None) -> SharedCodexSource | None:
+    """The Codex threads of this machine's own Codex clients, when asked for and Codex is installed. `home`:
+    the Codex runtime's home (none: no shared app-server to find)."""
     cfg = settings.codex
-    if not cfg.shared or shutil.which(cfg.binary) is None:
+    if not cfg.shared or home is None or shutil.which(cfg.binary) is None:
         return None
-    return SharedCodexSource(SharedAppServer(shared_socket()))
+    return SharedCodexSource(SharedAppServer(shared_socket(home)))

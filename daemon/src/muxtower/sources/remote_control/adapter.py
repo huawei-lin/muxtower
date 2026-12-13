@@ -13,7 +13,8 @@ from typing import Any
 
 import httpx
 
-from muxtower.agents.accounts import Accounts
+from muxtower.agents.logins import claude
+from muxtower.agents.logins.files import CachedLabel
 from muxtower.errors import Conflict, LoginExpired, NotFound, Unavailable
 from muxtower.sources.remote_control.ports import RawEvent
 from muxtower.terminal.models import ImageInput
@@ -57,7 +58,8 @@ def _translated() -> Iterator[None]:
 class AnthropicRemoteControl:
     def __init__(self, credentials_path: Path | None = None, config_path: Path | None = None) -> None:
         self._paths = (credentials_path, config_path)
-        self._accounts = Accounts(env={}, claude_config=config_path)
+        # Who the Claude login is: its `.claude.json` (in the home folder; the environment is not read).
+        self._login = CachedLabel(config_path or Path.home() / ".claude.json", claude.read_label)
         self._client: RemoteControlClient | None = None
         # One call at a time: the poll and requests share the client, and its token refresh (a
         # single-use refresh token) is not safe to run twice at once.
@@ -85,7 +87,7 @@ class AnthropicRemoteControl:
             yield
 
     def login_email(self) -> str | None:
-        return self._accounts.claude_email()
+        return self._login()
 
     def list_sessions(self, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
         with self._call():

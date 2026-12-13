@@ -149,8 +149,10 @@ class SessionService:
 
     # --- lifecycle -----------------------------------------------------------------------------
 
-    def continuation_accounts(self) -> Accounts | None:
-        expected = self.default_accounts.claude_launch_env()
+    def continuation_accounts(self, runtime: str) -> Accounts | None:
+        """The daemon's own accounts, if this tmux server launches `runtime` with the same login as the
+        daemon's own environment (else what they read would not be what a launch uses)."""
+        expected = self.default_accounts.launch_env(runtime)
         return self.default_accounts if self.tmux.launch_env_matches(self.config.socket, expected) else None
 
     def account_infos(self) -> AccountInfos:
@@ -166,12 +168,12 @@ class SessionService:
     def create(self, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         runtime = self.resolve_runtime(request.runtime)
         if continuation_source:
-            accounts = self.continuation_accounts()
+            accounts = self.continuation_accounts(runtime.name)
             machine = self.accounts.machine if self.accounts else "this machine"
             check_login(
                 continuation_source,
-                accounts.claude_email() if accounts else None,
-                accounts.claude_login_label() if accounts else None,
+                accounts.email(runtime.name) if accounts else None,
+                accounts.login_label(runtime.name) if accounts else None,
                 machine,
             )
         cwd = os.path.abspath(os.path.expanduser(request.cwd or self.default_folder()))

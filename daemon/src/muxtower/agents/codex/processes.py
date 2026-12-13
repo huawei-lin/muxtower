@@ -23,7 +23,6 @@ from contextlib import closing
 from pathlib import Path
 
 from muxtower.agents.home import AgentHome
-from muxtower.agents.home import codex_home as default_codex_home
 from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
 from muxtower.sessions.claude_processes import ClaudeProcess
 
@@ -53,8 +52,8 @@ def runs_embedded(argv: list[str]) -> bool:
 
 
 class CodexProcesses:
-    def __init__(self, codex_home: Path | None = None, proc: Path = Path("/proc"), shared: bool = True) -> None:
-        self.home = codex_home or default_codex_home()
+    def __init__(self, codex_home: Path, proc: Path = Path("/proc"), shared: bool = True) -> None:
+        self.home = codex_home  # the Codex runtime's home (`agents/home.py` runtime_home)
         self.login_home = AgentHome("codex", self.home)
         self.sessions = str(self.home / "sessions") + os.sep
         self.proc = proc

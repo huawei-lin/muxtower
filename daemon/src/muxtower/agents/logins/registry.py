@@ -7,7 +7,8 @@ LOGIN_ADAPTERS = {
         claude.processes,
         claude.label,
         frozenset({"darwin"}),
-        own_label=lambda accounts: accounts.claude(),
+        label_root=claude.label_root,
+        api_key_vars=("ANTHROPIC_API_KEY",),
     ),
-    "codex": LoginAdapter(codex.check, codex.processes, codex.label, own_label=lambda accounts: accounts.codex()),
+    "codex": LoginAdapter(codex.check, codex.processes, codex.label),
 }

@@ -21,7 +21,6 @@ from typing import Any
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, unix_connect
 
-from muxtower.agents.home import codex_home
 from muxtower.errors import Conflict, Unavailable
 from muxtower.sources.codex.ports import Message
 
@@ -204,7 +203,6 @@ class SharedAppServer(CodexAppServer):
         threading.Thread(target=self._read, args=(self._ws,), name="codex-shared", daemon=True).start()
 
 
-def shared_socket() -> Path:
-    """Where Codex keeps the control socket of its shared app-server."""
-    home = codex_home()
+def shared_socket(home: Path) -> Path:
+    """Where Codex keeps the control socket of its shared app-server, in its home (`runtime_home`)."""
     return home / "app-server-control" / "app-server-control.sock"

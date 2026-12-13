@@ -195,7 +195,7 @@ class NodeApi:
                 return look(
                     self.processes, remote_id if isinstance(remote_id, str) else None,
                     agent_id if isinstance(agent_id, str) else None,
-                    accounts=d.local.continuation_accounts(), cwd=cwd if isinstance(cwd, str) else None,
+                    accounts=d.local.continuation_accounts(RUNTIME), cwd=cwd if isinstance(cwd, str) else None,
                     preflight=lambda folder, agent: d.local.preflight_resume(RUNTIME, folder, agent),
                 ).as_json()  # fmt: skip
             case "place":  # where a folder here sits in git, for a session the hub lists itself

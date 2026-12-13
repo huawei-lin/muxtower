@@ -28,6 +28,11 @@ def label(root: Path) -> CachedLabel:
     return CachedLabel(root / ".claude.json", read_label)
 
 
+def label_root(home: Path, root: Path, moved: bool) -> Path:
+    """`.claude.json` sits in the user's home, unless CLAUDE_CONFIG_DIR moved it into that folder."""
+    return root if moved else home
+
+
 def processes(root: Path, proc: Path) -> ScopedProcesses:
     from muxtower.sessions.claude_processes import ClaudeProcesses
 

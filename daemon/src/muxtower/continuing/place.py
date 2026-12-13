@@ -44,8 +44,8 @@ def look(
         transcript is not None,
         holder is not None,
         holder,
-        accounts.claude_email() if accounts else None,
-        accounts.claude_login_label() if accounts else None,
+        accounts.email(RUNTIME) if accounts else None,
+        accounts.login_label(RUNTIME) if accounts else None,
         preflight is not None,
         unready,
     )

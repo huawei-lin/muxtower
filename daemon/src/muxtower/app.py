@@ -17,7 +17,7 @@ from muxtower.agents.account_login.ports import LoginTerminal
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.agents.account_readers import AccountReaders
 from muxtower.agents.codex.processes import CodexProcesses
-from muxtower.agents.home import claude_home, codex_home
+from muxtower.agents.home import runtime_home
 from muxtower.agents.processes import AgentProcesses
 from muxtower.approval.auto import AutoApprover
 from muxtower.approval.service import ApprovalService
@@ -82,7 +82,7 @@ from muxtower.origins import OriginPolicy
 from muxtower.playbook.service import PlaybookStore
 from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
-from muxtower.runtimes.spec import load_runtimes
+from muxtower.runtimes.spec import builtin_spec, load_runtimes
 from muxtower.search.index import SearchIndex
 from muxtower.search.indexer import Indexer
 from muxtower.search.service import SearchService
@@ -187,13 +187,21 @@ def create_app(
     )
     remote_control = remote_control or build_remote_control(settings)
     codex = codex or build_codex(settings)
-    codex_shared = codex_shared or build_codex_shared(settings)
+    specs = {name: runtime.config for name, runtime in runtimes.items()}
+
+    def home_of(name: str) -> Path | None:
+        """A runtime's home, by its spec (the shipped one's where an owner's copy turned accounts off)."""
+        spec = specs.get(name)
+        return (runtime_home(spec) if spec else None) or runtime_home(builtin_spec(name))
+
+    codex_home, claude_home = home_of(CodexSource.runtime), home_of(RemoteControlSource.runtime)
+    codex_shared = codex_shared or build_codex_shared(settings, codex_home)
     sources: list[SessionSourcePort] = [s for s in (remote_control, codex, codex_shared) if s is not None]
     # Links panes to their agent's session: Remote Control, transcript, name (one plugin per agent).
-    specs = {name: runtime.config for name, runtime in runtimes.items()}
+    assert claude_home is not None and codex_home is not None  # the shipped specs declare their homes
     processes = AgentProcesses([
-        ClaudeProcesses(claude_home(spec=specs.get("claude-code"))),
-        CodexProcesses(codex_home(spec=specs.get("codex")), shared=codex_shared is not None),
+        ClaudeProcesses(claude_home),
+        CodexProcesses(codex_home, shared=codex_shared is not None),
     ])  # fmt: skip
     assert sessions.accounts is not None
     account_logins = AccountLogins(
@@ -467,7 +475,7 @@ def create_app(
         directory, remote_control, launcher, SqliteJobStore(db),
         lambda node, remote_id, agent_id, cwd: (
             look(
-                processes, remote_id, agent_id, sessions.continuation_accounts(), cwd,
+                processes, remote_id, agent_id, sessions.continuation_accounts(RUNTIME), cwd,
                 lambda folder, agent: sessions.preflight_resume(RUNTIME, folder, agent),
             ) if node is None
             else node_sessions.claude_conversation(node, remote_id, agent_id, cwd)

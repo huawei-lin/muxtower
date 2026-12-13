@@ -551,7 +551,11 @@ joined, if any; a node keeps its own API and UI.
   sessions are still listed, marked `offline`, read only (no capabilities, no alert), until it is back.
 - **Accounts**: each daemon says which account its agents run as (`agents/accounts.py`, from the
   agents' own login files, who only: a claude.ai email, a ChatGPT email, or "API key"); the app shows it,
-  and offers it as a filter and a grouping, only when sessions run as more than one.
+  and offers it as a filter and a grouping, only when sessions run as more than one. Every runtime alike: a
+  session's runtime (for a source's sessions, the one the source declares: `SessionSourcePort.runtime`)
+  gives its spec, whose `login_check` names the login adapter (`agents/logins/registry.py`) that reads the
+  account from the runtime's home (`agents/home.py` `runtime_home`: its `account_home_env`, else its
+  `account_default_folder`).
 
 ## When the hub is down
 

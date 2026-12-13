@@ -50,6 +50,8 @@ class NodeOutdated(Conflict):
 
 
 class NodeSource(PaneInputSource):
+    runtime: str | None = None  # its sessions run whatever each node's say (`Session.runtime`)
+
     def __init__(self, nodes: Nodes, resume_flags: Callable[[str], list[str]] = lambda _: []) -> None:
         self.nodes = nodes
         self.resume_flags = resume_flags

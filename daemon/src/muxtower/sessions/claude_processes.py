@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from muxtower.agents.home import AgentHome, claude_home
+from muxtower.agents.home import AgentHome
 from muxtower.infra.procfs import Children, alive, family, started_at
 from muxtower.sessions.claude_files import ProcessFiles, TranscriptIndex
 from muxtower.sessions.models import GitPlace
@@ -149,9 +149,9 @@ def _remote_id(info: object) -> str | None:
 
 
 class ClaudeProcesses:
-    def __init__(self, claude_dir: Path | None = None, proc: Path = Path("/proc")) -> None:
+    def __init__(self, claude_dir: Path, proc: Path = Path("/proc")) -> None:
         self.proc = proc
-        home = claude_dir or claude_home()
+        home = claude_dir  # the Claude Code runtime's home (`agents/home.py` runtime_home)
         self.sessions_dir = home / "sessions"
         self.home = home
         self.projects_dir = home / "projects"

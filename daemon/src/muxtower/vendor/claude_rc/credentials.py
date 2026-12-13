@@ -32,7 +32,10 @@ from typing import Optional
 
 import httpx
 
-from muxtower.agents.home import claude_home
+from muxtower.agents.home import runtime_home
+from muxtower.runtimes.spec import builtin_spec
+from muxtower.sources.remote_control.view import RUNTIME
+
 
 # --- reverse-engineered constants ------------------------------------------
 CLAUDE_CODE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
@@ -42,7 +45,10 @@ OAUTH_BETA = "oauth-2025-04-20"
 # The CLI's own refresh User-Agent, for parity.
 OAUTH_USER_AGENT = "anthropic-sdk-typescript/0.94.0 userOAuthProvider"
 
-DEFAULT_CREDENTIALS_PATH = claude_home(env={}) / ".credentials.json"
+# The Claude Code runtime's default home (its shipped spec; the environment is not read here).
+_HOME = runtime_home(builtin_spec(RUNTIME), env={})
+assert _HOME is not None
+DEFAULT_CREDENTIALS_PATH = _HOME / ".credentials.json"
 DEFAULT_CONFIG_PATH = Path.home() / ".claude.json"
 KEYCHAIN_SERVICE = "Claude Code-credentials"
 
