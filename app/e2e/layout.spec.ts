@@ -3,7 +3,7 @@
 // and on a phone the list's drawer and the sidebar over it open, by button and by swipe, and close one level at
 // a time. The layouts' rules themselves (which a width offers, Alt+F, the saved one kept, the drawer's history,
 // the page a push drawer moved put back) are vitest's: lib/layout-prefs, lib/layout-drawer, ui/push-drawer.
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 
 async function start(browser: Browser, width: number, height: number, touch = false) {
@@ -105,13 +105,18 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await cdp.detach()
 }
 
+/** Where its left edge is now, to the pixel (a drawer, or the page a drawer pushed, sliding into place). */
+const leftOf = (el: Locator) => el.evaluate((e) => Math.round(e.getBoundingClientRect().left))
+
 async function openList(page: Page) {
   await panelLeft(page, 'Show sessions').click()
   await expect(page.getByRole('dialog', { name: 'Sessions' })).toHaveAttribute('aria-modal', 'true')
 }
 
-{
-  const [width, height] = [360, 800]
+for (const [width, height] of [
+  [360, 800],
+  [412, 900],
+] as const) {
   test(`phone ${width}: the sidebar one level left of the list's drawer, by its button or a swipe; one level back at a time`, async ({
     browser,
   }) => {
@@ -128,12 +133,16 @@ async function openList(page: Page) {
     await expect(sidebarOver(page)).toHaveAttribute('inert', '')
     await expect(list).toHaveAttribute('aria-modal', 'true')
     await expect(list.getByRole('button', { name: /^Show the sidebar/ })).toBeFocused() // the focus back where it was
-    // A swipe right on the list pulls the sidebar; a swipe left on it puts it back.
+    // A swipe right on the list pulls the sidebar; a swipe left on it puts it back. Each only once what it starts
+    // on is in place: shut, the sidebar slides the page it pushed back over 200 ms, and a swipe begun before that
+    // starts left of the list, on nothing that pulls (a probe: 5 swipes in 30 right after Back pulled nothing).
+    await expect.poll(() => leftOf(list)).toBe(0)
     const box = (await list.boundingBox())!
     const y = box.y + box.height * 0.6
     await drag(page, { x: 60, y }, { x: width - 40, y: y + 8 })
     await expect(sidebarOver(page)).toHaveAttribute('aria-modal', 'true')
     await expect(page.getByRole('link', { name: 'Daemons' })).toBeInViewport()
+    await expect.poll(() => leftOf(sidebarOver(page))).toBe(0)
     await drag(page, { x: width * 0.6, y }, { x: 10, y: y + 8 })
     await expect(sidebarOver(page)).toHaveAttribute('inert', '')
     await expect(list).toHaveAttribute('aria-modal', 'true')
