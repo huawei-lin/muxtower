@@ -127,7 +127,7 @@ class Reconciler:
             if keep and gone(record, server, self._seen_servers.get(record.pane.socket)) == "interrupted":
                 logger.info("session %s (%s) was interrupted (its tmux server restarted)", record.id, record.name)
                 svc.interrupt(record)
-            else:
+            elif not svc.ended_early(record):  # a start that failed is put back where it was
                 logger.info("session %s (%s) is gone", record.id, record.name)
                 svc.forget(record.id)
 

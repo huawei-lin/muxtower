@@ -216,6 +216,18 @@ class SessionArchive:
         with self._lock:
             self._records[session.id] = record
 
+    def take_out(self, session_id: str) -> ArchiveRecord | None:
+        """Out of Archived because it runs again (`recovery/`): what else muxtower kept of it stays with it."""
+        self.repo.delete(session_id)
+        with self._lock:
+            return self._records.pop(session_id, None)
+
+    def put_back(self, record: ArchiveRecord) -> None:
+        """Archived again as it was (its start failed: `recovery/`)."""
+        self.repo.add(record)
+        with self._lock:
+            self._records[record.session_id] = record
+
     def delete(self, session_id: str) -> None:
         self.repo.delete(session_id)
         if self.deleted is not None:

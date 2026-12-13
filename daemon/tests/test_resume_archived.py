@@ -244,3 +244,50 @@ def test_start_session_resumes_an_archived_session_by_its_muxtower_id(
     argv = _argv(tmux)
     assert argv[argv.index("--resume") + 1] == AGENT
     assert app.state.directory.get(sid).archived_at is None
+
+
+def _pane_ends(app: FastAPI, tmux: FakeTmux, sid: str) -> None:
+    """Its agent exits (the same tmux server runs on): the next tick finds its pane gone."""
+    record = app.state.sessions.repo.get(sid)
+    del tmux.panes[(record.pane.socket, record.pane.pane_id)]
+    app.state.monitor.tick()
+
+
+def test_a_resume_whose_agent_exits_at_once_is_archived_again_as_it_was(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    """Nothing ends without its history: a conversation its agent no longer has (exit 1 at once) loses nothing."""
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    archive = app.state.archiver.archive_store
+    kept = archive.record(sid)
+    app.state.monitor.tick()
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    assert archive.record(sid) is None  # out of Archived while it runs
+    app.state.monitor.tick()
+    _pane_ends(app, tmux, sid)
+    assert app.state.sessions.repo.get(sid) is None  # not live
+    assert archive.record(sid) == kept  # Archived again: its view, transcript and items as they were
+    listed = _listed(client, auth, sid)
+    assert listed["archived_at"] and listed["capabilities"]["resume"]
+
+
+def test_a_resume_that_lasts_is_a_session_again_and_ends_as_one(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    from muxtower.recovery.service import PROVEN_SECONDS
+
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    recovery = app.state.sessions.ended_early.__self__
+    now = [1000.0]
+    recovery.clock = lambda: now[0]
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    app.state.monitor.tick()
+    now[0] += PROVEN_SECONDS  # it started: a minute on
+    _pane_ends(app, tmux, sid)
+    assert app.state.sessions.repo.get(sid) is None and app.state.archiver.archive_store.record(sid) is None

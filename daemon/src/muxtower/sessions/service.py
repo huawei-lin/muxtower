@@ -95,6 +95,8 @@ class SessionService:
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
         # Its record went (closed, lost, or not recovered): what else is kept of it goes unless archived (`tokens/`).
         self.forgotten: Callable[[str], None] = lambda _: None
+        # Its pane gone: whether it was started again moments ago and is put back instead (`recovery/`).
+        self.ended_early: Callable[[SessionRecord], bool] = lambda _: False
         # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
         self.prompt_submitted: Callable[[str], None] = lambda _: None
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.

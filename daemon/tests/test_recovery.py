@@ -216,3 +216,29 @@ def test_the_concierge_waits_to_be_resumed_rather_than_starting_anew(
     assert fresh.state.directory.get(first).role == "concierge"
     fresh.state.sessions.forget(first)  # had the owner let it go instead: a new one starts
     assert fresh.state.concierge.ensure() is True and fresh.state.concierge.session_id != first
+
+
+def test_a_recovery_whose_agent_exits_at_once_waits_again_and_is_not_retried_by_itself(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    session_id, _ = _start(app, tmux, tmp_path, "worker")
+    sessions = app.state.sessions
+    sessions.know_agent(sessions.repo.get(session_id), f"/home/dev/.claude/projects/x/{AGENT}.jsonl")
+    fresh = make_app()
+    _restart(tmux)
+    fresh.state.monitor.tick()
+    tmux.servers[SOCKET] = "5:55"
+    recovery = fresh.state.sessions.ended_early.__self__
+    recovery.settings.mode = "auto"
+    (started,) = recovery.recover([session_id])
+    fresh.state.monitor.tick()  # its server learnt
+    pane = next(p for p in tmux.panes.values() if p.info.session_name == started.tmux_session)
+    del tmux.panes[(SOCKET, pane.info.pane_id)]  # `--resume` on a conversation it no longer has: exit 1
+    fresh.state.monitor.tick()
+    record = fresh.state.sessions.repo.get(session_id)
+    assert record is not None and record.interrupted_at is not None  # waits again, with what starts it
+    panes = len(tmux.panes)
+    recovery.check()
+    fresh.state.monitor.tick()
+    assert len(tmux.panes) == panes  # auto does not start it again by itself, over and over

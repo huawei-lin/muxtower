@@ -10,12 +10,18 @@ and starts its own: the hub asks it over the link (`recover`).
 An archived session is started again the same way (`resume`): on the machine it ran on, in its folder (or
 another the owner gives when it is gone), its conversation resumed (Claude Code's by where it went on last,
 `continued-in`), under its own id, so its name, role, project, pins and notifications are its own again;
-it leaves Archived. `resumable` says when it cannot, and why."""
+it leaves Archived. `resumable` says when it cannot, and why.
+
+**A start that fails puts it back.** Its agent may end at once (a conversation it no longer has, a bad option):
+its pane gone within `PROVEN_SECONDS` of the start, the session is not forgotten (as one ended is) but put back
+where it was, Archived with its kept copy, or interrupted (`ended_early`, asked by `reconcile.py`). Held here,
+in memory: a daemon restart within that minute loses the hold, and the session ends as before."""
 
 import asyncio
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -35,6 +41,7 @@ from muxtower.terminal.ports import PaneRef
 logger = logging.getLogger("muxtower.recovery")
 
 CHECK_SECONDS = 30.0  # besides every change of the session list
+PROVEN_SECONDS = 60.0  # a session started again whose pane lasts this long has started: no longer put back
 
 
 def _local_id(session_id: str) -> str:
@@ -58,6 +65,12 @@ class RecoveryService:
         self.ask_node_resume: Callable[[str, str, str | None], Session] | None = None
         self._launch_lock = threading.Lock()
         self._told: set[str] = set()  # interrupted sessions already handled for `mode`
+        self.clock: Callable[[], float] = time.monotonic
+        # Started again, not yet proven: session id → (its archived record, None when it was interrupted; when).
+        self._starting: dict[str, tuple[ArchiveRecord | None, float]] = {}
+        self._starting_lock = threading.Lock()
+        if sessions is not None:  # (a hub-only test builds one without)
+            sessions.ended_early = self.ended_early
         self.resumability = Resumability(sessions, processes, lambda node: self.node_online(node))
         if archive is not None:
             archive.judge = self.resumability.resumable_all
@@ -101,7 +114,9 @@ class RecoveryService:
             raise Conflict(f"{record.runtime} is no longer a runtime here")
         args = resume_args(record, runtime.config)
         logger.info("starting interrupted session %s (%s) again", record.id, record.name)
-        return self.sessions.launch(runtime, record.cwd, args, None, hooks=True, again=record)
+        started = self.sessions.launch(runtime, record.cwd, args, None, hooks=True, again=record)
+        self._started(record.id, None)
+        return started
 
     # --- archived sessions ---------------------------------------------------------------------
 
@@ -155,8 +170,34 @@ class RecoveryService:
         args = resume_args(again, runtime.config)
         logger.info("starting archived session %s (%s) again", again.id, again.name)
         started = self.sessions.launch(runtime, again.cwd, args, None, hooks=True, again=again)
-        self.archive.delete(session_id)
+        self._started(session_id, self.archive.take_out(session_id))
         return started
+
+    def _started(self, session_id: str, archived: ArchiveRecord | None) -> None:
+        now = self.clock()
+        with self._starting_lock:
+            self._starting = {k: v for k, v in self._starting.items() if now - v[1] < PROVEN_SECONDS}
+            self._starting[session_id] = (archived, now)
+
+    def ended_early(self, record: SessionRecord) -> bool:
+        """Its pane is gone: when it was started again moments ago, put back where it was (Archived, with its
+        kept copy, or interrupted) instead of forgotten; whether it was."""
+        with self._starting_lock:
+            held = self._starting.pop(record.id, None)
+        if held is None or self.clock() - held[1] >= PROVEN_SECONDS:
+            return False
+        archived, _ = held
+        if archived is not None and self.archive is not None:
+            logger.warning("session %s (%s): resume failed: its agent exited at once; back under Archived",
+                           record.id, record.name)  # fmt: skip
+            self.archive.put_back(archived)  # before its live record goes: what is counted for it stays
+            self.sessions.forget(record.id)
+        else:
+            logger.warning("session %s (%s): starting it again failed: its agent exited at once; interrupted again",
+                           record.id, record.name)  # fmt: skip
+            self.sessions.interrupt(record)
+            self._told.add(record.id)  # handled: not started again by itself (auto) in a loop
+        return True
 
     def check(self) -> int:
         """Blocking. Handles the newly interrupted by `mode`; returns how many the owner is to be asked about."""
