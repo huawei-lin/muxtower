@@ -127,7 +127,8 @@ class Archiver:
         except NotFound:
             return True
         if not ends_when_archived(view):
-            self.directory.hide(bridge_id, True)
+            if self.directory.marks is not None:  # by its own id: `hide` would take it for its archived session
+                self.directory.marks.hide(bridge_id, True)
             return False
         remote.archive(bridge_id)
         return True

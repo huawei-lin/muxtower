@@ -18,7 +18,7 @@ from muxtower.mcp.session_tools import ArchiveArgs
 from muxtower.sessions.archived_bridges import archived_owners, bridges_of
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.ended_bridges import EndedBridges
-from muxtower.sessions.models import SessionSource
+from muxtower.sessions.models import ConversationItem, ConversationItemKind, SessionSource
 from muxtower.sessions.monitor import Monitor
 from muxtower.sources.remote_control.service import RemoteControlSource
 from tests.fakes import FakeTmux
@@ -182,3 +182,73 @@ def test_the_bridge_of_a_nodes_archived_session_is_archived_on_remote_control() 
     directory: Any = SimpleNamespace(get=lambda sid: archived, source_of=lambda sid: remote)
     assert Archiver(directory, SimpleNamespace()).archive("cse_node") is True  # type: ignore[arg-type]
     assert done == ["cse_node"]
+
+
+def _kept_apart(tmp_path: Path) -> FastAPI:
+    """An archived pane and three of its bridges archived on their own before they were known as its: one with
+    nothing to read, one with the same last reply, one holding the part before a /clear."""
+    app, _ = _app(tmp_path, FakeRemoteControl(), FakeTmux())
+    store, repo = app.state.directory.archive_store, app.state.sessions.repo
+    rc = SessionSource.REMOTE_CONTROL
+    transcript = "/home/dev/.claude/projects/launch/0a0a.jsonl"
+    store.keep(view(id="feed0000beef", last_message="Shipped the launch plan."), transcript, None)
+    store.keep(view(id="cse_empty", source=rc, last_message=None), None, [])
+    same = [ConversationItem(seq=1, kind=ConversationItemKind.REPLY, text="Shipped the launch plan.")]
+    store.keep(view(id="cse_same", source=rc, last_message="Shipped the launch plan."), None, same)
+    before = [ConversationItem(seq=1, kind=ConversationItemKind.REPLY, text="Drafted the outline.")]
+    store.keep(view(id="cse_cleared", source=rc, last_message="Drafted the outline."), None, before)
+    repo.note_remote_ids("feed0000beef", ["cse_empty", "cse_same", "cse_cleared", "cse_gone"])
+    return app
+
+
+def test_a_bridge_archived_on_its_own_is_listed_unless_it_duplicates_its_session(tmp_path: Path) -> None:
+    app = _kept_apart(tmp_path)
+    assert _ids(app) == {"feed0000beef", "cse_cleared"}
+    assert app.state.directory.archive_store.ids() == {"feed0000beef", "cse_empty", "cse_same", "cse_cleared"}
+
+
+def test_a_bridge_with_an_entry_of_its_own_is_read_by_its_id(tmp_path: Path) -> None:
+    app = _kept_apart(tmp_path)
+    directory = app.state.directory
+    for sid in ("cse_empty", "cse_same", "cse_cleared"):  # listed or not, its own entry
+        assert directory.get(sid).id == sid and directory.get(sid).archived_at is not None
+    items = directory.conversation("cse_cleared", 0, 10).items
+    assert [i.text for i in items] == ["Drafted the outline."]
+    assert directory.get("cse_gone").id == "feed0000beef"  # none of its own: its session's
+
+
+def test_a_bridge_that_still_runs_elsewhere_is_hidden_by_its_own_id_and_tried_once(tmp_path: Path) -> None:
+    """Remote Control says it still runs somewhere muxtower cannot end: hidden, not its archived pane, and the
+    background pass leaves it alone from then on (no "archived" logged each minute)."""
+    app, source, port, pane = _pane_on_remote_control(tmp_path)
+    TestClient(app).post(f"/v1/sessions/{pane}/archive", headers=_auth(app))
+    port.sessions = [session("cse_before", title="Plan the launch", environment_id=None, last_event_at=LATER)]
+    source.tick()
+    directory = app.state.directory
+    runs_on = view(id="cse_before", source=SessionSource.REMOTE_CONTROL, machine="build-box")
+    rc = directory.source_of("cse_before")
+    original = rc.get
+    rc.get = lambda sid: runs_on if sid == "cse_before" else original(sid)  # type: ignore[method-assign]
+    said = app.state.mcp.session_tools.archive_session(ArchiveArgs(session_id="cse_before"))
+    assert said.startswith("Hidden cse_before in muxtower, not archived")
+    assert directory.marks.get("cse_before").hidden and not directory.marks.get(pane).hidden
+    assert ("archive", "cse_before") not in port.calls
+
+    tried: list[str] = []
+    counting = SimpleNamespace(archive=lambda sid: tried.append(sid) or False)
+    assert EndedBridges(directory, counting, dict).tick() == []  # type: ignore[arg-type]
+    assert tried == []
+
+
+def test_the_background_pass_says_hidden_when_the_archiver_only_hid_it(caplog: Any) -> None:
+    import logging
+
+    listed = [view(id="cse_A", source=SessionSource.REMOTE_CONTROL, machine=None)]
+    directory = SimpleNamespace(
+        list=lambda: listed, bridges_of_archived=[],
+        local=SimpleNamespace(repo=SimpleNamespace(remote_ids=lambda: {"cse_A": "gone"})),
+    )  # fmt: skip
+    with caplog.at_level(logging.INFO, logger="muxtower.sessions"):
+        EndedBridges(directory, SimpleNamespace(archive=lambda sid: False), dict).tick()  # type: ignore[arg-type]
+    assert "hidden (it still runs where muxtower cannot end it) cse_A" in caplog.text
+    assert "archived cse_A" not in caplog.text

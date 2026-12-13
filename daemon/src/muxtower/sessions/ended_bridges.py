@@ -73,7 +73,7 @@ class EndedBridges:
 
     def tick(self) -> list[str]:
         """Blocking. Archives the bridges of ended sessions; returns their ids."""
-        listed = self.directory.list()
+        listed = [s for s in self.directory.list() if not s.hidden]  # one only hidden is not tried each minute
         listed = listed + self.directory.bridges_of_archived  # left out of the list, still on Remote Control
         owners = self.directory.local.repo.remote_ids()
         rc = SessionSource.REMOTE_CONTROL
@@ -82,9 +82,10 @@ class EndedBridges:
         gone = ended(listed, owners, self.here(), self.nodes(), self.online())
         for remote_id in gone:
             try:
-                self.archiver.archive(remote_id)
+                ended_here = self.archiver.archive(remote_id)
                 owner = owners.get(remote_id, "a muxtower session")
-                logger.info("archived %s: the Remote Control session of %s, which has ended", remote_id, owner)
+                done = "archived" if ended_here else "hidden (it still runs where muxtower cannot end it)"
+                logger.info("%s %s: the Remote Control session of %s, which has ended", done, remote_id, owner)
             except Exception as exc:  # noqa: BLE001 - tried again on the next tick
                 logger.warning("could not archive %s, whose session has ended: %s", remote_id, exc)
         return gone
