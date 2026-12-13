@@ -3,7 +3,8 @@ import { unwrap } from '@/lib/api/client'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 
-export function useApprove(daemonId: string, sessionId: string) {
+/** `expected`: the request the owner sees (`PendingAction.request_id`): answered only while it still waits (else 409). */
+export function useApprove(daemonId: string, sessionId: string, expected?: string | null) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
@@ -11,7 +12,7 @@ export function useApprove(daemonId: string, sessionId: string) {
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/approve', {
           params: { path: { session_id: sessionId } },
-          body: { option: option ?? null },
+          body: { option: option ?? null, expected: expected ?? null },
         }),
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
@@ -19,7 +20,7 @@ export function useApprove(daemonId: string, sessionId: string) {
 }
 
 /** Answers every question of a multiple-choice prompt at once: the labels picked for each, in order. */
-export function useAnswer(daemonId: string, sessionId: string) {
+export function useAnswer(daemonId: string, sessionId: string, expected?: string | null) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
@@ -27,18 +28,24 @@ export function useAnswer(daemonId: string, sessionId: string) {
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/approve', {
           params: { path: { session_id: sessionId } },
-          body: { option: null, answers },
+          body: { option: null, answers, expected: expected ?? null },
         }),
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
 }
 
-export function useDeny(daemonId: string, sessionId: string) {
+export function useDeny(daemonId: string, sessionId: string, expected?: string | null) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async () => unwrap(await client!.POST('/v1/sessions/{session_id}/deny', { params: { path: { session_id: sessionId } } })),
+    mutationFn: async () =>
+      unwrap(
+        await client!.POST('/v1/sessions/{session_id}/deny', {
+          params: { path: { session_id: sessionId } },
+          body: { expected: expected ?? null },
+        }),
+      ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
 }

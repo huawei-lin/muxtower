@@ -64,6 +64,11 @@ class PendingAction(BaseModel):
     sender: str | None = Field(default=None, description="peer_message: who sent it, as the dialog says")
     takes_text: bool | None = Field(default=None, description="the dialog has a focused text field")
     login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")
+    request_id: str | None = Field(
+        default=None,
+        description="the agent's own id for this request, where it gives one (a linked server's): send it back as "
+        "`expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)",
+    )
 
     @model_validator(mode="after")
     def _options_only_when_asked(self) -> "PendingAction":

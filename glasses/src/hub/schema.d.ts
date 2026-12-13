@@ -2161,6 +2161,11 @@ export interface components {
              */
             answers?: string[][] | null;
             /**
+             * Expected
+             * @description the request the owner saw (`PendingAction.request_id`): 409 when another waits now
+             */
+            expected?: string | null;
+            /**
              * Option
              * @description option key to pick; default per runtime rules
              */
@@ -2634,6 +2639,14 @@ export interface components {
              * @description a session id, or "role@project"
              */
             to: string;
+        };
+        /** Deny */
+        Deny: {
+            /**
+             * Expected
+             * @description the request the owner saw (`PendingAction.request_id`): 409 when another waits now
+             */
+            expected?: string | null;
         };
         /** DetectedFolder */
         DetectedFolder: {
@@ -3664,6 +3677,11 @@ export interface components {
              * @description option key approve picks when none is given
              */
             recommended?: string | null;
+            /**
+             * Request Id
+             * @description the agent's own id for this request, where it gives one (a linked server's): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)
+             */
+            request_id?: string | null;
             /**
              * Sender
              * @description peer_message: who sent it, as the dialog says
@@ -7501,7 +7519,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Deny"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

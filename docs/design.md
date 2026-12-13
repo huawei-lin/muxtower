@@ -395,6 +395,8 @@ A runtime may declare `[server]`: its agent serves an API on 127.0.0.1 that muxt
 - **The password** is made new for every launch and reaches the agent only through the launch file, never argv. It is then in the agent's environment, so the agent's own tools and the processes they start inherit it and can reach its server. It is a boundary against other local processes, not against the agent's children.
 - Before credentials are sent, on every connect, the listener on the port must be the pane's own process family's, on IPv4 loopback.
 - A runtime with hooks cannot also link: both would write the one state a session keeps of its agent.
+- **The conversation** of the session the pane shows comes from the server (its messages read on a switch or a resync, then kept by its events), not from a transcript; streamed text reaches the bus at most every 250 ms. `Session.remote_id` is that session's id.
+- **A request has an id** (`PendingAction.request_id`): approve and deny that send it back as `expected` answer only that request, so an "Always allow" meant for one answered at the terminal never lands on the next. Without it they answer whatever waits, as before.
 
 ## After a restart
 

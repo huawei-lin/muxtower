@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from muxtower.hooks.linked import LinkedEvent
+    from muxtower.sessions.models import ConversationItem
     from muxtower.terminal.models import ImageInput
 
 REQUEST_SECONDS = 5.0  # each request, a resync's included
@@ -70,6 +71,28 @@ class Tracker(Protocol):
 
     def forget(self, request_id: str) -> None:
         """The request was answered here (or is gone): no longer pending."""
+        ...
+
+    want_load: str | None  # a session switched to whose conversation is not read yet (`load` reads it)
+
+    def load(self, client: ServerPort) -> None:
+        """Blocking. The current session's conversation read whole."""
+        ...
+
+    def has_news(self) -> tuple[bool, bool]:
+        """(whether items are new or changed since last taken, whether only streamed text changed)."""
+        ...
+
+    def take_news(self) -> "tuple[str | None, list[ConversationItem], bool]":
+        """(its thread, items new or changed since last taken, whether only streamed text changed)."""
+        ...
+
+    def conversation(self, after: int, limit: int) -> "tuple[str | None, list[ConversationItem], int]":
+        """(its thread, the items after `after`, the latest seq)."""
+        ...
+
+    def image(self, seq: int, index: int) -> str | None:
+        """The base64 of an image an item shows inline."""
         ...
 
 

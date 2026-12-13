@@ -22,7 +22,9 @@ from muxtower.agent_text import truncate
 from muxtower.errors import NotFound
 from muxtower.hooks.linked import LinkedEvent, LinkedKind
 from muxtower.runtimes.models import PendingQuestion, QuestionOption
+from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 from muxtower.sources.opencode.actions import PERMISSION_OPTIONS
+from muxtower.sources.opencode.items import OpenCodeItems
 from muxtower.sources.opencode.ports import Event, Resync, ServerPort
 
 logger = logging.getLogger("muxtower.linked")
@@ -30,6 +32,8 @@ ABORTED = "MessageAbortedError"  # session.error's name for a turn the owner sto
 RESYNC_EVENTS = frozenset({"server.instance.disposed", "global.disposed"})
 QUIET_EVENTS = frozenset({"server.connected", "server.heartbeat", "session.compacted", "session.diff", "todo.updated"})
 SESSIONS_LISTED = 20
+MESSAGES_READ = 200  # a resync reads the current session's latest this many messages
+ASSISTANT_KEPT = 5000  # ids of the agent's messages remembered (for which text is a reply)
 LEARNED_AT_MOST = 20  # lookups of sessions a resync did not list, per resync
 
 
@@ -47,6 +51,11 @@ class OpenCodeTracker:
     replies: dict[str, str] = field(default_factory=dict)  # root session → the latest text it wrote
     current: str | None = None
     raised: set[str] = field(default_factory=set)  # request ids already pushed
+    assistant: set[str] = field(default_factory=set)  # ids of the agent's own messages (not the owner's)
+    items: OpenCodeItems | None = None  # the current session's conversation
+    news: dict[int, ConversationItem] = field(default_factory=dict)  # items new or changed since taken
+    streamed: bool = False  # the news is only more of a streaming part: may wait a moment
+    want_load: str | None = None  # a session switched to, whose conversation is not read yet
     _unknown: set[str] = field(default_factory=set)
 
     # --- the tree ----------------------------------------------------------------------------------------------
@@ -67,8 +76,52 @@ class OpenCodeTracker:
         root = self.root_of(session_id)
         if root == self.current:
             return []
-        self.current = root
+        self._show(root)
         return self.snapshot(turn_end=False)
+
+    def _show(self, root: str | None) -> None:
+        """`root` is the current session from now on: its conversation is read anew."""
+        self.current = root
+        self.items = OpenCodeItems(root) if root else None
+        self.want_load = root
+        self.news.clear()
+
+    def _news(self, *items: ConversationItem | None, streamed: bool = False) -> None:
+        was_quiet = not self.news
+        for item in items:
+            if item is not None:
+                self.news[item.seq] = item
+        self.streamed = streamed and (self.streamed or was_quiet)
+
+    def has_news(self) -> tuple[bool, bool]:
+        return bool(self.news), self.streamed
+
+    def take_news(self) -> tuple[str | None, list[ConversationItem], bool]:
+        """(its thread, the items new or changed since last taken, whether only streamed text changed)."""
+        news, streamed = [self.news[s] for s in sorted(self.news)], self.streamed
+        self.news.clear()
+        self.streamed = False
+        return (self.items.thread if self.items else None), news, streamed
+
+    def load(self, client: ServerPort) -> None:
+        """Blocking. The current session's conversation read whole (its latest `MESSAGES_READ` messages)."""
+        thread = self.want_load
+        self.want_load = None
+        if thread is None or self.items is None or self.items.thread != thread:
+            return
+        try:
+            found = client.request("GET", f"/session/{thread}/message?limit={MESSAGES_READ}")
+        except NotFound:  # gone meanwhile (deleted in the TUI): an empty conversation until another shows
+            found = []
+        self._news(*self.items.load(found))
+
+    def conversation(self, after: int, limit: int) -> tuple[str | None, list[ConversationItem], int]:
+        if self.items is None:
+            return None, [], 0
+        return self.items.thread, self.items.after(after, limit), self.items.latest_seq
+
+    def image(self, seq: int, index: int) -> str | None:
+        return self.items.image(seq, index) if self.items else None
 
     # --- what the current session is now -----------------------------------------------------------------------
 
@@ -139,8 +192,18 @@ class OpenCodeTracker:
             return self._error(sid, p.get("error"))
         if kind == "message.updated":
             info = _obj(p.get("info"))
-            if info.get("role") == "user" and isinstance(s := info.get("sessionID"), str):
-                return self._activity(s)
+            s = info.get("sessionID")
+            if info.get("role") == "assistant" and isinstance(info.get("id"), str):
+                if len(self.assistant) > ASSISTANT_KEPT:
+                    self.assistant.clear()  # only the latest matter: a turn's own
+                self.assistant.add(info["id"])
+            said = self._activity(s) if info.get("role") == "user" and isinstance(s, str) else []
+            if self.items is not None and s == self.items.thread:
+                self._news(*self.items.message(info))
+            return said
+        if kind == "message.part.delta":
+            if self.items is not None and p.get("sessionID") == self.items.thread:
+                self._news(self.items.delta(p), streamed=True)
             return []
         if kind == "message.part.updated":
             part = _obj(p.get("part"))
@@ -150,9 +213,12 @@ class OpenCodeTracker:
                 and isinstance(s, str)
                 and isinstance(text, str)
                 and not part.get("synthetic")
+                and part.get("messageID") in self.assistant
+                and self.parents.get(s) is None
             ):
-                if self.parents.get(s) is None:  # a root's own words: what its turn said
-                    self.replies[s] = text
+                self.replies[s] = text  # a root's agent's own words: what its turn said
+            if self.items is not None and s == self.items.thread:
+                self._news(self.items.part(part))
             return []
         if kind == "permission.asked":
             return self._asked(_permission(p))
@@ -160,6 +226,8 @@ class OpenCodeTracker:
             return self._asked(_question(p))
         if kind in ("permission.replied", "question.replied", "question.rejected"):
             request = p.get("requestID")
+            if self.items is not None and isinstance(request, str):
+                self._news(self.items.resolve(request, _resolved(kind, p.get("reply"))))
             asked = self.pending.pop(request, None) if isinstance(request, str) else None
             self.raised.discard(request or "")
             if asked is None or not self._shown(asked.session_id):
@@ -201,6 +269,7 @@ class OpenCodeTracker:
         self.pending[asked.event.request_id] = asked
         if not self._shown(asked.session_id):
             return []
+        self._prompt_item(asked)
         first = self.snapshot(turn_end=False)
         return [asked.event] if first and first[0] is asked.event else []
 
@@ -237,7 +306,24 @@ class OpenCodeTracker:
         busy_roots = sorted({self.root_of(s) for s in self.busy})
         if self.current is None or self.current not in self.parents:
             self.current = busy_roots[0] if len(busy_roots) == 1 else (newest[1] if newest else None)
+        self._show(self.current)
+        self.load(client)
+        for asked in self.pending.values():
+            if self._shown(asked.session_id):
+                self._prompt_item(asked)
         return self.snapshot()  # none yet (a TUI that has not started one): idle at its input
+
+    def _prompt_item(self, asked: Asked) -> None:
+        event = asked.event
+        if self.items is None or event.request_id is None:
+            return
+        if event.kind == LinkedKind.QUESTION_ASKED:
+            text = "\n".join(q.question for q in event.questions) or None
+            self._news(self.items.prompt(event.request_id, ConversationItemKind.QUESTION, text, None))
+        else:
+            self._news(
+                self.items.prompt(event.request_id, ConversationItemKind.APPROVAL, event.detail, event.tool_name)
+            )
 
     def _learn(self, client: ServerPort, sessions: set[str]) -> None:
         """Blocking. The parents of sessions not seen yet (subagents: a resync lists roots only), up their chains,
@@ -257,6 +343,12 @@ class OpenCodeTracker:
             self.parents[sid] = parent if isinstance(parent, str) else None
             if isinstance(parent, str) and parent not in self.parents:
                 todo.append(parent)
+
+
+def _resolved(kind: str, reply: Any) -> ItemStatus:
+    if kind == "permission.replied":
+        return ItemStatus.DENIED if reply == "reject" else ItemStatus.ALLOWED
+    return ItemStatus.ANSWERED if kind == "question.replied" else ItemStatus.DISMISSED
 
 
 def _obj(found: Any) -> dict[str, Any]:

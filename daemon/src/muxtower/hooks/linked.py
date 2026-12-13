@@ -54,11 +54,11 @@ def apply_linked(previous: HookState | None, event: LinkedEvent | None) -> HookS
         return ended
     if kind == LinkedKind.PERMISSION_ASKED:
         asked = state(AgentState.NEEDS_PERMISSION, event.tool_name, event.detail)
-        asked.options = list(event.options)
+        asked.options, asked.request_id = list(event.options), event.request_id
         return asked
     if kind == LinkedKind.QUESTION_ASKED:
         asked = state(AgentState.NEEDS_ANSWER)
-        asked.questions = list(event.questions)
+        asked.questions, asked.request_id = list(event.questions), event.request_id
         return asked
     if kind == LinkedKind.ERROR:
         return state(AgentState.ERROR, detail=event.error)

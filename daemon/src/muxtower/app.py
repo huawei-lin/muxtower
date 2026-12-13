@@ -310,7 +310,9 @@ def create_app(
 
     sessions.gone = gone
     # Panes linked to their agent's own server (`[server]`, `sessions/linking.py`); none until a runtime has one.
-    linker = sessions.linker = Linker(sessions, sessions.tmux, lambda topic: bus.publish(topic, None), monitor.wake)
+    linker = sessions.linker = Linker(
+        sessions, sessions.tmux, lambda topic: bus.publish(topic, None), monitor.wake, news=bus.publish
+    )
     sessions.stopping = StopEscalation(ProcfsReaper())  # does nothing for a runtime without `[stop] escalate`
     sessions.launch_defaults = lambda runtime: settings.launch.of(runtime)  # read each time: settings change
     sessions.default_folder = lambda: settings.sessions.folder()

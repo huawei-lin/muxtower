@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel, Field
 
-from muxtower.approval.models import ApprovalResult, Approve
+from muxtower.approval.models import ApprovalResult, Approve, Deny
 from muxtower.auth.deps import CurrentDevice
 from muxtower.auth.routes import Audit
 from muxtower.errors import Conflict, ConflictResponse, status_of
@@ -349,7 +349,7 @@ def release_size(session_id: str, _: CurrentDevice, directory: Directory) -> Non
 def approve(
     session_id: str, body: Approve, device: CurrentDevice, directory: Directory, audit: Audit
 ) -> ApprovalResult:
-    result = directory.approve(session_id, body.option, body.answers)
+    result = directory.approve(session_id, body.option, body.answers, body.expected)
     audit.record(device.name, "approve", session_id, f"state={result.state} option={result.option}")
     return result
 
@@ -364,8 +364,10 @@ def interrupt(session_id: str, device: CurrentDevice, directory: Directory, audi
 
 
 @router.post("/sessions/{session_id}/deny")
-def deny(session_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> ApprovalResult:
-    result = directory.deny(session_id)
+def deny(
+    session_id: str, device: CurrentDevice, directory: Directory, audit: Audit, body: Deny | None = None
+) -> ApprovalResult:
+    result = directory.deny(session_id, body.expected if body else None)
     audit.record(device.name, "deny", session_id, f"state={result.state}")
     return result
 

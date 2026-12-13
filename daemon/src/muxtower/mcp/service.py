@@ -69,6 +69,11 @@ class ApproveArgs(SessionArg):
     answers: list[list[str]] | None = Field(
         default=None, description="for a QUESTIONS prompt: the option labels picked for each question, in order"
     )
+    expected: str | None = Field(default=None, description="REQUEST id from read_session")
+
+
+class DenyArgs(SessionArg):
+    expected: str | None = Field(default=None, description="REQUEST id from read_session")
 
 
 def _clip(text: str, chars: int) -> str:
@@ -102,7 +107,7 @@ class McpTools:
                  "otherwise use send_task.", MessageArgs, self.send_message),
             Tool("approve", "Answer a session's pending permission prompt or question with an option.",
                  ApproveArgs, self.approve),
-            Tool("deny", "Decline a session's pending prompt.", SessionArg, self.deny),
+            Tool("deny", "Decline a session's pending prompt.", DenyArgs, self.deny),
             Tool("interrupt", "Stop what a session is doing (its turn); nothing if it is idle.", SessionArg,
                  self.interrupt),  # fmt: skip
         ]  # fmt: skip
@@ -165,6 +170,8 @@ class McpTools:
         if s.needs_attention and s.pending:
             options = ", ".join(f"{o.key}={o.label}" for o in s.pending.options) or "-"
             out.append(f"PENDING {s.pending.tool_name or s.state.value}: {s.pending.detail or ''} | options: {options}")
+            if s.pending.request_id:  # approve/deny with expected= answer only this one
+                out.append(f"REQUEST {s.pending.request_id}")
             for n, q in enumerate(s.pending.questions, 1):
                 kind = "pick any" if q.multi_select else "pick one"
                 out.append(f"QUESTION {n} ({kind}): {q.question} | {', '.join(o.label for o in q.options)}")
@@ -227,12 +234,12 @@ class McpTools:
 
     def approve(self, args: ApproveArgs) -> str:
         s = self._target(args.session_id)
-        result = self.directory.approve(s.id, args.option, args.answers)
+        result = self.directory.approve(s.id, args.option, args.answers, args.expected)
         return f"{s.name}: answered {result.option or 'the default'}."
 
-    def deny(self, args: SessionArg) -> str:
+    def deny(self, args: DenyArgs) -> str:
         s = self._target(args.session_id)
-        self.directory.deny(s.id)
+        self.directory.deny(s.id, args.expected)
         return f"{s.name}: declined."
 
     def interrupt(self, args: SessionArg) -> str:

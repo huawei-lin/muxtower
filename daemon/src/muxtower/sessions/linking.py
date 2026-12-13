@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from muxtower.errors import Conflict, NotFound, NotSent, Unavailable
 from muxtower.hooks.linked import LinkedEvent, LinkedKind
 from muxtower.infra.listeners import owns, wait_for_listener
+from muxtower.sessions.models import Conversation, ConversationNews
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sources.linked import LINKED_PROTOCOLS
 from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE
@@ -34,6 +35,7 @@ if TYPE_CHECKING:  # the service holds the linker
 
 logger = logging.getLogger("muxtower.linked")
 T = TypeVar("T")
+STREAM_SECONDS = 0.25  # streamed text reaches the bus at most this often
 TURN_START_SECONDS = 30.0  # a message sent, the next waits this long at most for the turn it starts
 
 
@@ -55,8 +57,11 @@ class Linker:
     def __init__(
         self, sessions: "SessionService", tmux: TmuxPort, publish: Callable[[str], None],
         wake: Callable[[], None] = lambda: None, proc: Path = Path("/proc"), threads: bool = True,
+        news: Callable[[str, ConversationNews], None] = lambda topic, news: None,
     ) -> None:  # fmt: skip
         self.sessions, self.tmux, self.publish, self.wake, self.proc = sessions, tmux, publish, wake, proc
+        self.news = news  # `conversation:<session id>` on the bus
+        self._streamed: dict[str, tuple[float, threading.Timer | None]] = {}  # last frame, one waiting
         self.threads = threads  # off in tests: each step runs in the caller's thread
         self._links: dict[str, _Linked] = {}
         # Sessions sent a message whose turn has not started yet, and since when: the next waits for it.
@@ -128,6 +133,44 @@ class Linker:
             said = tracker.event(event)
         for linked in said:
             self._apply(session_id, tracker, guard, linked)
+        if tracker.want_load:  # switched to another session: its conversation is read (this link's thread)
+            with self._lock:
+                linked_now = self._links.get(session_id)
+            if linked_now is not None and linked_now.tracker is tracker:
+                try:
+                    linked_now.link.call(lambda client: self._load(tracker, guard, client))
+                except (Unavailable, Conflict, NotFound) as exc:  # read at the next resync instead
+                    logger.info("session %s: its conversation could not be read: %s", session_id, exc)
+        self._publish_news(session_id, tracker, guard)
+
+    def _load(self, tracker: Tracker, guard: threading.Lock, client: ServerPort) -> None:
+        with guard:
+            tracker.load(client)
+
+    def _publish_news(self, session_id: str, tracker: Tracker, guard: threading.Lock, now: bool = False) -> None:
+        """Its new items on the bus; more of a streaming reply at most every `STREAM_SECONDS` (the rest waits)."""
+        with guard:
+            if tracker.current != self.sessions.live_of(session_id).linked_id:
+                self.sessions.live_of(session_id).linked_id = tracker.current  # `Session.remote_id`
+                self.publish("sessions")
+            any_news, streamed_only = tracker.has_news()
+            if not any_news:
+                return
+            last, waiting = self._streamed.get(session_id, (0.0, None))
+            wait = STREAM_SECONDS - (self.clock() - last)
+            if streamed_only and not now and wait > 0:
+                if waiting is None:
+                    timer = threading.Timer(wait, lambda: self._publish_news(session_id, tracker, guard, now=True))
+                    timer.daemon = True
+                    self._streamed[session_id] = (last, timer)
+                    timer.start()
+                return
+            if waiting is not None:
+                waiting.cancel()
+            thread, items, _ = tracker.take_news()
+            self._streamed[session_id] = (self.clock(), None)
+        if items:
+            self.news(f"conversation:{session_id}", ConversationNews(items, thread))
 
     def _resync(self, session_id: str, tracker: Tracker, guard: threading.Lock, client: ServerPort) -> None:
         """Blocking. Holds the tracker's lock while it reads the server (a resync's few reads, each 5 s at most):
@@ -136,6 +179,7 @@ class Linker:
             said = tracker.resync(client)
         for linked in said:
             self._apply(session_id, tracker, guard, linked)
+        self._publish_news(session_id, tracker, guard, now=True)
 
     def _state(self, session_id: str, tracker: Tracker, guard: threading.Lock, state: LinkState) -> None:
         if state in (LinkState.DOWN, LinkState.CLOSED):
@@ -177,25 +221,30 @@ class Linker:
         with linked.lock:
             return linked.tracker.shown_request() is not None
 
-    def _request(self, session_id: str) -> tuple[_Linked, str]:
+    def _request(self, session_id: str, expected: str | None) -> tuple[_Linked, str]:
+        """Its link and the request its session waits on: Conflict when none waits, or another than `expected`
+        (the one the owner saw was answered at the terminal, and the next came up)."""
         linked = self._up(session_id)
         if linked is None:
-            raise Unavailable(NOT_LINKED)
+            raise NotSent(NOT_LINKED)
         with linked.lock:
             request = linked.tracker.shown_request()
-        if request is None:
+        if request is None or (expected is not None and request != expected):
             raise Conflict(ANSWERED_ELSEWHERE)
         return linked, request
 
-    def approve(self, session_id: str, option: str | None, answers: list[list[str]] | None) -> str | None:
-        """Blocking. Answers the request its session waits on, as the server lists it now; the option answered."""
-        linked, request = self._request(session_id)
+    def approve(
+        self, session_id: str, option: str | None, answers: list[list[str]] | None, expected: str | None = None
+    ) -> str | None:
+        """Blocking. Answers the request its session waits on (`expected`, when given), as the server lists it
+        now; the option answered."""
+        linked, request = self._request(session_id, expected)
         return self._answering(
             session_id, linked, request, lambda c: linked.actions.approve(c, request, option, answers)
         )
 
-    def deny(self, session_id: str) -> None:
-        linked, request = self._request(session_id)
+    def deny(self, session_id: str, expected: str | None = None) -> None:
+        linked, request = self._request(session_id, expected)
         self._answering(session_id, linked, request, lambda c: linked.actions.deny(c, request))
 
     def _answering(self, session_id: str, linked: _Linked, request: str, action: Callable[[ServerPort], T]) -> T:
@@ -246,6 +295,27 @@ class Linker:
         sent = self._sent.get(session_id)
         return sent is None or self.clock() - sent > TURN_START_SECONDS
 
+    def conversation(self, session_id: str, after: int, limit: int) -> Conversation | None:
+        """Its pane's conversation as its server said it, while linked (and after, until the pane ends); None
+        when it has none."""
+        with self._lock:
+            linked = self._links.get(session_id)
+        if linked is None:
+            return None
+        with linked.lock:
+            thread, items, latest = linked.tracker.conversation(after, limit)
+        if thread is None:
+            return None
+        return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread)
+
+    def image(self, session_id: str, seq: int, index: int) -> str | None:
+        with self._lock:
+            linked = self._links.get(session_id)
+        if linked is None:
+            return None
+        with linked.lock:
+            return linked.tracker.image(seq, index)
+
     def current(self, session_id: str) -> str | None:
         """The agent's own session its pane shows, as its server says."""
         with self._lock:
@@ -259,6 +329,9 @@ class Linker:
 
     def close(self, session_id: str) -> None:
         self._sent.pop(session_id, None)
+        _, waiting = self._streamed.pop(session_id, (0.0, None))
+        if waiting is not None:
+            waiting.cancel()
         with self._lock:
             linked = self._links.pop(session_id, None)
         if linked is not None:

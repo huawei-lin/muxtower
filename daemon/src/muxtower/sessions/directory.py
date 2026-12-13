@@ -58,6 +58,7 @@ from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turn_end import after_turn_end
 from muxtower.shared.directory import Sharing
+from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE
 from muxtower.summaries.service import SummaryService
 from muxtower.teams.ports import Checkout, TeamRecord
 from muxtower.terminal.models import Resize, Screen, SendInput
@@ -383,6 +384,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 return self.transcripts.window(session_id, record.transcript, around, limit, key)
             return self.archive_store.conversation(session_id, around - 1 if around else after, limit)
         path = self.local.transcript_of(session_id) if self.source_of(session_id) is None else None
+        linker = self.local.linker if self.source_of(session_id) is None else None
+        if not path and linker is not None and (said := linker.conversation(session_id, after, limit)) is not None:
+            return said  # its agent's own server's (a linked pane): `around` is as `after` there
         if path and self.transcripts:
             key = self.local.transcript_key(session.runtime)
             if around is not None:
@@ -419,6 +423,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         path = self._transcript_of(session)
         if path and self.transcripts:
             return self.transcripts.inline(path, seq, index, self.local.transcript_key(session.runtime))
+        linker = self.local.linker
+        if linker is not None and (data := linker.image(session_id, seq, index)) is not None:
+            return data  # a linked pane's, from its server's conversation
         remote_id = session.remote_id or session_id
         source = self.source_of(remote_id)
         if isinstance(source, InlineMediaSource):
@@ -841,12 +848,24 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         linker = self.local.linker
         return linker is None or linker.takes_message(session_id)
 
-    def approve(self, session_id: str, option: str | None, answers: Answers | None = None) -> ApprovalResult:
+    def _expecting(self, session_id: str, expected: str | None) -> None:
+        """Conflict when the owner answered a request (`expected`, `PendingAction.request_id`) that is no longer
+        the one waiting; one with no id to compare is answered as before."""
+        if expected is None:
+            return
+        pending = self.get(session_id).pending
+        if pending is not None and pending.request_id is not None and pending.request_id != expected:
+            raise Conflict(ANSWERED_ELSEWHERE)
+
+    def approve(
+        self, session_id: str, option: str | None, answers: Answers | None = None, expected: str | None = None
+    ) -> ApprovalResult:
         source = self.source_of(session_id)
         if source is None and (linker := self._linker(session_id)) and linker.answers_for(session_id):
-            # Its server holds the request: answered there, as it lists it now (gone: Conflict).
-            picked = linker.approve(session_id, option, answers)
+            # Its server holds the request: answered there, as it lists it now (gone, or another: Conflict).
+            picked = linker.approve(session_id, option, answers, expected)
             return ApprovalResult(session_id=session_id, state=AgentState.BUSY, option=picked)
+        self._expecting(session_id, expected)
         if source is None:
             with self._input_lock(session_id):
                 if self.held(session_id):
@@ -883,11 +902,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             send_steps(self.local.tmux, record.pane, steps)
         return session.state
 
-    def deny(self, session_id: str) -> ApprovalResult:
+    def deny(self, session_id: str, expected: str | None = None) -> ApprovalResult:
         source = self.source_of(session_id)
         if source is None and (linker := self._linker(session_id)) and linker.answers_for(session_id):
-            linker.deny(session_id)
+            linker.deny(session_id, expected)
             return ApprovalResult(session_id=session_id, state=AgentState.BUSY, option=None)
+        self._expecting(session_id, expected)
         if source is None:
             with self._input_lock(session_id):
                 if self.held(session_id):

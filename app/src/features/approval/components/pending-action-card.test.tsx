@@ -41,5 +41,5 @@ it('a message held from another session: who sent it, what it says, Deliver and 
   expect(screen.queryByRole('button', { name: /Deny \(Esc\)/ })).toBeNull() // its own Deny, not Esc
   expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Deliver', 'Deny'])
   fireEvent.click(screen.getByRole('button', { name: 'Deliver' }))
-  await waitFor(() => expect(picked).toEqual([{ option: '2' }]))
+  await waitFor(() => expect(picked).toEqual([{ option: '2', expected: null }]))
 })

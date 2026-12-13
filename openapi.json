@@ -204,6 +204,18 @@
             "description": "for a prompt with `questions`: the labels picked for each question, in order",
             "title": "Answers"
           },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the request the owner saw (`PendingAction.request_id`): 409 when another waits now",
+            "title": "Expected"
+          },
           "option": {
             "anyOf": [
               {
@@ -1180,6 +1192,24 @@
           "to"
         ],
         "title": "DeliverAction",
+        "type": "object"
+      },
+      "Deny": {
+        "properties": {
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the request the owner saw (`PendingAction.request_id`): 409 when another waits now",
+            "title": "Expected"
+          }
+        },
+        "title": "Deny",
         "type": "object"
       },
       "DetectedFolder": {
@@ -3430,6 +3460,18 @@
             ],
             "description": "option key approve picks when none is given",
             "title": "Recommended"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the agent's own id for this request, where it gives one (a linked server's): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)",
+            "title": "Request Id"
           },
           "sender": {
             "anyOf": [
@@ -10374,6 +10416,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Deny"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

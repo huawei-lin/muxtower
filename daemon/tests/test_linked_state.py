@@ -192,7 +192,11 @@ def test_a_subagent_s_requests_are_the_pane_s() -> None:
         K.ANSWERED
     ]
     assert t.event(status("ses_child", "idle")) == []  # the subagent ended; its parent works on
-    t.event(ev("message.part.updated", part={"type": "text", "sessionID": "ses_root", "text": "All done."}))
+    t.event(ev("message.updated", info={"id": "msg_1", "role": "assistant", "sessionID": "ses_root"}))
+    t.event(ev("message.part.updated", part={"type": "text", "sessionID": "ses_root", "text": "Typed.",
+                                             "messageID": "msg_0"}))  # the owner's own words: no reply  # fmt: skip
+    t.event(ev("message.part.updated", part={"type": "text", "sessionID": "ses_root", "text": "All done.",
+                                             "messageID": "msg_1"}))  # fmt: skip
     ended = t.event(ev("session.idle", sessionID="ses_root"))
     assert [(e.kind, e.last_message) for e in ended] == [(K.TURN_ENDED, "All done.")]
 

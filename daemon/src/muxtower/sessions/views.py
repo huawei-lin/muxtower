@@ -40,7 +40,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         tmux_socket=record.pane.socket,
         tmux_session=record.tmux_session,
         tmux_pane=record.pane.pane_id,
-        remote_id=live.remote_id,
+        remote_id=live.remote_id or live.linked_id,
         alt_screen=live.alt_screen,
         terminal_attached=live.attached,
         in_background=live.in_background,
@@ -48,7 +48,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         queue=live.queue if eff.state == AgentState.BUSY else Queue.NONE,
         capabilities=Capabilities(
             screen=True,
-            conversation=live.transcript is not None,  # read from its transcript
+            conversation=live.transcript is not None or live.linked_id is not None,  # its transcript, or its server
             keys=[],
             resize=True,
             rename=True,
@@ -59,7 +59,8 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             bang_commands=bool(runtime and runtime.config.bang_commands),
             left_backgrounds=bool(runtime and runtime.config.left_backgrounds),
             linked_thread=bool(runtime and runtime.config.linked_thread),
-            interrupt=bool(runtime and runtime.config.interrupt) or live.linked,  # a linked server's own abort
+            # its TOML steps, or a linked server's own abort while its link is up
+            interrupt=bool(runtime and (runtime.config.interrupt or (live.linked and runtime.config.server))),
         ),  # fmt: skip
         state=eff.state,
         state_source=eff.source,

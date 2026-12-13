@@ -43,6 +43,7 @@ class HookState:
     last_message: str | None = None
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
     options: list[Option] = field(default_factory=list)  # a linked server's ways to answer its request
+    request_id: str | None = None  # a linked server's id of the request it waits on
     interrupted: bool = False  # idle because the owner stopped the turn (a linked server said so): no "finished"
 
     def dump(self) -> str:
@@ -50,7 +51,8 @@ class HookState:
         age = time.monotonic() - self.at
         data = {"state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
                 "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions],
-                "interrupted": self.interrupted, "options": [o.model_dump() for o in self.options]}  # fmt: skip
+                "interrupted": self.interrupted, "options": [o.model_dump() for o in self.options],
+                "request_id": self.request_id}  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
@@ -65,6 +67,7 @@ class HookState:
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
             interrupted=bool(data.get("interrupted")),
             options=[Option.model_validate(o) for o in data.get("options") or []],
+            request_id=data.get("request_id"),
         )
 
 
@@ -99,6 +102,7 @@ class LiveSession:
     alt_screen: bool = False  # draws full screen: tmux keeps no scrollback for it
     attached: bool = False  # a terminal is attached to its tmux session
     linked: bool = False  # its link to the agent's own server is up: `hook` is what that server says
+    linked_id: str | None = None  # the agent's own session its pane shows, as that server said (`remote_id`)
     # Held while `hook` is read, changed and saved (a hook's request, a link's thread): no update is lost.
     writing: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
     in_background: bool = False  # its agent moved the conversation to a background process (Claude Code)
@@ -212,6 +216,7 @@ def _linked(hook: HookState | None) -> Effective:
             detail=hook.detail,
             questions=hook.questions,
             options=hook.options,
+            request_id=hook.request_id,
         )
         return Effective(hook.state, StateSource.REMOTE, None, pending)
     source = StateSource.STALE_HOOK if hook.interrupted and hook.state == AgentState.IDLE else StateSource.REMOTE

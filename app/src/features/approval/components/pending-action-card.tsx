@@ -24,9 +24,9 @@ export function PendingActionCard({
   pending: PendingAction
   agent?: string
 }) {
-  const approve = useApprove(daemonId, sessionId)
-  const answer = useAnswer(daemonId, sessionId)
-  const deny = useDeny(daemonId, sessionId)
+  const approve = useApprove(daemonId, sessionId, pending.request_id)
+  const answer = useAnswer(daemonId, sessionId, pending.request_id)
+  const deny = useDeny(daemonId, sessionId, pending.request_id)
   const busy = approve.isPending || answer.isPending || deny.isPending
   const error = approve.error ?? answer.error ?? deny.error
   const options = pending.options ?? []
