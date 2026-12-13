@@ -31,7 +31,7 @@ class Field:
         return self.key.startswith(HUB_ONLY)
 
 
-HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.")
+HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.", "fresh_start.")
 
 FIELDS: tuple[Field, ...] = (
     Field("notify.agent_started", "Notifications", "Sessions started by an agent", "choice", "now",
@@ -79,6 +79,10 @@ FIELDS: tuple[Field, ...] = (
           "each file; kept 7 days on the machine its session runs on (a node: its own setting)"),
     Field("sessions.default_cwd", "New sessions", "Default folder", "text", "now",
           "where one starts when given no folder (~ is the home folder); empty, or no such folder: home"),
+    Field("fresh_start.message", "New sessions", "Fresh start: what a session is told after", "multiline", "now",
+          "one sentence a line. {role}: its role (that line is left out when it has none); {previous}: where its "
+          "earlier conversation is; a line naming my_team is left out where it cannot call muxtower's tools. "
+          "Empty: the default, which points it at my_team and its team's playbook"),
     Field("launch.mode", "New sessions", "Permission mode", "per_runtime", "now",
           "per agent; unset: the agent's own settings decide"),
     # One `launch.args.<runtime>` per runtime of the daemon (`args`), listed here: `ARGS_FIELD`.

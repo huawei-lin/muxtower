@@ -24,14 +24,18 @@ NOTIFIED_KEPT = 64  # sessions remembered as notified about, for telling devices
 NOTIFIED_SECONDS = 86_400
 CLEAR_LOG_SECONDS = 600.0  # a device's clearing decision is logged when it changes, else this often
 
-NoticeKind = Literal["login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage"]
+NoticeKind = Literal["login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage", "fresh_start"]
 NOTICES: frozenset[str] = frozenset(get_args(NoticeKind))
 # Whether a notice of the daemon's own is settled: (what it is about, after `kind:`; when it was shown, epoch s).
 NoticeSettled = Callable[[str, float], bool]
 
 
 def notice_key(
-    kind: NoticeKind, trigger: str | None = None, inbox_item: int | None = None, plan_account: str | None = None
+    kind: NoticeKind,
+    trigger: str | None = None,
+    inbox_item: int | None = None,
+    plan_account: str | None = None,
+    session_id: str | None = None,
 ) -> str:
     """The key a notice of the daemon's own is remembered and named under: the tag the app shows it under,
     after the daemon's ref (`pushTag`), as a session's is its id. An older app closes it by that tag too."""
@@ -41,6 +45,8 @@ def notice_key(
         return f"{kind}:{trigger}"
     if kind == "plan_usage" and plan_account:
         return f"plan_usage:{plan_account}"
+    if kind == "fresh_start" and session_id:
+        return f"fresh_start:{session_id}"
     return kind
 
 
@@ -138,7 +144,7 @@ class PushService:
         plan_account: str | None = None, session_id: str | None = None,
     ) -> int:  # fmt: skip
         checked_at = time.time()
-        key = notice_key(kind, trigger, inbox_item, plan_account)
+        key = notice_key(kind, trigger, inbox_item, plan_account, session_id)
         told: dict[str, list[str]] = {}
         for sub in self._paired():
             payload = PushPayload(
@@ -161,6 +167,13 @@ class PushService:
             if key != kind:  # an older app shows it under the kind's own tag: that goes once it settles too
                 self._sent({sub_id: [] for sub_id in told}, kind, checked_at)
         return len(told)
+
+    def notify_fresh_start_failed(self, session_id: str, why: str) -> int:
+        """A fresh start of a session did not get as far as its handover (`sessions/fresh_start.py`): to every
+        device, opening that session; one per session (`notices.fresh_start`)."""
+        view = self.sessions.find(session_id)
+        name = view.name if view else session_id
+        return self._to_all("fresh_start", f"Fresh start: {name}"[:80], why[:300], session_id=session_id)
 
     def notify_login_expired(self) -> int:
         """The Claude login this daemon reads Remote Control with stopped working: to every device, once
@@ -342,6 +355,7 @@ class PushService:
         bus.subscribe("done:*", queue)
         bus.subscribe("claude-login:*", queue)
         bus.subscribe("recovery:*", queue)
+        bus.subscribe("fresh_start_failed:*", queue)
         waiting: set[asyncio.Task[None]] = set()  # finished turns waiting for their summary
         clearing = asyncio.create_task(self._clear_loop())  # noqa: F841, RUF006 - lives as long as this loop
         while True:
@@ -350,6 +364,12 @@ class PushService:
             if kind == "recovery":
                 try:
                     await asyncio.to_thread(self.notify_interrupted, int(payload or 0))
+                except Exception:
+                    logger.exception("push dispatch failed")
+                continue
+            if kind == "fresh_start_failed":
+                try:
+                    await asyncio.to_thread(self.notify_fresh_start_failed, session_id, str(payload or ""))
                 except Exception:
                     logger.exception("push dispatch failed")
                 continue

@@ -354,6 +354,7 @@ class RuntimeConfig(BaseModel):
         "processes",
         "transcript",
         "rename_command",
+        "clear_command",
         "login_command",
         "login_check",
         "account_home_env",
@@ -420,6 +421,13 @@ class RuntimeConfig(BaseModel):
     # Its own command that retitles the conversation (Claude Code: `/rename <name>`): typed in, idle, when
     # the owner renames a session in muxtower (`sessions/titles.py`). None: it has no such command.
     rename_command: Annotated[str | None, SHIPPED] = None
+    # Its own command that starts an empty conversation in the same process (Claude Code's /clear): what Fresh
+    # start types (`sessions/fresh_start.py`). None: it has none, and Fresh start is not offered.
+    clear_command: Annotated[str | None, SHIPPED] = None
+    # The `source` its SessionStart hook gives for a conversation the clear command started (Claude Code: "clear"):
+    # with a conversation id other than the one before, that is the clear taking effect. Never "compact" or "resume",
+    # which go on a conversation. Empty: none is known, and Fresh start is not offered.
+    cleared_sources: Annotated[list[str], SHIPPED] = Field(default_factory=list)
     # Only for a runtime with `[server]`: while its pane is linked, its slash commands are its terminal's, not its
     # server's. A slash command (`/compact`, one word after the slash, never a path: `slash/service.parse`) is
     # typed into its terminal, not sent over the link (OpenCode's /compact, /new, /sessions are its TUI's), held

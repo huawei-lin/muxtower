@@ -47,12 +47,22 @@ class PushPayload(BaseModel):
     session_name: str | None = None
     state: AgentState | None = None
     kind: Literal[
-        "attention", "done", "login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage", "clear"
+        "attention",
+        "done",
+        "login",
+        "recovery",
+        "trigger",
+        "trigger_approval",
+        "inbox",
+        "plan_usage",
+        "fresh_start",
+        "clear",
     ] = Field(
         description="a session needs the owner, or finished a turn; the daemon's Claude login expired; a "
         "restart interrupted sessions there; a trigger's news (`trigger`: its name); an agent's trigger waits for "
         "the owner's approval (`trigger_approval`, `trigger`: its name); an Inbox item fell due "
-        "(`inbox_item`); a Claude or Codex plan is rate-limited; clear: only `settled` (the device clears them by "
+        "(`inbox_item`); a Claude or Codex plan is rate-limited; a fresh start of a session failed (`fresh_start`, "
+        "`session_id`); clear: only `settled` (the device clears them by "
         "showing a quiet notice under each tag and closing it, and keeps one where none of its own would stay)"
     )
     trigger: str | None = Field(

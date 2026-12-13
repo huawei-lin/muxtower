@@ -63,8 +63,13 @@ class Titles:
             if session is None or session.archived_at:
                 self._done(session_id, name)
                 continue
-            if session.state != AgentState.IDLE or session.needs_attention or session.pending is not None:
-                continue  # at work, or a dialog up: later
+            if (
+                session.state != AgentState.IDLE
+                or session.needs_attention
+                or session.pending is not None
+                or session.fresh_start is not None
+            ):
+                continue  # at work, a dialog up, or starting fresh: later
             if (command := self._command(session)) is None:
                 self._done(session_id, name)
                 continue

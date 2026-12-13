@@ -132,6 +132,7 @@ export function releaseNotes(): Scene {
         left_backgrounds: false,
         linked_thread: false,
         interrupt: false,
+        fresh_start: false,
       },
       origin: 'claude_desktop',
       machine: 'mac',

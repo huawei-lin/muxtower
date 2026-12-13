@@ -1083,6 +1083,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/fresh-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fresh Start Preview
+         * @description What a fresh start would tell it once its conversation is empty, exactly as it would be sent; 409 (why) when
+         *     it cannot start fresh now (at work, a prompt up, text in its input box, one under way).
+         */
+        get: operations["fresh_start_preview_v1_sessions__session_id__fresh_start_get"];
+        put?: never;
+        /**
+         * Fresh Start
+         * @description Starts its agent on an empty conversation in place: its runtime's clear command typed now, then (once that
+         *     took effect and it is idle) the handover returned here. `Session.fresh_start` says how far it got; a push says
+         *     if it failed. The owner's action only: no MCP tool does it.
+         */
+        post: operations["fresh_start_v1_sessions__session_id__fresh_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/held-inputs/{input_id}": {
         parameters: {
             query?: never;
@@ -2355,6 +2382,12 @@ export interface components {
              */
             conversation: boolean;
             /**
+             * Fresh Start
+             * @description it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime has a clear command, it runs in a pane with hooks; false from a daemon before this field
+             * @default false
+             */
+            fresh_start: boolean;
+            /**
              * Headless
              * @description it runs without a terminal, started by muxtower in the agent's own app-server (its source says)
              * @default false
@@ -2935,6 +2968,21 @@ export interface components {
             via: "webhook" | "cli" | "test";
         };
         /**
+         * FreshStartMessage
+         * @description What a fresh start tells the session once its conversation is empty, as it will be sent.
+         */
+        FreshStartMessage: {
+            /** Message */
+            message: string;
+            /** Session Id */
+            session_id: string;
+        };
+        /**
+         * FreshStartPhase
+         * @enum {string}
+         */
+        FreshStartPhase: "clearing" | "handing_over";
+        /**
          * GitPlace
          * @description Where a session's folder sits in git, read on the machine it runs on.
          */
@@ -3102,7 +3150,7 @@ export interface components {
          * @description Why a held task waits.
          * @enum {string}
          */
-        HeldReason: "prompt" | "input_box";
+        HeldReason: "prompt" | "input_box" | "fresh_start";
         /** HideSession */
         HideSession: {
             /**
@@ -4454,6 +4502,8 @@ export interface components {
              * @description the session it was forked from, as listed here (a side chat's too)
              */
             fork_of?: string | null;
+            /** @description a fresh start under way: its clear command typed, waiting for the new conversation (`clearing`), then for it to be ready for the handover (`handing_over`). Meanwhile nothing else is typed into it */
+            fresh_start?: components["schemas"]["FreshStartPhase"] | null;
             /** @description its folder's repository; null outside one, or elsewhere */
             git?: components["schemas"]["GitPlace"] | null;
             /**
@@ -7902,6 +7952,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fresh_start_preview_v1_sessions__session_id__fresh_start_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreshStartMessage"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fresh_start_v1_sessions__session_id__fresh_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreshStartMessage"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
                 };
             };
             /** @description Validation Error */

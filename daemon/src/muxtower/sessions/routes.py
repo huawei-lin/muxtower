@@ -19,6 +19,7 @@ from muxtower.sessions.models import (
     Conversation,
     CreateSession,
     DetectedFolder,
+    FreshStartMessage,
     HideSession,
     InterruptResult,
     MarkRead,
@@ -361,6 +362,23 @@ def interrupt(session_id: str, device: CurrentDevice, directory: Directory, audi
     state = directory.interrupt(session_id)
     audit.record(device.name, "interrupt", session_id, f"state={state}")
     return InterruptResult(session_id=session_id, state=state)
+
+
+@router.get("/sessions/{session_id}/fresh-start", responses={409: {"model": ConflictResponse}})
+def fresh_start_preview(session_id: str, _: CurrentDevice, directory: Directory) -> FreshStartMessage:
+    """What a fresh start would tell it once its conversation is empty, exactly as it would be sent; 409 (why) when
+    it cannot start fresh now (at work, a prompt up, text in its input box, one under way)."""
+    return directory.fresh_start(session_id, check_only=True)
+
+
+@router.post("/sessions/{session_id}/fresh-start", status_code=202, responses={409: {"model": ConflictResponse}})
+def fresh_start(session_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> FreshStartMessage:
+    """Starts its agent on an empty conversation in place: its runtime's clear command typed now, then (once that
+    took effect and it is idle) the handover returned here. `Session.fresh_start` says how far it got; a push says
+    if it failed. The owner's action only: no MCP tool does it."""
+    said = directory.fresh_start(session_id, check_only=False)
+    audit.record(device.name, "fresh_start", session_id)  # never what it is told
+    return said
 
 
 @router.post("/sessions/{session_id}/deny")

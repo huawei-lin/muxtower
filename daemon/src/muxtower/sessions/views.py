@@ -63,7 +63,9 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             remote_control=live.remote_id is not None and not (runtime and runtime.config.linked_thread),
             # its TOML steps, or a linked server's own abort while its link is up
             interrupt=bool(runtime and (runtime.config.interrupt or (live.linked and runtime.config.server))),
+            fresh_start=bool(svc.fresh_starts and svc.fresh_starts.offered(record)),
         ),  # fmt: skip
+        fresh_start=svc.fresh_starts.phase(record.id) if svc.fresh_starts else None,
         state=eff.state,
         state_source=eff.source,
         matched_rule=eff.matched_rule,

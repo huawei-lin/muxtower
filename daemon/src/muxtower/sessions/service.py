@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.account_models import AccountBinding, AccountInfo
@@ -43,6 +44,9 @@ from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.sessions.views import session_view
 from muxtower.terminal.ports import TmuxPort
 
+if TYPE_CHECKING:
+    from muxtower.sessions.fresh_start import FreshStarts
+
 logger = logging.getLogger("muxtower.sessions")
 AccountInfos = list[AccountInfo]
 
@@ -61,7 +65,7 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _brings_mcp(args: Sequence[str]) -> bool:
+def brings_mcp(args: Sequence[str]) -> bool:
     return any(a == "--mcp-config" or a.startswith("--mcp-config=") or f"mcp_servers.{MCP_SERVER}" in a for a in args)
 
 
@@ -95,6 +99,7 @@ class SessionService:
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
         # Its record went (closed, lost, or not recovered): what else is kept of it goes unless archived (`tokens/`).
         self.forgotten: Callable[[str], None] = lambda _: None
+        self.fresh_starts: FreshStarts | None = None  # set by the app (`sessions/fresh_start.py`)
         # Its pane gone: whether it was started again moments ago and is put back instead (`recovery/`).
         self.ended_early: Callable[[SessionRecord], bool] = lambda _: False
         # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
@@ -297,7 +302,7 @@ class SessionService:
         secret = {HOOK_TOKEN_ENV: hook_token}
         if hooks:
             harnessed = harness(runtime.config.hooks)
-            mcp = None if _brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
+            mcp = None if brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
             if harnessed:
                 url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
                 argv += harnessed.launch_args(HookLaunch(session_id, hook_token, url, self.hook_files, mcp))
@@ -431,8 +436,10 @@ class SessionService:
     def know_agent(self, record: SessionRecord, transcript: str | None) -> None:
         """The agent's own id for its conversation, from its transcript's name: what resumes it."""
         if (agent := agent_id_of(transcript, self.transcript_key(record.runtime))) and agent != record.agent_id:
-            record.agent_id = agent
+            replaced, record.agent_id = record.agent_id, agent
             self.repo.upsert(record)
+            # Each conversation it had stays the session's (a /clear, typed or Fresh start's): the one it replaces too.
+            self.repo.note_agent_ids(record.id, [a for a in (replaced, agent) if a])
 
     def restore(self, record: SessionRecord, runtime: Runtime, hook_token: str | None, mcp: bool) -> None:
         """A session muxtower started whose record was lost while its agent ran on: kept again, its hooks
@@ -505,6 +512,8 @@ class SessionService:
         hooks = harness(runtime.config.hooks) if (runtime := self.runtime_of(record)) else None
         if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
             self.prompt_submitted(session_id)
+        if event.hook_event_name == "SessionStart" and self.fresh_starts is not None:
+            self.fresh_starts.session_started(session_id, event)
         with live.writing:
             before = self.effective(record).state
             live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)

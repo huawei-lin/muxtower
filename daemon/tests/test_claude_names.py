@@ -60,7 +60,7 @@ def test_started_again_a_bare_remote_control_keeps_the_option_after_it() -> None
 def _session(**over: Any) -> SimpleNamespace:
     base = dict(
         id="s1", runtime="claude-code", remote_id=None, state=AgentState.IDLE, needs_attention=False, pending=None,
-        archived_at=None, capabilities=SimpleNamespace(screen=True),
+        archived_at=None, capabilities=SimpleNamespace(screen=True), fresh_start=None,
     )  # fmt: skip
     return SimpleNamespace(**{**base, **over})
 
@@ -92,6 +92,9 @@ def test_renamed_in_tmux_it_is_told_rename_only_while_idle_at_its_input_box() ->
     now["s1"] = _session(state=AgentState.NEEDS_PERMISSION, needs_attention=True, pending=object())
     titles.flush()
     assert typed == []  # a dialog up: typing would answer it
+    now["s1"] = _session(fresh_start="clearing")
+    titles.flush()
+    assert typed == []  # starting fresh: nothing comes between its clear and its handover
     now["s1"] = _session()
     titles.flush()
     assert typed == [("s1", "/rename Muxtower Worker")] and titles.waiting == {}

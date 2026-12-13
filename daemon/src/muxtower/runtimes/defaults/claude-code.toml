@@ -29,6 +29,10 @@ lookup_continued_transcript = true
 # Remove this line in a copy under another name: two runtimes with it turn Continue in terminal off.
 continues_remote_control = true
 rename_command = "/rename"
+# Fresh start (`sessions/fresh_start.py`) types this, and takes a SessionStart hook with one of these sources and a new
+# session id as the clear having taken effect (Claude Code 2.1.346: source "clear"; "compact" and "resume" go on).
+clear_command = "/clear"
+cleared_sources = ["clear"]
 bang_commands = true
 left_backgrounds = true
 option_values = [

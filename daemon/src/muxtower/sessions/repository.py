@@ -108,8 +108,8 @@ class SqliteSessionRepository:
             return {row["remote_id"]: row["session_id"] for row in conn.execute("SELECT * FROM session_remote_ids")}
 
     def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None:
-        """The agent's own conversations this session's pane showed over its link (never Remote Control's: those
-        are `note_remote_ids`): each is this session's from now on."""
+        """The agent's own conversations this session's pane showed, over its link or in its transcripts (a /clear's;
+        never Remote Control's: those are `note_remote_ids`): each is this session's from now on."""
         at = datetime.now(UTC).isoformat()
         with self.db.connect() as conn:
             conn.executemany(

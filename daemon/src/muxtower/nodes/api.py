@@ -41,7 +41,7 @@ def _json(value: Any) -> Any:
 MUTATING = frozenset({
     "input", "approve", "deny", "update", "terminate", "archive", "create", "recover", "resume_archived",
     "accept_suggestion", "send_now", "resolve_unsent", "owner_input", "resolve_held_input", "send_if_no_dialog",
-    "interrupt",
+    "interrupt", "fresh_start",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
 CHANGES_LIST = MUTATING | {"mark_read"}
@@ -128,6 +128,11 @@ class NodeApi:
                 return _json(d.deny(sid, params.get("expected")))
             case "interrupt":  # protocol 6
                 return _json(InterruptResult(session_id=sid, state=d.interrupt(sid)))
+            case "fresh_start":  # protocol 8: the hub filled in its role
+                message = params.get("message")
+                if not isinstance(message, str):
+                    raise Invalid("a fresh start needs its message")
+                return _json(d.fresh_start(sid, params.get("check_only") is True, message))
             case "attachment":
                 result = self.uploads.handle(sid, params)
                 if params.get("step") == "finish":  # its name and size; never what is in it

@@ -28,6 +28,7 @@ from muxtower.sessions.models import (
     Capabilities,
     Conversation,
     CreateSession,
+    FreshStartMessage,
     InterruptResult,
     Session,
     UpdateSession,
@@ -108,7 +109,10 @@ class NodeSource(PaneInputSource):
             # Compat for a node below protocol 6 (and before its hello): a screen session is interrupted with
             # Escape as a key, as before (`interrupt`). Goes when nodes/protocol.py OLDEST reaches 6.
             caps = session.capabilities
-            update["capabilities"] = caps.model_copy(update={"interrupt": caps.screen})
+            update["capabilities"] = caps.model_copy(update={"interrupt": caps.screen, "fresh_start": False})
+        elif node.link is not None and not supports(node.link.protocol_version, "fresh_start"):
+            # A node below protocol 8 cannot be asked to start one fresh, whatever its list says.
+            update["capabilities"] = session.capabilities.model_copy(update={"fresh_start": False})
         return session.model_copy(update=update)
 
     def listed_as(self, name: str, session: Session) -> str | None:
@@ -252,6 +256,15 @@ class NodeSource(PaneInputSource):
                 self.send_input(session_id, SendInput(key="Escape"))
             return session.state
         return InterruptResult.model_validate(self._call(session_id, "interrupt")).state
+
+    def fresh_start(self, session_id: str, message: str, check_only: bool) -> str:
+        """Started fresh on its node, which keeps it under way and sends the handover (protocol 8); an older node
+        offers none (`Capabilities.fresh_start` false there): 409."""
+        node, _ = self._require(session_id)
+        if not supports(self.nodes.link_of(node.record.name).protocol_version, "fresh_start"):
+            raise Conflict(f"{node.record.name} runs an older muxtower: it cannot start a session fresh")
+        said = self._call(session_id, "fresh_start", {"message": message, "check_only": check_only})
+        return FreshStartMessage.model_validate(said).message
 
     def session_usage(self, session_id: str, zone: str | None) -> SessionUsage:
         """Its token usage, read on its node (protocol 7); a node older than that reads none (404)."""

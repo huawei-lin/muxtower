@@ -115,7 +115,7 @@ def test_an_older_node_reads_none(make_app: Callable[..., FastAPI], tmux: FakeTm
 
 
 def test_the_method_raises_the_protocol() -> None:
-    assert "session_usage" in METHODS and PROTOCOL == 7
+    assert "session_usage" in METHODS and PROTOCOL >= 7
     assert not supports(6, "session_usage") and supports(7, "session_usage")
 
 

@@ -92,6 +92,7 @@ from muxtower.sessions.archive_repository import SqliteArchiveRepository
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.former_bridges import FormerBridges
+from muxtower.sessions.fresh_start import FreshStartRepository, FreshStarts
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.marks import SessionMarks, SqliteMarksRepository
@@ -322,6 +323,11 @@ def create_app(
     titles = directory.titles = Titles(directory)
     token_usage = LocalTokens(db, sessions, archive, lambda: settings.inbox.zone())  # each session's tokens
     directory.token_context, directory.token_detail = token_usage.service.context, token_usage.detail
+    fresh_starts = sessions.fresh_starts = FreshStarts(FreshStartRepository(db), sessions, bus.publish)
+    fresh_starts.send = lambda sid, body: directory.send_input(sid, body, fresh_start=True)
+    fresh_starts.box_taken = directory.terminal.box_taken
+    fresh_starts.resuming = lambda: archive.repo.holds().keys()
+    directory.fresh_start_message = lambda: settings.fresh_start.message  # read each time: settings change
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -352,6 +358,7 @@ def create_app(
                 "remote-places": remote_places.run_loop(bus),
                 "watches": watches.run_loop(bus),
                 "titles": titles.run_loop(bus),
+                "fresh-starts": fresh_starts.run_loop(),
                 "tokens": token_usage.service.run_loop(bus, token_usage.kept),
                 "usage": usage.run_loop(),
                 "recovery": recovery.run_loop(bus),
@@ -458,6 +465,7 @@ def create_app(
         "inbox": notices.inbox(inbox_store.get),
         "trigger": notices.trigger(triggers.by_name),
         "trigger_approval": notices.trigger_approval(triggers.by_name),
+        "fresh_start": notices.fresh_start(lambda sid: directory.find(sid) is not None),
     }
     if remote_control is not None:
         push.notices["login"] = notices.login(lambda: remote_control.login_expired)

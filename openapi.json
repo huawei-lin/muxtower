@@ -456,6 +456,12 @@
             "title": "Conversation",
             "type": "boolean"
           },
+          "fresh_start": {
+            "default": false,
+            "description": "it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime has a clear command, it runs in a pane with hooks; false from a daemon before this field",
+            "title": "Fresh Start",
+            "type": "boolean"
+          },
           "headless": {
             "default": false,
             "description": "it runs without a terminal, started by muxtower in the agent's own app-server (its source says)",
@@ -1726,6 +1732,33 @@
         "title": "Firing",
         "type": "object"
       },
+      "FreshStartMessage": {
+        "description": "What a fresh start tells the session once its conversation is empty, as it will be sent.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "message"
+        ],
+        "title": "FreshStartMessage",
+        "type": "object"
+      },
+      "FreshStartPhase": {
+        "enum": [
+          "clearing",
+          "handing_over"
+        ],
+        "title": "FreshStartPhase",
+        "type": "string"
+      },
       "GitPlace": {
         "description": "Where a session's folder sits in git, read on the machine it runs on.",
         "properties": {
@@ -2070,7 +2103,8 @@
         "description": "Why a held task waits.",
         "enum": [
           "prompt",
-          "input_box"
+          "input_box",
+          "fresh_start"
         ],
         "title": "HeldReason",
         "type": "string"
@@ -5039,6 +5073,17 @@
             ],
             "description": "the session it was forked from, as listed here (a side chat's too)",
             "title": "Fork Of"
+          },
+          "fresh_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreshStartPhase"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a fresh start under way: its clear command typed, waiting for the new conversation (`clearing`), then for it to be ready for the handover (`handing_over`). Meanwhile nothing else is typed into it"
           },
           "git": {
             "anyOf": [
@@ -11030,6 +11075,110 @@
           }
         },
         "summary": "Deny",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/fresh-start": {
+      "get": {
+        "description": "What a fresh start would tell it once its conversation is empty, exactly as it would be sent; 409 (why) when\nit cannot start fresh now (at work, a prompt up, text in its input box, one under way).",
+        "operationId": "fresh_start_preview_v1_sessions__session_id__fresh_start_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreshStartMessage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fresh Start Preview",
+        "tags": [
+          "sessions"
+        ]
+      },
+      "post": {
+        "description": "Starts its agent on an empty conversation in place: its runtime's clear command typed now, then (once that\ntook effect and it is idle) the handover returned here. `Session.fresh_start` says how far it got; a push says\nif it failed. The owner's action only: no MCP tool does it.",
+        "operationId": "fresh_start_v1_sessions__session_id__fresh_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreshStartMessage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fresh Start",
         "tags": [
           "sessions"
         ]

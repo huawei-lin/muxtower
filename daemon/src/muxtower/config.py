@@ -300,6 +300,20 @@ class SessionSettings(BaseModel):
         return wanted if os.path.isdir(wanted) else home
 
 
+DEFAULT_FRESH_START_MESSAGE = """Your conversation was cleared to save cost.
+Your role: {role}.
+Call my_team and follow your team's playbook before carrying on.
+Your previous conversation is in {previous} (search it, don't read it whole), if you need detail."""
+
+
+class FreshStartSettings(BaseModel):
+    """`[fresh_start]`: what a session is told after Fresh start (`sessions/fresh_start.py`), one sentence a line:
+    `{role}` its role (a line holding it is left out when it has none), `{previous}` where its earlier conversation
+    is; a line naming my_team is left out for a session that cannot call muxtower's tools."""
+
+    message: str = Field(default=DEFAULT_FRESH_START_MESSAGE, min_length=1, max_length=4000)
+
+
 class WritesSettings(BaseModel):
     """`[writes]`: telling two sessions apart that write in one worktree at once (`writes/`)."""
 
@@ -407,6 +421,7 @@ class Settings(BaseModel):
     triggers: TriggerSettings = Field(default_factory=TriggerSettings)
     inbox: InboxSettings = Field(default_factory=InboxSettings)
     sessions: SessionSettings = Field(default_factory=SessionSettings)
+    fresh_start: FreshStartSettings = Field(default_factory=FreshStartSettings)
     hub: HubSettings = Field(default_factory=HubSettings)
     # What the config file, the environment or an override set (dotted keys): the settings page shows
     # those as set there, and does not change them.

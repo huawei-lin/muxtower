@@ -60,6 +60,7 @@ export function docs(): Scene {
         left_backgrounds: false,
         linked_thread: false,
         interrupt: true,
+        fresh_start: false,
       },
       state: 'busy',
       state_source: 'screen',

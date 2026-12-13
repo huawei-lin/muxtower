@@ -71,6 +71,14 @@ class TerminalService:
             tmux.send_key(record.pane, body.key)
         self.monitor.wake()  # what was typed shows at once, not at the next tick
 
+    def box_taken(self, session_id: str) -> bool:
+        """Blocking. Whether its agent's input box holds text now (as `_box_empty` reads it)."""
+        try:
+            self._box_empty(self.sessions.record(session_id))
+        except BoxTaken:
+            return True
+        return False
+
     def _box_empty(self, record: SessionRecord) -> None:
         """A message is typed only into an empty input box, as the runtime reads it (`SubmitConfig`): text already
         there (a draft, a message whose Enter was lost) would be sent with it, as one. Refused then (409): a task

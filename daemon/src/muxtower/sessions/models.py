@@ -115,6 +115,18 @@ class SessionRole(StrEnum):
     CONCIERGE = "concierge"  # the owner's assistant: talk to it, it talks to the others
 
 
+class FreshStartPhase(StrEnum):
+    CLEARING = "clearing"
+    HANDING_OVER = "handing_over"
+
+
+class FreshStartMessage(BaseModel):
+    """What a fresh start tells the session once its conversation is empty, as it will be sent."""
+
+    session_id: str
+    message: str
+
+
 class Capabilities(BaseModel):
     """What a client may offer for this session (sources differ)."""
 
@@ -154,6 +166,11 @@ class Capabilities(BaseModel):
     interrupt: bool = Field(
         default=False,
         description="what it is doing can be stopped (POST /interrupt): its source can, or its runtime says how",
+    )
+    fresh_start: bool = Field(
+        default=False,
+        description="it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime "
+        "has a clear command, it runs in a pane with hooks; false from a daemon before this field",
     )
     linked_thread: bool = Field(
         default=False,
@@ -287,6 +304,11 @@ class Session(BaseModel):
     )
     unanswered: UnansweredPrompt | None = Field(
         default=None, description="its last turn ended with no reply to the owner's last message: that message"
+    )
+    fresh_start: FreshStartPhase | None = Field(
+        default=None,
+        description="a fresh start under way: its clear command typed, waiting for the new conversation (`clearing`), "
+        "then for it to be ready for the handover (`handing_over`). Meanwhile nothing else is typed into it",
     )
     context: SessionContext | None = Field(
         default=None,

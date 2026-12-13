@@ -28,6 +28,7 @@ from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archived_bridges import archived_owners, bridges_of, duplicate
 from muxtower.sessions.decorate import decorate
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
+from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role
 from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.linking import Linker, NoConversation
 from muxtower.sessions.marks import SessionMarks
@@ -36,6 +37,7 @@ from muxtower.sessions.merged import merged
 from muxtower.sessions.models import (
     AlsoWriting,
     Conversation,
+    FreshStartMessage,
     HeldInputDelivery,
     HeldInputView,
     Session,
@@ -49,6 +51,7 @@ from muxtower.sessions.owner_marks import OwnerMarks
 from muxtower.sessions.ports import (
     ClaudeProcessPort,
     ConversationLookup,
+    FreshStarting,
     InlineMediaSource,
     Interruptible,
     PaneInputSource,
@@ -166,6 +169,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
+        self.fresh_start_message: Callable[[], str] = lambda: DEFAULT_MESSAGE  # set by the app: the owner's setting
         self._held: dict[str, dict[str, HeldInput]] = {}
         self._held_login: set[str] = set()
         self._login_dropped: dict[str, str] = {}
@@ -536,7 +540,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if self.get(session_id).capabilities.resize:  # nothing to give back otherwise
             self.terminal.release(session_id)
 
-    def send_input(self, session_id: str, body: SendInput) -> None:
+    def send_input(self, session_id: str, body: SendInput, *, fresh_start: bool = False) -> None:
+        """`fresh_start`: typed by a fresh start of it (`sessions/fresh_start.py`), the one thing typed meanwhile."""
+        if not fresh_start and (starts := self.local.fresh_starts) is not None and starts.phase(session_id):
+            raise Conflict(UNDER_WAY)
         session = self.get(session_id)
         if session.archived_at:
             raise Conflict("this session is archived")
@@ -966,6 +973,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def approve(
         self, session_id: str, option: str | None, answers: Answers | None = None, expected: str | None = None
     ) -> ApprovalResult:
+        if answers is not None and (starts := self.local.fresh_starts) is not None and starts.phase(session_id):
+            raise Conflict(UNDER_WAY)  # answers may hold words typed in; a choice is a key in its dialog, let through
         source = self.source_of(session_id)
         if source is None and (linker := self._linker(session_id)) and linker.answers_for(session_id):
             # Its server holds the request: answered there, as it lists it now (gone, or another: Conflict).
@@ -979,6 +988,26 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 return self.approvals.approve(session_id, option, answers=answers)
         state, picked = source.approve(session_id, option, answers, expected)
         return ApprovalResult(session_id=session_id, state=state, option=picked)
+
+    def fresh_start(self, session_id: str, check_only: bool, message: str | None = None) -> FreshStartMessage:
+        """Blocking. Starts it fresh (`sessions/fresh_start.py`), or with `check_only` says what its handover would be;
+        Conflict (why) when it cannot now. `message`: the handover with its role filled in (a hub's, to its node);
+        None: this daemon's setting, with the role this daemon knows."""
+        session = self.get(session_id)
+        if session.archived_at:
+            raise Conflict("this session is archived")
+        if message is None:
+            message = with_role(self.fresh_start_message(), session.team_role)
+        source = self.source_of(session_id)
+        if source is not None:
+            if not isinstance(source, FreshStarting):
+                raise Conflict("this session cannot start fresh from muxtower")
+            said = source.fresh_start(session_id, message, check_only)
+        elif (starts := self.local.fresh_starts) is None:
+            raise Conflict("this session cannot start fresh from muxtower")
+        else:
+            said = starts.preview(session_id, message) if check_only else starts.start(session_id, message)
+        return FreshStartMessage(session_id=session_id, message=said)
 
     def interrupt(self, session_id: str) -> AgentState:
         """Stops what it is doing (`Capabilities.interrupt`): its source's own way (`Interruptible`: an API call,

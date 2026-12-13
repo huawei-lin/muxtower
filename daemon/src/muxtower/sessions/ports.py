@@ -219,6 +219,15 @@ class PaneInputSource(Protocol):
 
 
 @runtime_checkable
+class FreshStarting(Protocol):
+    """A source whose sessions start fresh where they run (a node's daemon: `sessions/fresh_start.py`)."""
+
+    def fresh_start(self, session_id: str, message: str, check_only: bool) -> str:
+        """The handover as it is (or would be) sent, `{role}` already filled in; Conflict when it cannot now."""
+        ...
+
+
+@runtime_checkable
 class Interruptible(Protocol):
     """A source that stops what one of its sessions is doing in its own way (an API call, not a key)."""
 

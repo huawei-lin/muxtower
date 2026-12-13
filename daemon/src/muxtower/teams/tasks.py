@@ -6,7 +6,8 @@ alone sends (one writer, like every loop here). It goes through each receiver's 
 on Remote Control gets them at once (structured messages, queued by Claude Code); one in tmux too, typed
 in, unless it waits on the owner (a permission prompt or a question), where typing would answer the
 prompt: its tasks then wait until it stops waiting, the later behind the earlier. Nor is one typed after text
-already in its input box (a draft, a message not sent), which it would join: it waits until the box is empty.
+already in its input box (a draft, a message not sent), which it would join: it waits until the box is empty; nor
+while it starts fresh (`Session.fresh_start`): it waits for the handover to be sent.
 Why a task waits is kept on it (`held_reason`, cleared when a send fails for another reason) and said wherever it
 shows (`held_note` for agents; the app words it itself). A send that fails stays held for the next round, and a
 restart goes on where it stopped. Nothing here schedules work; the record is for seeing what was asked of whom."""
@@ -65,6 +66,8 @@ def held_note(task: Task, receiver: Session | None) -> str | None:
         return box_note(name, receiver)
     if task.held_reason == HeldReason.PROMPT:
         return f"{name} is waiting on the owner (a prompt): it gets the task as soon as that is answered"
+    if task.held_reason == HeldReason.FRESH_START:
+        return f"{name} is starting a fresh conversation: it gets the task after it is told its role again"
     return None
 
 
@@ -196,6 +199,9 @@ class TaskService:
         given = task.from_id is None and not names_sender(task.from_label)
         said = given and task.text.startswith(f"[{head_label(task.from_label)}]")  # as its head would say it
         message = task.text if said else f"{PREFIX} {head_label(task.from_label)}] {task.text}"
+        if session.fresh_start is not None:  # nothing comes between its clear and its handover
+            self._held(task, HeldReason.FRESH_START)
+            return "waiting"
         try:
             body = SendInput(text=message, enter=True)
             if _by_remote_control(session):
