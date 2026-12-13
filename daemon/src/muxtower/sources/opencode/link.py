@@ -17,7 +17,7 @@ from enum import StrEnum
 
 from muxtower.errors import Conflict, NotFound, Unavailable
 from muxtower.sources.linked import LinkedProtocol
-from muxtower.sources.opencode.ports import Event, ServerPort
+from muxtower.sources.opencode.ports import Event, Resync, ServerPort
 
 logger = logging.getLogger("muxtower.linked")
 BACKOFF = (1.0, 2.0, 4.0, 8.0, 15.0)  # seconds before each attempt after a drop; the last repeats
@@ -104,6 +104,8 @@ class ServerLink:
                     self.on_event(event)
             if not self._stop.is_set():
                 logger.info("session %s: the server on port %d closed its event stream", self.session_id, self.port)
+        except Resync:
+            logger.info("session %s: the server on port %d was reset; linking again", self.session_id, self.port)
         except (Unavailable, Conflict, NotFound) as exc:  # fixed texts (`client.py`): nothing secret in them
             if not self._stop.is_set():
                 logger.info("session %s: link to port %d down: %s", self.session_id, self.port, exc)

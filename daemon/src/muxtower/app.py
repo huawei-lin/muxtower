@@ -93,6 +93,7 @@ from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.former_bridges import FormerBridges
 from muxtower.sessions.launcher import Launcher
+from muxtower.sessions.linking import Linker
 from muxtower.sessions.marks import SessionMarks, SqliteMarksRepository
 from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
@@ -308,6 +309,8 @@ def create_app(
         watches.forget(session_id)
 
     sessions.gone = gone
+    # Panes linked to their agent's own server (`[server]`, `sessions/linking.py`); none until a runtime has one.
+    linker = sessions.linker = Linker(sessions, sessions.tmux, lambda topic: bus.publish(topic, None), monitor.wake)
     sessions.stopping = StopEscalation(ProcfsReaper())  # does nothing for a runtime without `[stop] escalate`
     sessions.launch_defaults = lambda runtime: settings.launch.of(runtime)  # read each time: settings change
     sessions.default_folder = lambda: settings.sessions.folder()
@@ -328,6 +331,10 @@ def create_app(
         except OSError as exc:  # the next launch sweeps again; the daemon still starts
             logger.warning("launch files: %s", exc)
         if run_loops:
+            try:  # live panes linked before a restart link again (`sessions/linking.py`)
+                await asyncio.to_thread(linker.relink)
+            except OSError as exc:  # those panes run on their screen rules; the daemon still starts
+                logger.warning("linked servers: %s", exc)
             watchdog.start(asyncio.get_running_loop())  # a blocked loop is logged with what blocks it
             loops = {
                 "monitor": monitor.run_loop(bus, settings.tick_seconds),
@@ -388,6 +395,7 @@ def create_app(
             for task in tasks:
                 task.cancel()
             await asyncio.to_thread(account_logins.close)
+            await asyncio.to_thread(linker.close_all)
         for source in looped:
             source.close()
 

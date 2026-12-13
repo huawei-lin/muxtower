@@ -1,0 +1,288 @@
+"""What one OpenCode server says about its pane, kept, and its events translated into `LinkedEvent`s
+(`hooks/linked.py`): the one place OpenCode's event names are read.
+
+**Current session.** OpenCode does not say which session its TUI shows, so the most recent activity decides: the
+root session (no parent) of the latest `session.created`, `session.status` busy or retry, or `message.updated`
+by the user. Its child sessions (subagents: a parent chain up to it) are folded in: their requests are the
+pane's. Events of other sessions are kept (a later switch shows their state) but say nothing now. If a later
+OpenCode says what its TUI shows, `current` is the one place to read it.
+
+**Pushes once per request.** A request (`per_…`, `que_…`) raised as attention is remembered until its reply, or a
+resync that no longer finds it: a resync that finds it again sets the state but asks for no second push.
+
+Thread-safety: used from its link's thread only (its events and its resync), and read by the linker under its lock.
+"""
+
+import logging
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+from muxtower.agent_text import truncate
+from muxtower.errors import NotFound
+from muxtower.hooks.linked import LinkedEvent, LinkedKind
+from muxtower.runtimes.models import PendingQuestion, QuestionOption
+from muxtower.sources.opencode.ports import Event, Resync, ServerPort
+
+logger = logging.getLogger("muxtower.linked")
+ABORTED = "MessageAbortedError"  # session.error's name for a turn the owner stopped
+RESYNC_EVENTS = frozenset({"server.instance.disposed", "global.disposed"})
+QUIET_EVENTS = frozenset({"server.connected", "server.heartbeat", "session.compacted", "session.diff", "todo.updated"})
+SESSIONS_LISTED = 20
+LEARNED_AT_MOST = 20  # lookups of sessions a resync did not list, per resync
+
+
+@dataclass
+class Asked:
+    session_id: str
+    event: LinkedEvent
+
+
+@dataclass
+class OpenCodeTracker:
+    parents: dict[str, str | None] = field(default_factory=dict)  # session → its parent
+    busy: set[str] = field(default_factory=set)
+    pending: dict[str, Asked] = field(default_factory=dict)  # request id → what it asks, in asked order
+    replies: dict[str, str] = field(default_factory=dict)  # root session → the latest text it wrote
+    current: str | None = None
+    raised: set[str] = field(default_factory=set)  # request ids already pushed
+    _unknown: set[str] = field(default_factory=set)
+
+    # --- the tree ----------------------------------------------------------------------------------------------
+
+    def root_of(self, session_id: str) -> str:
+        seen = {session_id}
+        while (parent := self.parents.get(session_id)) and parent not in seen:
+            seen.add(parent)
+            session_id = parent
+        return session_id
+
+    def _shown(self, session_id: str | None) -> bool:
+        return session_id is not None and self.current is not None and self.root_of(session_id) == self.current
+
+    def _activity(self, session_id: str) -> list[LinkedEvent]:
+        """`session_id` was active: its root is the current session from now on. A switch says the new one's
+        state at once (what it asks, else whether it works)."""
+        root = self.root_of(session_id)
+        if root == self.current:
+            return []
+        self.current = root
+        return self.snapshot(turn_end=False)
+
+    # --- what the current session is now -----------------------------------------------------------------------
+
+    def snapshot(self, turn_end: bool = True) -> list[LinkedEvent]:
+        """The current session's state as one event: its oldest pending request, else busy, else (if `turn_end`)
+        idle. A switch to an idle session says nothing: it did not just finish a turn."""
+        for asked in self.pending.values():
+            if self._shown(asked.session_id):
+                return [asked.event]
+        if any(self._shown(s) for s in self.busy):
+            return [LinkedEvent(LinkedKind.TURN_STARTED)]
+        return (
+            [LinkedEvent(LinkedKind.TURN_ENDED, last_message=self.replies.get(self.current or ""))] if turn_end else []
+        )
+
+    def pushes(self, event: LinkedEvent) -> bool:
+        """Whether entering attention for `event` is news: once per request."""
+        if event.request_id is None:
+            return True
+        if event.request_id in self.raised:
+            return False
+        self.raised.add(event.request_id)
+        return True
+
+    # --- events ------------------------------------------------------------------------------------------------
+
+    def event(self, event: Event) -> list[LinkedEvent]:
+        """What `event` says of the current session, translated; Resync when the server was reset."""
+        kind, p = event.type, event.properties
+        if kind in RESYNC_EVENTS:
+            raise Resync
+        if kind in ("session.created", "session.updated"):
+            info = _obj(p.get("info"))
+            if isinstance(sid := info.get("id"), str):
+                parent = info.get("parentID")
+                self.parents[sid] = parent if isinstance(parent, str) else None
+                if kind == "session.created" and self.parents[sid] is None:
+                    return self._activity(sid)
+            return []
+        sid = _str(p.get("sessionID"))
+        if kind == "session.status" and sid:
+            status = _obj(p.get("status"))
+            if status.get("type") in ("busy", "retry"):
+                self.busy.add(sid)
+                switched = self._activity(sid)
+                if switched or not self._shown(sid):
+                    return switched
+                detail = f"retrying (attempt {status.get('attempt')})" if status.get("type") == "retry" else None
+                return [LinkedEvent(LinkedKind.TURN_STARTED, detail=detail)]
+            if status.get("type") == "idle":
+                return self._idle(sid)
+            return []
+        if kind == "session.idle" and sid:
+            return self._idle(sid)
+        if kind == "session.error":
+            return self._error(sid, p.get("error"))
+        if kind == "message.updated":
+            info = _obj(p.get("info"))
+            if info.get("role") == "user" and isinstance(s := info.get("sessionID"), str):
+                return self._activity(s)
+            return []
+        if kind == "message.part.updated":
+            part = _obj(p.get("part"))
+            s, text = part.get("sessionID"), part.get("text")
+            if (
+                part.get("type") == "text"
+                and isinstance(s, str)
+                and isinstance(text, str)
+                and not part.get("synthetic")
+            ):
+                if self.parents.get(s) is None:  # a root's own words: what its turn said
+                    self.replies[s] = text
+            return []
+        if kind == "permission.asked":
+            return self._asked(_permission(p))
+        if kind == "question.asked":
+            return self._asked(_question(p))
+        if kind in ("permission.replied", "question.replied", "question.rejected"):
+            request = p.get("requestID")
+            asked = self.pending.pop(request, None) if isinstance(request, str) else None
+            self.raised.discard(request or "")
+            if asked is None or not self._shown(asked.session_id):
+                return []
+            still = self.snapshot(turn_end=False)
+            return still if still and still[0].request_id else [LinkedEvent(LinkedKind.ANSWERED, request_id=request)]
+        if kind not in QUIET_EVENTS and not kind.startswith(("message.", "lsp.", "file.", "installation.", "tui.")):
+            if kind not in self._unknown:
+                self._unknown.add(kind)
+                logger.debug("OpenCode event %s: not read", kind)
+        return []
+
+    def _idle(self, sid: str) -> list[LinkedEvent]:
+        was_busy = sid in self.busy
+        self.busy.discard(sid)
+        for request in [r for r, a in self.pending.items() if a.session_id == sid]:
+            del self.pending[request]  # an idle session asks nothing (the request was cancelled with its turn)
+        if not self._shown(sid) or not was_busy:
+            return []
+        if any(self._shown(s) for s in self.busy):  # a subagent ended, its parent works on
+            return []
+        return [LinkedEvent(LinkedKind.TURN_ENDED, last_message=self.replies.get(self.current or ""))]
+
+    def _error(self, sid: str | None, error: Any) -> list[LinkedEvent]:
+        name = _obj(error).get("name")
+        if sid is not None and not self._shown(sid):
+            return []
+        if name == ABORTED:
+            if sid is not None:
+                self.busy.discard(sid)
+            return [LinkedEvent(LinkedKind.TURN_ENDED, interrupted=True)]
+        message = _obj(_obj(error).get("data")).get("message")
+        said = ": ".join(str(x) for x in (name, message) if isinstance(x, str) and x) or "error"
+        return [LinkedEvent(LinkedKind.ERROR, error=truncate(said))]
+
+    def _asked(self, asked: Asked | None) -> list[LinkedEvent]:
+        if asked is None or asked.event.request_id is None:
+            return []
+        self.pending[asked.event.request_id] = asked
+        if not self._shown(asked.session_id):
+            return []
+        first = self.snapshot(turn_end=False)
+        return [asked.event] if first and first[0] is asked.event else []
+
+    # --- resync --------------------------------------------------------------------------------------------------
+
+    def reset(self) -> None:
+        """The link went down: nothing it said holds. What was raised stays raised, until a resync shows it gone."""
+        self.busy.clear()
+        self.pending.clear()
+
+    def resync(self, client: ServerPort) -> list[LinkedEvent]:
+        """Blocking. The server's whole state read again (each request with its own timeout), then the current
+        session's state as one event."""
+        listed = client.request("GET", f"/session?roots=true&limit={SESSIONS_LISTED}") or []
+        status = client.request("GET", "/session/status") or {}
+        permissions = client.request("GET", "/permission") or []
+        questions = client.request("GET", "/question") or []
+        self.reset()
+        newest: tuple[float, str] | None = None
+        for info in _dicts(listed):
+            if isinstance(sid := info.get("id"), str):
+                parent = info.get("parentID")
+                self.parents[sid] = parent if isinstance(parent, str) else None
+                updated = _obj(info.get("time")).get("updated")
+                if self.parents[sid] is None and isinstance(updated, int | float):
+                    newest = max(newest or (updated, sid), (updated, sid))
+        if isinstance(status, dict):
+            self.busy = {s for s, v in status.items() if isinstance(v, dict) and v.get("type") in ("busy", "retry")}
+        for asked in [*map(_permission, _dicts(permissions)), *map(_question, _dicts(questions))]:
+            if asked is not None and asked.event.request_id:
+                self.pending[asked.event.request_id] = asked
+        self.raised &= set(self.pending)
+        self._learn(client, {*self.busy, *(a.session_id for a in self.pending.values())})
+        busy_roots = sorted({self.root_of(s) for s in self.busy})
+        if self.current is None or self.current not in self.parents:
+            self.current = busy_roots[0] if len(busy_roots) == 1 else (newest[1] if newest else None)
+        return self.snapshot()  # none yet (a TUI that has not started one): idle at its input
+
+    def _learn(self, client: ServerPort, sessions: set[str]) -> None:
+        """Blocking. The parents of sessions not seen yet (subagents: a resync lists roots only), up their chains,
+        at most `LEARNED_AT_MOST` lookups."""
+        asks = 0
+        todo = [s for s in sessions if s not in self.parents]
+        while todo and asks < LEARNED_AT_MOST:
+            sid = todo.pop()
+            if sid in self.parents:
+                continue
+            asks += 1
+            try:
+                info = client.request("GET", f"/session/{sid}")
+            except NotFound:
+                info = None
+            parent = info.get("parentID") if isinstance(info, dict) else None
+            self.parents[sid] = parent if isinstance(parent, str) else None
+            if isinstance(parent, str) and parent not in self.parents:
+                todo.append(parent)
+
+
+def _obj(found: Any) -> dict[str, Any]:
+    return found if isinstance(found, dict) else {}
+
+
+def _str(found: Any) -> str | None:
+    return found if isinstance(found, str) else None
+
+
+def _dicts(found: Any) -> Iterable[dict[str, Any]]:
+    return [x for x in found if isinstance(x, dict)] if isinstance(found, list) else []
+
+
+def _permission(p: dict[str, Any]) -> Asked | None:
+    request, sid = p.get("id"), p.get("sessionID")
+    if not (isinstance(request, str) and isinstance(sid, str)):
+        return None
+    patterns = [x for x in p.get("patterns") or [] if isinstance(x, str)]
+    tool = _str(p.get("permission"))
+    detail = truncate(", ".join(patterns)) if patterns else None
+    return Asked(sid, LinkedEvent(LinkedKind.PERMISSION_ASKED, request_id=request, tool_name=tool, detail=detail))
+
+
+def _question(p: dict[str, Any]) -> Asked | None:
+    request, sid = p.get("id"), p.get("sessionID")
+    if not (isinstance(request, str) and isinstance(sid, str)):
+        return None
+    questions = []
+    for q in _dicts(p.get("questions")):
+        if not isinstance(text := q.get("question"), str):
+            continue
+        options = [
+            QuestionOption(label=o["label"], description=_str(o.get("description")))
+            for o in _dicts(q.get("options"))
+            if isinstance(o.get("label"), str)
+        ]
+        header = _str(q.get("header"))
+        questions.append(
+            PendingQuestion(question=text, header=header, multi_select=bool(q.get("multiple")), options=options)
+        )
+    return Asked(sid, LinkedEvent(LinkedKind.QUESTION_ASKED, request_id=request, questions=questions))

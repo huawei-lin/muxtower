@@ -23,6 +23,7 @@ from muxtower.continuing.login import check_login
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
+from muxtower.hooks.linked import LinkedEvent, apply_linked
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_SERVER, MCP_TOKEN_ENV, HookLaunch, session_token
 from muxtower.hooks.relay import sweep_private
 from muxtower.runtimes.mcp_env import mcp_env
@@ -32,6 +33,7 @@ from muxtower.sessions.interrupted import launch_options
 from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.link_files import LinkFiles
+from muxtower.sessions.linking import Linker
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
@@ -97,6 +99,7 @@ class SessionService:
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
         self.default_folder: Callable[[], str] = lambda: os.path.expanduser("~")
+        self.linker: Linker | None = None  # set by the app: links panes to their agent's server (`linking.py`)
         self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
 
@@ -133,9 +136,9 @@ class SessionService:
     def _merge(self, record: SessionRecord, live: LiveSession) -> Effective:
         runtime = self.runtime_of(record)
         if runtime is None:
-            return merge(live.hook, live.screen, time.monotonic())
+            return merge(live.hook, live.screen, time.monotonic(), linked=live.linked)
         c = runtime.config
-        return merge(live.hook, live.screen, time.monotonic(), c.busy_stale_seconds, c.busy_stale_hidden)
+        return merge(live.hook, live.screen, time.monotonic(), c.busy_stale_seconds, c.busy_stale_hidden, live.linked)
 
     def view(self, record: SessionRecord) -> Session:
         return session_view(self, record)
@@ -296,6 +299,14 @@ class SessionService:
                 # An `mcp_env` value may carry the owner's own config (merged in): a secret too.
                 secret.update(mcp_env(runtime.config, mcp, lambda key: self.tmux.inherited(self.config.socket, key)))
                 secret[MCP_TOKEN_ENV] = session_token(session_id, hook_token)
+        server = runtime.config.server if hooks else None  # an agent session's, not a login's
+        password = None
+        if server is not None:
+            # New for every launch, a relaunch of this session too: never reused, so a listener that took the
+            # port between the owner check and the connect is sent nothing that opens another server.
+            password = secrets.token_urlsafe(32)
+            secret[server.password_env] = password
+            argv += server.args
         # Started again: its name, if it was given one (one taken from its folder is no name).
         given = (again.name if again.named or again.named_at else None) if again else name
         argv += named(runtime.config, given, args) if hooks else []  # an agent session's, not a login's
@@ -350,6 +361,8 @@ class SessionService:
         if again:  # what it was before it was interrupted is no more
             self.repo.save_hook_state(session_id, None)
             self.live.pop(session_id, None)
+        if password is not None and self.linker is not None:
+            self.linker.launched(record, password)
         return self.view(record)
 
     def update(self, session_id: str, patch: UpdateSession) -> Session:
@@ -404,6 +417,8 @@ class SessionService:
         record.interrupted_at = datetime.now(UTC)
         self.repo.upsert(record)
         self.live.pop(record.id, None)
+        if self.linker is not None:
+            self.linker.close(record.id)  # its link file stays: the session may be started again
         self.gone(record.id)
 
     def know_agent(self, record: SessionRecord, transcript: str | None) -> None:
@@ -424,6 +439,8 @@ class SessionService:
         self.repo.upsert(record)
 
     def forget(self, session_id: str) -> None:
+        if self.linker is not None:
+            self.linker.close(session_id)
         self.repo.delete(session_id)
         self.live.pop(session_id, None)
         self.gone(session_id)
@@ -482,6 +499,21 @@ class SessionService:
         if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
             self.prompt_submitted(session_id)
         live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
+        if live.hook is not None and live.hook.last_message:
+            live.last_message = live.hook.last_message
+        self.repo.save_hook_state(session_id, live.hook.dump() if live.hook else None)
+        return self.refresh(record, live, before)
+
+    def apply_linked(self, session_id: str, event: LinkedEvent | None) -> bool | None:
+        """What its pane's linked server said (`hooks/linked.py`); None withdraws it (the link is down). Whether
+        the session entered an attention state; None when it is no session of ours."""
+        record = self.repo.get(session_id)
+        if record is None:
+            return None
+        live = self.live_of(session_id)
+        before = self.effective(record).state
+        live.hook = apply_linked(live.hook if live.linked else None, event)
+        live.linked = event is not None
         if live.hook is not None and live.hook.last_message:
             live.last_message = live.hook.last_message
         self.repo.save_hook_state(session_id, live.hook.dump() if live.hook else None)

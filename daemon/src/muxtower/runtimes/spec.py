@@ -22,7 +22,7 @@ from muxtower.matching import TIMED_OUT, Unfinished
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
-from muxtower.sources.linked import LINKED_PROTOCOLS
+from muxtower.sources.linked import LINKED_PROTOCOLS, pins_loopback
 from muxtower.summaries.cli import SUMMARIZERS
 
 logger = logging.getLogger("muxtower.runtimes")
@@ -1017,6 +1017,10 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     server = config.server
     if server is not None and server.protocol not in LINKED_PROTOCOLS:
         logger.error("ignoring [server] in runtime file %s: no such protocol (%s)", file, ", ".join(LINKED_PROTOCOLS))
+        server = None
+    elif server is not None and not pins_loopback(LINKED_PROTOCOLS[server.protocol], server.args):
+        flag = LINKED_PROTOCOLS[server.protocol].host_flag
+        logger.error("ignoring [server] in runtime file %s: its args must give %s 127.0.0.1", file, flag)
         server = None
     continues = config.continues_remote_control
     if continues and not config.resume:  # the conversation's id would be typed in as a first prompt

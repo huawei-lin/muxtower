@@ -24,10 +24,14 @@ from muxtower.sources.linked import LINKED_PROTOCOLS, LinkedProtocol
 from muxtower.sources.opencode import client as oc
 from muxtower.sources.opencode.link import LinkState, ServerLink
 from muxtower.sources.opencode.ports import Event, ServerPort
+from muxtower.sources.opencode.state import OpenCodeTracker
 from tests.fakes import FakeTmux
 
 PASSWORD = "pw-" + "x" * 40  # what must never show in a log line, a repr or an error
-SERVER = '[server]\nprotocol = "opencode"\nargs = ["--port", "0"]\npassword_env = "AGENT_PASSWORD"\nusername = "u"\n'
+SERVER = (
+    '[server]\nprotocol = "opencode"\nargs = ["--port", "0", "--hostname", "127.0.0.1"]\n'
+    'password_env = "AGENT_PASSWORD"\nusername = "u"\n'
+)
 
 
 # --- [server] in a runtime TOML ---------------------------------------------------------------------------------
@@ -41,7 +45,7 @@ def _runtime(tmp_path: Path, server: str) -> Any:
 def test_a_server_entry_is_read(tmp_path: Path) -> None:
     server = _runtime(tmp_path, SERVER).server
     assert (server.protocol, server.args, server.password_env, server.username) == (
-        "opencode", ["--port", "0"], "AGENT_PASSWORD", "u",
+        "opencode", ["--port", "0", "--hostname", "127.0.0.1"], "AGENT_PASSWORD", "u",
     )  # fmt: skip
     assert server.protocol in LINKED_PROTOCOLS
 
@@ -321,7 +325,7 @@ class FakeServer:
         self.calls: list[str] = []
 
     def protocol(self) -> LinkedProtocol:
-        return LinkedProtocol("fake", self._client)
+        return LinkedProtocol("fake", "--host", self._client, OpenCodeTracker)
 
     def _client(self, port: int, username: str, password: str) -> ServerPort:
         self.made.append((port, username, password))
@@ -427,7 +431,7 @@ def test_a_server_that_never_comes_up_backs_off_further(monkeypatch: pytest.Monk
         monkeypatch.setattr(client, "request", lambda *a, **k: (_ for _ in ()).throw(Unavailable(oc.UNREACHABLE)))
         return client
 
-    link.protocol = LinkedProtocol("fake", health_fails)
+    link.protocol = LinkedProtocol("fake", "--host", health_fails, OpenCodeTracker)
     monkeypatch.setattr(link._stop, "wait", lambda s=None: waits.append(s or 0) or False)
     link.run()
     assert waits == [1.0, 2.0, 4.0, 8.0, 15.0, 15.0, 15.0]

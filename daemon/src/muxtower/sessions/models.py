@@ -18,8 +18,10 @@ class StateSource(StrEnum):
     HOOK = "hook"  # structured event from the agent
     SCREEN = "screen"  # a screen rule matched
     DEFAULT = "default"  # nothing matched; the runtime's default state
-    REMOTE = "remote"  # reported by the agent's own controller protocol (Remote Control)
-    # The screen's, once a hook's "working" no turn end followed was dropped (`busy_stale_seconds`): no finished turn
+    # reported by the agent's own controller protocol (Remote Control, a Codex thread, a linked server)
+    REMOTE = "remote"
+    # The screen's, once a hook's "working" no turn end followed was dropped (`busy_stale_seconds`); or idle after
+    # the owner stopped a turn, as a linked server said: no finished turn either way
     STALE_HOOK = "stale_hook"
 
 

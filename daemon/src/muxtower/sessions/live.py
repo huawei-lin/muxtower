@@ -4,7 +4,11 @@ Hooks are precise but only say what happened; the screen says what is true now. 
 state wins until the screen proves it is over: the agent is visibly busy again, or no dialog has been
 on screen for STALE_HOOK_SECONDS (e.g. the user answered at the keyboard and no later hook fired). A hook's
 "busy" is believed until the screen has shown nothing at work, and the agent's input box, for the runtime's
-`busy_stale_seconds`; without the box, for its longer `busy_stale_hidden_seconds`."""
+`busy_stale_seconds`; without the box, for its longer `busy_stale_hidden_seconds`.
+
+A live link to the agent's own server (`linked`: `sources/linked.py`) is authoritative: while it is up, its state
+and its pending request are the session's, and none of the above applies (no stale "busy", no screen dialog over
+it); the screen is still read for the terminal view. While it is down the rules above apply as for any pane."""
 
 import json
 import time
@@ -37,12 +41,14 @@ class HookState:
     detail: str | None = None
     last_message: str | None = None
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
+    interrupted: bool = False  # idle because the owner stopped the turn (a linked server said so): no "finished"
 
     def dump(self) -> str:
         """JSON for storage; the monotonic time is stored as an age so it survives a restart."""
         age = time.monotonic() - self.at
         data = {"state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
-                "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions]}  # fmt: skip
+                "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions],
+                "interrupted": self.interrupted}  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
@@ -55,6 +61,7 @@ class HookState:
             detail=data.get("detail"),
             last_message=data.get("last_message"),
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
+            interrupted=bool(data.get("interrupted")),
         )
 
 
@@ -88,6 +95,7 @@ class LiveSession:
     title_origin: AgentName | None = None  # where that name came from, and since when
     alt_screen: bool = False  # draws full screen: tmux keeps no scrollback for it
     attached: bool = False  # a terminal is attached to its tmux session
+    linked: bool = False  # its link to the agent's own server is up: `hook` is what that server says
     in_background: bool = False  # its agent moved the conversation to a background process (Claude Code)
     suggestion: str | None = None  # the prompt its agent suggests in its empty input line (Claude Code)
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)
@@ -119,7 +127,10 @@ def merge(
     now: float,
     busy_stale: float = 0.0,
     busy_stale_hidden: float = 0.0,
+    linked: bool = False,
 ) -> Effective:
+    if linked:
+        return _linked(hook)
     if screen is not None and screen.classification.kind == PANEL:
         return _with_panel(hook, screen, now, busy_stale, busy_stale_hidden)
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
@@ -182,6 +193,20 @@ def merge(
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)
     return Effective(screen_state, StateSource.DEFAULT, None, None)
+
+
+def _linked(hook: HookState | None) -> Effective:
+    """A live link's word: its state, its pending request; an idle the owner made by stopping a turn is said as
+    `STALE_HOOK`, which no turn counts as finished (`turns.py`)."""
+    if hook is None:
+        return Effective(AgentState.UNKNOWN, StateSource.REMOTE, None, None)
+    if hook.state in ATTENTION_STATES:
+        pending = PendingAction(
+            state=hook.state, tool_name=hook.tool_name, detail=hook.detail, questions=hook.questions
+        )
+        return Effective(hook.state, StateSource.REMOTE, None, pending)
+    source = StateSource.STALE_HOOK if hook.interrupted and hook.state == AgentState.IDLE else StateSource.REMOTE
+    return Effective(hook.state, source, None, None)
 
 
 def _with_panel(
