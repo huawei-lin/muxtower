@@ -7,6 +7,13 @@ by the user. Its child sessions (subagents: a parent chain up to it) are folded 
 pane's. Events of other sessions are kept (a later switch shows their state) but say nothing now. If a later
 OpenCode says what its TUI shows, `current` is the one place to read it.
 
+**Only this server's sessions.** Every OpenCode on a project shares one database, so the sessions a server lists
+are other panes' and past runs' too: a pane's current session is only one its own server said something of (an
+event on its stream: it created it, works on it, or a message of it changed; or its own status or requests, which
+each OpenCode keeps in its process). Until then it has none (`None`): a first message is typed into its TUI, which
+then shows it. A TUI that reopened an older session (`--continue`) says nothing of it until it is used: it is not
+taken from the list, and becomes current with its first activity here.
+
 **Pushes once per request.** A request (`per_…`, `que_…`) raised as attention is remembered until its reply, or a
 resync that no longer finds it: a resync that finds it again sets the state but asks for no second push.
 
@@ -50,6 +57,7 @@ class OpenCodeTracker:
     pending: dict[str, Asked] = field(default_factory=dict)  # request id → what it asks, in asked order
     replies: dict[str, str] = field(default_factory=dict)  # root session → the latest text it wrote
     current: str | None = None
+    mine: set[str] = field(default_factory=set)  # root sessions this server said something of: current is one
     raised: set[str] = field(default_factory=set)  # request ids already pushed
     assistant: set[str] = field(default_factory=set)  # ids of the agent's own messages (not the owner's)
     items: OpenCodeItems | None = None  # the current session's conversation
@@ -74,6 +82,7 @@ class OpenCodeTracker:
         """`session_id` was active: its root is the current session from now on. A switch says the new one's
         state at once (what it asks, else whether it works)."""
         root = self.root_of(session_id)
+        self.mine.add(root)
         if root == self.current:
             return []
         self._show(root)
@@ -275,6 +284,11 @@ class OpenCodeTracker:
 
     # --- resync --------------------------------------------------------------------------------------------------
 
+    def adopt(self, session_id: str) -> None:
+        self.mine.add(session_id)
+        if self.current is None:
+            self.current = session_id
+
     def reset(self) -> None:
         """The link went down: nothing it said holds. What was raised stays raised, until a resync shows it gone."""
         self.busy.clear()
@@ -288,14 +302,10 @@ class OpenCodeTracker:
         permissions = client.request("GET", "/permission") or []
         questions = client.request("GET", "/question") or []
         self.reset()
-        newest: tuple[float, str] | None = None
-        for info in _dicts(listed):
+        for info in _dicts(listed):  # every pane's and past run's (one database): their parents only, never current
             if isinstance(sid := info.get("id"), str):
                 parent = info.get("parentID")
                 self.parents[sid] = parent if isinstance(parent, str) else None
-                updated = _obj(info.get("time")).get("updated")
-                if self.parents[sid] is None and isinstance(updated, int | float):
-                    newest = max(newest or (updated, sid), (updated, sid))
         if isinstance(status, dict):
             self.busy = {s for s, v in status.items() if isinstance(v, dict) and v.get("type") in ("busy", "retry")}
         for asked in [*map(_permission, _dicts(permissions)), *map(_question, _dicts(questions))]:
@@ -303,9 +313,11 @@ class OpenCodeTracker:
                 self.pending[asked.event.request_id] = asked
         self.raised &= set(self.pending)
         self._learn(client, {*self.busy, *(a.session_id for a in self.pending.values())})
+        # This server's own status and requests (each OpenCode keeps them in its process): its sessions.
         busy_roots = sorted({self.root_of(s) for s in self.busy})
-        if self.current is None or self.current not in self.parents:
-            self.current = busy_roots[0] if len(busy_roots) == 1 else (newest[1] if newest else None)
+        self.mine |= {*busy_roots, *(self.root_of(a.session_id) for a in self.pending.values())}
+        if self.current not in self.mine:  # none yet, or (a new tracker) not said here: only one at work here
+            self.current = busy_roots[0] if len(busy_roots) == 1 else None
         self._show(self.current)
         self.load(client)
         for asked in self.pending.values():

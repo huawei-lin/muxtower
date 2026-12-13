@@ -279,6 +279,25 @@ def _resync_server(**over: Any) -> FakeServer:
     return FakeServer({**answers, **over})
 
 
+def test_a_pane_takes_only_a_session_its_own_server_spoke_of() -> None:
+    """One database for every OpenCode on a project: a session it lists (another pane's, a past run's, newer or
+    not) is never the pane's until this server says something of it."""
+    t = OpenCodeTracker()
+    idle = {"/session/status": {}, "/permission": []}
+    t.resync(_resync_server(**idle))
+    assert t.current is None
+    t.event(Event("message.updated", {"info": {"id": "msg_1", "sessionID": "ses_new", "role": "assistant"}}))
+    assert t.current is None  # an assistant's message names no session as shown
+    t.event(created("ses_mine"))  # its TUI started one
+    assert t.current == "ses_mine"
+    t.resync(_resync_server(**idle))  # the link dropped and came back: still its own, the newer one not taken
+    assert t.current == "ses_mine"
+    restarted = OpenCodeTracker()  # muxtower restarted: its record says which one it was
+    restarted.adopt("ses_old")
+    restarted.resync(_resync_server(**idle))
+    assert restarted.current == "ses_old"
+
+
 def test_a_resync_finds_the_busy_root_through_its_child_and_its_request() -> None:
     t = OpenCodeTracker()
     t.raised = {"per_1", "per_gone"}
@@ -294,7 +313,7 @@ def test_a_resync_finds_the_busy_root_through_its_child_and_its_request() -> Non
 def test_a_resync_of_an_idle_server() -> None:
     t = OpenCodeTracker()
     found = t.resync(_resync_server(**{"/session/status": {}, "/permission": []}))
-    assert t.current == "ses_new"  # nothing at work: the newest
+    assert t.current is None  # nothing at work here: the listed ones are the project's (any pane's, past runs')
     assert kinds(found) == [K.TURN_ENDED]
     fresh = OpenCodeTracker().resync(FakeServer({"/session?roots=true&limit=20": [], "/session/status": {},
                                                 "/permission": [], "/question": []}))  # fmt: skip

@@ -257,9 +257,12 @@ def test_the_first_message_of_a_fresh_tui_is_typed_in_and_the_link_takes_its_ses
     starts the session it shows), the next waits for its turn, and the link knows the session from then on."""
     session_id, link = _up(linked_app, tmux, tmp_path)
     linker, directory = linked_app.state.sessions.linker, linked_app.state.directory
-    server.permissions, server.questions, server.sessions = [], [], []  # a fresh server: no session at all
+    server.permissions, server.questions = [], []
+    server.sessions = [{"id": "ses_other", "time": {"updated": 9}}]  # another pane's, in the project's database
     linker._read_again(session_id, linker._links[session_id])  # as on connecting
-    assert linker.current(session_id) is None  # an idle TUI with nothing open yet
+    assert linker.current(session_id) is None  # an idle TUI with nothing open yet; ses_other not taken
+    record = linked_app.state.sessions.repo.get(session_id)
+    assert record.agent_id is None and directory.get(session_id).remote_id is None  # nor archived as its own
     assert directory.get(session_id).state == AgentState.IDLE
     assert directory.send_or_hold(session_id, SendInput(text="hello")) is False  # sent, not held
     assert ("text", "hello") in _pane(tmux, session_id).sent and server.posts() == []
@@ -267,6 +270,7 @@ def test_the_first_message_of_a_fresh_tui_is_typed_in_and_the_link_takes_its_ses
     link.on_event(created("ses_a"))  # the TUI started its session
     link.on_event(status("ses_a", "busy"))
     assert linker.current(session_id) == "ses_a" and directory.get(session_id).remote_id == "ses_a"
+    assert linked_app.state.sessions.repo.get(session_id).agent_id == "ses_a"  # what its archive reads
     link.on_event(status("ses_a", "idle"))
     directory.deliver_held()
     assert server.posts() == [("/session/ses_a/prompt_async", {"parts": [{"type": "text", "text": "and then"}]})]
@@ -390,3 +394,16 @@ def test_an_opencode_from_before_the_link_runs_on_its_screen_quietly(
     directory.send_input(started.id, SendInput(text="typed"))  # into its terminal, as before the link
     assert ("text", "typed") in pane.sent
     assert [r for r in caplog.records if r.levelno >= logging.INFO and "link" in r.getMessage()] == []
+
+
+def test_after_muxtower_restarts_a_pane_keeps_its_own_session_not_the_newest(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    session_id, link = _up(linked_app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"))
+    linker, sessions = linked_app.state.sessions.linker, linked_app.state.sessions
+    assert sessions.repo.get(session_id).agent_id == "ses_a"
+    server.permissions, server.questions = [], []
+    server.sessions = [{"id": "ses_a", "time": {"updated": 1}}, {"id": "ses_b", "time": {"updated": 9}}]
+    linker._start(sessions.repo.get(session_id), 4096, "pw")  # relinked: a new tracker, from its record
+    linker._read_again(session_id, linker._links[session_id])
+    assert linker.current(session_id) == "ses_a"  # not ses_b, newer but another pane's

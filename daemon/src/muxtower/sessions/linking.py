@@ -105,6 +105,8 @@ class Linker:
             return
         protocol = LINKED_PROTOCOLS[server.protocol]
         tracker = protocol.tracker()
+        if record.agent_id:  # what an earlier link to this pane's server said it showed (never another pane's)
+            tracker.adopt(record.agent_id)
         session_id = record.id
         guard = threading.Lock()
 

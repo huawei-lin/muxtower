@@ -57,6 +57,11 @@ class Tracker(Protocol):
         """The link went down: what it said no longer holds."""
         ...
 
+    def adopt(self, session_id: str) -> None:
+        """`session_id` was the pane's own before (its record says, from an earlier link to the same server: after
+        muxtower restarted): it may be current again, and is until the server says otherwise."""
+        ...
+
     def pushes(self, event: "LinkedEvent") -> bool:
         """Whether entering attention for `event` is news (once per request)."""
         ...
