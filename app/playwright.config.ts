@@ -17,9 +17,11 @@ process.env.MUXTOWER_E2E_DEMO = `http://127.0.0.1:${base + 1}/`
 // `scripts/e2e-flaky.mjs`, which fails the job on more than one flaky test. Local runs never retry.
 const ci = !!process.env.CI
 // A hang on CI ends the run, its report written (a test's own timeout does not cover a stuck worker or teardown):
-// each of `e2e:glyphs`' two runs (app, then speed) has 12 minutes, both together under the CI step's 30 (a whole
-// normal run takes a few). The report's top-level error then fails `scripts/e2e-flaky.mjs`, and the results upload.
-const globalTimeout = ci ? 12 * 60_000 : 0
+// each of `e2e:glyphs`' two runs (app, then speed) has 18 minutes on CI, over twice the app run's 8 there (the speed
+// run takes under one), under the CI step's 30. The report's top-level error then fails `scripts/e2e-flaky.mjs`, and
+// the results upload. A hang in the speed run after a slow app run is caught by the step's timeout alone, with no
+// report: accepted, as that run is short.
+const globalTimeout = ci ? 18 * 60_000 : 0
 
 export default defineConfig({
   testDir: 'e2e',

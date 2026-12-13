@@ -37,8 +37,9 @@ jobs:
       - run: cd site && npm ci  # make check lints the site too
       - run: make check
       - run: make glyphs  # the terminal glyph suite: seams and drift in real screenshots (app/e2e)
-        # A hang fails here, not after GitHub's 6 hours: Playwright's own globalTimeout (playwright.config.ts) stops
-        # each of its two runs first and writes their reports, which the steps below read and upload.
+        # A hang fails here, not after GitHub's 6 hours: Playwright's own globalTimeout (18 min a run, playwright.config.ts)
+        # stops it first and writes its report, which the steps below read and upload; a hang in the short speed run
+        # after a slow app run is caught by this limit alone (accepted: that run takes under a minute).
         timeout-minutes: 30
       # CI retries a failed e2e test once (app/playwright.config.ts): one flaky test is tolerated, more fail the
       # run; either way each is named here.
