@@ -414,7 +414,8 @@ class SessionService:
         pane_pid = next(
             (p.pid for p in self.tmux.list_panes(record.pane.socket) if p.pane_id == record.pane.pane_id), 0
         )
-        return self.stopping.before_close(record.id, record.runtime, stop, pane_pid)
+        binary = runtime.config.binary if runtime else ""
+        return self.stopping.before_close(record.id, record.runtime, stop, pane_pid, binary)
 
     def interrupt(self, record: SessionRecord) -> None:
         """Its machine restarted under it: kept, with what starts it again, until resumed or removed."""

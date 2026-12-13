@@ -23,15 +23,21 @@ class FakeReaper:
     """A process table: `ignores` survives SIGTERM and goes on SIGKILL; `hangup` ends while the pane closes;
     `term` ends on SIGTERM. `reused` pids are given to another process during the grace."""
 
-    def __init__(self, kinds: dict[int, str], reused: frozenset[int] = frozenset()) -> None:
+    def __init__(
+        self, kinds: dict[int, str], reused: frozenset[int] = frozenset(),
+        names: dict[int, tuple[str, ...]] | None = None, parents: dict[int, int] | None = None,
+    ) -> None:  # fmt: skip
         self.table = {pid: (1000.0 + pid, kind) for pid, kind in kinds.items()}
+        # what each runs as (by default the runtime's binary: the agent), and its parent (by default the pane)
+        self.names = {pid: (names or {}).get(pid, ("claude",)) for pid in kinds}
+        self.parents = {pid: (parents or {}).get(pid, 0 if pid == PANE_PID else PANE_PID) for pid in kinds}
         self.reused = reused
         self.sent: list[tuple[int, int]] = []
         self.on_signal: Callable[[], None] = lambda: None
         self.sleeps = 0
 
     def family(self, pid: int) -> list[Proc]:
-        return [Proc(p, started) for p, (started, _) in self.table.items()]
+        return [Proc(p, started, self.parents[p], self.names[p]) for p, (started, _) in self.table.items()]
 
     def running(self, proc: Proc) -> bool:
         return proc.pid in self.table and self.table[proc.pid][0] == proc.started
@@ -183,3 +189,44 @@ def test_when_the_entry_cannot_be_taken_back_either_the_close_error_is_raised_an
         app.state.archiver.archive(sid)
     assert f"session {sid}: its pane did not close, and its archived entry stays" in caplog.text
     assert app.state.sessions.repo.get(sid)  # still live
+
+
+def test_only_the_agent_is_ended_never_what_it_started_to_outlive_it(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    """The pane runs a wrapper (node) that runs the agent (`claude`), which started `nohup ./server &`: the
+    server is the owner's, and goes on; the agent and the wrapper between it and the pane end."""
+    app = make_app()
+    agent, server = CHILD_PID, CHILD_PID + 1
+    reaper = FakeReaper(
+        {PANE_PID: "ignores", agent: "ignores", server: "ignores"},
+        names={PANE_PID: ("node",), server: ("server", "nohup")},
+        parents={server: agent},
+    )
+    _escalating(app, reaper)
+    app.state.sessions.terminate(_start(app, tmux, tmp_path))
+    signalled = {pid for pid, _ in reaper.sent}
+    assert signalled == {PANE_PID, agent} and server in reaper.table
+
+
+def test_a_pane_where_nothing_runs_as_its_binary_gets_the_hangup_only(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    reaper = FakeReaper({PANE_PID: "ignores", CHILD_PID: "ignores"}, names={PANE_PID: ("bash",), CHILD_PID: ("vim",)})
+    _escalating(app, reaper)
+    app.state.sessions.terminate(_start(app, tmux, tmp_path))
+    assert reaper.sent == [] and reaper.sleeps == 0
+
+
+def test_the_agent_is_found_by_its_executable_or_its_argv0() -> None:
+    from muxtower.sessions.stopping import agent_of
+
+    family = [
+        Proc(1, 1.0, 0, ("bash",)),
+        Proc(2, 2.0, 1, ("node",)),  # a wrapper: kept, as the agent's ancestor in the pane
+        Proc(3, 3.0, 2, (".opencode-real", "opencode")),  # argv[0] says it
+        Proc(4, 4.0, 3, ("rg",)),  # a tool it started: not the agent's
+    ]
+    assert [p.pid for p in agent_of(family, "/usr/local/bin/opencode")] == [1, 2, 3]
+    assert agent_of(family, "claude") == []

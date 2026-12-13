@@ -22,16 +22,19 @@ args = ["--port", "0", "--hostname", "127.0.0.1"]
 password_env = "OPENCODE_SERVER_PASSWORD"
 username = "opencode"
 
-# A busy OpenCode may not end on the hangup when its pane closes: SIGTERM, then SIGKILL, by recorded PID.
+# A busy OpenCode may not end on the hangup when its pane closes: SIGTERM, then SIGKILL, by recorded PID, to the
+# processes running as `binary` (and a wrapper between them and the pane), never to what OpenCode started.
 [stop]
 grace_seconds = 5
 escalate = true
 
 [[rules]]
-# Its permission prompt: a tool waits for the owner (answered through the link while it is up).
+# Its permission prompt: a tool waits for the owner (answered through the link while it is up). Only in the
+# bottom lines its box takes: the conversation may say the words (an agent explaining a 403).
 name = "permission"
 state = "needs_permission"
 pattern = 'Permission\s+required'
+last_lines = 12
 
 [[rules]]
 # "esc interrupt" in its status line while a turn runs. Only near the bottom: the conversation may quote it.

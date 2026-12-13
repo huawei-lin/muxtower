@@ -317,6 +317,9 @@ def test_opencode_s_fallback_screens_are_classified() -> None:
     assert rt.classify(screens.OPENCODE_WORKING).state == AgentState.BUSY
     assert rt.classify(screens.OPENCODE_PERMISSION).state == AgentState.NEEDS_PERMISSION
     assert rt.classify("a shell, not OpenCode\n$ ").state == AgentState.UNKNOWN  # default_state
+    # The words far up, in what the agent says while it works (a 403 explained): not its prompt.
+    quoted = "  The API answered 403: Permission required for this bucket.\n" + "\n" * 14 + screens.OPENCODE_WORKING
+    assert rt.classify(quoted).state == AgentState.BUSY
 
 
 def test_opencode_links_to_its_server_and_escalates_its_stop() -> None:

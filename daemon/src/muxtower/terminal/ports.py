@@ -32,18 +32,21 @@ class LaunchMarks:
 
 @dataclass(frozen=True)
 class Proc:
-    """One process, as it was: its pid and its start time, which tell it from a later one given that pid."""
+    """One process, as it was: its pid and its start time, which tell it from a later one given that pid; its
+    parent's pid (0: not known) and the names it runs as (its executable's and its argv[0]'s, without folders)."""
 
     pid: int
     started: float
+    parent: int = 0
+    names: tuple[str, ...] = ()
 
 
 class ProcessReaper(Protocol):
     """Ends processes a closed pane left running (`sessions/stopping.py`; `infra/reaper.py`)."""
 
     def family(self, pid: int) -> list[Proc]:
-        """The process and those it started, each with its start time; one whose start cannot be read is
-        left out, since it could not be told from a later process given its pid."""
+        """The process and those it started, parents first, each with its start time, parent and names; one
+        whose start cannot be read is left out, since it could not be told from a later process given its pid."""
         ...
 
     def running(self, proc: Proc) -> bool:
