@@ -4651,6 +4651,11 @@ export interface components {
          */
         SessionContext: {
             /**
+             * Model
+             * @description the model of that response
+             */
+            model?: string | null;
+            /**
              * Read At
              * Format: date-time
              * @description when that response was written: the reading holds until the next one
@@ -4664,7 +4669,7 @@ export interface components {
             stale: boolean;
             /**
              * Threshold
-             * @description where its agent compacts: its effective window, else its model's; null: unknown
+             * @description where its agent compacts, as muxtower knows it (`threshold_source`); null: unknown
              */
             threshold?: number | null;
             threshold_source?: components["schemas"]["ThresholdSource"] | null;
@@ -4673,6 +4678,11 @@ export interface components {
              * @description the context after its agent's last response: that request's whole input
              */
             tokens: number;
+            /**
+             * Window
+             * @description the model's whole context window, where known
+             */
+            window?: number | null;
         };
         /** SessionName */
         SessionName: {
@@ -5292,9 +5302,10 @@ export interface components {
         };
         /**
          * ThresholdSource
+         * @description Where `threshold` comes from, most trusted first.
          * @enum {string}
          */
-        ThresholdSource: "effective" | "model";
+        ThresholdSource: "setting" | "observed" | "model_default" | "model";
         /**
          * TickUsage
          * @description The capture loop: each tick reads and classifies every pane.

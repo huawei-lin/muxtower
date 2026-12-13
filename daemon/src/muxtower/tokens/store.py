@@ -94,6 +94,11 @@ class TokenStore:
                 ).fetchall()
         return [_row(r) for r in rows]
 
+    def sessions(self) -> set[str]:
+        with self.db.connect() as conn:
+            rows = conn.execute("SELECT session_id FROM token_logs UNION SELECT session_id FROM token_responses")
+            return {r["session_id"] for r in rows.fetchall()}
+
     def forget(self, session_id: str) -> None:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM token_responses WHERE session_id = ?", (session_id,))

@@ -5514,6 +5514,18 @@
       "SessionContext": {
         "description": "How full its agent's context is, for the card. Shown as pressure only with a `threshold`, while not\n`stale`.",
         "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model of that response",
+            "title": "Model"
+          },
           "read_at": {
             "description": "when that response was written: the reading holds until the next one",
             "format": "date-time",
@@ -5535,7 +5547,7 @@
                 "type": "null"
               }
             ],
-            "description": "where its agent compacts: its effective window, else its model's; null: unknown",
+            "description": "where its agent compacts, as muxtower knows it (`threshold_source`); null: unknown",
             "title": "Threshold"
           },
           "threshold_source": {
@@ -5552,6 +5564,18 @@
             "description": "the context after its agent's last response: that request's whole input",
             "title": "Tokens",
             "type": "integer"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model's whole context window, where known",
+            "title": "Window"
           }
         },
         "required": [
@@ -6809,8 +6833,11 @@
         "type": "object"
       },
       "ThresholdSource": {
+        "description": "Where `threshold` comes from, most trusted first.",
         "enum": [
-          "effective",
+          "setting",
+          "observed",
+          "model_default",
           "model"
         ],
         "title": "ThresholdSource",

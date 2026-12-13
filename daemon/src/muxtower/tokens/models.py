@@ -16,8 +16,12 @@ DAYS = 7  # daily buckets in the detail
 
 
 class ThresholdSource(StrEnum):
-    EFFECTIVE = "effective"  # the auto-compact window the agent's owner set, read from its settings
-    MODEL = "model"  # the model's window (or its "auto" window), from the runtime's TOML or the agent's log
+    """Where `threshold` comes from, most trusted first."""
+
+    SETTING = "setting"  # the auto-compact window its owner set, read from the agent's settings
+    OBSERVED = "observed"  # the context at the agent's last automatic compaction, for that model (this session)
+    MODEL_DEFAULT = "model_default"  # the runtime's TOML's guess at the agent's own "auto" window: approximate
+    MODEL = "model"  # the model's whole window, from the runtime's TOML or the agent's log
 
 
 class SessionContext(BaseModel):
@@ -26,9 +30,11 @@ class SessionContext(BaseModel):
 
     tokens: int = Field(description="the context after its agent's last response: that request's whole input")
     threshold: int | None = Field(
-        default=None, description="where its agent compacts: its effective window, else its model's; null: unknown"
+        default=None, description="where its agent compacts, as muxtower knows it (`threshold_source`); null: unknown"
     )
     threshold_source: ThresholdSource | None = None
+    window: int | None = Field(default=None, description="the model's whole context window, where known")
+    model: str | None = Field(default=None, description="the model of that response")
     read_at: datetime = Field(description="when that response was written: the reading holds until the next one")
     stale: bool = Field(
         default=False,

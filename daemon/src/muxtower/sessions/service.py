@@ -93,6 +93,8 @@ class SessionService:
         self.archived_accounts: Callable[[str, str], list[AccountBinding | None]] = lambda _runtime, _agent: []
         self.live: dict[str, LiveSession] = {}
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
+        # Its record went (closed, lost, or not recovered): what else is kept of it goes unless archived (`tokens/`).
+        self.forgotten: Callable[[str], None] = lambda _: None
         # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
         self.prompt_submitted: Callable[[str], None] = lambda _: None
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
@@ -446,6 +448,7 @@ class SessionService:
         self.repo.delete(session_id)
         self.live.pop(session_id, None)
         self.gone(session_id)
+        self.forgotten(session_id)
         for hook_file in self.hook_files.glob(f"{session_id}.*"):
             hook_file.unlink(missing_ok=True)
         self.link_files.remove(session_id)

@@ -34,6 +34,7 @@ CLAUDE = UsageConfig.model_validate(
         "models": [
             {"match": "claude-test-1", "context_window": 1_000_000, "input": 4, "cache_read": 0.2,
              "cache_write": 5, "output": 20},
+            {"match": "claude-test-2", "context_window": 1_000_000, "auto_compact": 400_000},
         ],
     }
 )  # fmt: skip
@@ -222,11 +223,11 @@ def test_the_threshold_is_the_window_the_owner_set_else_the_models(tmp_path: Pat
     watched = watch(tmp_path / "t.jsonl", home=home)
     assert threshold_of(watched, reading.reading()) == (1_000_000, ThresholdSource.MODEL)
     (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 400_000}))
-    assert threshold_of(watched, reading.reading()) == (400_000, ThresholdSource.EFFECTIVE)
+    assert threshold_of(watched, reading.reading()) == (400_000, ThresholdSource.SETTING)
     # Per model, it wins over the top-level one; a dated or [1m] key names the model too.
     per_model = {"claude-test-1[1m]": {"autoCompactWindow": 300_000}}
     (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 400_000, "modelSettings": per_model}))
-    assert threshold_of(watched, reading.reading()) == (300_000, ThresholdSource.EFFECTIVE)
+    assert threshold_of(watched, reading.reading()) == (300_000, ThresholdSource.SETTING)
     (home / "settings.json").write_text(json.dumps({"autoCompactWindow": "auto"}))
     assert threshold_of(watched, reading.reading()) == (1_000_000, ThresholdSource.MODEL)
     (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 5000}))  # below its minimum: not taken
@@ -286,3 +287,76 @@ def test_a_bad_entry_is_dropped_alone_and_an_unknown_reader_turns_usage_off(capl
     assert checked_usage({"reader": "nope"}, "x.toml") is None
     assert checked_usage("nope", "x.toml") is None
     assert len(caplog.records) == 4
+
+
+# --- observed compactions and the precedence -------------------------------------------------------------------
+
+
+def boundary(at: str, trigger: str, pre: int) -> str:
+    meta = {"trigger": trigger, "preTokens": pre, "postTokens": 9_000}
+    return json.dumps({"type": "system", "subtype": "compact_boundary", "timestamp": at, "compactMetadata": meta})
+
+
+def test_an_automatic_compaction_is_observed_for_its_model_and_a_manual_one_is_not(
+    tmp_path: Path, store: TokenStore
+) -> None:
+    log = write(
+        tmp_path / "t1.jsonl",
+        assistant("msg_a", "2026-12-10T10:00:00Z", 10, 100_000, 0, 5),
+        boundary("2026-12-10T10:01:00Z", "manual", 101_000),
+        assistant("msg_b", "2026-12-10T10:02:00Z", 10, 20_000, 0, 5),
+    )
+    tokens = usage_of(store, [watch(log)])
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.threshold_source == ThresholdSource.MODEL  # a manual one says nothing
+    write(
+        log,
+        boundary("2026-12-10T11:00:00Z", "auto", 455_000),
+        assistant("msg_c", "2026-12-10T11:01:00Z", 10, 30_000, 0, 5),
+        append=True,
+    )
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and (context.threshold, context.threshold_source) == (455_000, ThresholdSource.OBSERVED)
+    assert context.window == 1_000_000 and context.model == "claude-test-1"
+    # Kept with the log's state: after /clear (another log) and a restart, still known for that model.
+    cleared = write(tmp_path / "t2.jsonl", assistant("msg_d", "2026-12-11T09:00:00Z", 1, 9_000, 0, 1))
+    again = usage_of(store, [watch(cleared)])
+    again.poll()
+    context = again.context("s1")
+    assert context is not None and context.threshold_source == ThresholdSource.OBSERVED
+
+
+def test_the_threshold_precedence_setting_observed_model_default_model(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    reader = ClaudeTranscriptReader(None)
+    reader.feed(assistant("msg_a", "2026-12-10T10:00:00Z", 1, 1, 1, 1).encode())
+    one = reader.reading()
+    assert one is not None
+    two = type(one)(one.tokens, one.at, "claude-test-2")  # a model whose "auto" the TOML guesses
+    watched = watch(tmp_path / "t.jsonl", home=home)
+    assert threshold_of(watched, two) == (400_000, ThresholdSource.MODEL_DEFAULT)
+    assert threshold_of(watched, two, observed=380_000) == (380_000, ThresholdSource.OBSERVED)
+    assert threshold_of(watched, one) == (1_000_000, ThresholdSource.MODEL)
+    assert threshold_of(watched, one, observed=2_000_000) == (1_000_000, ThresholdSource.OBSERVED)  # capped
+    (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 300_000}))
+    assert threshold_of(watched, two, observed=380_000) == (300_000, ThresholdSource.SETTING)
+
+
+def test_a_model_without_a_price_costs_null_never_zero() -> None:
+    unpriced = [Row(datetime(2026, 12, 10, tzinfo=UTC), "claude-test-2", 1000, 0, 0, 10)]
+    found = totals(unpriced, CLAUDE)
+    assert found.cost_usd is None and found.unpriced == 1
+    mixed = totals([*unpriced, Row(datetime(2026, 12, 10, tzinfo=UTC), "claude-test-1", 1_000_000, 0, 0, 0)], CLAUDE)
+    assert mixed.cost_usd == 4.0 and mixed.unpriced == 1  # the priced part only, the rest counted as unpriced
+
+
+def test_what_was_counted_goes_with_a_session_no_longer_kept(tmp_path: Path, store: TokenStore) -> None:
+    log = write(tmp_path / "t1.jsonl", assistant("msg_a", "2026-12-10T10:00:00Z", 10, 100, 0, 5))
+    other = write(tmp_path / "t9.jsonl", assistant("msg_z", "2026-12-10T10:00:00Z", 10, 100, 0, 5))
+    tokens = usage_of(store, [watch(log), watch(other, sid="s2")])
+    tokens.poll()
+    assert tokens.sweep({"s1"}) == 1
+    assert store.sessions() == {"s1"} and tokens.context("s2") is None

@@ -45,20 +45,35 @@ class Watched:
     cwd: str | None = None
 
 
+def window_of(watched: Watched, reading: Reading | None) -> int | None:
+    """The model's whole window: its TOML entry's, else its log's, else the runtime's default."""
+    usage, model = watched.usage, reading.model if reading else None
+    entry = usage.model(model)
+    return (entry.context_window if entry else None) or (reading.window if reading else None) or usage.context_window
+
+
 def threshold_of(
-    watched: Watched, reading: Reading | None, read_window: Callable[..., int | None] = compact_window
-) -> tuple[int | None, ThresholdSource | None]:
-    """Blocking (reads settings files). Where the agent compacts: the window its owner set (never past the
-    model's), else what "auto" comes to for the model, else the model's window; else unknown."""
+    watched: Watched, reading: Reading | None, read_window: Callable[..., int | None] = compact_window,
+    observed: int | None = None,
+) -> tuple[int | None, ThresholdSource | None]:  # fmt: skip
+    """Blocking (reads settings files). Where the agent compacts, most trusted first: the window its owner set,
+    the context its last automatic compaction of this model was at (`observed`), the TOML's guess at its own
+    "auto" window, the model's window; never past the model's window. Else unknown."""
     usage = watched.usage
     model = reading.model if reading else None
     entry = usage.model(model)
-    window = (entry.context_window if entry else None) or (reading.window if reading else None) or usage.context_window
+    window = window_of(watched, reading)
+
+    def capped(value: int) -> int:
+        return min(value, window) if window else value
+
     if usage.compact is not None:
         if (set_to := read_window(usage.compact, watched.home, watched.cwd, model)) is not None:
-            return (min(set_to, window) if window else set_to), ThresholdSource.EFFECTIVE
+            return capped(set_to), ThresholdSource.SETTING
+    if observed:
+        return capped(observed), ThresholdSource.OBSERVED
     if entry and entry.auto_compact:
-        return (min(entry.auto_compact, window) if window else entry.auto_compact), ThresholdSource.MODEL
+        return capped(entry.auto_compact), ThresholdSource.MODEL_DEFAULT
     return (window, ThresholdSource.MODEL) if window else (None, None)
 
 
@@ -184,16 +199,24 @@ class TokenUsage:
 
     def _context(self, watched: Watched) -> SessionContext | None:
         assert watched.path is not None
-        log = self._known(watched.session_id).get(watched.path)
+        known = self._known(watched.session_id)
+        log = known.get(watched.path)
         if log is None:
             return None
-        reading = USAGE_READERS[watched.usage.reader](log.state).reading()
+        make = USAGE_READERS[watched.usage.reader]
+        reading = make(log.state).reading()
         if reading is None or reading.tokens is None:
             return None
-        threshold, source = threshold_of(watched, reading)
+        seen: dict[str, tuple[int, datetime]] = {}  # each model's latest automatic compaction, in any of its logs
+        for other in known.values():
+            for model, (tokens, at) in make(other.state).observed().items():
+                if model not in seen or at > seen[model][1]:
+                    seen[model] = (tokens, at)
+        observed = seen.get(reading.model or "", (None, None))[0]
+        threshold, source = threshold_of(watched, reading, observed=observed)
         return SessionContext(
-            tokens=reading.tokens, threshold=threshold, threshold_source=source, read_at=reading.at,
-            stale=bool(log.state.get("unreadable")),
+            tokens=reading.tokens, threshold=threshold, threshold_source=source, window=window_of(watched, reading),
+            model=reading.model, read_at=reading.at, stale=bool(log.state.get("unreadable")),
         )  # fmt: skip
 
     def _warn(self, path: str, exc: OSError) -> None:
@@ -217,14 +240,31 @@ class TokenUsage:
             logs, context, watched.source, zone, zone_name, datetime.now(UTC),
         )  # fmt: skip
 
+    def sweep(self, kept: set[str]) -> int:
+        """Blocking. Drops what was counted for sessions muxtower keeps no more (neither live nor archived): ones
+        that went while this daemon was not running to see them go. How many."""
+        orphans = self.store.sessions() - kept
+        for session_id in orphans:
+            self.forget(session_id)
+        if orphans:
+            logger.info("token usage: dropped what was counted for %d sessions no longer kept", len(orphans))
+        return len(orphans)
+
     def forget(self, session_id: str) -> None:
-        """Blocking. Its archived copy was deleted: what was counted for it goes too."""
+        """Blocking. The session is gone and no archived copy keeps it: what was counted for it goes too."""
         self.store.forget(session_id)
         with self._lock:
             self._logs.pop(session_id, None)
             self._contexts.pop(session_id, None)
 
-    async def run_loop(self, bus: EventBus, seconds: float = POLL_SECONDS) -> None:
+    async def run_loop(
+        self, bus: EventBus, kept: Callable[[], set[str]] | None = None, seconds: float = POLL_SECONDS
+    ) -> None:
+        if kept is not None:
+            try:
+                await asyncio.to_thread(lambda: self.sweep(kept()))
+            except Exception:
+                logger.exception("token usage: the sweep at start failed")
         while True:
             try:
                 if await asyncio.to_thread(self.poll):

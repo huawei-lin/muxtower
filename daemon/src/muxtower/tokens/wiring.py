@@ -9,6 +9,7 @@ from muxtower.agents.home import agent_home
 from muxtower.errors import Invalid, NotFound
 from muxtower.infra.db import Database
 from muxtower.runtimes.spec import RuntimeConfig
+from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.models import Session
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_formats import agent_id_of
@@ -24,10 +25,25 @@ def _source(spec: RuntimeConfig) -> str:
 
 
 class LocalTokens:
-    def __init__(self, db: Database, sessions: SessionService, owner_zone: Callable[[], tzinfo]) -> None:
+    def __init__(
+        self, db: Database, sessions: SessionService, archive: SessionArchive, owner_zone: Callable[[], tzinfo]
+    ) -> None:
         self.sessions = sessions
+        self.archive = archive
         self.owner_zone = owner_zone
         self.service = TokenUsage(TokenStore(db), self.watched)
+        archive.deleted = self.service.forget
+        sessions.forgotten = self.forgotten
+
+    def forgotten(self, session_id: str) -> None:
+        """Its record went: what was counted goes too, unless its archived copy keeps it (archiving closes the pane
+        after it keeps the copy)."""
+        if self.archive.record(session_id) is None:
+            self.service.forget(session_id)
+
+    def kept(self) -> set[str]:
+        """Every session muxtower keeps here: live (or interrupted) and archived."""
+        return {r.id for r in self.sessions.repo.list()} | {r.session_id for r in self.archive.repo.list()}
 
     def watched(self) -> list[Watched]:
         """Every live session here whose runtime reads usage, with its transcript now."""

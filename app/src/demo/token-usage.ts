@@ -3,7 +3,15 @@ import { ago } from './scenes/session'
 
 /** A made-up context reading for a demo session's card (`Session.context`): fake numbers only. */
 export function demoContext(tokens: number, threshold = 400_000): SessionContext {
-  return { tokens, threshold, threshold_source: 'effective', read_at: ago(3), stale: false }
+  return {
+    tokens,
+    threshold,
+    threshold_source: 'model_default',
+    window: 1_000_000,
+    model: 'claude-opus-5-5',
+    read_at: ago(3),
+    stale: false,
+  }
 }
 
 const DAY = 86_400_000

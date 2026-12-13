@@ -27,7 +27,7 @@ def _session_with_transcript(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> tu
     app.state.monitor.tick()
     [listed] = app.state.directory.list()
     log = tmp_path / f"{listed.id}.jsonl"
-    lines = [json.loads(assistant("msg_a", "2026-12-10T10:00:00Z", 10, 700_000, 60_000, 5))]
+    lines = [json.loads(assistant("msg_a", "2026-12-10T10:00:00Z", 10, 300_000, 60_000, 5))]
     lines[0]["message"]["model"] = MODEL
     write(log, *(json.dumps(line) for line in lines))
     app.state.sessions.live_of(listed.id).hook_transcript = str(log)
@@ -43,15 +43,16 @@ def test_a_panes_card_shows_its_context_and_the_detail_its_usage(
     sid, _ = _session_with_transcript(app, tmux, tmp_path)
     client, auth = TestClient(app), _auth(app)
     [card] = [s for s in client.get("/v1/sessions", headers=auth).json() if s["id"] == sid]
-    assert card["context"]["tokens"] == 760_010
-    assert card["context"]["threshold"] == 1_000_000 and card["context"]["threshold_source"] == "model"
+    assert card["context"]["tokens"] == 360_010
+    assert card["context"]["threshold"] == 400_000 and card["context"]["threshold_source"] == "model_default"
+    assert card["context"]["window"] == 1_000_000 and card["context"]["model"] == MODEL
     assert card["context"]["stale"] is False
     answer = client.get(f"/v1/sessions/{sid}/usage", params={"tz": "UTC"}, headers=auth)
     assert answer.status_code == 200
     usage = answer.json()
-    assert usage["headroom"] == 1_000_000 - 760_010 and usage["model"] == MODEL and usage["zone"] == "UTC"
+    assert usage["headroom"] == 400_000 - 360_010 and usage["model"] == MODEL and usage["zone"] == "UTC"
     assert usage["lifetime"]["responses"] == 1 and usage["lifetime"]["cost_usd"] is not None
-    assert usage["rewrites"]["count"] == 0  # 60k written, but under half of its 760k input
+    assert usage["rewrites"]["count"] == 0  # 60k written, but under half of its 360k input
     assert usage["rewrites"]["rule"] == {"min_tokens": 50_000, "min_share": 0.5, "provisional": True}
     assert usage["coverage"]["logs"] == 1 and usage["coverage"]["subagents_counted"] is False
     assert len(usage["days"]) == 7
@@ -87,7 +88,7 @@ def test_a_nodes_session_is_read_on_its_node(make_app: Callable[..., FastAPI], t
     async def run() -> None:
         _link(hub, api, name, asked, PROTOCOL)
         [listed] = hub.state.directory.list()
-        assert listed.node == name and listed.context is not None and listed.context.tokens == 760_010
+        assert listed.node == name and listed.context is not None and listed.context.tokens == 360_010
         client, auth = TestClient(hub), _auth(hub)
         answer: Any = await asyncio.to_thread(client.get, f"/v1/sessions/{listed.id}/usage", headers=auth)
         assert answer.status_code == 200 and asked == ["session_usage"]
@@ -113,3 +114,24 @@ def test_an_older_node_reads_none(make_app: Callable[..., FastAPI], tmux: FakeTm
 def test_the_method_raises_the_protocol() -> None:
     assert "session_usage" in METHODS and PROTOCOL == 7
     assert not supports(6, "session_usage") and supports(7, "session_usage")
+
+
+def test_what_was_counted_stays_with_an_archived_session(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    sid, _ = _session_with_transcript(app, tmux, tmp_path)
+    store = app.state.token_usage.service.store
+    assert app.state.archiver.archive(sid)  # archiving closes its pane after it keeps the copy: the rows stay
+    assert sid in store.sessions()
+    assert TestClient(app).get(f"/v1/sessions/{sid}/usage", headers=_auth(app)).json()["lifetime"]["responses"] == 1
+
+
+def test_what_was_counted_goes_with_a_session_forgotten_without_a_copy(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    sid, _ = _session_with_transcript(app, tmux, tmp_path)
+    store = app.state.token_usage.service.store
+    app.state.sessions.forget(sid)  # recovery off, or its pane lost: no archived copy
+    assert sid not in store.sessions()

@@ -320,9 +320,8 @@ def create_app(
     directory.writing = Writing(writes, lambda sid: r.name if (r := sessions.repo.get(sid)) else None).of
     team_tasks = TaskService(teams, directory, SqliteTaskRepository(db))
     titles = directory.titles = Titles(directory)
-    token_usage = LocalTokens(db, sessions, lambda: settings.inbox.zone())  # each session's tokens, read from its logs
+    token_usage = LocalTokens(db, sessions, archive, lambda: settings.inbox.zone())  # each session's tokens
     directory.token_context, directory.token_detail = token_usage.service.context, token_usage.detail
-    archive.deleted = token_usage.service.forget
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -353,7 +352,7 @@ def create_app(
                 "remote-places": remote_places.run_loop(bus),
                 "watches": watches.run_loop(bus),
                 "titles": titles.run_loop(bus),
-                "tokens": token_usage.service.run_loop(bus),
+                "tokens": token_usage.service.run_loop(bus, token_usage.kept),
                 "usage": usage.run_loop(),
                 "recovery": recovery.run_loop(bus),
                 "search-index": _indexing(indexer),
