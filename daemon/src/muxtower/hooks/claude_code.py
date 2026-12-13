@@ -47,6 +47,9 @@ class ClaudeCodeHooks:
         if launch.mcp_url:
             # No token in the file: Claude Code expands `${VAR}` in an --mcp-config server's headers, and the
             # token is in the environment muxtower starts it with (its launch file, `sessions/launch_files.py`).
+            # ${VAR} expansion in --mcp-config headers: verified by behaviour on Claude Code 2.1.346,
+            # undocumented; re-check when the version moves. Should it stop, `/v1/mcp` answers 401 and logs
+            # it once (`mcp/routes.py` UNEXPANDED).
             bearer = {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"}
             server = {"type": "http", "url": launch.mcp_url, "headers": bearer}
             config = write_private(

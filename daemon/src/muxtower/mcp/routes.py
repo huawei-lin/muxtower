@@ -49,7 +49,20 @@ def require_caller(request: Request, tokens: Annotated[TokenService, Depends(get
             return Caller(device.name)
         if (parsed := parse_session_token(presented)) and request.app.state.sessions.holds_token(*parsed):
             return Caller(f"session {parsed[0]}", parsed[0])
+        if unexpanded(presented) and not getattr(request.app.state, "mcp_unexpanded_told", False):
+            # It names no session (its id is in the token it failed to send): told once per daemon run, and
+            # never what it sent, which a header that is no `${…}` could make a secret.
+            request.app.state.mcp_unexpanded_told = True
+            logger.warning(UNEXPANDED)
     raise HTTPException(status_code=401, detail="missing or invalid bearer token", headers=DAEMON_AUTH_HEADER)
+
+
+UNEXPANDED = "the agent sent its MCP token unexpanded: its runtime no longer expands ${VAR} in --mcp-config"
+
+
+def unexpanded(presented: str) -> bool:
+    """A bearer that is still the `${VAR}` its config names (`hooks/claude_code.py`)."""
+    return presented.startswith("${") and presented.endswith("}")
 
 
 CurrentCaller = Annotated[Caller, Depends(require_caller)]

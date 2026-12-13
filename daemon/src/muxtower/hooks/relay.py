@@ -47,6 +47,28 @@ def write_private(path: Path, text: str) -> Path:
     return path
 
 
+def sweep_private(folder: Path, max_age: float, now: float | None = None) -> int:
+    """Removes `write_private`'s temporary files (`.<name>.<8 hex>`) older than `max_age` seconds, left by a
+    write that never finished (the daemon stopped mid-way): they may hold a token. How many it removed."""
+    now = time.time() if now is None else now
+    removed = 0
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        name, _, tail = entry.name.rpartition(".")
+        if not (name.startswith(".") and len(tail) == 8 and all(c in "0123456789abcdef" for c in tail)):
+            continue
+        try:
+            if now - entry.lstat().st_mtime > max_age:
+                entry.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def write_target(path: Path, url: str, session: str, token: str) -> Path:
     """The relay's file for one session (0600: it holds the session's token)."""
     log = str(path.parent / "relay.log")

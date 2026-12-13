@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import secrets
 import time
@@ -22,12 +23,13 @@ from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthori
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.harnesses import harness
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_SERVER, MCP_TOKEN_ENV, HookLaunch, session_token
+from muxtower.hooks.relay import sweep_private
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.sessions.interrupted import agent_id_of, launch_options
 from muxtower.sessions.launch import launch_args
-from muxtower.sessions.launch_files import LaunchFiles
+from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
@@ -35,6 +37,7 @@ from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSou
 from muxtower.sessions.views import session_view
 from muxtower.terminal.ports import TmuxPort
 
+logger = logging.getLogger("muxtower.sessions")
 AccountInfos = list[AccountInfo]
 
 DEFAULT_COLS, DEFAULT_ROWS = 120, 40
@@ -292,7 +295,7 @@ class SessionService:
         if binding is not None:
             argv = AccountLaunch.apply(runtime.config, binding, env, argv)
         tmux_session = f"mxt-{session_id[:8]}"
-        self.launch_files.sweep()
+        self.sweep_leftovers()
         launch_file = self.launch_files.write(session_id, secret)
         try:
             pane = self.tmux.new_session(
@@ -401,6 +404,13 @@ class SessionService:
             hook_file.unlink(missing_ok=True)
 
     # --- hooks ---------------------------------------------------------------------------------
+
+    def sweep_leftovers(self) -> None:
+        """Secrets a launch left on disk: launch files no wrapper read, and the temporary files of a hook file
+        write that never finished (`hooks/relay.py` write_private). At the daemon's start and each launch."""
+        self.launch_files.sweep()
+        if removed := sweep_private(self.hook_files, LAUNCH_FILE_MAX_AGE):
+            logger.warning("removed %d unfinished hook file writes", removed)
 
     @property
     def launch_files(self) -> LaunchFiles:

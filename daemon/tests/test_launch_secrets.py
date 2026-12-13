@@ -229,3 +229,44 @@ def test_claude_codes_mcp_config_holds_no_token_only_the_variable(tmp_path: Path
     # Claude Code expands it in --mcp-config headers (checked against 2.1.346); the value is in its environment
     assert headers == {"Authorization": "Bearer ${MUXTOWER_MCP_TOKEN}"}
     assert session_token("s1", "tok-hook-5e1d") not in files["s1.mcp.json"].read_text()
+
+
+def test_an_unexpanded_mcp_token_is_refused_and_told_once_never_echoed(
+    make_app: Callable[..., FastAPI], caplog: pytest.LogCaptureFixture
+) -> None:
+    client = TestClient(make_app())
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    for bearer in ("${MUXTOWER_MCP_TOKEN}", "${MUXTOWER_MCP_TOKEN}", "not-a-token-9f8e"):
+        with caplog.at_level("WARNING", logger="muxtower.mcp"):
+            answer = client.post("/v1/mcp", json=call, headers={"Authorization": f"Bearer {bearer}"})
+        assert answer.status_code == 401
+    told = [r.getMessage() for r in caplog.records if r.name == "muxtower.mcp"]
+    assert told == ["the agent sent its MCP token unexpanded: its runtime no longer expands ${VAR} in --mcp-config"]
+    assert "not-a-token-9f8e" not in caplog.text
+
+
+def test_unfinished_hook_file_writes_are_swept_with_the_launch_files(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app()
+    hooks = app.state.sessions.hook_files
+    hooks.mkdir(parents=True, exist_ok=True)
+    old, fresh, kept = hooks / ".s1.relay.json.0a1b2c3d", hooks / ".s2.mcp.json.4e5f6a7b", hooks / "s1.relay.json"
+    for path in (old, fresh, kept):
+        path.write_text("{}")
+    past = old.stat().st_mtime - LAUNCH_FILE_MAX_AGE - 5
+    os.utime(old, (past, past))
+    os.utime(kept, (past, past))  # a session's own file, however old: never a temporary one
+    app.state.sessions.sweep_leftovers()
+    assert not old.exists() and fresh.exists() and kept.exists()
+
+
+def test_a_daemon_start_sweeps_unfinished_hook_file_writes(tmp_path: Path, make_app: Callable[..., FastAPI]) -> None:
+    app = make_app()
+    hooks = app.state.sessions.hook_files
+    hooks.mkdir(parents=True, exist_ok=True)
+    left = hooks / ".s1.codex.json.deadbeef"
+    left.write_text("{}")
+    past = left.stat().st_mtime - LAUNCH_FILE_MAX_AGE - 5
+    os.utime(left, (past, past))
+    with TestClient(app):
+        pass
+    assert not left.exists()

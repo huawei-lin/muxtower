@@ -312,7 +312,7 @@ def create_app(
         except Unavailable as exc:  # a login is then refused; the daemon still starts
             logger.warning("account login folder: %s", exc)
         try:  # a launch whose wrapper never ran left its secrets on disk (`sessions/launch_files.py`)
-            await asyncio.to_thread(sessions.launch_files.sweep)
+            await asyncio.to_thread(sessions.sweep_leftovers)
         except OSError as exc:  # the next launch sweeps again; the daemon still starts
             logger.warning("launch files: %s", exc)
         if run_loops:
