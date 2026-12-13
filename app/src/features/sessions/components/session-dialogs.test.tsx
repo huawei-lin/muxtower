@@ -125,3 +125,11 @@ it('follows the session while open: it starts working, Enter no longer archives;
   expect(action()).toHaveAttribute('aria-keyshortcuts', 'Control+Enter')
   expect(action()).toHaveFocus() // not moved under the owner's hands
 })
+
+it('a thread archived in its agent’s own service says so with the agent’s label, or its runtime from an older daemon', () => {
+  const thread = { tmux_pane: null, source: 'codex', runtime: 'codex', capabilities: { ...caps, archive_ends_agent_history: true } }
+  const { rerender } = archive({ ...thread, runtime_label: 'Codex' } as unknown as Partial<Session>)
+  expect(screen.getByText(/This archives the thread in Codex, which ends it\./)).toBeInTheDocument()
+  rerender(thread as unknown as Partial<Session>) // no runtime_label: a daemon from before it
+  expect(screen.getByText(/This archives the thread in codex, which ends it\./)).toBeInTheDocument()
+})

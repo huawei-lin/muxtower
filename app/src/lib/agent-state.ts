@@ -12,10 +12,22 @@ export const STATE_LABEL: Record<AgentState, string> = {
   unknown: 'Unknown',
 }
 
-/** A dialog of Claude Code's that muxtower knows only as one (`pending.kind`: a tip, /config, "Resume this
+/** A dialog of the agent's that muxtower knows only as one (`pending.kind`: a tip, /config, "Resume this
  *  conversation?"): not a question of the agent's. Its `pending.detail` is the dialog's title. */
 export const DIALOG_KIND = 'dialog'
-export const DIALOG_REASON = 'Waiting on a Claude Code dialog'
+
+/** The agent's name as people read it ("Claude Code"): the daemon's `runtime_label`; from a daemon too old to
+ *  send one, its runtime's name; "agent" when not even that is known. */
+export function runtimeLabel(session: { runtime?: string | null; runtime_label?: string | null }): string {
+  return session.runtime_label || session.runtime || 'agent'
+}
+
+/** What a session in such a dialog waits on: "Waiting on a Claude Code dialog". Without its agent's name, a
+ *  dialog. */
+export function dialogReason(label?: string | null): string {
+  if (!label) return 'Waiting on a dialog'
+  return `Waiting on ${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label} dialog`
+}
 
 /** The agent's own panel the owner opened (`pending.kind`: Claude Code's /config, /status, /usage): it asks
  *  nothing, so it never needs the owner; what is typed waits until it closes, and Deny closes it (Esc). */

@@ -39,7 +39,7 @@ const ME: Me = {
 }
 const RUNTIMES: RuntimeInfo[] = [
   {
-    name: 'claude-code', binary: 'claude', available: true, has_hooks: true, headless: false, default_mode: 'agent',
+    name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, has_hooks: true, headless: false, default_mode: 'agent',
     permission_modes: [
       { id: 'plan', label: 'Plan first', dangerous: false },
       { id: 'default', label: 'Ask before acting', dangerous: false },
@@ -49,7 +49,7 @@ const RUNTIMES: RuntimeInfo[] = [
     ],
   }, // prettier-ignore
   {
-    name: 'codex', binary: 'codex', available: true, has_hooks: true, headless: false, default_mode: 'agent',
+    name: 'codex', label: 'Codex', binary: 'codex', available: true, has_hooks: true, headless: false, default_mode: 'agent',
     permission_modes: [
       { id: 'untrusted', label: 'Ask for all but safe reads', dangerous: false },
       { id: 'on-request', label: 'Ask when it wants to', dangerous: false },

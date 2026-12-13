@@ -49,6 +49,7 @@ export function docs(): Scene {
         rename: true,
         archive: false,
         archive_ends: true,
+        archive_ends_agent_history: false,
         place: false,
         images: false,
         resume: false,

@@ -2204,6 +2204,12 @@ export interface components {
              */
             archive_ends: boolean;
             /**
+             * Archive Ends Agent History
+             * @description archiving archives the thread in the agent's own service (`runtime_label`), which ends it
+             * @default false
+             */
+            archive_ends_agent_history: boolean;
+            /**
              * Bang Commands
              * @description its prompt runs a line starting with ! as a shell command
              * @default false
@@ -4008,6 +4014,12 @@ export interface components {
              * @default false
              */
             headless: boolean;
+            /**
+             * Label
+             * @description its name as people read it ("Claude Code"); the source of truth for it
+             * @default
+             */
+            label: string;
             /** Name */
             name: string;
             /**
@@ -4382,6 +4394,11 @@ export interface components {
             role?: components["schemas"]["SessionRole"] | null;
             /** Runtime */
             runtime: string;
+            /**
+             * Runtime Label
+             * @description a display convenience: its runtime's label (RuntimeInfo.label, the source of truth), copied so a client needs no runtimes call; absent from an older daemon: show `runtime`
+             */
+            runtime_label?: string | null;
             /**
              * Side Chat
              * @description something asked on the side of `fork_of` (Claude desktop's side chat)

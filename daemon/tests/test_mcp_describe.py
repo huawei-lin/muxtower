@@ -11,18 +11,31 @@ RC = SessionSource.REMOTE_CONTROL
 
 
 def test_each_line_says_device_reach_and_harness_apart() -> None:
-    tmux = session(id="a1", machine="nas", origin="claude_code_cli", remote_id="cse_1")
+    tmux = session(id="a1", machine="nas", origin="claude_code_cli", remote_id="cse_1", runtime_label="Claude Code")
     assert line(tmux, "nas").startswith(
         "a1 · web · no role · @nas · Claude Code (CLI) · via muxtower on nas: found in tmux, also Remote Control · "
         "in /home/me/projects/web · idle · "
     )
-    on_node = session(id="mac~b2", machine="mac", node="mac", source=SessionSource.LAUNCHED, runtime="codex")
+    on_node = session(
+        id="mac~b2", machine="mac", node="mac", source=SessionSource.LAUNCHED, runtime="codex", runtime_label="Codex"
+    )
     assert "· @mac · Codex · via muxtower on mac: started in tmux ·" in line(on_node, "nas")
-    headless = session(id="c3", source=SessionSource.CODEX, runtime="codex", origin="codex_app_server")
+    headless = session(
+        id="c3", source=SessionSource.CODEX, runtime="codex", runtime_label="Codex", origin="codex_app_server"
+    )
     assert "· Codex (headless) · via muxtower on nas: headless ·" in line(headless, "nas")
-    desktop = session(id="cse_4", machine="mac", source=RC, origin="claude_desktop", cwd="/Users/me/x")
+    desktop = session(
+        id="cse_4", machine="mac", source=RC, origin="claude_desktop", cwd="/Users/me/x", runtime_label="Claude Code"
+    )
     assert "· @mac · Claude Code (desktop app) · via the Claude account's Remote Control · in /Users/me/x ·" in line(
         desktop, "nas"
+    )
+
+
+def test_a_daemon_too_old_to_send_a_label_is_named_by_its_runtime() -> None:
+    old = session(id="mac~b2", machine="mac", node="mac", source=SessionSource.LAUNCHED, runtime="opencode")
+    assert old.runtime_label is None and "· @mac · opencode · via muxtower on mac: started in tmux ·" in line(
+        old, "nas"
     )
 
 

@@ -67,6 +67,9 @@ def test_a_headless_codex_thread_is_started_driven_approved_and_archived(tmp_pat
     body = {"runtime": "codex", "cwd": str(tmp_path), "name": "Fix the build", "headless": True}
     started = client.post("/v1/sessions", headers=auth, json=body).json()
     assert (started["id"], started["source"], started["name"]) == (THREAD, "codex", "Fix the build")
+    # Archiving archives the thread in Codex, which ends it: said by the app from these two
+    listed = client.get(f"/v1/sessions/{THREAD}", headers=auth).json()
+    assert listed["capabilities"]["archive_ends_agent_history"] and listed["runtime_label"] == "Codex"
     assert ("thread/name/set", {"threadId": THREAD, "name": "Fix the build"}) in server.calls
     assert server.calls[0] == (
         "thread/start",

@@ -31,6 +31,7 @@ class Launcher:
         return [
             RuntimeInfo(
                 name=rt.name,
+                label=rt.config.label or rt.name,
                 binary=rt.config.binary,
                 available=shutil.which(rt.config.binary) is not None,
                 has_hooks=rt.config.hooks is not None,

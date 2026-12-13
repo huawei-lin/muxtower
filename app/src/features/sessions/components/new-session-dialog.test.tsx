@@ -140,7 +140,17 @@ it('does not send an account selection to an older node', async () => {
         name: 'build-box',
         online: true,
         default_folder: '/srv',
-        runtimes: [{ name: 'claude-code', binary: 'claude', available: true, has_hooks: true, headless: false, default_mode: 'agent' }],
+        runtimes: [
+          {
+            name: 'claude-code',
+            label: 'Claude Code',
+            binary: 'claude',
+            available: true,
+            has_hooks: true,
+            headless: false,
+            default_mode: 'agent',
+          },
+        ],
       },
     ],
   )
@@ -163,7 +173,17 @@ it('opens the configured account login on the node that refused the launch', asy
         name: 'build-box',
         online: true,
         accounts: [account],
-        runtimes: [{ name: 'claude-code', binary: 'claude', available: true, headless: false, has_hooks: true, default_mode: 'default' }],
+        runtimes: [
+          {
+            name: 'claude-code',
+            label: 'Claude Code',
+            binary: 'claude',
+            available: true,
+            headless: false,
+            has_hooks: true,
+            default_mode: 'default',
+          },
+        ],
       },
     ],
   )

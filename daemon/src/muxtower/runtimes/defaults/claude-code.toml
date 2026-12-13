@@ -2,6 +2,7 @@
 # sessions without hooks (adopted panes) and a cross-check. Rules are tried in order, first match wins.
 # Override by copying this file to ~/.config/muxtower/runtimes/claude-code.toml.
 name = "claude-code"
+label = "Claude Code"
 binary = "claude"
 hooks = "claude-code"
 account_home_env = "CLAUDE_CONFIG_DIR"

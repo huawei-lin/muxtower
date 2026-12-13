@@ -169,7 +169,14 @@ def to_session(thread: CodexThread, shared: bool = False) -> Session:
         source=SessionSource.CODEX_SHARED if shared else SessionSource.CODEX,
         origin=origin_of(raw) if shared else "codex_app_server",
         capabilities=Capabilities(
-            screen=False, conversation=True, keys=KEYS, resize=False, terminate=False, rename=False, archive=not shared
+            screen=False,
+            conversation=True,
+            keys=KEYS,
+            resize=False,
+            terminate=False,
+            rename=False,
+            archive=not shared,
+            archive_ends_agent_history=True,
         ),
         state=state,
         state_source=StateSource.REMOTE,

@@ -2,7 +2,7 @@ import { Check, Send, X } from 'lucide-react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Clamp } from '@/components/ui/clamp'
-import { DIALOG_KIND, DIALOG_REASON } from '@/lib/agent-state'
+import { DIALOG_KIND, dialogReason } from '@/lib/agent-state'
 import type { PendingAction } from '@/lib/api/types'
 import { useAnswer, useApprove, useDeny } from '../api/use-approval'
 import { QuestionForm } from './question-form'
@@ -12,7 +12,18 @@ import { ink, look } from '@/components/ui/intents'
 /** What the agent is waiting for and Deny (Esc). A question the agent's hook told (AskUserQuestion) is
  *  answered from what it asked: its options' text, descriptions and mockups are never read off the screen,
  *  which draws them side by side with other things. Anything else is one button per choice on screen. */
-export function PendingActionCard({ daemonId, sessionId, pending }: { daemonId: string; sessionId: string; pending: PendingAction }) {
+/** `agent`: its runtime's label (`runtimeLabel`), which names whose dialog it is. */
+export function PendingActionCard({
+  daemonId,
+  sessionId,
+  pending,
+  agent,
+}: {
+  daemonId: string
+  sessionId: string
+  pending: PendingAction
+  agent?: string
+}) {
   const approve = useApprove(daemonId, sessionId)
   const answer = useAnswer(daemonId, sessionId)
   const deny = useDeny(daemonId, sessionId)
@@ -27,7 +38,7 @@ export function PendingActionCard({ daemonId, sessionId, pending }: { daemonId: 
     <div className="flex flex-col gap-3">
       {dialog ? (
         <div className="flex flex-col gap-1">
-          <p className={ink.eyebrow}>{DIALOG_REASON}</p>
+          <p className={ink.eyebrow}>{dialogReason(agent)}</p>
           {pending.detail ? <p className={ink.body}>{pending.detail}</p> : null}
         </div>
       ) : pending.tool_name || pending.detail ? (

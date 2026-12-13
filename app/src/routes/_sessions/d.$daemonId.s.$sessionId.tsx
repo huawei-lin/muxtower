@@ -12,7 +12,7 @@ import { CodeActionContext, type CodeAction } from '@/components/ui/code-block'
 import { SelectionAction } from '@/components/ui/selection-action'
 import { PendingActionCard } from '@/features/approval/components/pending-action-card'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
-import { PANEL_KIND } from '@/lib/agent-state'
+import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
@@ -200,9 +200,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     return () => setLiveTarget(null)
   }, [daemonId, session.id, writable])
   const fill = useDrafts((s) => s.fill)
-  // Claude Code in a terminal runs a message that starts with "!" in its shell: a code block can be put in
-  // the message box as one, to read and send (or not). Not where nothing types into a terminal (Remote
-  // Control, headless) nor for Codex, which has no such shell.
+  // An agent whose prompt runs a message starting with "!" in its shell (`capabilities.bang_commands`): a code
+  // block can be put in the message box as one, to read and send (or not). Not where nothing types into a
+  // terminal (Remote Control, headless), nor for an agent without such a shell.
   const runAsCommand = useMemo<CodeAction | null>(
     () =>
       writable && screen && session.capabilities.bang_commands
@@ -301,7 +301,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         // What it waits on the owner for, over both its views: its agent's prompt, and triggers its agent made.
         <div className={`${look.bar.bottom} flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3 sm:px-4`}>
           {session.needs_attention && session.pending ? (
-            <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} />
+            <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} agent={runtimeLabel(session)} />
           ) : null}
           {session.trigger_approvals?.length ? <SessionTriggerApprovals daemonId={daemonId} session={session} /> : null}
         </div>
@@ -315,9 +315,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       ) : null}
 
       {session.in_background ? (
-        // Claude Code moved the conversation to a process of its own: it runs on there, listed here as before.
+        // The agent moved the conversation to a process of its own (`left_backgrounds`): it runs on there, listed here.
         <HeaderStrip icon={<Info />} wrap>
-          Claude Code moved this conversation to the background. It goes on there; Enter in the terminal shows it again.
+          {runtimeLabel(session)} moved this conversation to the background. It goes on there; Enter in the terminal shows it again.
         </HeaderStrip>
       ) : null}
 

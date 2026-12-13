@@ -7,12 +7,16 @@ const BY_RUNTIME: Record<string, Partial<Session['capabilities']>> = {
   codex: { linked_thread: true },
 }
 
+/** Each shipped runtime's `label`, as a daemon copies it onto its sessions (`runtime_label`). */
+const LABELS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode' }
+
 /** A whole session, every field as a daemon lists it (typed: a field the API adds must be given here): a Claude
  *  Code agent muxtower started in tmux, idle, on the machine "build-box", unless told otherwise. For tests and
  *  the demo alike; made-up values only. */
 export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Partial<Session>): Session {
   return {
     runtime: 'claude-code',
+    runtime_label: LABELS[fields.runtime ?? 'claude-code'] ?? null,
     source: 'launched',
     machine: 'build-box',
     origin: null,
@@ -28,6 +32,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
       rename: true,
       archive: true,
       archive_ends: true,
+      archive_ends_agent_history: false,
       place: false,
       images: true,
       resume: false,

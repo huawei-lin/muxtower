@@ -285,6 +285,8 @@ SHIPPED = Shipped()
 
 class RuntimeConfig(BaseModel):
     name: str
+    # Its name as people read it ("Claude Code"): what the app and the agents' tools show. None: `name`.
+    label: Annotated[str | None, SHIPPED] = Field(default=None, max_length=40)
     binary: str
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
     # An agent can connect to the team without reporting hook events. Its inline configuration
@@ -307,6 +309,7 @@ class RuntimeConfig(BaseModel):
     plan: Annotated[str | None, SHIPPED] = None
 
     @field_validator(
+        "label",
         "rename_command",
         "login_command",
         "login_check",

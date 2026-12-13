@@ -18,6 +18,9 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
     the concierge role. A node's session keeps where its node says it runs and as whom."""
     d = directory
     update: dict[str, object] = {}
+    # What a node sent is its own (it knows its runtimes); an older node sends none: this daemon's, if it knows it.
+    if session.runtime_label is None and (runtime := d.local.runtimes.get(session.runtime)):
+        update["runtime_label"] = runtime.config.label or runtime.config.name
     marks = d.marks.get(session.id) if d.marks else None
     if d.marks and marks:
         # About the agent's output since the owner looked, not any event (a restart reconnects things).

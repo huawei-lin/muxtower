@@ -135,6 +135,10 @@ class Capabilities(BaseModel):
     left_backgrounds: bool = Field(
         default=False, description="the Left key at its empty prompt moves the conversation to the background"
     )
+    archive_ends_agent_history: bool = Field(
+        default=False,
+        description="archiving archives the thread in the agent's own service (`runtime_label`), which ends it",
+    )
     linked_thread: bool = Field(
         default=False,
         description="with `remote_id`: the link is a thread of the agent's own shared server (messages go there, "
@@ -211,6 +215,11 @@ class Session(BaseModel):
     id: str
     name: str
     runtime: str
+    runtime_label: str | None = Field(
+        default=None,
+        description="a display convenience: its runtime's label (RuntimeInfo.label, the source of truth), copied "
+        "so a client needs no runtimes call; absent from an older daemon: show `runtime`",
+    )
     cwd: str = Field(description="the working directory as reported by the agent or its source, used for operations")
     folder_cwd: str | None = Field(
         default=None, description="the folder spelling for display and grouping, otherwise cwd"

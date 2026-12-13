@@ -60,7 +60,8 @@ def test_codex_sessions_are_told_apart_by_how_muxtower_reaches_them() -> None:
 
     def codex(source: SessionSource, origin: str, **over: object) -> Session:
         return Session(
-            id="t1", name="web", runtime="codex", cwd="/srv/web", machine="hub", source=source, origin=origin,
+            id="t1", name="web", runtime="codex", runtime_label="Codex", cwd="/srv/web", machine="hub",
+            source=source, origin=origin,
             capabilities=caps, state=AgentState.IDLE, state_source=StateSource.REMOTE, matched_rule=None,
             needs_attention=False, pending=None, last_message=None, auto_approve=False, can_auto_approve=False,
             created_at=now, updated_at=now, **over,

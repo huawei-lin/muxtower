@@ -3,7 +3,7 @@ import { GitCompareArrows } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
-import { DIALOG_KIND, DIALOG_REASON } from '@/lib/agent-state'
+import { DIALOG_KIND, dialogReason, runtimeLabel } from '@/lib/agent-state'
 import type { Belongings } from '../model/belongs'
 import {
   NO_ENVIRONMENT,
@@ -58,7 +58,10 @@ const plain = (text: string) =>
 /** What the agent is asking, or else what it did last, in one line. */
 function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | null {
   const pending = session.needs_attention ? session.pending : null
-  if (pending?.kind === DIALOG_KIND) return { text: pending.detail ? `${DIALOG_REASON}: ${pending.detail}` : DIALOG_REASON, asking: true }
+  if (pending?.kind === DIALOG_KIND) {
+    const reason = dialogReason(runtimeLabel(session))
+    return { text: pending.detail ? `${reason}: ${pending.detail}` : reason, asking: true }
+  }
   if (pending?.detail || pending?.tool_name) return { text: [pending.tool_name, pending.detail].filter(Boolean).join(': '), asking: true }
   const trigger = session.trigger_approvals?.[0]
   if (trigger)

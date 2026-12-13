@@ -9,6 +9,7 @@ const LEFT = 'Two of the four migrations are in. Next: backfill the new column, 
 /** What an interrupted session can do until it is started again: be deleted. */
 const STOPPED: Session['capabilities'] = {
   screen: false, conversation: false, keys: [], resize: false, terminate: true, rename: false, archive: false, archive_ends: true,
+  archive_ends_agent_history: false,
   place: false, images: false, resume: false, continue_terminal: false, bang_commands: false, holds_dialog_input: false,
   left_backgrounds: false, linked_thread: false,
 } // prettier-ignore

@@ -73,6 +73,7 @@ class ModeInfo(BaseModel):
 
 class RuntimeInfo(BaseModel):
     name: str
+    label: str = Field(default="", description='its name as people read it ("Claude Code"); the source of truth for it')
     binary: str
     available: bool
     has_hooks: bool

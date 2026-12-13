@@ -301,6 +301,12 @@
             "title": "Archive Ends",
             "type": "boolean"
           },
+          "archive_ends_agent_history": {
+            "default": false,
+            "description": "archiving archives the thread in the agent's own service (`runtime_label`), which ends it",
+            "title": "Archive Ends Agent History",
+            "type": "boolean"
+          },
           "bang_commands": {
             "default": false,
             "description": "its prompt runs a line starting with ! as a shell command",
@@ -4267,6 +4273,12 @@
             "title": "Headless",
             "type": "boolean"
           },
+          "label": {
+            "default": "",
+            "description": "its name as people read it (\"Claude Code\"); the source of truth for it",
+            "title": "Label",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -5086,6 +5098,18 @@
           "runtime": {
             "title": "Runtime",
             "type": "string"
+          },
+          "runtime_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a display convenience: its runtime's label (RuntimeInfo.label, the source of truth), copied so a client needs no runtimes call; absent from an older daemon: show `runtime`",
+            "title": "Runtime Label"
           },
           "side_chat": {
             "default": false,

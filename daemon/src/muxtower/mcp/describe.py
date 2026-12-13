@@ -7,7 +7,6 @@ from muxtower.nodes.processes import platform_of
 from muxtower.sessions.models import Session, SessionRole
 from muxtower.sessions.ports import SessionSource
 
-HARNESSES = {"claude-code": "Claude Code", "codex": "Codex"}
 # Where it was started, from `origin` (as the app's facets.ts reads it).
 ORIGINS = (
     ("desktop", "desktop app"), ("android", "Android app"), ("ios", "iOS app"), ("mobile", "mobile app"),
@@ -42,8 +41,13 @@ def device(s: Session) -> str:
     return f"unknown device ({kind}, by its folder)" if kind else "unknown device"
 
 
+def label(s: Session) -> str:
+    """Its runtime's label (`RuntimeConfig.label`), or its name from a daemon too old to send one."""
+    return s.runtime_label or s.runtime
+
+
 def harness(s: Session) -> str:
-    name = HARNESSES.get(s.runtime, s.runtime)
+    name = label(s)
     if s.source is SessionSource.CODEX:
         return f"{name} (headless)"
     origin = (s.origin or "").lower()
@@ -53,7 +57,7 @@ def harness(s: Session) -> str:
 
 def reached(s: Session, hub: str) -> str:
     daemon = f"muxtower on {s.node or hub}"
-    shared = f", also in {HARNESSES.get(s.runtime, s.runtime)}'s shared app-server"
+    shared = f", also in {label(s)}'s shared app-server"
     also = (shared if s.capabilities.linked_thread else ", also Remote Control") if s.remote_id else ""
     if s.source is SessionSource.LAUNCHED:
         return f"{daemon}: started in tmux{also}"
@@ -62,7 +66,7 @@ def reached(s: Session, hub: str) -> str:
     if s.source is SessionSource.CODEX:
         return f"{daemon}: headless"
     if s.source is SessionSource.CODEX_SHARED:
-        return f"{daemon}: in Codex's shared app-server"
+        return f"{daemon}: in {label(s)}'s shared app-server"
     return "the Claude account's Remote Control"
 
 

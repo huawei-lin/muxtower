@@ -31,6 +31,7 @@ const session = {
   id: 's1',
   name: 'Plan the launch',
   runtime: 'claude-code',
+  runtime_label: 'Claude Code',
   cwd: '/home/me/projects/web',
   source: 'launched',
   machine: 'hub',
@@ -59,6 +60,12 @@ describe('a session waiting on a Claude Code dialog', () => {
     expect(await screen.findByText('Waiting on a Claude Code dialog: Resume this conversation?')).toBeInTheDocument()
   })
 
+  it('from a daemon too old to send runtime_label, names the runtime instead', async () => {
+    const { runtime_label: _, ...older } = session
+    renderRouted(<SessionListRow entry={{ key: 'd1/s1', daemon, session: older as Session }} />)
+    expect(await screen.findByText('Waiting on a claude-code dialog: Resume this conversation?')).toBeInTheDocument()
+  })
+
   it('says so in its header badge', async () => {
     renderRouted(<SessionHeader daemonId="d1" session={session} />)
     expect(await screen.findByText('In a dialog')).toBeInTheDocument()
@@ -70,7 +77,7 @@ describe('a session waiting on a Claude Code dialog', () => {
     const Wrapper = wrapper()
     render(
       <Wrapper>
-        <PendingActionCard daemonId={id} sessionId="s1" pending={pending} />
+        <PendingActionCard daemonId={id} sessionId="s1" pending={pending} agent="Claude Code" />
       </Wrapper>,
     )
     expect(screen.getByText('Waiting on a Claude Code dialog')).toBeInTheDocument()
@@ -83,7 +90,7 @@ describe('a session waiting on a Claude Code dialog', () => {
     const Wrapper = wrapper()
     render(
       <Wrapper>
-        <PendingActionCard daemonId={id} sessionId="s1" pending={{ ...pending, options: [], detail: null }} />
+        <PendingActionCard daemonId={id} sessionId="s1" pending={{ ...pending, options: [], detail: null }} agent="Claude Code" />
       </Wrapper>,
     )
     expect(screen.getByText('Waiting on a Claude Code dialog')).toBeInTheDocument()
