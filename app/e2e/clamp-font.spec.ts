@@ -36,7 +36,9 @@ test('1440 px, the web font late: a message at the clamp that grows past it gets
   await expect(clamped).toBeVisible({ timeout: 15_000 })
   const sent = clamped.locator('..')
   expect(await font.interIn()).toBe(false) // still the fallback
-  expect(await linesOf(clamped)).toBe(8)
+  // Polled: the sent message moves from the outbox's row to the conversation's own (a new node, the old one gone),
+  // which can land between finding the box and reading it.
+  await expect.poll(() => linesOf(clamped)).toBe(8)
   await expect(sent.getByRole('button', { name: 'Show more' })).toHaveCount(0)
   await font.release()
   await expect.poll(() => linesOf(clamped)).toBeGreaterThan(8)
