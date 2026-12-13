@@ -123,6 +123,13 @@ class SettingsService:
             return args_field(runtime, self.labels().get(runtime, runtime)) if runtime in self.modes() else None
         return BY_KEY.get(key)
 
+    def _field_of(self, key: str) -> CatalogField:
+        """The setting `key` names, or Invalid: not one the app changes."""
+        field = self._field(key)
+        if field is None:
+            raise Invalid(f"{key} is not a setting the app changes")
+        return field
+
     def locked(self, key: str) -> bool:
         """Set in the config file (or the environment): under its own key, or one it had before."""
         by_file = self.settings.set_by_file
@@ -137,9 +144,7 @@ class SettingsService:
         or a value it does not take changes nothing. An old launch key stands for its new one."""
         checked: dict[str, Any] = {}
         for key, value in self._aliased(values).items():
-            field = self._field(key)
-            if field is None:
-                raise Invalid(f"{key} is not a setting the app changes")
+            field = self._field_of(key)
             if self.locked(key):
                 raise Conflict(f"{key} is set in the config file; change it there")
             if field.kind in ("text", "multiline") and isinstance(value, str) and not value.strip():
@@ -166,7 +171,7 @@ class SettingsService:
                     )
         for key, value in checked.items():
             effective = self._default(key) if value is None else value
-            if self._field(key).applies == "now":  # type: ignore[union-attr]  # checked above
+            if self._field_of(key).applies == "now":
                 _put(self.settings, key, _get(self.defaults, key) if value is None else value)
                 self.running[key] = effective
                 for listener in self.listeners:
@@ -206,7 +211,7 @@ class SettingsService:
         """The value as the setting takes it (e.g. "30" for a number), or Invalid saying why not. `strict`
         (all but launch.mode as the daemon starts): a per_runtime entry this daemon cannot use is refused."""
         table, name, *sub = key.split(".", 2)
-        per_runtime = not sub and self._field(key).kind == "per_runtime"  # type: ignore[union-attr]  # known
+        per_runtime = not sub and self._field_of(key).kind == "per_runtime"
         if per_runtime and not isinstance(value, dict):
             raise Invalid(f"{key}: a mode for each runtime named")
         section = getattr(self.defaults, table)

@@ -78,7 +78,7 @@ FIELDS: tuple[Field, ...] = (
     Field("sessions.default_cwd", "New sessions", "Default folder", "text", "now",
           "where one starts when given no folder (~ is the home folder); empty, or no such folder: home"),
     Field("launch.mode", "New sessions", "Permission mode", "per_runtime", "now",
-          "per agent; the default: its own settings (Claude Code's defaultMode, Codex's config.toml…)"),
+          "per agent; unset: the agent's own settings decide"),
     # One `launch.args.<runtime>` per runtime of the daemon (`args`), listed here: `ARGS_FIELD`.
     Field("launch.agents_may_escalate", "New sessions", "Agents may start sessions above the default mode", "bool",
           "now", "off: an agent's start_session never asks more than the default, nor bypass or full access"),

@@ -41,7 +41,7 @@ mode = { claude-code = "acceptEdits", codex = "on-request" }   # by runtime; "ag
 args = { claude-code = ["--model", "opus"] }
 ```
 
-An entry for a runtime this machine lacks, or a mode that runtime does not have, is left out (the log says so); the rest applies. The keys from before (`claude_code_mode`, `claude_code_args`, `codex_mode`, `codex_args`) are still read, and kept in step when the app saves, so an older muxtower still finds them.
+An entry for a runtime this machine lacks, or a mode that runtime does not have, is left out (the log says so); the rest applies. The keys from before (`claude_code_mode`, `claude_code_args`, `codex_mode`, `codex_args`) are still read, and kept in step when the app saves, so an older muxtower still finds them. One thing does not carry back: a setting put back to its default on an older muxtower returns after the upgrade, because the newer key keeps its stored value; reset it again there.
 
 The mode is kept when a session is started again after a restart. An agent starting a session over MCP (`start_session`) can ask for a mode only up to that default, and never bypass or full access, unless you turn `launch.agents_may_escalate` on.
 
