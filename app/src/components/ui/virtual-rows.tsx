@@ -9,6 +9,7 @@ import {
   type Virtualizer,
 } from '@tanstack/react-virtual'
 import {
+  startTransition,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -25,7 +26,7 @@ import { pruneMeasured, ROW_GAP as GAP, rowsAround } from './row-anchor'
 import { useScrollFollow } from './use-scroll-follow'
 
 /** Rows drawn beyond the visible ones, each way: a short scroll or a find in page near the view lands on
- *  drawn rows. Only one at first: the list shows sooner, and the rest come once the page is idle. */
+ *  drawn rows. Only one at first: the list shows sooner, and the rest come once it is painted. */
 const OVERSCAN = 8
 const OVERSCAN_FIRST = 1
 /** Times a jump's rows may grow (their measured sizes leaving part of the view unmeasured) before it is
@@ -48,11 +49,12 @@ export interface VirtualRowsHandle {
 
 /**
  * A long list in a scroller, drawn only where it is seen (TanStack Virtual): the rows in view and `OVERSCAN`
- * each way (one, until the page is first idle); each one measured as drawn, so rows of any height (Markdown,
+ * each way (one, until the list is first painted); each one measured as drawn, so rows of any height (Markdown,
  * pictures loading) take their real place, and a row changing height above the view, or at the end while
  * the view is there (`anchorTo: 'end'`), moves nothing on screen. Rows a selection covers stay drawn while it
  * lasts (copying, the selection's handles and `useHoldSelection` need them), and so do `keep`. Under
- * `WHOLE_UNDER` rows everything is drawn. A jump by code (`scrollToIndex`) waits until the rows it lands among
+ * `WHOLE_UNDER` rows everything is drawn, once the list is first painted (before, as a long list: what is in
+ * view comes first). A jump by code (`scrollToIndex`) waits until the rows it lands among
  * are measured, so nothing moves once it is there. `atEnd`: shown from its end at first (a conversation); `follow`:
  * kept there while it says so. Rows are placed in the list's own box, which takes the scroller's whole
  * width: the scroller gives the side padding.
@@ -99,9 +101,11 @@ export function VirtualRows({
   const waitingJump = useRef(false)
   waitingJump.current = !!jump && !jump.landed
   const [, recheck] = useReducer((n: number) => n + 1, 0)
+  const settled = useIdle()
   const rangeExtractor = useCallback(
     (range: Range) => {
-      if (range.count < WHOLE_UNDER) return Array.from({ length: range.count }, (_, i) => i)
+      // A short list is drawn whole once first painted; until then, as a long one is (what shows first).
+      if (range.count < WHOLE_UNDER && settled) return Array.from({ length: range.count }, (_, i) => i)
       const shown = new Set(defaultRangeExtractor(range))
       if (selected) for (let i = selected[0]; i <= Math.min(selected[1], range.count - 1); i++) shown.add(i)
       for (const i of keep ?? []) if (i >= 0 && i < range.count) shown.add(i)
@@ -109,7 +113,7 @@ export function VirtualRows({
       if (range.count && pinned() && follow?.()) shown.add(range.count - 1) // followed: never dropped as rows measure
       return [...shown].sort((a, b) => a - b)
     },
-    [selected, keep, follow, pinned, jump],
+    [selected, keep, follow, pinned, jump, settled],
   )
 
   // Start at the end before the virtualiser reads the scroller and chooses its first rows.
@@ -131,7 +135,6 @@ export function VirtualRows({
     followOnResize.current = followEnd
   }, [followEnd])
 
-  const settled = useIdle()
   // The rows measured once at least, by key (the virtualiser keeps a size only where it differs from the
   // guess, so its sizes cannot say this).
   const measuredKeys = useRef(new Set<string>())
@@ -266,7 +269,7 @@ export function VirtualRows({
         stopFollowing()
         if (index < 0 || index >= count) return
         const rows = jumpRows(index)
-        if (count < WHOLE_UNDER || measured(rows)) land(index, align)
+        if ((count < WHOLE_UNDER && settled) || measured(rows)) land(index, align)
         else setJump({ id: ++jumps.current, key: keyOf(index), at: index, align, rows, rounds: 0, due: false, landed: false })
       },
       followEnd: (beforeScroll) => scroller.current !== null && followEnd(scroller.current, 'content', beforeScroll),
@@ -275,7 +278,7 @@ export function VirtualRows({
         if (scroller.current) scrollToEnd(scroller.current)
       },
     }),
-    [scroller, stopFollowing, followEnd, scrollToEnd, count, keyOf, jumpRows, measured, land],
+    [scroller, stopFollowing, followEnd, scrollToEnd, count, keyOf, jumpRows, measured, land, settled],
   )
 
   return (
@@ -314,16 +317,21 @@ interface Jump {
   landed: boolean
 }
 
-/** False until the page is first idle after mounting (or a moment has passed). */
+/** False until the rows first drawn are painted: a frame, then a task after it. The rows it adds are drawn
+ *  in a transition, in short slices, never holding the page. Not the page's first idle moment: other work
+ *  done in slices (a shut drawer drawn hidden) can put that off for a long while, and rows drawn then, while
+ *  the reader has started selecting, move what is held (`useHoldSelection`). */
 function useIdle() {
   const [idle, setIdle] = useState(false)
   useEffect(() => {
-    if (typeof requestIdleCallback === 'function') {
-      const id = requestIdleCallback(() => setIdle(true), { timeout: 1000 })
-      return () => cancelIdleCallback(id)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => startTransition(() => setIdle(true)), 0)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
     }
-    const timer = setTimeout(() => setIdle(true), 300)
-    return () => clearTimeout(timer)
   }, [])
   return idle
 }
