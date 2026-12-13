@@ -1,0 +1,75 @@
+"""An agent that ignores tmux's hangup keeps running when muxtower closes its pane, holding its port, its
+files and its memory. A runtime that says so (`[stop] escalate`) has the processes its pane ran, recorded
+before the pane closes, sent SIGTERM `grace_seconds` after it closed, and SIGKILL `grace_seconds` later,
+in the background. Only those processes, by pid, each checked to be the same one (its start time): a pid
+given since to another process is left alone. What a session keeps (archive = end + keep) is written before
+its pane closes: this changes how surely it ends, never what is kept."""
+
+import logging
+import signal
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from muxtower.runtimes.spec import StopConfig
+from muxtower.terminal.ports import Proc, ProcessReaper
+
+logger = logging.getLogger("muxtower.sessions")
+
+
+def in_thread(work: Callable[[], None]) -> None:
+    threading.Thread(target=work, name="stop-escalation", daemon=True).start()
+
+
+@dataclass(frozen=True)
+class Closing:
+    """A pane about to close, and what ran in it."""
+
+    session_id: str
+    runtime: str
+    grace: float
+    family: list[Proc]
+
+
+class StopEscalation:
+    def __init__(
+        self,
+        reaper: ProcessReaper,
+        sleep: Callable[[float], None] = time.sleep,
+        run: Callable[[Callable[[], None]], None] = in_thread,
+    ) -> None:
+        self.reaper = reaper
+        self.sleep = sleep
+        self.run = run
+
+    def before_close(self, session_id: str, runtime: str, stop: StopConfig | None, pane_pid: int) -> Closing | None:
+        """What ran in the pane, read before it closes; None when its runtime does not escalate."""
+        if stop is None or not stop.escalate or pane_pid <= 1:
+            return None
+        family = self.reaper.family(pane_pid)
+        return Closing(session_id, runtime, stop.grace_seconds, family) if family else None
+
+    def after_close(self, closing: Closing) -> None:
+        """Returns at once; the signals, if any are needed, follow in the background."""
+        self.run(lambda: self._escalate(closing))
+
+    def _escalate(self, closing: Closing) -> None:
+        try:
+            self.sleep(closing.grace)
+            left = [proc for proc in closing.family if self.reaper.running(proc)]
+            if not left:
+                return
+            for proc in left:
+                self.reaper.signal(proc.pid, signal.SIGTERM)
+            self.sleep(closing.grace)
+            killed = {proc.pid for proc in left if self.reaper.running(proc)}
+            for pid in killed:
+                self.reaper.signal(pid, signal.SIGKILL)
+            for proc in left:  # never its command line or environment, which may hold a prompt or a secret
+                logger.info(
+                    "session %s: %s pid %d ignored the hangup; SIGTERM%s", closing.session_id, closing.runtime,
+                    proc.pid, ", then SIGKILL" if proc.pid in killed else "",
+                )  # fmt: skip
+        except Exception:  # a background task: logged, never raised into nothing
+            logger.exception("session %s: ending what its pane left running", closing.session_id)

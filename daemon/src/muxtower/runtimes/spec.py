@@ -249,6 +249,15 @@ class ContextConfig(BaseModel):
         return [_anchored(p) for p in patterns]
 
 
+class StopConfig(BaseModel):
+    """What follows when muxtower closes a session's pane (`sessions/stopping.py`). tmux's hangup is all an
+    agent gets unless `escalate`: then, `grace_seconds` later, the processes the pane ran that still run get
+    SIGTERM, and `grace_seconds` after that SIGKILL, by pid, each checked to be the same process."""
+
+    grace_seconds: float = Field(default=5.0, ge=1, le=60)
+    escalate: StrictBool = False
+
+
 class PermissionMode(BaseModel):
     """A way to start the agent with more or less asked of the owner: what it adds to the command line."""
 
@@ -339,6 +348,8 @@ class RuntimeConfig(BaseModel):
     # Seconds between typed text and the Enter that sends it. A TUI that takes quickly typed characters
     # for a paste (Codex) turns an Enter right behind them into a new line instead of sending.
     enter_delay: Annotated[float, SHIPPED] = Field(default=0.0, ge=0, le=2)
+    # Closing its pane: the hangup only (None, or `escalate = false`), or then SIGTERM and SIGKILL (`StopConfig`).
+    stop: Annotated[StopConfig | None, SHIPPED] = None
     # How to tell that a typed message was sent, and send it again with one more Enter when it was not
     # (`SubmitConfig`). None: nothing is checked (as before 0.1.273).
     submit: Annotated[SubmitConfig | None, SHIPPED] = None
@@ -866,6 +877,12 @@ def _load_dir(
                 except ValueError:
                     logger.error("ignoring [submit] in runtime file %s: typed messages are not checked", entry.name)
                     data["submit"] = None  # off, not the shipped one: the owner's file meant something else
+            if isinstance(stop := data.get("stop"), dict):
+                try:
+                    StopConfig.model_validate(stop)
+                except ValueError:
+                    logger.error("ignoring [stop] in runtime file %s: no escalation when its pane closes", entry.name)
+                    data["stop"] = None  # off, not the shipped one: the owner's file meant something else
             named = data.get("name")
             default = shipped.get(named) if shipped and isinstance(named, str) else None
             if default is not None:

@@ -35,6 +35,7 @@ from muxtower.sessions.live import Effective, HookState, LiveSession, merge
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
+from muxtower.sessions.stopping import Closing, StopEscalation
 from muxtower.sessions.views import session_view
 from muxtower.terminal.ports import TmuxPort
 
@@ -94,6 +95,7 @@ class SessionService:
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
         self.default_folder: Callable[[], str] = lambda: os.path.expanduser("~")
+        self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
 
     # --- views ---------------------------------------------------------------------------------
@@ -365,13 +367,28 @@ class SessionService:
         self.close(session_id)
 
     def close(self, session_id: str) -> None:
-        """Ends the agent: muxtower's own tmux session, or the pane it was found running in."""
+        """Ends the agent: muxtower's own tmux session, or the pane it was found running in. A runtime that
+        escalates (`[stop]`) then has what the pane ran signalled in the background (`stopping.py`)."""
         record = self.record(session_id)
+        closing = self._closing(record)
         if record.source == SessionSource.LAUNCHED:
             self.tmux.kill_session(record.pane.socket, record.tmux_session)
         else:
             self.tmux.kill_pane(record.pane)
         self.forget(record.id)
+        if closing is not None and self.stopping is not None:
+            self.stopping.after_close(closing)
+
+    def _closing(self, record: SessionRecord) -> Closing | None:
+        """What runs in its pane, read before it closes, when its runtime escalates."""
+        runtime = self.runtime_of(record)
+        stop = runtime.config.stop if runtime else None
+        if self.stopping is None or stop is None or not stop.escalate:
+            return None
+        pane_pid = next(
+            (p.pid for p in self.tmux.list_panes(record.pane.socket) if p.pane_id == record.pane.pane_id), 0
+        )
+        return self.stopping.before_close(record.id, record.runtime, stop, pane_pid)
 
     def interrupt(self, record: SessionRecord) -> None:
         """Its machine restarted under it: kept, with what starts it again, until resumed or removed."""

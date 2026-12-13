@@ -72,9 +72,15 @@ class Archiver:
             if remote := directory.source_of(remote_id):
                 remote.archive(remote_id)
         relaunch = relaunch_of(directory.local.repo.get(session.id), transcript) if own is None else None
-        if own is None:
-            directory.local.close(session.id)
+        # Kept first, then ended (archive = end + keep: nothing ends without its history); a pane that will
+        # not close leaves it as it was, not archived.
         self.archive_store.keep(session, transcript, items, relaunch)
+        if own is None:
+            try:
+                directory.local.close(session.id)
+            except BaseException:
+                self.archive_store.delete(session.id)
+                raise
         if self.archived is not None:
             try:
                 self.archived(session.id)

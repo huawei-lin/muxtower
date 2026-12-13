@@ -31,6 +31,29 @@ class LaunchMarks:
 
 
 @dataclass(frozen=True)
+class Proc:
+    """One process, as it was: its pid and its start time, which tell it from a later one given that pid."""
+
+    pid: int
+    started: float
+
+
+class ProcessReaper(Protocol):
+    """Ends processes a closed pane left running (`sessions/stopping.py`; `infra/reaper.py`)."""
+
+    def family(self, pid: int) -> list[Proc]:
+        """The process and those it started, each with its start time; one whose start cannot be read is
+        left out, since it could not be told from a later process given its pid."""
+        ...
+
+    def running(self, proc: Proc) -> bool:
+        """It still runs, and it is the same process: same pid, same start time."""
+        ...
+
+    def signal(self, pid: int, signal: int) -> None: ...
+
+
+@dataclass(frozen=True)
 class PaneRef:
     """Where a session's pane lives: a tmux server (socket name, "default" = the user's own) + pane id."""
 
