@@ -36,3 +36,17 @@ jobs:
       - run: cd site && npm ci
       - run: make check
       - run: make glyphs  # the terminal glyph suite: seams and drift in real screenshots (app/e2e)
+      # CI retries a failed e2e test once (app/playwright.config.ts): one flaky test is tolerated, more fail the
+      # run; either way each is named here.
+      - name: Flaky e2e tests
+        id: flaky
+        if: ${{ !cancelled() }}
+        run: node app/scripts/e2e-flaky.mjs app/test-results/app.json app/test-results/speed/speed.json
+      - name: Upload the e2e results (traces, error contexts, reports)
+        if: ${{ !cancelled() && (failure() || steps.flaky.outputs.flaky != '0') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ github.run_attempt }}
+          path: app/test-results/
+          retention-days: 7
+          if-no-files-found: ignore

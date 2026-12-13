@@ -12,6 +12,9 @@
   flips it back), so click a chip or open a drawer only while it isn't already chosen/open; dispatch a fast
   series (a trackpad swipe, wheel notches) from inside the page, as one round trip per event is stretched by a
   loaded runner; read a list's order with `expect.poll`, not once.
+- E2E on CI: a failed test is retried once (`CI` set: `playwright.config.ts`; local runs and land never retry), with a
+  trace of the retry; more than one flaky test fails the run (`scripts/e2e-flaky.mjs` names each), and the results
+  are uploaded then. A flaky test is still a bug to fix.
 - Lint/typecheck: `npm run lint && npm run typecheck` (includes `npm run check:tokens`)
 - Regenerate API types: `npm run gen:api` (reads `../openapi.json`)
 - Route tree: `npm run routes` (also run by build/typecheck; `src/routeTree.gen.ts` is committed)

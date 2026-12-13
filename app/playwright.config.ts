@@ -12,20 +12,26 @@ process.env.MUXTOWER_E2E_PORT ||= execFileSync('node', ['scripts/free-port-pair.
 const base = Number(process.env.MUXTOWER_E2E_PORT)
 const reuse = false
 process.env.MUXTOWER_E2E_DEMO = `http://127.0.0.1:${base + 1}/`
+// CI (CI set, as GitHub sets it; land.sh does not) retries a failed test once, and records a trace of that retry;
+// each run's JSON report (PLAYWRIGHT_JSON_OUTPUT_FILE, set by `npm run e2e:glyphs`) is read by
+// `scripts/e2e-flaky.mjs`, which fails the job on more than one flaky test. Local runs never retry.
+const ci = !!process.env.CI
 
 export default defineConfig({
   testDir: 'e2e',
   timeout: 30_000,
   fullyParallel: true,
-  reporter: [['list']],
+  retries: ci ? 1 : 0,
+  reporter: ci && process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [['list'], ['json']] : [['list']],
   // A click, a fill or a boundingBox waits at most this long for its element: one that is not there fails
   // in seconds, named, instead of waiting out the test's own timeout (a call that needs longer says so).
-  use: { baseURL: `http://127.0.0.1:${base}`, actionTimeout: 10_000 },
+  use: { baseURL: `http://127.0.0.1:${base}`, actionTimeout: 10_000, trace: ci ? 'on-first-retry' : 'off' },
   // `speed` measures CPU time, which other work on the machine's cores raises: one test at a time, and
   // `npm run e2e:glyphs` runs it by itself, after the others.
   projects: [
     { name: 'app', testIgnore: /switch-speed/ },
-    { name: 'speed', testMatch: /switch-speed/, workers: 1 },
+    // Its own output folder: its run (after the app's) cleans only that, so the app run's traces stay.
+    { name: 'speed', testMatch: /switch-speed/, workers: 1, outputDir: 'test-results/speed', use: { trace: 'off' } },
   ],
   webServer: [
     {
