@@ -29,13 +29,16 @@ import { callTree, interactions, load, startTrace, type Interaction, type Load }
 const BUDGET_MS = 65
 
 /** A cold open's budgets (a phone's screen, CPU ×4, median of the opens), from main-thread CPU in a trace.
- *  The guard is its longest task, what holds a phone's page still: 270-285 ms on the 4-core machine it was
- *  made on (2026-12; then the app's script evaluated, not a render), 710-730 ms while the shut drawers' list
- *  and sidebar were drawn with the session in one task. Twice the headroom of now, and the old drawing still
- *  fails, by a sixth: a slower CI runner per core raises both. The CPU to the paint showing its header and
- *  last item (1320-1470 ms then, 2000-2040 before) is a backstop against a gross regression only, at twice
- *  now. The test prints both, with the machine's cores, for a runner's numbers. */
-const COLD_TASK_BUDGET_MS = 600
+ *  The guard is its longest task, what holds a phone's page still. Measured (2026-12), longest task / CPU to
+ *  the paint showing its header and last item:
+ *  - the 4-core machine it was made on: 270-285 / 1320-1470 ms (the longest, the app's script evaluating, not
+ *    a render); 690-730 / 2000-2040 ms while the shut drawers' list and sidebar were drawn with the session in
+ *    one task;
+ *  - GitHub's 4-core runner: 209 / 995 ms, about 0.77 of the first, so about 545 ms for the old drawing.
+ *  450 ms leaves about 2.15× the runner's longest and 1.65× the first machine's, and the old drawing fails on
+ *  both. The CPU is a backstop against a gross regression only (about 2× the first machine, 2.8× the runner).
+ *  The test prints both, with the machine's cores. */
+const COLD_TASK_BUDGET_MS = 450
 const COLD_BUDGET_MS = 2800
 
 const REPORT = !!process.env.MUXTOWER_SWITCH_REPORT
