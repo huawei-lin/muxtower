@@ -171,6 +171,56 @@ describe('SettingsForm', () => {
     )
   })
 
+  it('launch settings per runtime, each by its label', async () => {
+    const sent: unknown[] = []
+    const listed: MachineSettings = {
+      machine: 'hub',
+      settings: [
+        setting('launch.mode', {
+          section: 'New sessions', label: 'Permission mode', kind: 'per_runtime', value: {}, default: {},
+          runtime_choices: { 'claude-code': ['plan', 'auto'], opencode: [] },
+          runtime_labels: { 'claude-code': 'Claude Code', opencode: 'OpenCode' },
+        }),
+        setting('launch.args.opencode', { section: 'New sessions', label: 'OpenCode extra arguments', kind: 'args', value: [], default: [] }),
+      ],
+    } // prettier-ignore
+    server.use(
+      http.get(`${DAEMON_URL}/v1/settings`, () => HttpResponse.json(listed)),
+      http.patch(`${DAEMON_URL}/v1/settings`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json(listed)
+      }),
+    )
+    renderForm()
+    const claude = await screen.findByRole('combobox', { name: 'Permission mode: Claude Code' })
+    expect(screen.getByText('OpenCode')).toBeInTheDocument()
+    expect(screen.getByText('OpenCode extra arguments')).toBeInTheDocument()
+    fireEvent.change(claude, { target: { value: 'plan' } })
+    await waitFor(() => expect(sent).toEqual([{ values: { 'launch.mode': { 'claude-code': 'plan' } } }]))
+  })
+
+  it("an older node's launch settings: its old keys, shown and sent as they are", async () => {
+    const sent: unknown[] = []
+    const listed: MachineSettings = {
+      machine: 'old-node',
+      settings: [
+        setting('launch.codex_mode', {
+          section: 'New sessions', label: 'Codex permission mode', choices: ['agent', 'untrusted'], value: 'agent', default: 'agent',
+        }),
+      ],
+    } // prettier-ignore
+    server.use(
+      http.get(`${DAEMON_URL}/v1/settings`, () => HttpResponse.json(listed)),
+      http.patch(`${DAEMON_URL}/v1/settings`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json(listed)
+      }),
+    )
+    renderForm()
+    fireEvent.click(await screen.findByRole('radio', { name: 'untrusted' }))
+    await waitFor(() => expect(sent).toEqual([{ values: { 'launch.codex_mode': 'untrusted' } }]))
+  })
+
   it('what goes in a section the daemon does not list still shows, under its own heading', async () => {
     server.use(http.get(`${DAEMON_URL}/v1/settings`, () => HttpResponse.json(LISTED)))
     const daemon = addDaemon()

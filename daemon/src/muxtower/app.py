@@ -127,7 +127,7 @@ from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.ports import TmuxPort
 from muxtower.terminal.service import TerminalService
 from muxtower.triggers.models import Trigger
-from muxtower.triggers.modes import StartModes
+from muxtower.triggers.modes import StartModes, shipped_start_modes
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
 from muxtower.triggers.tools import TriggerTools
@@ -168,7 +168,12 @@ def create_app(
     tokens = build_token_service(settings, db)  # migrates the database first
     modes = {name: [m.id for m in rt.config.permission_modes] for name, rt in runtimes.items()}
     # The app's changes, before anything reads them.
-    feature_settings = SettingsService(settings, db, modes=lambda: modes)
+    labels = {name: rt.config.display_label for name, rt in runtimes.items()}
+    shipped_triggers = shipped_start_modes({name: rt.config for name, rt in runtimes.items()})
+    feature_settings = SettingsService(
+        settings, db, modes=lambda: modes, labels=lambda: labels,
+        defaults={"triggers.start_mode": lambda: shipped_triggers},
+    )  # fmt: skip
     daemon_name = settings.name or socket.gethostname()
     bus = EventBus()
     sessions = SessionService(
@@ -487,7 +492,8 @@ def create_app(
         lambda sid: (s := directory.find(sid)) is not None and s.archived_at is None, push.notify_trigger,
     )  # fmt: skip
     start_modes = StartModes(
-        lambda: {name: rt.config for name, rt in sessions.runtimes.items()}, lambda: settings.triggers.start_mode,
+        lambda: {name: rt.config for name, rt in sessions.runtimes.items()},
+        lambda: shipped_triggers if settings.triggers.start_mode is None else settings.triggers.start_mode,
         lambda runtime: settings.launch.of(runtime)[0], lambda: settings.launch.agents_may_escalate,
     )  # fmt: skip
     trigger_service.modes = start_modes

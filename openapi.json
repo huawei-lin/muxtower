@@ -5443,6 +5443,14 @@
             "title": "Runtime Choices",
             "type": "object"
           },
+          "runtime_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "per_runtime: each runtime's label (RuntimeInfo.label), to show for its name",
+            "title": "Runtime Labels",
+            "type": "object"
+          },
           "section": {
             "title": "Section",
             "type": "string"

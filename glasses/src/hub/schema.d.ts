@@ -4555,6 +4555,13 @@ export interface components {
             runtime_choices?: {
                 [key: string]: string[];
             };
+            /**
+             * Runtime Labels
+             * @description per_runtime: each runtime's label (RuntimeInfo.label), to show for its name
+             */
+            runtime_labels?: {
+                [key: string]: string;
+            };
             /** Section */
             section: string;
             /**

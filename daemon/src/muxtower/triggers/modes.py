@@ -21,6 +21,11 @@ class StartMode(BaseModel):
     )
 
 
+def shipped_start_modes(runtimes: dict[str, RuntimeConfig]) -> dict[str, str]:
+    """Each runtime's own `trigger_start_mode`: what `triggers.start_mode` is until set."""
+    return {name: config.trigger_start_mode for name, config in runtimes.items() if config.trigger_start_mode}
+
+
 class StartModes:
     def __init__(
         self, runtimes: Callable[[], dict[str, RuntimeConfig]], configured: Callable[[], dict[str, str]],

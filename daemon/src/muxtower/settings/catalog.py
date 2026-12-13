@@ -77,13 +77,9 @@ FIELDS: tuple[Field, ...] = (
           "each file; kept 7 days on the machine its session runs on (a node: its own setting)"),
     Field("sessions.default_cwd", "New sessions", "Default folder", "text", "now",
           "where one starts when given no folder (~ is the home folder); empty, or no such folder: home"),
-    Field("launch.claude_code_mode", "New sessions", "Claude Code permission mode", "choice", "now",
-          "agent: its own settings (defaultMode)",
-          ("agent", "plan", "default", "acceptEdits", "auto", "bypassPermissions")),
-    Field("launch.claude_code_args", "New sessions", "Claude Code extra arguments", "args", "now"),
-    Field("launch.codex_mode", "New sessions", "Codex permission mode", "choice", "now",
-          "agent: its own config.toml", ("agent", "untrusted", "on-request", "full-auto", "full-access")),
-    Field("launch.codex_args", "New sessions", "Codex extra arguments", "args", "now"),
+    Field("launch.mode", "New sessions", "Permission mode", "per_runtime", "now",
+          "per agent; the default: its own settings (Claude Code's defaultMode, Codex's config.toml…)"),
+    # One `launch.args.<runtime>` per runtime of the daemon (`args`), listed here: `ARGS_FIELD`.
     Field("launch.agents_may_escalate", "New sessions", "Agents may start sessions above the default mode", "bool",
           "now", "off: an agent's start_session never asks more than the default, nor bypass or full access"),
     Field("concierge.enabled", "Concierge", "Concierge", "bool", "restart",
@@ -127,3 +123,9 @@ FIELDS: tuple[Field, ...] = (
 )  # fmt: skip
 
 BY_KEY = {f.key: f for f in FIELDS}
+ARGS_PREFIX = "launch.args."  # then a runtime's name: its extra arguments (`LaunchSettings.args`)
+
+
+def args_field(runtime: str, label: str) -> Field:
+    """`launch.args.<runtime>`: one per runtime, listed right after `launch.mode`."""
+    return Field(f"{ARGS_PREFIX}{runtime}", "New sessions", f"{label} extra arguments", "args", "now")

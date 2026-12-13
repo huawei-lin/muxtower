@@ -37,9 +37,11 @@ muxtower adds no permission flag of its own: a session asks you, or not, as its 
 
 ```toml
 [launch]
-claude_code_mode = "acceptEdits"   # or "agent": its own settings decide
-claude_code_args = ["--model", "opus"]
+mode = { claude-code = "acceptEdits", codex = "on-request" }   # by runtime; "agent": its own settings decide
+args = { claude-code = ["--model", "opus"] }
 ```
+
+An entry for a runtime this machine lacks, or a mode that runtime does not have, is left out (the log says so); the rest applies. The keys from before (`claude_code_mode`, `claude_code_args`, `codex_mode`, `codex_args`) are still read, and kept in step when the app saves, so an older muxtower still finds them.
 
 The mode is kept when a session is started again after a restart. An agent starting a session over MCP (`start_session`) can ask for a mode only up to that default, and never bypass or full access, unless you turn `launch.agents_may_escalate` on.
 
@@ -47,7 +49,9 @@ A session a trigger starts uses its own mode per runtime (Settings › *Triggers
 
 ```toml
 [triggers]
-start_mode = { claude-code = "auto", codex = "on-request" }   # the defaults
+start_mode = { claude-code = "auto", codex = "on-request" }
 ```
+
+Until set, each runtime's own `trigger_start_mode` (in its TOML) applies: auto for Claude Code, on-request for Codex; a runtime without one starts in its default.
 
 In an asking mode, team members stop at every permission prompt and tasks sent to them wait meanwhile: turn on auto-approve for such a session, or start it in auto or accept-edits mode.

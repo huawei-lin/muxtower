@@ -3,6 +3,8 @@
 # Override by copying this file to ~/.config/muxtower/runtimes/claude-code.toml.
 name = "claude-code"
 label = "Claude Code"
+# A trigger's session starts in auto: it acts, a classifier holding back what is risky (one of permission_modes)
+trigger_start_mode = "auto"
 binary = "claude"
 hooks = "claude-code"
 account_home_env = "CLAUDE_CONFIG_DIR"

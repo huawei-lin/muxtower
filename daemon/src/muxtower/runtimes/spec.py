@@ -309,6 +309,10 @@ class RuntimeConfig(BaseModel):
     # None: no plan. An unknown one turns off that runtime's plan usage, logged (`subscriptions/wiring.py`).
     plan: Annotated[str | None, SHIPPED] = None
 
+    # The permission mode a trigger's session starts in unless `triggers.start_mode` says (one of
+    # `permission_modes`; another is dropped at load, logged). None: the launch default.
+    trigger_start_mode: Annotated[str | None, SHIPPED] = None
+
     @property
     def display_label(self) -> str:
         """Its name as people read it: `label`, else `name`."""
@@ -316,6 +320,7 @@ class RuntimeConfig(BaseModel):
 
     @field_validator(
         "label",
+        "trigger_start_mode",
         "rename_command",
         "login_command",
         "login_check",
@@ -948,9 +953,22 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     if prompt_args and not any("{prompt}" in arg for arg in prompt_args):
         logger.error("ignoring prompt_args in runtime file %s: none of them holds {prompt}", file)
         prompt_args = []
-    if (mcp_env, merge, prompt_args) == (config.mcp_env, config.mcp_env_merge, config.prompt_args):
+    trigger_mode = config.trigger_start_mode
+    if trigger_mode is not None and trigger_mode not in (m.id for m in config.permission_modes):
+        logger.error("ignoring trigger_start_mode in runtime file %s: not one of its permission_modes", file)
+        trigger_mode = None
+    if (mcp_env, merge, prompt_args, trigger_mode) == (
+        config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode,
+    ):  # fmt: skip
         return config
-    return config.model_copy(update={"mcp_env": mcp_env, "mcp_env_merge": merge, "prompt_args": prompt_args})
+    return config.model_copy(
+        update={
+            "mcp_env": mcp_env,
+            "mcp_env_merge": merge,
+            "prompt_args": prompt_args,
+            "trigger_start_mode": trigger_mode,
+        }
+    )
 
 
 def load_runtimes(user_dir: Path | None) -> dict[str, Runtime]:

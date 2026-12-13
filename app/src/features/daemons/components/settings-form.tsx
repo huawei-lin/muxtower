@@ -136,8 +136,9 @@ function labelOf(s: SettingView, choice: string): string {
   return (i >= 0 ? s.choice_labels?.[i] : undefined) || choice
 }
 
-/** A choice per runtime (its own permission modes); unset, it follows the New sessions default. Each pick
- *  sends the whole mapping. */
+/** A choice per runtime (its own permission modes); unset, its default (the agent's own settings for New
+ *  sessions, the New sessions default for triggers). Each pick sends the whole mapping. A runtime shows by
+ *  its label, or its name where the daemon gives none (an older one). */
 function PerRuntimeControl({
   setting: s,
   disabled,
@@ -156,9 +157,9 @@ function PerRuntimeControl({
     <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1">
       {Object.entries(s.runtime_choices ?? {}).map(([runtime, modes]) => (
         <Fragment key={runtime}>
-          <span className={ink.meta}>{runtime}</span>
+          <span className={ink.meta}>{s.runtime_labels?.[runtime] || runtime}</span>
           <Select
-            aria-label={`${s.label}: ${runtime}`}
+            aria-label={`${s.label}: ${s.runtime_labels?.[runtime] || runtime}`}
             value={value[runtime] ?? ''}
             disabled={disabled}
             onChange={(e) => pick(runtime, e.target.value)}

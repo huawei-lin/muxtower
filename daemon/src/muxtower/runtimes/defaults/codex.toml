@@ -4,6 +4,8 @@
 # Override by copying this file to ~/.config/muxtower/runtimes/codex.toml.
 name = "codex"
 label = "Codex"
+# A trigger's session: no auto here; on-request is the nearest, sandboxed to the folder, asking when it wants out
+trigger_start_mode = "on-request"
 hold_dialog_input = false # the composer sends to Codex as usual
 linked_thread = true # a pane also in its shared app-server: messages go to that thread
 binary = "codex"

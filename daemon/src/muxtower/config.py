@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from muxtower.agents.account_models import AccountConfig
 from muxtower.attachments.models import DEFAULT_MAX_MB
@@ -188,34 +188,71 @@ class ListenSettings(BaseModel):
     max_per_day: int = Field(default=500, ge=0)  # summaries a day, at most
 
 
-class LaunchSettings(BaseModel):
-    """`[launch]`: how new sessions start, per runtime (`sessions/launch.py`). A mode is one of the runtime's
-    `permission_modes` ids, or "agent": nothing added, the agent's own settings decide."""
+# Compatibility (C6): the keys `[launch]` had per runtime before `mode` and `args`, read as aliases and kept in
+# step when the app saves (a downgrade, or an older hub writing to a newer node, still finds them). They go
+# with this table when nodes/protocol.py OLDEST rises past the release that brought `launch.mode`.
+OLD_LAUNCH_KEYS = {"claude-code": ("claude_code_mode", "claude_code_args"), "codex": ("codex_mode", "codex_args")}
 
-    claude_code_mode: str = "agent"
-    claude_code_args: list[str] = Field(default_factory=list)
-    codex_mode: str = "agent"
-    codex_args: list[str] = Field(default_factory=list)
+
+def _words(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(word, str) for word in value)
+
+
+class LaunchSettings(BaseModel):
+    """`[launch]`: how new sessions start, per runtime (`sessions/launch.py`). `mode`: by runtime name, one of
+    its `permission_modes` ids, or "agent" (the default): nothing added, the agent's own settings decide.
+    `args`: by runtime name, extra arguments. An entry that is no text (mode) or list of words (args) is
+    dropped, logged; one for a runtime this daemon lacks, or a mode it does not have, is dropped when the
+    daemon starts (`settings/service.py`). Neither ever stops the daemon."""
+
+    mode: dict[str, str] = Field(default_factory=dict)
+    args: dict[str, list[str]] = Field(default_factory=dict)
     agents_may_escalate: bool = False  # an agent's start_session may ask for more than the default mode
 
+    @model_validator(mode="before")
+    @classmethod
+    def _old_keys_and_bad_entries(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        mode = data.get("mode") if isinstance(data.get("mode"), dict) else {}
+        args = data.get("args") if isinstance(data.get("args"), dict) else {}
+        mode, args = dict(mode), dict(args)
+        for runtime, (mode_key, args_key) in OLD_LAUNCH_KEYS.items():
+            if mode_key in data:
+                mode.setdefault(runtime, data.pop(mode_key))  # the new key wins where both are given
+            if args_key in data:
+                args.setdefault(runtime, data.pop(args_key))
+        for runtime in [r for r, v in mode.items() if not isinstance(v, str)]:
+            logger.error("ignoring launch.mode for %s: not a mode name", runtime)
+            del mode[runtime]
+        for runtime in [r for r, v in args.items() if not _words(v)]:
+            logger.error("ignoring launch.args for %s: not a list of words", runtime)
+            del args[runtime]
+        data["mode"], data["args"] = mode, args
+        return data
+
     def of(self, runtime: str) -> tuple[str, list[str]]:
-        """(default mode, default arguments) for a runtime (none for one this table does not name)."""
-        key = runtime.replace("-", "_")
-        return str(getattr(self, f"{key}_mode", "agent")), list(getattr(self, f"{key}_args", []))
+        """(default mode, default arguments) for a runtime: "agent" and none where this table names none."""
+        return self.mode.get(runtime, "agent"), list(self.args.get(runtime, []))
 
-
-def _trigger_start_modes() -> dict[str, str]:
-    # Claude Code's auto: it acts, a classifier holding back what is risky. Codex has no such mode; its
-    # on-request is the nearest: sandboxed to the folder, asking when it wants out, never fully unguarded.
-    return {"claude-code": "auto", "codex": "on-request"}
+    def without(self, modes: dict[str, list[str]]) -> list[str]:
+        """Drops each entry for a runtime not in `modes` (each one's permission mode ids), or a mode it does
+        not have; what was dropped, named (never a value: arguments may hold anything)."""
+        dropped = [f"launch.mode.{r}" for r, m in self.mode.items() if r not in modes or m not in ("agent", *modes[r])]
+        dropped += [f"launch.args.{r}" for r in self.args if r not in modes]
+        self.mode = {r: m for r, m in self.mode.items() if f"launch.mode.{r}" not in dropped}
+        self.args = {r: a for r, a in self.args.items() if f"launch.args.{r}" not in dropped}
+        return dropped
 
 
 class TriggerSettings(BaseModel):
     """`[triggers]`: how a trigger's start action starts a session (`triggers/modes.py`). `start_mode`: per
     runtime, one of its `permission_modes` ids (checked when changed from the app); a runtime not named
-    starts in the launch's default. Never above that default unless `launch.agents_may_escalate`."""
+    starts in the launch's default. Never above that default unless `launch.agents_may_escalate`. None (not
+    set): each runtime TOML's `trigger_start_mode`."""
 
-    start_mode: dict[str, str] = Field(default_factory=_trigger_start_modes)
+    start_mode: dict[str, str] | None = None
 
 
 class InboxSettings(BaseModel):
