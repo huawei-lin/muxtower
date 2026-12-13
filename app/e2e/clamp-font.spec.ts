@@ -23,11 +23,16 @@ test('1440 px, the web font late: a message at the clamp that grows past it gets
   await box(page).press('Enter')
   const wide = clampOf(page, 'as wide as a message gets')
   await expect(wide).toBeVisible({ timeout: 15_000 })
-  const perLine = await wide.evaluate((el) => {
-    const draw = document.createElement('canvas').getContext('2d')!
-    draw.font = getComputedStyle(el).font
-    return Math.floor((0.85 * el.clientWidth) / draw.measureText('x').width) // a monospace fallback: every letter the same
-  })
+  // Polled: the message moves from the outbox's row to the conversation's own, and was once measured 0
+  // wide: eight empty lines, "1 2 … 8", were sent then.
+  const measure = () =>
+    wide.evaluate((el) => {
+      const draw = document.createElement('canvas').getContext('2d')!
+      draw.font = getComputedStyle(el).font
+      return Math.floor((0.85 * el.clientWidth) / draw.measureText('x').width) // a monospace fallback: every letter the same
+    })
+  await expect.poll(measure).toBeGreaterThan(20)
+  const perLine = await measure()
   // Eight lines, each 85% of the width in the fallback: 8 lines, the box full but not cut. In Inter, wider: 16.
   const line = 'Check the launch plan before Friday, then the budget. '.repeat(10).slice(0, perLine).trim()
   await box(page).fill([...Array(8)].map((_, i) => `${i + 1} ${line}`).join('\n'))
