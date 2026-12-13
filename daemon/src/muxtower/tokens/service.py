@@ -138,17 +138,26 @@ def _file_id(stat: os.stat_result) -> str:
     return f"{stat.st_dev}:{stat.st_ino}"
 
 
-def _stamp(file: str, stat: os.stat_result) -> list[int | None]:
+RACY_NS = 1_000_000_000  # a file changed this recently may change again within its modification time's tick
+
+
+def _stamp(file: str, stat: os.stat_result) -> list[int | None] | None:
     """A store's files as they are: the database's and its write-ahead log's modification time and size (SQLite
     in WAL mode, as OpenCode runs it, writes to the log first). An empty log is as none: opening the store
-    creates one, our read-only reads too. Taken before a read: a write during it is read next time."""
+    creates one, our read-only reads too. Taken before a read: a write during it is read next time.
+
+    None (never trusted, so the next round asks again) while either was changed within the last second (git's
+    racy-index rule): a modification time moves once a kernel tick, and a write-ahead log reused after a reset
+    keeps its size, so a commit just after this read, in the same tick, would leave both as they were."""
     try:
         wal: os.stat_result | None = os.stat(file + "-wal")
     except OSError:
         wal = None
-    if wal is None or wal.st_size == 0:
-        return [stat.st_mtime_ns, stat.st_size, None, None]
-    return [stat.st_mtime_ns, stat.st_size, wal.st_mtime_ns, wal.st_size]
+    if wal is not None and wal.st_size == 0:
+        wal = None
+    if time.time_ns() - max(stat.st_mtime_ns, wal.st_mtime_ns if wal else 0) < RACY_NS:
+        return None
+    return [stat.st_mtime_ns, stat.st_size, wal.st_mtime_ns if wal else None, wal.st_size if wal else None]
 
 
 class TokenUsage:
@@ -328,7 +337,12 @@ class TokenUsage:
         fresh = before is None or before.file_id != _file_id(stat)  # another store at that path: from its start
         state = {} if fresh or before is None else {k: v for k, v in before.state.items() if k != "unreadable"}
         stamp = _stamp(file, stat)
-        if state.get("caught_up") and state.get("stamp") == stamp and not (before and before.state.get("unreadable")):
+        if (
+            stamp is not None
+            and state.get("caught_up")
+            and state.get("stamp") == stamp
+            and not (before and before.state.get("unreadable"))
+        ):
             return 0  # read to its end, and nothing written to the store since: not asked
         if budget <= 0 and not state.get("caught_up"):  # its history waits for the next round's bytes
             return 0

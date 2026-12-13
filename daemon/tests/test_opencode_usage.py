@@ -6,7 +6,9 @@ nothing; the token tables never read; the runtime's models exact, from OpenCode'
 
 import json
 import logging
+import os
 import sqlite3
+import time
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
@@ -395,11 +397,20 @@ def _counting(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return asked
 
 
+def _settled(opencode: Store) -> None:
+    """The store's files as if last written 10 s ago: past the racy second, a stamp of them is trusted."""
+    at = time.time_ns() - 10_000_000_000
+    for file in (opencode.path, Path(f"{opencode.path}-wal")):
+        if file.exists():
+            os.utime(file, ns=(at, at))
+
+
 def test_an_idle_pane_asks_its_store_nothing_its_old_conversations_neither(
     opencode: Store, tokens: TokenStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opencode.step(pid(T0), opencode.message("msg_1", "ses_a"), "ses_a", T0, inp=10)
     opencode.step(pid(T0 + 1), opencode.message("msg_2", "ses_b"), "ses_b", T0 + 1, inp=20)
+    _settled(opencode)
     asked = _counting(monkeypatch)
     usage = usage_of(tokens, watch(opencode, "ses_b", "ses_a"))  # after a /new: ses_a is `also`
     usage.poll()  # read to their ends
@@ -409,12 +420,49 @@ def test_an_idle_pane_asks_its_store_nothing_its_old_conversations_neither(
         usage.poll()
     assert asked == []  # caught up, and the store's files as they were: no query, no scan
     opencode.step(pid(T0 + 2), opencode.message("msg_3", "ses_b"), "ses_b", T0 + 2, inp=30)  # a write
+    _settled(opencode)
     usage.poll()
     assert sorted(asked) == ["ses_a", "ses_b"]  # the files changed: each asked once
     asked.clear()
     usage.poll()
     assert asked == []
     assert sorted(r.input for r in tokens.responses("s1")) == [10, 20, 30]
+
+
+def test_a_write_in_the_tick_of_the_last_read_is_still_read_next_round(
+    opencode: Store, tokens: TokenStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def checkpointed() -> None:  # the log emptied into the database: an empty -wal is as none
+        db = sqlite3.connect(opencode.path)
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        db.close()
+
+    room = sqlite3.connect(opencode.path)  # free pages, so the next write leaves the database's size as it is
+    room.execute("CREATE TABLE room (b BLOB)")
+    room.execute("INSERT INTO room VALUES (zeroblob(65536))")
+    room.commit()
+    room.execute("DELETE FROM room")
+    room.commit()
+    room.close()
+    opencode.step(pid(T0), opencode.message("msg_1", "ses_a"), "ses_a", T0, inp=10)
+    checkpointed()
+    asked = _counting(monkeypatch)
+    usage = usage_of(tokens, watch(opencode, "ses_a"))
+    usage.poll()  # read just after the write: its stamp is racy
+    seen = opencode.path.stat()
+    opencode.step(pid(T0 + 1), opencode.message("msg_2", "ses_a"), "ses_a", T0 + 1, inp=20)  # within that tick
+    checkpointed()
+    os.utime(opencode.path, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+    now = opencode.path.stat()
+    assert (now.st_mtime_ns, now.st_size) == (seen.st_mtime_ns, seen.st_size)  # the files say nothing changed
+    usage.poll()
+    assert asked == ["ses_a", "ses_a"]  # asked again all the same
+    assert sorted(r.input for r in tokens.responses("s1")) == [10, 20]
+    _settled(opencode)
+    asked.clear()
+    usage.poll()  # settled: read once more, to a trusted stamp
+    usage.poll()
+    assert asked == ["ses_a"]
 
 
 def test_the_context_is_the_sum_of_a_step_shaped_as_anthropics() -> None:
