@@ -22,6 +22,7 @@ from muxtower.matching import TIMED_OUT, Unfinished
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
+from muxtower.sources.linked import LINKED_PROTOCOLS
 from muxtower.summaries.cli import SUMMARIZERS
 
 logger = logging.getLogger("muxtower.runtimes")
@@ -252,6 +253,17 @@ class ContextConfig(BaseModel):
         return [_anchored(p) for p in patterns]
 
 
+class ServerConfig(BaseModel):
+    """The pane's agent serves an API muxtower links to (`sources/linked.py`): which protocol, the arguments that
+    make it listen (on 127.0.0.1, its port found through procfs), and how it is told its password (an
+    environment variable, through the launch file: never argv)."""
+
+    protocol: str  # a key of LINKED_PROTOCOLS
+    args: list[str] = Field(default_factory=list)
+    password_env: str = Field(min_length=1, pattern=r"^[A-Z_][A-Z0-9_]*$")
+    username: str = Field(min_length=1)
+
+
 class StopConfig(BaseModel):
     """What follows when muxtower closes a session's pane (`sessions/stopping.py`). tmux's hangup is all an
     agent gets unless `escalate`: then, `grace_seconds` later, the processes the pane ran that still run get
@@ -421,6 +433,9 @@ class RuntimeConfig(BaseModel):
     # What stops its turn in its pane (POST /interrupt), sent as `[deny] send` is. Empty: it cannot be
     # interrupted from muxtower (`Capabilities.interrupt` false); no default in code.
     interrupt: Annotated[list[Step], SHIPPED] = Field(default_factory=list)
+    # Its agent serves an API muxtower links to, one link per pane (`ServerConfig`). An unknown protocol is
+    # dropped at load, logged: the runtime then runs unlinked (its screen rules), as without one.
+    server: Annotated[ServerConfig | None, SHIPPED] = None
     rules: list[RuleConfig] = Field(default_factory=list)
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation
     # (followed by its id), and which options take a value, to tell them from a first prompt (never resent).
@@ -932,6 +947,12 @@ def _load_dir(
                 except ValueError:
                     logger.error("ignoring [stop] in runtime file %s: no escalation when its pane closes", entry.name)
                     data["stop"] = None  # off, not the shipped one: the owner's file meant something else
+            if "server" in data:
+                try:
+                    ServerConfig.model_validate(data["server"])
+                except ValueError:
+                    logger.error("ignoring [server] in runtime file %s: its panes run unlinked", entry.name)
+                    data["server"] = None  # unlinked, not the shipped one: the owner's file meant something else
             if "label" in data and not (isinstance(data["label"], str) and len(data["label"]) <= LABEL_CHARS):
                 logger.error("ignoring label in runtime file %s: up to %d characters of text", entry.name, LABEL_CHARS)
                 data["label"] = None  # its name, not the shipped label: the owner's file meant something else
@@ -993,13 +1014,17 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
         transcript = None
     if plugin is not None and transcript is None:  # its panes are linked, but their transcripts read by a guess
         logger.warning("runtime file %s names processes but no transcript: its transcripts are told by name", file)
+    server = config.server
+    if server is not None and server.protocol not in LINKED_PROTOCOLS:
+        logger.error("ignoring [server] in runtime file %s: no such protocol (%s)", file, ", ".join(LINKED_PROTOCOLS))
+        server = None
     continues = config.continues_remote_control
     if continues and not config.resume:  # the conversation's id would be typed in as a first prompt
         logger.error("ignoring continues_remote_control in runtime file %s: it has no resume arguments", file)
         continues = False
-    if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin, transcript, continues) == (
+    if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin, transcript, continues, server) == (
         config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode, config.summarizer,
-        config.processes, config.transcript, config.continues_remote_control,
+        config.processes, config.transcript, config.continues_remote_control, config.server,
     ):  # fmt: skip
         return config
     return config.model_copy(
@@ -1012,6 +1037,7 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
             "processes": plugin,
             "transcript": transcript,
             "continues_remote_control": continues,
+            "server": server,
         }
     )
 

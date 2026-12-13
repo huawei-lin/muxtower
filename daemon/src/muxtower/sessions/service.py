@@ -31,6 +31,7 @@ from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.sessions.interrupted import launch_options
 from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
+from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
@@ -428,6 +429,7 @@ class SessionService:
         self.gone(session_id)
         for hook_file in self.hook_files.glob(f"{session_id}.*"):
             hook_file.unlink(missing_ok=True)
+        self.link_files.remove(session_id)
 
     # --- hooks ---------------------------------------------------------------------------------
 
@@ -436,9 +438,17 @@ class SessionService:
         write that never finished (`hooks/relay.py` write_private), here and in the concierge's folder (its
         `mcp.json` holds its token), whether or not the concierge is on now. At the daemon's start and each launch."""
         self.launch_files.sweep()
+        # A linked server's port and password (`sessions/link_files.py`): kept while its session is live or
+        # interrupted, the rest removed.
+        self.link_files.sweep({record.id for record in self.repo.list()})
         for folder in (self.hook_files, self.config.state_dir / CONCIERGE_FILES):
             if removed := sweep_private(folder, LAUNCH_FILE_MAX_AGE):
                 logger.warning("removed %d unfinished private file writes in %s", removed, folder.name)
+
+    @property
+    def link_files(self) -> LinkFiles:
+        """Where each linked pane's server port and password are kept (`sessions/link_files.py`)."""
+        return LinkFiles(self.config.state_dir / "links")
 
     @property
     def launch_files(self) -> LaunchFiles:
