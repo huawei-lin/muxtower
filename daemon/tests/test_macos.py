@@ -57,21 +57,21 @@ def test_the_claude_login_is_read_from_and_refreshed_into_the_keychain(
     security = FakeSecurity({"claudeAiOauth": {"accessToken": "old", "refreshToken": "r1", "expiresAt": 1}})
     monkeypatch.setattr(credentials.subprocess, "run", security)
     monkeypatch.setattr(credentials.sys, "platform", "darwin")
-    monkeypatch.setattr(credentials, "DEFAULT_CREDENTIALS_PATH", tmp_path / "missing.json")
+    missing = tmp_path / "missing.json"
     monkeypatch.delenv(credentials.ENV_ACCESS_TOKEN, raising=False)
     monkeypatch.delenv(credentials.ENV_CLI_OAUTH_TOKEN, raising=False)
 
-    creds = credentials.load_credentials()
+    creds = credentials.load_credentials(default_path=missing)
     assert creds.access_token == "old" and creds.keychain and creds.stored and creds.source_path is None
 
     refreshed = credentials.OAuthCredentials(access_token="new", refresh_token="r2", keychain=True)
     credentials._persist(refreshed)
     assert "new" not in security.commands[0]  # hex, not the token itself
-    assert credentials.load_credentials().refresh_token == "r2"
+    assert credentials.load_credentials(default_path=missing).refresh_token == "r2"
 
     security.item = None
     with pytest.raises(credentials.CredentialsError, match="Keychain"):
-        credentials.load_credentials()
+        credentials.load_credentials(default_path=missing)
 
 
 def test_a_plain_codex_is_found_without_proc_through_ps_and_lsof(

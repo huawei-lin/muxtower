@@ -42,9 +42,6 @@ OAUTH_BETA = "oauth-2025-04-20"
 # The CLI's own refresh User-Agent, for parity.
 OAUTH_USER_AGENT = "anthropic-sdk-typescript/0.94.0 userOAuthProvider"
 
-# Where the credentials file is when no path is given: the caller passes it (`default_path`), as this
-# layer does not know where the CLI keeps its home; this module-wide one is for tests.
-DEFAULT_CREDENTIALS_PATH: Optional[Path] = None
 DEFAULT_CONFIG_PATH = Path.home() / ".claude.json"
 KEYCHAIN_SERVICE = "Claude Code-credentials"
 
@@ -139,10 +136,11 @@ def load_credentials(
     if env_token:
         return OAuthCredentials(access_token=env_token)
 
-    fallback = Path(default_path) if default_path else DEFAULT_CREDENTIALS_PATH
-    p = Path(path) if path else fallback
-    if p is None:
+    # Where the file is when no path is given: the caller's default (this layer does not know the CLI's home).
+    given = path or default_path
+    if not given:
         raise CredentialsError("no credentials file to read: none was given")
+    p = Path(given)
     if not p.exists() and not path and sys.platform == "darwin":
         stored = _keychain_read()
         if stored is None:
@@ -200,7 +198,7 @@ def load_org_uuid(
             pass
 
     # Fallback: a top-level `organizationUuid` sibling in .credentials.json.
-    cp = Path(credentials_path) if credentials_path else DEFAULT_CREDENTIALS_PATH
+    cp = Path(credentials_path) if credentials_path else None
     if cp is not None and cp.exists():
         try:
             data = json.loads(cp.read_text())
