@@ -1,9 +1,10 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
 import { useSessionViews } from '@/features/sessions/store'
+import type { PendingAction } from '@/lib/api/types'
 import { useOutbox } from '@/lib/outbox'
 import { addDaemon, preloadRoute, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
@@ -87,4 +88,67 @@ it.each([
     expect(screen.getByText('Try this')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
   }
+})
+
+it('the agent’s own panel open (/config): one line with Close (Esc), no prompt card; closed, the line goes', async () => {
+  const daemonId = addDaemon().id
+  const id = 'panel'
+  const panel: PendingAction = {
+    state: 'idle',
+    kind: 'panel',
+    detail: null,
+    tool_name: null,
+    recommended: null,
+    questions: [],
+    options: [],
+  }
+  let closed = false
+  const session = () =>
+    wholeSession({ id, name: 'Panel', cwd: '/work', state: 'idle', needs_attention: false, pending: closed ? null : panel })
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([session()])),
+    http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
+    http.get(`${DAEMON_URL}/v1/project-colours`, () => HttpResponse.json({})),
+    http.post(`${DAEMON_URL}/v1/sessions/${id}/read`, () => new HttpResponse(null, { status: 204 })),
+    http.post(`${DAEMON_URL}/v1/sessions/${id}/resize/release`, () => new HttpResponse(null, { status: 204 })),
+    http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ features: {} })),
+    http.get(`${DAEMON_URL}/v1/sessions/${id}/screen`, () => HttpResponse.json({ text: '' })),
+    http.get(`${DAEMON_URL}/v1/sessions/${id}/conversation`, () => HttpResponse.json({ session_id: id, latest_seq: 0, items: [] })),
+    http.post(`${DAEMON_URL}/v1/sessions/${id}/deny`, () => {
+      closed = true
+      return HttpResponse.json({ session_id: id, state: 'idle', option: null })
+    }),
+  )
+  openSession(daemonId, id)
+  const strip = await screen.findByRole('button', { name: /^Settings open in the terminal.*Close \(Esc\)/ }, { timeout: 10_000 })
+  expect(screen.queryByRole('button', { name: /Deny/ })).toBeNull() // nothing asked: no prompt card
+  fireEvent.click(strip)
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Settings open in the terminal/ })).toBeNull())
+})
+
+it('Alt+V switches to the other view, even while typing, and back', async () => {
+  const daemonId = addDaemon().id
+  const id = 'views'
+  useSessionViews.getState().setView(`${daemonId}/${id}`, 'terminal')
+  const session = wholeSession({ id, name: 'Views', cwd: '/work', state: 'idle' })
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([session])),
+    http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
+    http.get(`${DAEMON_URL}/v1/project-colours`, () => HttpResponse.json({})),
+    http.post(`${DAEMON_URL}/v1/sessions/${id}/read`, () => new HttpResponse(null, { status: 204 })),
+    http.post(`${DAEMON_URL}/v1/sessions/${id}/resize/release`, () => new HttpResponse(null, { status: 204 })),
+    http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ features: {} })),
+    http.get(`${DAEMON_URL}/v1/sessions/${id}/screen`, () => HttpResponse.json({ text: '' })),
+    http.get(`${DAEMON_URL}/v1/sessions/${id}/conversation`, () => HttpResponse.json({ session_id: id, latest_seq: 0, items: [] })),
+  )
+  openSession(daemonId, id)
+  const terminal = await screen.findByRole('radio', { name: 'Terminal' }, { timeout: 10_000 })
+  const conversation = screen.getByRole('radio', { name: 'Conversation' })
+  expect(terminal).toHaveAttribute('aria-checked', 'true')
+  const box = screen.getByRole('textbox', { name: 'Message the agent' })
+  box.focus()
+  fireEvent.keyDown(box, { code: 'KeyV', key: '√', altKey: true }) // Option+V on a Mac types "√": by the key
+  expect(conversation).toHaveAttribute('aria-checked', 'true')
+  fireEvent.keyDown(box, { code: 'KeyV', key: 'v', altKey: true })
+  expect(terminal).toHaveAttribute('aria-checked', 'true')
 })
