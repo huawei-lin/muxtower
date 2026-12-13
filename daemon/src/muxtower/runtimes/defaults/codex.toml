@@ -33,13 +33,12 @@ busy_stale_hidden_seconds = 600
 auto_approve_states = ["needs_permission", "needs_trust"]
 
 resume = ["resume"]
-# Fresh start (`sessions/fresh_start.py`) types this, and takes a SessionStart hook with one of these sources and a new
-# session_id as the clear having taken effect. Codex 0.172's hook schema (session-start.command.input) names
-# source startup|resume|clear|compact|fork; which one /new gives could not be read from its binary, so only
-# "clear" is taken (a plain "startup" is also a pane starting): should /new give another, Fresh start says it did
-# not take effect, and nothing is sent.
-clear_command = "/new"
-cleared_sources = ["clear"]
+# Fresh start (`sessions/fresh_start.py`) is off for Codex until confirmed: with no clear_command it is not offered.
+# Codex 0.172's hook schema (session-start.command.input) names source startup|resume|clear|compact|fork, but which
+# one /new gives is unconfirmed (it could not be read from its binary). Enable after a check on a real pane that
+# /new's SessionStart carries a new session_id and that source, with the intended values:
+#   clear_command = "/new"
+#   cleared_sources = ["clear"]
 # What stops its turn (POST /interrupt): Escape, as in its terminal.
 interrupt = [{ key = "Escape" }]
 option_values = [

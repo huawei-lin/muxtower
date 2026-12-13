@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.protocol import PROTOCOL, supports
+from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, FreshStarts, finish, with_role
 from muxtower.sessions.models import FreshStartPhase
 from muxtower.teams.ports import Task
@@ -168,6 +169,7 @@ def test_a_task_waits_for_the_handover(
         ("box", "input box"),
         ("interrupted", "interrupted"),
         ("resuming", "starting again"),
+        ("no_agent", "nothing to clear yet"),
     ],
 )
 def test_it_is_refused_when_it_cannot_start_fresh_now(
@@ -188,6 +190,10 @@ def test_it_is_refused_when_it_cannot_start_fresh_now(
         app.state.sessions.repo.upsert(record)
     elif setup == "resuming":
         starts.resuming = lambda: [sid]
+    elif setup == "no_agent":  # no conversation known yet: nothing to clear, no baseline to tell a new one by
+        record = app.state.sessions.repo.get(sid)
+        record.agent_id = None
+        app.state.sessions.repo.upsert(record)
     client, auth = TestClient(app), _auth(app)
     for answer in (client.get(f"/v1/sessions/{sid}/fresh-start", headers=auth),
                    client.post(f"/v1/sessions/{sid}/fresh-start", headers=auth)):  # fmt: skip
@@ -369,3 +375,10 @@ def test_a_new_conversation_of_a_pane_keeps_the_one_it_replaced_on_record(
     sessions.know_agent(sessions.repo.get(sid), str(tmp_path / f"{new}.jsonl"))  # a /clear, typed by hand or not
     assert sessions.repo.get(sid).agent_id == new
     assert sorted(sessions.repo.agent_ids_of(sid)) == sorted(["conv-a", new])
+
+
+def test_codex_is_not_offered_it_until_its_new_conversation_source_is_confirmed() -> None:
+    shipped = load_runtimes(None)
+    assert shipped["claude-code"].config.clear_command == "/clear"
+    assert shipped["claude-code"].config.cleared_sources == ["clear"]
+    assert shipped["codex"].config.clear_command is None  # off until a real pane confirms what /new sends

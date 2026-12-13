@@ -215,6 +215,8 @@ class FreshStarts:
             raise Conflict(UNDER_WAY)
         if not self.offered(record):
             raise Conflict("this session cannot start fresh from muxtower")
+        if record.agent_id is None:  # no conversation known: nothing to clear, and no baseline to tell a new one by
+            raise Conflict("nothing to clear yet: its agent has no conversation muxtower knows of")
         if record.interrupted_at:
             raise Conflict("this session is interrupted: start it again first")
         if session_id in set(self.resuming()):
@@ -277,6 +279,9 @@ class FreshStarts:
                     logger.exception("fresh start of session %s", row.session_id)
 
     def _step(self, row: Row) -> None:
+        """One fresh start a step on. Its row goes only after the handover is typed, so a handover is never lost:
+        a crash between the send and `_drop` (milliseconds) leaves the row, and the restart may type it once
+        more. Never lost is chosen over never twice: a repeated handover is harmless, a missing one is not."""
         now = self.clock()
         record = self.sessions.repo.get(row.session_id)
         if record is None or record.interrupted_at:
