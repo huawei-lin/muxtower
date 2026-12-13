@@ -51,7 +51,7 @@ class LinkFiles:
     def load(self, session_id: str) -> LinkFile | None:
         """Blocking. Its server's port and password, if a trusted file says them."""
         try:
-            fd = os.open(self._path(session_id), os.O_RDONLY | os.O_NOFOLLOW)
+            fd = os.open(self._path(session_id), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # a FIFO: no wait
         except (OSError, ValueError):
             return None
         with os.fdopen(fd, encoding="utf-8") as file:
@@ -82,9 +82,16 @@ class LinkFiles:
             return 0
         removed = 0
         for path in self.folder.iterdir():
-            if path.name.endswith(".tmp") or (path.suffix == ".json" and path.stem not in keep):
-                path.unlink(missing_ok=True)
+            if not (path.name.endswith(".tmp") or (path.suffix == ".json" and path.stem not in keep)):
+                continue
+            try:
+                if not stat.S_ISREG(path.lstat().st_mode):
+                    logger.warning("left %s in the links folder: not a regular file", path.name)
+                    continue
+                path.unlink()
                 removed += 1
+            except OSError:  # gone meanwhile, or not ours to remove: never a reason to stop
+                continue
         if removed:
             logger.info("removed %d link file(s) of sessions that are gone", removed)
         return removed

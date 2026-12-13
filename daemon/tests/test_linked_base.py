@@ -210,6 +210,25 @@ def test_an_untrusted_link_file_is_none(tmp_path: Path, caplog: pytest.LogCaptur
     assert PASSWORD not in caplog.text
 
 
+def test_the_sweep_leaves_what_is_not_a_regular_file(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    files = LinkFiles(tmp_path / "links")
+    files.save("gone", 4096, PASSWORD)
+    (tmp_path / "links" / "x.json").mkdir()
+    target = tmp_path / "elsewhere.json"
+    target.write_text("{}")
+    (tmp_path / "links" / "y.json").symlink_to(target)
+    os.mkfifo(tmp_path / "links" / "z.json")
+    assert files.sweep(set()) == 1
+    assert sorted(p.name for p in (tmp_path / "links").iterdir()) == ["x.json", "y.json", "z.json"]
+    assert target.exists()  # never followed
+    assert "left x.json in the links folder: not a regular file" in caplog.text
+
+
+def test_a_fifo_link_file_does_not_block(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "s1.json", 0o600)
+    assert LinkFiles(tmp_path).load("s1") is None  # opened without waiting for a writer, then refused
+
+
 def test_the_sweep_keeps_live_and_interrupted_sessions(tmp_path: Path) -> None:
     files = LinkFiles(tmp_path)
     for session in ("live", "interrupted", "gone"):
