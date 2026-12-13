@@ -27,7 +27,7 @@ function openSession(daemonId: string, sessionId: string) {
   )
 }
 
-function interrupted(id: string, conversation: boolean) {
+function interrupted(id: string, conversation: boolean, kept = true) {
   const session = wholeSession({ id, name: 'Plan the launch', cwd: '/work', state: 'unknown', interrupted_at: '2026-12-01T09:00:00Z' })
   const read: string[] = []
   server.use(
@@ -40,6 +40,8 @@ function interrupted(id: string, conversation: boolean) {
     http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ features: {} })),
     http.get(`${DAEMON_URL}/v1/sessions/${id}/conversation`, () => {
       read.push(id)
+      if (!kept)
+        return HttpResponse.json({ detail: 'its conversation cannot be found here (its transcript or history is gone)' }, { status: 503 })
       return HttpResponse.json({ session_id: id, latest_seq: 1, items: [{ seq: 1, kind: 'reply', text: 'Here is the plan.' }] })
     }),
   )
@@ -61,4 +63,14 @@ it('an interrupted session with no conversation to read shows only Start again, 
   expect(await screen.findByText('Interrupted by a restart', {}, { timeout: 10_000 })).toBeVisible()
   expect(screen.queryByText('Here is the plan.')).toBeNull()
   expect(read).toEqual([])
+})
+
+it('an interrupted session whose kept conversation is gone (503) says so calmly in its panel: no red banner', async () => {
+  const read = interrupted('gone', true, false)
+  openSession(addDaemon().id, 'gone')
+  expect(await screen.findByText('Its conversation is not on this machine any more.', {}, { timeout: 10_000 })).toBeVisible()
+  expect(read).toEqual(['gone'])
+  expect(screen.getByRole('button', { name: /Start again/ })).toBeVisible()
+  expect(screen.queryByText(/cannot be found here/)).toBeNull() // the daemon's words are not shown as an error
+  expect(screen.queryByRole('alert')).toBeNull()
 })

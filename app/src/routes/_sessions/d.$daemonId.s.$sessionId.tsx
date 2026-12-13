@@ -30,6 +30,7 @@ import { SessionHeader } from '@/features/sessions/components/session-header'
 import { AGENTS } from '@/features/sessions/model/facets'
 import { UnansweredNotice } from '@/features/sessions/components/unanswered'
 import { InterruptedState } from '@/features/sessions/components/interrupted'
+import { ApiError } from '@/lib/api/client'
 import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
 import { useSessionViews, type SessionView as View } from '@/features/sessions/store'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
@@ -127,8 +128,6 @@ function SessionPage() {
  *  conversation only; one whose node is offline says so, read only. */
 function SessionView({ daemonId, session }: { daemonId: string; session: Session }) {
   const { screen, conversation: hasConversation } = session.capabilities
-  // An interrupted session shows its conversation read-only when its daemon can read it from where it is kept.
-  const hidden = Boolean(session.offline || (session.interrupted_at && !hasConversation))
   // `@` in the message box: the sessions to mention, from the same list the page already has.
   const mention = useMentionSource(daemonId, session, useDaemonSessions(daemonId).data)
   const commands = useSlashSource(session?.runtime)
@@ -149,6 +148,10 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // pane keeps its fit, instead of being given back and fitted again).
   const terminal = useSessionTerminal(daemonId, session, screen)
   const conversation = useConversation(daemonId, session.id, hasConversation, session.state === 'idle') // a turn's end: checked at once
+  // An interrupted session shows its conversation read-only when its daemon can read it from where it is kept;
+  // one whose transcript or store is gone from there (503) says so in its panel, calmly: nothing to show.
+  const keptGone = Boolean(session.interrupted_at) && conversation.error instanceof ApiError && conversation.error.status === 503
+  const hidden = Boolean(session.offline || (session.interrupted_at && (!hasConversation || keptGone)))
   // A search led here: its item, from the latest items if they reach it, else read where it is.
   const jump = useJump((s) => (s.to?.key === key ? s.to.seq : null))
   const clearJump = useJump((s) => s.clear)
@@ -323,7 +326,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </HeaderStrip>
       ) : null}
 
-      {session.interrupted_at ? <InterruptedState daemonId={daemonId} session={session} compact={hasConversation} /> : null}
+      {session.interrupted_at ? (
+        <InterruptedState daemonId={daemonId} session={session} compact={hasConversation && !keptGone} gone={keptGone} />
+      ) : null}
 
       {session.offline ? (
         <div className="flex-1 p-4">
@@ -365,7 +370,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               ) : null}
               {hasConversation ? (
                 <>
-                  {conversation.error ? <Banner tone="error">{conversation.error.message}</Banner> : null}
+                  {conversation.error && !keptGone ? <Banner tone="error">{conversation.error.message}</Banner> : null}
                   <ConversationView
                     sessionName={session.name}
                     items={earlier.data && jump !== null && !inLatest ? earlier.data : (conversation.data ?? [])}

@@ -137,8 +137,19 @@ function useRecoverEntries() {
 }
 
 /** An interrupted session's page: what happened, and a way to start it again here. */
-/** `compact`: its conversation shows below (read from where it is kept), so this does not take the page. */
-export function InterruptedState({ daemonId, session, compact = false }: { daemonId: string; session: Session; compact?: boolean }) {
+/** `compact`: its conversation shows below (read from where it is kept), so this does not take the page.
+ *  `gone`: its daemon could not find that conversation any more (its transcript or store is gone): said here. */
+export function InterruptedState({
+  daemonId,
+  session,
+  compact = false,
+  gone = false,
+}: {
+  daemonId: string
+  session: Session
+  compact?: boolean
+  gone?: boolean
+}) {
   const recover = useRecoverSessions(daemonId)
   return (
     <div className={compact ? 'p-4' : 'flex-1 p-4'}>
@@ -147,6 +158,7 @@ export function InterruptedState({ daemonId, session, compact = false }: { daemo
           Its machine restarted under it. Started again, it resumes its conversation in {folderOf(session) ?? 'its folder'}, with the
           options it was started with, and waits for you.
         </p>
+        {gone ? <p className="mt-2">Its conversation is not on this machine any more.</p> : null}
         {recover.error ? <SessionLaunchError error={recover.error} daemonId={daemonId} node={session.node} /> : null}
         <Button className="mt-3" disabled={recover.isPending} onClick={() => recover.mutate([session.id])}>
           <RotateCcw /> Start again
