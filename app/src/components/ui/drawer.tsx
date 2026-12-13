@@ -12,7 +12,10 @@ import { afterFrame, axisOf, holdScroll, LAND_EASE, landCurve, landing, sideways
  * so what they hold (a scroll position, folded groups) is there when the drawer opens. What they hold in a
  * `DrawerContent` is shown only once the drawer first opens or is pulled: until then it is drawn hidden, at
  * React's lowest priority, after everything shown (`Activity`), so a page opened with its drawer shut (a
- * phone, a session open) draws what shows first, and never waits on it.
+ * phone, a session open) draws what shows first, and never waits on it. Its contract: what a `DrawerContent`
+ * holds only shows things. Hidden, its effects do not run (they start when it is first shown), so nothing that
+ * must happen while the drawer is shut lives there: closing notifications, marks, timers, a fetch something
+ * else waits for. Such work belongs outside it (the shell, the layout around the drawer).
  */
 export function Drawer({
   drawer,

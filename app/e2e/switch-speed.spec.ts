@@ -17,7 +17,7 @@
 import { execFileSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
-import { tmpdir } from 'node:os'
+import { cpus, tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { callTree, interactions, load, startTrace, type Interaction, type Load } from './trace-cpu'
@@ -28,13 +28,15 @@ import { callTree, interactions, load, startTrace, type Interaction, type Load }
  *  (cores shared with other work), so the margin is not tighter. */
 const BUDGET_MS = 65
 
-/** A cold open's budgets (ms of main-thread CPU, a phone's screen, CPU ×4, median of the opens): the page
- *  loaded at a conversation to the paint showing its header and its last item, every task counted; and its
- *  longest task, what holds a phone's page still. Measured on the 4-core machine it was made on (2026-12):
- *  1320-1420 ms and 270 ms (its longest is then the app's script evaluated, not a render), against 2000-2040
- *  ms and 730 ms while the shut drawers' list and sidebar were drawn with the session, in one task. */
-const COLD_BUDGET_MS = 1750
-const COLD_TASK_BUDGET_MS = 450
+/** A cold open's budgets (a phone's screen, CPU ×4, median of the opens), from main-thread CPU in a trace.
+ *  The guard is its longest task, what holds a phone's page still: 270-285 ms on the 4-core machine it was
+ *  made on (2026-12; then the app's script evaluated, not a render), 710-730 ms while the shut drawers' list
+ *  and sidebar were drawn with the session in one task. Twice the headroom of now, and the old drawing still
+ *  fails, by a sixth: a slower CI runner per core raises both. The CPU to the paint showing its header and
+ *  last item (1320-1470 ms then, 2000-2040 before) is a backstop against a gross regression only, at twice
+ *  now. The test prints both, with the machine's cores, for a runner's numbers. */
+const COLD_TASK_BUDGET_MS = 600
+const COLD_BUDGET_MS = 2800
 
 const REPORT = !!process.env.MUXTOWER_SWITCH_REPORT
 const PROFILE = !!process.env.MUXTOWER_SWITCH_PROFILE
@@ -708,9 +710,14 @@ if (REPORT) {
     test.setTimeout(180_000)
     const [r] = await measureCold(browser, 4, 0, COLD_RUNS, true)
     printCold('', 4, 0, r!, true)
+    const longest = median(r!.map((x) => x.longest[0]))
+    const cpu = median(r!.map((x) => x.toPaint))
+    console.log(
+      `cold open guard: longest task ${longest} ms (budget ${COLD_TASK_BUDGET_MS}), CPU to paint ${cpu} ms (budget ${COLD_BUDGET_MS}), ${cpus().length} cores`,
+    )
     expect(r!.filter((x) => !x.missing).length).toBe(r!.length)
-    expect(median(r!.map((x) => x.toPaint))).toBeLessThan(COLD_BUDGET_MS)
-    expect(median(r!.map((x) => x.longest[0]))).toBeLessThan(COLD_TASK_BUDGET_MS)
+    expect(longest).toBeLessThan(COLD_TASK_BUDGET_MS)
+    expect(cpu).toBeLessThan(COLD_BUDGET_MS)
   })
 
   test('a session switch paints within its budget (main-thread CPU, 80 sessions)', async ({ browser }) => {
