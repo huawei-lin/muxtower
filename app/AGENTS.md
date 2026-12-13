@@ -11,7 +11,9 @@
   announcement, a row's place settled after a fold); never retry an action that toggles (Alt+F, a chip: retrying
   flips it back), so click a chip or open a drawer only while it isn't already chosen/open; dispatch a fast
   series (a trackpad swipe, wheel notches) from inside the page, as one round trip per event is stretched by a
-  loaded runner; read a list's order with `expect.poll`, not once.
+  loaded runner; read a list's order with `expect.poll`, not once. A spec comparing counts across rounds
+  counts the same view each time (the same session and view, not whatever the round left open), once
+  painted (`e2e/long-session.spec.ts`: the pager's `data-current` page holding a line or a message).
 - E2E on CI: a failed test is retried once (`CI` set: `playwright.config.ts`; local runs and land never retry), with a
   trace of the retry; more than one flaky test fails the run (`scripts/e2e-flaky.mjs` names each), and the results
   are uploaded then. A flaky test is still a bug to fix.

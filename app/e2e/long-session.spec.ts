@@ -5,8 +5,9 @@
 // switches layouts and views, folds and unfolds groups, plays read-aloud, and scrolls a terminal up.
 //
 // Repeat it for longer, printing the table: MUXTOWER_LONG_MINUTES=5 MUXTOWER_E2E_PORT=4767 npx playwright
-// test long-session. Its own default (a few rounds) keeps the suite quick. Under CPU throttling (a phone's
-// speed): MUXTOWER_LONG_CPU=4.
+// test -g 'a long session'. Its own default (a few rounds) keeps the suite quick. Under CPU throttling (a
+// phone's speed): MUXTOWER_LONG_CPU=4. Another target (MUXTOWER_LONG_URL) counts a session of its own:
+// MUXTOWER_LONG_SESSION='#/d/<daemon>/s/<session>'.
 import { expect, test, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 
@@ -16,14 +17,15 @@ const TARGET = process.env.MUXTOWER_LONG_URL || DEMO
 const MINUTES = Number(process.env.MUXTOWER_LONG_MINUTES || 0)
 const ROUNDS = MINUTES ? Infinity : 4
 const CPU = Number(process.env.MUXTOWER_LONG_CPU || 1)
-/** The session every round is counted on (see the test). */
-const START = '#/d/demo/s/web-app'
+/** The session every round is counted on (see the test), as the app's route: the demo's web-app, else
+ *  MUXTOWER_LONG_SESSION for another target (`#/d/<daemon>/s/<session>`). */
+const START = process.env.MUXTOWER_LONG_SESSION || '#/d/demo/s/web-app'
 
 /** Every element of the page counted by the area it is in (the first marker it is inside). */
 function countAreas(): Record<string, number> {
   const markers: [string, string][] = [
-    ['terminal', '[aria-label="Session output"]'],
-    ['conversation', ':not(svg)[aria-label="Conversation"]'],
+    ['terminal', '[data-component="terminal"]'],
+    ['conversation', '[data-component="conversation"]'],
     ['sidebar', 'aside[aria-label="Navigation"], [role="dialog"] nav[aria-label="Sessions"]'],
     ['list', 'section[aria-label="Sessions"]'],
     ['session header', 'section:has(textarea) > header'],
@@ -65,10 +67,10 @@ function countAreas(): Record<string, number> {
  *  after that, so a page counted then is short by a whole view. */
 function paintedView(): string | null {
   const pane = document.querySelector('[data-component="session"]')
-  const shown = pane?.querySelector('[aria-label="Session views"] > div > [aria-hidden="false"]')
-  const view = shown?.querySelector('[aria-label="Session output"] > div:last-child > *')
+  const shown = pane?.querySelector('[data-current]') // the pager's page shown
+  const view = shown?.querySelector('[data-component="terminal"] [data-lines] > *')
     ? 'terminal'
-    : shown?.querySelector(':not(svg)[aria-label="Conversation"] [data-index]')
+    : shown?.querySelector('[data-component="conversation"] [data-index]')
       ? 'conversation'
       : null
   return view && `${pane!.getAttribute('aria-label')}: ${view}`
@@ -207,7 +209,7 @@ async function round(page: Page, i: number, t: Timings) {
   // A session with no terminal (a Remote Control one, read as its conversation) has no output to scroll: a
   // locator's boundingBox waits for its element, without a timeout of its own, so it is given one.
   const output = await page
-    .locator('[aria-label="Session output"]')
+    .locator('[data-component="terminal"]')
     .first()
     .boundingBox({ timeout: 1000 })
     .catch(() => null)
