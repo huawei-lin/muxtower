@@ -11,6 +11,7 @@ and its pending request are the session's, and none of the above applies (no sta
 it); the screen is still read for the terminal view. While it is down the rules above apply as for any pane."""
 
 import json
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -96,6 +97,8 @@ class LiveSession:
     alt_screen: bool = False  # draws full screen: tmux keeps no scrollback for it
     attached: bool = False  # a terminal is attached to its tmux session
     linked: bool = False  # its link to the agent's own server is up: `hook` is what that server says
+    # Held while `hook` is read, changed and saved (a hook's request, a link's thread): no update is lost.
+    writing: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
     in_background: bool = False  # its agent moved the conversation to a background process (Claude Code)
     suggestion: str | None = None  # the prompt its agent suggests in its empty input line (Claude Code)
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)

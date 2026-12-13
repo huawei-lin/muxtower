@@ -388,6 +388,14 @@ continues to serve its existing APIs.
 - Define the typed contract first. Generate OpenAPI and both app and glasses
   types in the implementation commit. The glasses launch UI can use Default.
 
+## Linked servers
+
+A runtime may declare `[server]`: its agent serves an API on 127.0.0.1 that muxtower links to, one link per pane (`sources/linked.py`, `sessions/linking.py`). While the link is up, what the server says is the session's state (`sessions/live.py`); while it is down, the screen rules apply. Shipped dark: no shipped runtime declares one yet.
+
+- **The password** is made new for every launch and reaches the agent only through the launch file, never argv. It is then in the agent's environment, so the agent's own tools and the processes they start inherit it and can reach its server. It is a boundary against other local processes, not against the agent's children.
+- Before credentials are sent, on every connect, the listener on the port must be the pane's own process family's, on IPv4 loopback.
+- A runtime with hooks cannot also link: both would write the one state a session keeps of its agent.
+
 ## After a restart
 
 A machine (or its tmux) that restarts takes its sessions' panes along. Restarting muxtower does not: under a systemd user service the tmux server it starts runs outside that service, in a scope of its own (`infra/tmux.py`), since systemd ends everything in a service that stops. A session whose pane is gone is told apart (`sessions/interrupted.py`): ended when the tmux server it ran in is still there (its pane was closed), or is gone but this daemon saw it alive since it started (it was that server's last pane); interrupted otherwise (another server on its socket, none never seen, or a server not known), since when muxtower cannot tell it keeps the session rather than drop it. An interrupted session is kept with what starts it again, saved when it started: its options (never its first prompt, never a token; `option_values` says which take a value) and the agent's own id for its conversation (from its transcript, as its runtime's transcript format reads it). An adopted session is kept only when that id is known.

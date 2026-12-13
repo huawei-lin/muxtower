@@ -3,6 +3,8 @@ OpenCode tracker (the current session, its children folded in, pushes once per r
 that carries a launch's password to its link. Everything is faked: no OpenCode runs, no socket is opened."""
 
 import json
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -483,3 +485,41 @@ def test_a_hook_state_from_before_the_link_is_not_carried_into_it(
     saved = json.loads(sessions.repo.load_hook_state(session_id))
     assert saved["state"] == "busy"
     assert sessions.apply_linked("no-such-session", LinkedEvent(K.TURN_STARTED)) is None
+
+
+def test_a_runtime_with_hooks_cannot_also_link(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A hook and a link would both write `LiveSession.hook`: the link goes, the hooks stay."""
+    (tmp_path / "linked.toml").write_text(RUNTIME.replace('binary = "agent"\n', 'binary = "agent"\nhooks = "codex"\n'))
+    config = load_runtimes(tmp_path)["linked"].config
+    assert config.server is None
+    assert config.hooks == "codex"
+    assert "ignoring [server] in runtime file linked.toml: a runtime with hooks cannot also link" in caplog.text
+
+
+def test_writers_of_a_session_s_state_lose_no_update(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two threads (a hook's request, a link's thread) change `live.hook` at once: each sees the other's."""
+    published: list[str] = []
+    _, session_id = _linker(linked_app, tmux, tmp_path, published)
+    sessions = linked_app.state.sessions
+    sessions.live.pop(session_id, None)  # both threads also race to make it
+
+    def counted(previous: HookState | None, event: LinkedEvent | None) -> HookState:
+        seen = int(previous.detail or 0) if previous else 0
+        time.sleep(0.001)  # read, then a gap another writer would fall into
+        return HookState(AgentState.BUSY, at=0.0, detail=str(seen + 1))
+
+    monkeypatch.setattr("muxtower.sessions.service.apply_linked", counted)
+    sessions.apply_linked(session_id, LinkedEvent(K.TURN_STARTED))  # linked from here on: each carries on
+
+    def write() -> None:
+        for _ in range(40):
+            sessions.apply_linked(session_id, LinkedEvent(K.TURN_STARTED))
+
+    threads = [threading.Thread(target=write) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sessions.live_of(session_id).hook.detail == "81"

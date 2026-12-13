@@ -118,13 +118,15 @@ class SessionService:
         """In-memory state for a session; after a restart, seeded with the last hook state on disk."""
         live = self.live.get(session_id)
         if live is None:
-            live = self.live[session_id] = LiveSession()
+            fresh = LiveSession()
             raw = self.repo.load_hook_state(session_id)
             if raw:
-                live.hook = HookState.load(raw)
-                live.last_message = live.hook.last_message
+                fresh.hook = HookState.load(raw)
+                fresh.last_message = fresh.hook.last_message
                 # Last active when its last hook fired, not when this daemon started.
-                live.updated_at = datetime.now(UTC) - timedelta(seconds=time.monotonic() - live.hook.at)
+                fresh.updated_at = datetime.now(UTC) - timedelta(seconds=time.monotonic() - fresh.hook.at)
+            # One per session even when two threads ask at once (a hook, a link): its `writing` lock is shared.
+            live = self.live.setdefault(session_id, fresh)
         return live
 
     def effective(self, record: SessionRecord) -> Effective:
@@ -494,15 +496,16 @@ class SessionService:
         live = self.live_of(session_id)
         if event.transcript_path:
             live.hook_transcript = event.transcript_path
-        before = self.effective(record).state
         hooks = harness(runtime.config.hooks) if (runtime := self.runtime_of(record)) else None
         if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
             self.prompt_submitted(session_id)
-        live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
-        if live.hook is not None and live.hook.last_message:
-            live.last_message = live.hook.last_message
-        self.repo.save_hook_state(session_id, live.hook.dump() if live.hook else None)
-        return self.refresh(record, live, before)
+        with live.writing:
+            before = self.effective(record).state
+            live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
+            if live.hook is not None and live.hook.last_message:
+                live.last_message = live.hook.last_message
+            self.repo.save_hook_state(session_id, live.hook.dump() if live.hook else None)
+            return self.refresh(record, live, before)
 
     def apply_linked(self, session_id: str, event: LinkedEvent | None) -> bool | None:
         """What its pane's linked server said (`hooks/linked.py`); None withdraws it (the link is down). Whether
@@ -511,13 +514,14 @@ class SessionService:
         if record is None:
             return None
         live = self.live_of(session_id)
-        before = self.effective(record).state
-        live.hook = apply_linked(live.hook if live.linked else None, event)
-        live.linked = event is not None
-        if live.hook is not None and live.hook.last_message:
-            live.last_message = live.hook.last_message
-        self.repo.save_hook_state(session_id, live.hook.dump() if live.hook else None)
-        return self.refresh(record, live, before)
+        with live.writing:
+            before = self.effective(record).state
+            live.hook = apply_linked(live.hook if live.linked else None, event)
+            live.linked = event is not None
+            if live.hook is not None and live.hook.last_message:
+                live.last_message = live.hook.last_message
+            self.repo.save_hook_state(session_id, live.hook.dump() if live.hook else None)
+            return self.refresh(record, live, before)
 
     def refresh(self, record: SessionRecord, live: LiveSession, before: AgentState) -> bool:
         effective = self._merge(record, live)

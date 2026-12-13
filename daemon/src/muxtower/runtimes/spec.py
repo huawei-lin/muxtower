@@ -1022,6 +1022,10 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
         flag = LINKED_PROTOCOLS[server.protocol].host_flag
         logger.error("ignoring [server] in runtime file %s: its args must give %s 127.0.0.1", file, flag)
         server = None
+    elif server is not None and config.hooks:
+        # A hook and a link would both write the one state a session keeps of its agent (`LiveSession.hook`).
+        logger.error("ignoring [server] in runtime file %s: a runtime with hooks cannot also link", file)
+        server = None
     continues = config.continues_remote_control
     if continues and not config.resume:  # the conversation's id would be typed in as a first prompt
         logger.error("ignoring continues_remote_control in runtime file %s: it has no resume arguments", file)
