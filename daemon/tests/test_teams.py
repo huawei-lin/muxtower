@@ -444,6 +444,8 @@ def test_a_resumed_session_keeps_its_role_and_project(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     projects = home / "projects" / "x"
     projects.mkdir(parents=True)
+    (tmp_path / "config" / "runtimes").mkdir(parents=True)
+    (tmp_path / "config" / "runtimes" / "plain.toml").write_text('name = "plain"\nbinary = "plain"\n')  # no resume
     app = make_app()
     client = TestClient(app)
     _, device = app.state.tokens.create("phone")
@@ -477,8 +479,8 @@ def test_a_resumed_session_keeps_its_role_and_project(
         _tool(client, device, "rename_session", session_id=by_hand.id, name="worker 2")
         == f"Renamed {by_hand.id} to worker 2."
     )
-    codex = _tool(client, device, "start_session", cwd=str(tmp_path), runtime="opencode", resume=agent)
-    assert codex.startswith("ERROR opencode sessions cannot be resumed")
+    plain = _tool(client, device, "start_session", cwd=str(tmp_path), runtime="plain", resume=agent)
+    assert plain.startswith("ERROR plain sessions cannot be resumed")
 
 
 async def test_a_node_may_ask_its_hub_for_team_reach_and_listing_tools_only(make_app: Callable[..., FastAPI]) -> None:
