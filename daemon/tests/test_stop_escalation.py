@@ -153,10 +153,11 @@ def test_a_pane_that_will_not_close_leaves_its_session_unarchived(
     assert app.state.archiver.archive_store.get(sid) is None and app.state.sessions.repo.get(sid)
 
 
-def test_no_shipped_runtime_escalates_yet_and_a_bad_stop_turns_it_off(
+def test_only_opencode_escalates_of_the_shipped_runtimes_and_a_bad_stop_turns_it_off(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    assert all(not (rt.config.stop and rt.config.stop.escalate) for rt in load_runtimes(None).values())
+    escalating = {name for name, rt in load_runtimes(None).items() if rt.config.stop and rt.config.stop.escalate}
+    assert escalating == {"opencode"}  # Claude Code and Codex: the hangup only, as before
     (tmp_path / "shell.toml").write_text(
         'name = "shell"\nbinary = "sh"\n[stop]\ngrace_seconds = 600\nescalate = true\n'
     )

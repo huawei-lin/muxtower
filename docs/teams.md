@@ -26,7 +26,7 @@ An OpenCode session muxtower starts gets the same team tools (`my_team`, `send_t
 start_session(runtime="opencode", role="reviewer", prompt="Review the launch change on this branch and send_task your findings to the lead.")
 ```
 
-Install and configure `opencode` on that machine first. Its state shows as `unknown` (no hooks yet), so muxtower cannot tell when it is stopped on a permission prompt: a task sent to it is typed in at once, where it could answer that prompt. Read it with `read_session` or its terminal.
+Install and configure `opencode` on that machine first. muxtower links to the API each OpenCode it starts serves, so it knows when the agent works or waits on a prompt: a task sent to it waits until it is free, and goes to it whole. Read it with `read_session` or its terminal.
 
 ## The concierge
 

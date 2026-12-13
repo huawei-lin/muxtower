@@ -309,3 +309,20 @@ def test_prompt_args_without_the_prompt_are_turned_off(tmp_path: Path, caplog: L
     (tmp_path / "acme.toml").write_text('name = "acme"\nbinary = "acme"\nprompt_args = ["--prompt"]\n')
     assert load_runtimes(tmp_path)["acme"].config.prompt_args == []
     assert "ignoring prompt_args in runtime file acme.toml" in caplog.text
+
+
+def test_opencode_s_fallback_screens_are_classified() -> None:
+    rt = load_runtimes(None)["opencode"]
+    assert rt.classify(screens.OPENCODE_IDLE).state == AgentState.IDLE
+    assert rt.classify(screens.OPENCODE_WORKING).state == AgentState.BUSY
+    assert rt.classify(screens.OPENCODE_PERMISSION).state == AgentState.NEEDS_PERMISSION
+    assert rt.classify("a shell, not OpenCode\n$ ").state == AgentState.UNKNOWN  # default_state
+
+
+def test_opencode_links_to_its_server_and_escalates_its_stop() -> None:
+    config = load_runtimes(None)["opencode"].config
+    assert config.server is not None and config.server.protocol == "opencode"
+    assert config.server.args == ["--port", "0", "--hostname", "127.0.0.1"]
+    assert config.stop is not None and config.stop.escalate
+    assert not config.linked_thread  # a linked server's session is no Codex shared thread (nor Remote Control)
+    assert config.transcript == "opencode-db" and not config.hooks

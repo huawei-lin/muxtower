@@ -1,11 +1,51 @@
-# opencode: launch, terminal and input work; no screen rules ship yet, so state stays "unknown".
-# Add rules in ~/.config/muxtower/runtimes/opencode.toml (see claude-code.toml for the format).
+# OpenCode (the `opencode` TUI). Each pane muxtower starts serves OpenCode's own API on 127.0.0.1, which muxtower
+# links to (sources/opencode/, `[server]`): while that link is up, its state, requests, conversation and Stop come
+# from there. The screen rules below are the fallback while it is down, and for panes muxtower did not start.
+# Override by copying this file to ~/.config/muxtower/runtimes/opencode.toml.
 name = "opencode"
 label = "OpenCode"
 binary = "opencode"
 prompt_args = ["--prompt={prompt}"]
 # Its conversations, once a pane has ended: read from its own database (sessions/transcript_formats.py)
 transcript = "opencode-db"
+
+# Nothing on screen says idle for sure when no rule matches: the link (or a rule) says.
+default_state = "unknown"
+# Its input box: while it shows, no dialog is up.
+prompt = '┃\s*(?:Ask anything|>)'
+prompt_last_lines = 12
+
+# The API its TUI serves: port 0 is 4096, or a free one when that is taken; found through /proc, never guessed.
+[server]
+protocol = "opencode"
+args = ["--port", "0", "--hostname", "127.0.0.1"]
+password_env = "OPENCODE_SERVER_PASSWORD"
+username = "opencode"
+
+# A busy OpenCode may not end on the hangup when its pane closes: SIGTERM, then SIGKILL, by recorded PID.
+[stop]
+grace_seconds = 5
+escalate = true
+
+[[rules]]
+# Its permission prompt: a tool waits for the owner (answered through the link while it is up).
+name = "permission"
+state = "needs_permission"
+pattern = 'Permission\s+required'
+
+[[rules]]
+# "esc interrupt" in its status line while a turn runs. Only near the bottom: the conversation may quote it.
+name = "working"
+state = "busy"
+pattern = 'esc\s+interrupt'
+last_lines = 6
+
+[[rules]]
+# Its input box, with nothing at work: waiting for the owner.
+name = "input"
+state = "idle"
+pattern = '┃\s*(?:Ask anything|>)'
+last_lines = 12
 
 [mcp_env]
 OPENCODE_CONFIG_CONTENT = """

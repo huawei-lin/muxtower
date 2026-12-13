@@ -392,7 +392,7 @@ continues to serve its existing APIs.
 
 ## Linked servers
 
-A runtime may declare `[server]`: its agent serves an API on 127.0.0.1 that muxtower links to, one link per pane (`sources/linked.py`, `sessions/linking.py`). While the link is up, what the server says is the session's state (`sessions/live.py`); while it is down, the screen rules apply. Shipped dark: no shipped runtime declares one yet.
+A runtime may declare `[server]`: its agent serves an API on 127.0.0.1 that muxtower links to, one link per pane (`sources/linked.py`, `sessions/linking.py`). While the link is up, what the server says is the session's state (`sessions/live.py`); while it is down, the screen rules apply. OpenCode's TOML declares one: `--port 0 --hostname 127.0.0.1`, its password in `OPENCODE_SERVER_PASSWORD`, and `[stop] escalate = true` (a busy OpenCode may ignore the hangup). Its screen rules (idle input box, "esc interrupt", "Permission required") are the fallback while the link is down, and for panes muxtower did not start. It sets no `linked_thread`: that means a Codex shared thread, and a linked pane is neither that nor Remote Control (`Capabilities.remote_control`).
 
 - **The password** is made new for every launch and reaches the agent only through the launch file, never argv. It is then in the agent's environment, so the agent's own tools and the processes they start inherit it and can reach its server. It is a boundary against other local processes, not against the agent's children.
 - Before credentials are sent, on every connect, the listener on the port must be the pane's own process family's, on IPv4 loopback.

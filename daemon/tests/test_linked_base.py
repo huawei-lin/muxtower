@@ -51,9 +51,10 @@ def test_a_server_entry_is_read(tmp_path: Path) -> None:
     assert server.protocol in LINKED_PROTOCOLS
 
 
-def test_no_shipped_runtime_links_yet() -> None:
-    """Shipped dark: nothing links until a shipped TOML declares `[server]` (the enabling commit)."""
-    assert all(runtime.config.server is None for runtime in load_runtimes(None).values())
+def test_only_opencode_links_of_the_shipped_runtimes() -> None:
+    """The enabling commit: OpenCode's TOML declares `[server]`; Claude Code and Codex link to nothing."""
+    linked = {name for name, runtime in load_runtimes(None).items() if runtime.config.server is not None}
+    assert linked == {"opencode"}
 
 
 def test_an_unknown_protocol_is_dropped_and_the_runtime_kept(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

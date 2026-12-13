@@ -216,7 +216,8 @@ def test_opencode_joins_the_team_without_hooks(
             CreateSession(runtime="opencode", cwd=str(tmp_path), name=name, prompt=prompt)
         )
         pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
-        assert pane.argv == ["opencode", f"--prompt={prompt}"]
+        # its server's args (its password is in its launch file, never here), then the first prompt
+        assert pane.argv == ["opencode", "--port", "0", "--hostname", "127.0.0.1", f"--prompt={prompt}"]
         config = json.loads(pane.env["OPENCODE_CONFIG_CONTENT"])["mcp"]["muxtower"]
         assert config["type"] == "remote" and config["oauth"] is False
         assert config["url"] == f"{app.state.settings.local_url}/v1/mcp"

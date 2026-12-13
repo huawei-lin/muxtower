@@ -1007,3 +1007,38 @@ PANEL_USAGE = """\
   Fast mode draws from usage credits, even if your plan has usage left.
                                                                                                                        ↓
 """
+
+# OpenCode's TUI, hand-written after its layout (never a real capture): the fallback rules' samples.
+OPENCODE_IDLE = """\
+  Plan the launch
+
+┃
+┃  Ask anything... "Fix a TODO in the codebase"
+┃
+┃  Build  Big Pickle OpenCode Zen
+
+                                                     tab agents  ctrl+p commands
+"""
+
+OPENCODE_WORKING = """\
+  Plan the launch
+
+  Reading the build files.
+
+┃
+┃
+┃  Build  Big Pickle OpenCode Zen
+
+  ⬝⬝⬝■■■  esc interrupt                              tab agents  ctrl+p commands
+"""
+
+OPENCODE_PERMISSION = """\
+  Plan the launch
+
+┃  △ Permission required
+┃  → Bash  Run the tests
+┃
+┃  $ npm test
+┃
+┃  Allow once   Allow always   Reject                    ⇆ select  enter confirm
+"""
