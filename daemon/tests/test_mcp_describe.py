@@ -23,6 +23,7 @@ def test_each_line_says_device_reach_and_harness_apart() -> None:
     headless = session(
         id="c3", source=SessionSource.CODEX, runtime="codex", runtime_label="Codex", origin="codex_app_server"
     )
+    headless = headless.model_copy(update={"capabilities": headless.capabilities.model_copy(update={"headless": True})})
     assert "· Codex (headless) · via muxtower on nas: headless ·" in line(headless, "nas")
     desktop = session(
         id="cse_4", machine="mac", source=RC, origin="claude_desktop", cwd="/Users/me/x", runtime_label="Claude Code"

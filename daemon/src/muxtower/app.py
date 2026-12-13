@@ -16,8 +16,8 @@ from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.account_login.ports import LoginTerminal
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.agents.account_readers import AccountReaders
-from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.home import agent_home, shipped_spec
+from muxtower.agents.plugins import process_plugins
 from muxtower.agents.processes import AgentProcesses
 from muxtower.approval.auto import AutoApprover
 from muxtower.approval.service import ApprovalService
@@ -27,9 +27,8 @@ from muxtower.auth.pairing import PairingService
 from muxtower.auth.stream_cookie import StreamCookieSigner
 from muxtower.builders import (
     build_asr,
-    build_codex,
-    build_codex_shared,
     build_remote_control,
+    build_sources,
     build_summaries,
     build_token_service,
     summarizing_runtimes,
@@ -90,7 +89,6 @@ from muxtower.serving import serve
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archive_repository import SqliteArchiveRepository
 from muxtower.sessions.archiving import Archiver
-from muxtower.sessions.claude_processes import ClaudeProcesses
 from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.former_bridges import FormerBridges
 from muxtower.sessions.launcher import Launcher
@@ -99,7 +97,7 @@ from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
-from muxtower.sessions.ports import SessionSourcePort
+from muxtower.sessions.ports import HeadlessStarter, LoopedSource, SessionSourcePort
 from muxtower.sessions.repository import SqliteSessionRepository
 from muxtower.sessions.service import SessionConfig, SessionService
 from muxtower.sessions.stopping import StopEscalation
@@ -112,8 +110,6 @@ from muxtower.shared.store import SharedStore
 from muxtower.slash.key import SlashKey
 from muxtower.slash.service import SlashMemory
 from muxtower.slash.store import SlashCommandStore
-from muxtower.sources.codex.service import CodexSource
-from muxtower.sources.codex.shared import SharedCodexSource
 from muxtower.sources.remote_control.lineage_store import SqliteLineageStore, SqlitePlaceStore
 from muxtower.sources.remote_control.ports import RemoteLoginIdentity
 from muxtower.sources.remote_control.service import RemoteControlSource
@@ -159,8 +155,7 @@ def create_app(
     tmux: TmuxPort | None = None,
     run_loops: bool = True,
     remote_control: RemoteControlSource | None = None,
-    codex: CodexSource | None = None,
-    codex_shared: SharedCodexSource | None = None,
+    sources: list[LoopedSource] | None = None,
     login_terminal: LoginTerminal | None = None,
 ) -> FastAPI:
     runtimes = load_runtimes(settings.config_dir / "runtimes")
@@ -193,16 +188,11 @@ def create_app(
         return agent_home(spec) if spec else None
 
     remote_control = remote_control or build_remote_control(settings, home_of(RemoteControlSource.runtime))
-    codex = codex or build_codex(settings)
-    codex_home, claude_home = home_of(CodexSource.runtime), home_of(RemoteControlSource.runtime)
-    codex_shared = codex_shared or build_codex_shared(settings, codex_home)
-    sources: list[SessionSourcePort] = [s for s in (remote_control, codex, codex_shared) if s is not None]
-    # Links panes to their agent's session: Remote Control, transcript, name (one plugin per agent).
-    assert claude_home is not None and codex_home is not None  # the shipped specs declare their homes
-    processes = AgentProcesses([
-        ClaudeProcesses(claude_home),
-        CodexProcesses(codex_home, shared=codex_shared is not None),
-    ])  # fmt: skip
+    looped = build_sources(settings, home_of) if sources is None else sources
+    every_source: list[SessionSourcePort] = [*([remote_control] if remote_control else []), *looped]
+    # Links panes to their agent's session: Remote Control, transcript, name (one plugin per declaring runtime).
+    shared_servers = {s.runtime for s in looped if s.shared}
+    processes = AgentProcesses(process_plugins(specs, lambda runtime: runtime in shared_servers))
     assert sessions.accounts is not None
     account_logins = AccountLogins(
         sessions.accounts, specs, login_terminal or LoginTmux(), settings.account_login_timeout_seconds,
@@ -234,12 +224,12 @@ def create_app(
     node_processes = NodeProcesses(nodes)  # where the Remote Control sessions listed here run, if on a node
     processes.plugins.append(node_processes)
     directory = HubDirectory(
-        sessions, terminal, approvals, sources, summaries, daemon_name, processes,
+        sessions, terminal, approvals, every_source, summaries, daemon_name, processes,
         marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions
-    launcher = Launcher(directory, [codex] if codex else [], node_sessions)
+    launcher = Launcher(directory, [s for s in looped if isinstance(s, HeadlessStarter) and s.headless], node_sessions)
     if run_loops:
         directory.folder_paths.warm_home()
     archiver = Archiver(directory, archive)
@@ -376,10 +366,8 @@ def create_app(
                     directory, remote_control.firsts, processes.carries, lambda: bus.publish("sessions", None),
                     node_sessions.carrying,
                 ).run_loop()  # fmt: skip
-            if codex is not None:
-                loops["codex"] = codex.run_loop(bus)
-            if codex_shared is not None:
-                loops["codex-shared"] = codex_shared.run_loop(bus)
+            for source in looped:
+                loops[source.loop_name] = source.run_loop(bus)
             loops["hub"] = hub.run_loop()
             for name, coro in loops.items():
                 task = asyncio.create_task(coro, name=name)
@@ -396,9 +384,8 @@ def create_app(
             for task in tasks:
                 task.cancel()
             await asyncio.to_thread(account_logins.close)
-        for source in (codex, codex_shared):
-            if source is not None:
-                source.port.close()
+        for source in looped:
+            source.close()
 
     app = FastAPI(title="muxtower", version="1", lifespan=lifespan)  # the API's (/v1): a release leaves the contract be
     joined = hub_store.load()

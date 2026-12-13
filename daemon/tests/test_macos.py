@@ -116,6 +116,6 @@ def test_a_plain_codex_is_found_without_proc_through_ps_and_lsof(
         return subprocess.CompletedProcess(args, 0, stdout=out)
 
     monkeypatch.setattr(procfs.subprocess, "run", tools)
-    codex = CodexProcesses(home, proc=tmp_path / "no-proc")
+    codex = CodexProcesses(home, proc=tmp_path / "no-proc", binary="codex")
     assert codex.transcript(100) == str(rollout) and codex.name(100) == "Fix it"
     assert codex.remote_id(100) == thread  # shared with the app-server: where it can be driven from

@@ -135,6 +135,10 @@ class Capabilities(BaseModel):
     left_backgrounds: bool = Field(
         default=False, description="the Left key at its empty prompt moves the conversation to the background"
     )
+    headless: bool = Field(
+        default=False,
+        description="it runs without a terminal, started by muxtower in the agent's own app-server (its source says)",
+    )
     archive_ends_agent_history: bool = Field(
         default=False,
         description="archiving archives the thread in the agent's own service (`runtime_label`), which ends it",

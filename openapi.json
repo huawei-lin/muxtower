@@ -324,6 +324,12 @@
             "title": "Conversation",
             "type": "boolean"
           },
+          "headless": {
+            "default": false,
+            "description": "it runs without a terminal, started by muxtower in the agent's own app-server (its source says)",
+            "title": "Headless",
+            "type": "boolean"
+          },
           "holds_dialog_input": {
             "default": false,
             "description": "a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`)",

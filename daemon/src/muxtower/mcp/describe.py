@@ -48,7 +48,7 @@ def label(s: Session) -> str:
 
 def harness(s: Session) -> str:
     name = label(s)
-    if s.source is SessionSource.CODEX:
+    if s.capabilities.headless:  # its source says it runs without a terminal
         return f"{name} (headless)"
     origin = (s.origin or "").lower()
     started = next((label for key, label in ORIGINS if key in origin), None)
@@ -63,7 +63,7 @@ def reached(s: Session, hub: str) -> str:
         return f"{daemon}: started in tmux{also}"
     if s.source is SessionSource.ADOPTED:
         return f"{daemon}: found in tmux{also}"
-    if s.source is SessionSource.CODEX:
+    if s.capabilities.headless:
         return f"{daemon}: headless"
     if s.source is SessionSource.CODEX_SHARED:
         return f"{daemon}: in {label(s)}'s shared app-server"

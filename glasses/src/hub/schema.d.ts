@@ -2227,6 +2227,12 @@ export interface components {
              */
             conversation: boolean;
             /**
+             * Headless
+             * @description it runs without a terminal, started by muxtower in the agent's own app-server (its source says)
+             * @default false
+             */
+            headless: boolean;
+            /**
              * Holds Dialog Input
              * @description a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`)
              * @default false

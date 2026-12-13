@@ -17,6 +17,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
+from muxtower.agents.plugins import PROCESS_PLUGINS
 from muxtower.matching import TIMED_OUT, Unfinished
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
@@ -316,6 +317,9 @@ class RuntimeConfig(BaseModel):
     # How this runtime's CLI summarizes long replies, when `summaries.provider` names it: an adapter of
     # `summaries/cli.py` SUMMARIZERS ("claude-print", "codex-exec"); another is dropped at load, logged.
     summarizer: Annotated[str | None, SHIPPED] = None
+    # What links its panes to its own files (session, transcript, name): an adapter of `agents/plugins.py`
+    # PROCESS_PLUGINS ("claude", "codex"); another is dropped at load, logged. None: no such plugin.
+    processes: Annotated[str | None, SHIPPED] = None
 
     @property
     def display_label(self) -> str:
@@ -326,6 +330,7 @@ class RuntimeConfig(BaseModel):
         "label",
         "trigger_start_mode",
         "summarizer",
+        "processes",
         "rename_command",
         "login_command",
         "login_check",
@@ -966,8 +971,13 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     if summarizer is not None and summarizer not in SUMMARIZERS:
         logger.error("ignoring summarizer in runtime file %s: no such adapter (%s)", file, ", ".join(SUMMARIZERS))
         summarizer = None
-    if (mcp_env, merge, prompt_args, trigger_mode, summarizer) == (
+    plugin = config.processes
+    if plugin is not None and plugin not in PROCESS_PLUGINS:
+        logger.error("ignoring processes in runtime file %s: no such plugin (%s)", file, ", ".join(PROCESS_PLUGINS))
+        plugin = None
+    if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin) == (
         config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode, config.summarizer,
+        config.processes,
     ):  # fmt: skip
         return config
     return config.model_copy(
@@ -977,6 +987,7 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
             "prompt_args": prompt_args,
             "trigger_start_mode": trigger_mode,
             "summarizer": summarizer,
+            "processes": plugin,
         }
     )
 

@@ -22,7 +22,7 @@ class ScopedProcesses:
 @dataclass(frozen=True)
 class LoginAdapter:
     check: Callable[[Path, float], LoginStatus]
-    processes: Callable[[Path, Path], ScopedProcesses]
+    processes: Callable[[Path, Path, str], ScopedProcesses]  # (home, /proc, the runtime's binary)
     label: Callable[[Path], Callable[[], str | None]]
     unsupported_platforms: frozenset[str] = frozenset()
     # Where `label` reads the account of the daemon's own environment, from (the user's home, the runtime's

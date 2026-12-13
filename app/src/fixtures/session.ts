@@ -33,6 +33,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
       archive: true,
       archive_ends: true,
       archive_ends_agent_history: false,
+      headless: false,
       place: false,
       images: true,
       resume: false,

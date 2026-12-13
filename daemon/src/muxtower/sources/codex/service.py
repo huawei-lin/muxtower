@@ -34,6 +34,8 @@ RETRY_SECONDS = 15.0
 class CodexSource:
     runtime = "codex"  # the runtime it starts headless (`HeadlessStarter`)
     shared = False  # its threads are muxtower's own (`SharedCodexSource`: those of Codex's own app-server)
+    headless = True  # it starts sessions without a terminal (`HeadlessStarter`); they say so (`Capabilities.headless`)
+    loop_name = "codex-headless"  # its loop's task, as the logs name it
 
     def __init__(self, port: AppServerPort, store: FileThreadStore, options: dict[str, Any] | None = None) -> None:
         self.port = port
@@ -42,6 +44,9 @@ class CodexSource:
         self.threads: dict[str, CodexThread] = {}
         self._lock = threading.Lock()
         self._connected = False
+
+    def close(self) -> None:
+        self.port.close()
 
     # --- reading ------------------------------------------------------------------------------
 

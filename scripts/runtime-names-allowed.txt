@@ -1,6 +1,5 @@
 # Repository-relative path, stripped source line, reason (tab-separated).
 app/src/features/sessions/model/facets.ts	if (session.source === 'codex') return 'Headless'	Tests the session source enum, whose headless wire value shares a runtime name.
-daemon/src/muxtower/agents/codex/processes.py	return os.path.basename(argv[0]) == "codex" and not {"app-server", "exec", "mcp-server"} & set(argv[1:3])	Identifies the executable in a process argv for the Codex process adapter.
 daemon/src/muxtower/config.py	binary: str = "codex"	The default executable of the headless Codex source's own setting (codex.binary), not a runtime check.
 daemon/src/muxtower/continuing/place.py	RUNTIME = "claude-code"  # what a Remote Control session's conversation is resumed with	Continue in terminal resumes a Claude Remote Control conversation, which only Claude Code can: it names the runtime it starts, compares nothing.
 daemon/src/muxtower/hooks/claude_code.py	name = "claude-code"	Registry key: the hook harness a runtime TOML names in `hooks`.

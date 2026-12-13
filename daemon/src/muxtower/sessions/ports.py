@@ -15,6 +15,7 @@ from muxtower.terminal.ports import PaneRef
 
 if TYPE_CHECKING:
     from muxtower.agents.account_models import AccountBinding
+    from muxtower.infra.bus import EventBus
     from muxtower.runtimes.models import AgentState
     from muxtower.sessions.claude_processes import ClaudeProcess
     from muxtower.sessions.models import Conversation, Session
@@ -145,10 +146,12 @@ class ConversationLookup(Protocol):
         ...
 
 
+@runtime_checkable
 class HeadlessStarter(Protocol):
-    """A source that also starts sessions of one runtime without a terminal."""
+    """A source that also starts sessions of one runtime without a terminal, where `headless` says so."""
 
     runtime: str
+    headless: bool
 
     def start(self, cwd: str, name: str | None) -> Session: ...
 
@@ -181,6 +184,17 @@ class SessionSourcePort(Protocol):
     def detect_folder(self, session_id: str) -> str | None:
         """The folder the session's whole history names, if any (slow: reads all of it)."""
         ...
+
+
+class LoopedSource(SessionSourcePort, Protocol):
+    """A source that keeps itself fresh in a loop of its own (`app.py` runs it): the agent's app-server
+    sources (`builders.py` build_sources)."""
+
+    loop_name: str  # its loop's task, as the logs name it
+    shared: bool  # its sessions are threads of its runtime's own shared app-server (the pane plugin drives them)
+
+    async def run_loop(self, bus: EventBus) -> None: ...
+    def close(self) -> None: ...
 
 
 @runtime_checkable

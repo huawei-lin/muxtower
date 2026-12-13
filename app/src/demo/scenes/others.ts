@@ -122,6 +122,7 @@ export function releaseNotes(): Scene {
         archive: true,
         archive_ends: false, // in the desktop app: archiving only hides it here
         archive_ends_agent_history: false,
+        headless: false,
         place: false,
         images: false,
         resume: false,

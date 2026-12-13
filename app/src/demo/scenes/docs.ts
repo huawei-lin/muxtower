@@ -50,6 +50,7 @@ export function docs(): Scene {
         archive: false,
         archive_ends: true,
         archive_ends_agent_history: false,
+        headless: false,
         place: false,
         images: false,
         resume: false,

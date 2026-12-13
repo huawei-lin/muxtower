@@ -40,9 +40,12 @@ SEEN_CHARS = 60  # of a first message, enough to tell it from the others
 EMBEDDED = ("-c", "--config", "--enable", "--disable", "--search")
 
 
-def is_codex_client(argv: list[str]) -> bool:
-    """A `codex` someone types into (not an app-server, an `exec` run or an MCP server)."""
-    return os.path.basename(argv[0]) == "codex" and not {"app-server", "exec", "mcp-server"} & set(argv[1:3])
+def is_codex_client(argv: list[str], binary: str) -> bool:
+    """A Codex someone types into (not an app-server, an `exec` run or an MCP server): `binary` is the
+    runtime's executable (`RuntimeConfig.binary`), as argv names it."""
+    return os.path.basename(argv[0]) == os.path.basename(binary) and not {"app-server", "exec", "mcp-server"} & set(
+        argv[1:3]
+    )
 
 
 def runs_embedded(argv: list[str]) -> bool:
@@ -52,7 +55,8 @@ def runs_embedded(argv: list[str]) -> bool:
 
 
 class CodexProcesses:
-    def __init__(self, codex_home: Path, proc: Path = Path("/proc"), shared: bool = True) -> None:
+    def __init__(self, codex_home: Path, proc: Path = Path("/proc"), shared: bool = True, *, binary: str) -> None:
+        self.binary = binary  # the runtime's executable (`RuntimeConfig.binary`): which processes are its clients
         self.home = codex_home  # the Codex runtime's home (`agents/home.py` runtime_home)
         self.login_home = AgentHome("codex", self.home)
         self.sessions = str(self.home / "sessions") + os.sep
@@ -88,7 +92,7 @@ class CodexProcesses:
     def _tui(self, pane_pid: int) -> int | None:
         """The pane's interactive `codex` process (not an app-server or a hook relay)."""
         for pid in family(pane_pid, Children(self.proc), SEARCH_DEPTH):
-            if (argv := argv_of(pid, self.proc)) and is_codex_client(argv):
+            if (argv := argv_of(pid, self.proc)) and is_codex_client(argv, self.binary):
                 return pid
         return None
 
@@ -97,7 +101,7 @@ class CodexProcesses:
         threads are theirs, not the shared app-server's). Looked at once for all panes, every few seconds."""
         at, clients, held = self._seen
         if time.monotonic() - at >= SHARED_TTL_SECONDS:
-            clients = {pid: argv for pid, argv in all_commands(self.proc).items() if is_codex_client(argv)}
+            clients = {pid: argv for pid, argv in all_commands(self.proc).items() if is_codex_client(argv, self.binary)}
             held = {f for f in open_files(clients, self.proc) if f.startswith(self.sessions)}
             self._seen = (time.monotonic(), clients, held)
         return clients, held

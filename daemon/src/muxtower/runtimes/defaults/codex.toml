@@ -8,6 +8,8 @@ label = "Codex"
 trigger_start_mode = "on-request"
 # Summarizes long replies with `codex exec` when summaries.provider names this runtime
 summarizer = "codex-exec"
+# Links its panes to its rollouts and threads (agents/plugins.py)
+processes = "codex"
 hold_dialog_input = false # the composer sends to Codex as usual
 linked_thread = true # a pane also in its shared app-server: messages go to that thread
 binary = "codex"

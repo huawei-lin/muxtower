@@ -3,6 +3,7 @@
 import logging
 import secrets
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from muxtower.asr.openai_compatible import OpenAICompatibleTranscriber
@@ -12,6 +13,7 @@ from muxtower.auth.service import TokenService
 from muxtower.config import Settings
 from muxtower.infra.db import Database
 from muxtower.runtimes.spec import Runtime
+from muxtower.sessions.ports import LoopedSource
 from muxtower.sources.codex.adapter import CodexAppServer, SharedAppServer, default_socket, shared_socket
 from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.codex.shared import SharedCodexSource
@@ -104,6 +106,13 @@ def build_codex(settings: Settings) -> CodexSource | None:
         **({"model": cfg.model} if cfg.model else {}),
     }
     return CodexSource(server, FileThreadStore(home / "threads.json"), options)
+
+
+def build_sources(settings: Settings, home_of: Callable[[str], Path | None]) -> list[LoopedSource]:
+    """The sources with a loop of their own, each by its config section (`[codex]`: headless and shared,
+    the a4 exception), each told the home of the runtime it declares (`runtime`)."""
+    found = [build_codex(settings), build_codex_shared(settings, home_of(CodexSource.runtime))]
+    return [source for source in found if source is not None]
 
 
 def build_codex_shared(settings: Settings, home: Path | None) -> SharedCodexSource | None:

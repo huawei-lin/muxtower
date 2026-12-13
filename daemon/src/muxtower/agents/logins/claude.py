@@ -33,7 +33,7 @@ def label_root(home: Path, root: Path, moved: bool) -> Path:
     return root if moved else home
 
 
-def processes(root: Path, proc: Path) -> ScopedProcesses:
+def processes(root: Path, proc: Path, binary: str) -> ScopedProcesses:
     from muxtower.sessions.claude_processes import ClaudeProcesses
 
     reader = ClaudeProcesses(root, proc)

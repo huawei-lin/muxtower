@@ -53,7 +53,7 @@ def _client(tmp_path: Path, server: FakeAppServer) -> tuple[TestClient, CodexSou
         overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c", "serve_ui": False},
     )  # fmt: skip
     source = CodexSource(server, FileThreadStore(tmp_path / "s" / "codex" / "threads.json"))
-    app = create_app(settings, tmux=FakeTmux(), run_loops=False, codex=source)
+    app = create_app(settings, tmux=FakeTmux(), run_loops=False, sources=[source])
     _, token = app.state.tokens.create("phone")
     return TestClient(app), source, {"Authorization": f"Bearer {token}"}
 

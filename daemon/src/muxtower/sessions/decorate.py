@@ -32,14 +32,17 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
     if session.runtime_label is None and (runtime := d.local.runtimes.get(session.runtime)):
         update["runtime_label"] = runtime.config.display_label
     sent = session.capabilities
-    if (
-        session.node is not None
-        and session.source in AGENT_HISTORY_SOURCES
-        and "archive_ends_agent_history" not in sent.model_fields_set
-    ):
-        # Compat for a node from before the field (it sends none): its Codex threads still end in Codex when
-        # archived. Goes when nodes/protocol.py OLDEST rises past the release that added it.
-        update["capabilities"] = sent.model_copy(update={"archive_ends_agent_history": True})
+    older: dict[str, object] = {}
+    if session.node is not None and session.source in AGENT_HISTORY_SOURCES:
+        # Compat for a node from before these fields (it sends none): its Codex threads still end in Codex
+        # when archived, and its headless ones still say so. Goes when nodes/protocol.py OLDEST rises past
+        # the releases that added them.
+        if "archive_ends_agent_history" not in sent.model_fields_set:
+            older["archive_ends_agent_history"] = True
+        if "headless" not in sent.model_fields_set and session.source is SessionSource.CODEX:
+            older["headless"] = True
+    if older:
+        update["capabilities"] = sent.model_copy(update=older)
     marks = d.marks.get(session.id) if d.marks else None
     if d.marks and marks:
         # About the agent's output since the owner looked, not any event (a restart reconnects things).

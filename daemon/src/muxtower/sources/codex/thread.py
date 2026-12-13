@@ -177,6 +177,7 @@ def to_session(thread: CodexThread, shared: bool = False) -> Session:
             rename=False,
             archive=not shared,
             archive_ends_agent_history=True,
+            headless=not shared,
         ),
         state=state,
         state_source=StateSource.REMOTE,

@@ -61,6 +61,7 @@ export function launch(long = 0): Scene {
         archive: true,
         archive_ends: false,
         archive_ends_agent_history: false,
+        headless: false,
         place: false,
         images: false,
         resume: false,

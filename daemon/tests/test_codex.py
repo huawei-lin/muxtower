@@ -124,7 +124,7 @@ def test_a_pane_finds_its_codex_session_through_the_rollout_it_holds_open(tmp_pa
         (proc / str(pid) / "fd").mkdir()
         for n, target in enumerate(fds):
             os.symlink(target, proc / str(pid) / "fd" / str(n + 3))
-    codex = CodexProcesses(home, proc=proc)
+    codex = CodexProcesses(home, proc=proc, binary="codex")
     assert codex.transcript(100) == str(rollout) and codex.name(100) == "Fix the flaky test"
     assert codex.transcript(300) is None and codex.remote_id(100) is None
 
@@ -176,7 +176,7 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
         (proc / str(pid) / "fd").mkdir()
         os.symlink(cwd, proc / str(pid) / "cwd")
     os.symlink(own, proc / "900" / "fd" / "3")
-    codex = CodexProcesses(home, proc=proc)
+    codex = CodexProcesses(home, proc=proc, binary="codex")
     assert codex.transcript(100) == str(rollout) and codex.name(100) == "Fix the flaky test"
     assert codex.transcript(300) == str(rollout) and codex.name(300) == "Fix the flaky test"
     assert codex.transcript(500) is None and codex.transcript(700) is None
@@ -184,14 +184,22 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
     # a Codex started with -c runs in its own process: it is never a thread of the shared app-server, even
     # while it has no rollout yet and another Codex of its folder has been busy since it started
     (proc / "900" / "fd" / "3").unlink()
-    assert CodexProcesses(home, proc=proc).transcript(900) is None
-    assert CodexProcesses(home, proc=proc).remote_id(900) is None
+    assert CodexProcesses(home, proc=proc, binary="codex").transcript(900) is None
+    assert CodexProcesses(home, proc=proc, binary="codex").remote_id(900) is None
     os.symlink(own, proc / "900" / "fd" / "3")
-    assert CodexProcesses(home, shared=False, proc=proc).remote_id(100) is None  # nothing there drives it
-    assert CodexProcesses(home, shared=False, proc=proc).transcript(100) == str(rollout)  # but it can be read
+    assert (
+        CodexProcesses(home, shared=False, proc=proc, binary="codex").remote_id(100) is None
+    )  # nothing there drives it
+    assert CodexProcesses(home, shared=False, proc=proc, binary="codex").transcript(100) == str(
+        rollout
+    )  # but it can be read
     # two in one folder: the pane shows what it was first asked
-    assert CodexProcesses(home, proc=proc).transcript(100, "› run  the tests\n  • Working") == str(rollout)
-    assert CodexProcesses(home, proc=proc).name(100, "› something else entirely") == "Fix the flaky test"
+    assert CodexProcesses(home, proc=proc, binary="codex").transcript(100, "› run  the tests\n  • Working") == str(
+        rollout
+    )
+    assert (
+        CodexProcesses(home, proc=proc, binary="codex").name(100, "› something else entirely") == "Fix the flaky test"
+    )
 
 
 def test_two_codex_in_one_folder_are_told_apart_by_what_their_panes_show(tmp_path: Path) -> None:
@@ -225,9 +233,13 @@ def test_two_codex_in_one_folder_are_told_apart_by_what_their_panes_show(tmp_pat
         (proc / str(pid) / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
         (proc / str(pid) / "fd").mkdir()
         os.symlink("/srv/web", proc / str(pid) / "cwd")
-    assert CodexProcesses(home, proc=proc).transcript(100) is None  # either could be it, and nothing says which
-    assert CodexProcesses(home, proc=proc).transcript(100, "› fix the login\n• Working") == str(rollouts[other])
-    assert CodexProcesses(home, proc=proc).transcript(300, "› run the tests") == str(rollouts[THREAD])
+    assert (
+        CodexProcesses(home, proc=proc, binary="codex").transcript(100) is None
+    )  # either could be it, and nothing says which
+    assert CodexProcesses(home, proc=proc, binary="codex").transcript(100, "› fix the login\n• Working") == str(
+        rollouts[other]
+    )
+    assert CodexProcesses(home, proc=proc, binary="codex").transcript(300, "› run the tests") == str(rollouts[THREAD])
 
 
 def test_a_code_mode_argument_is_read_whatever_its_quotes_and_size() -> None:
@@ -256,7 +268,7 @@ def test_the_state_database_is_closed_after_each_look(tmp_path: Path, monkeypatc
         return opened[-1]
 
     monkeypatch.setattr(processes.sqlite3, "connect", spy)
-    codex = CodexProcesses(home, proc=tmp_path / "proc")
+    codex = CodexProcesses(home, proc=tmp_path / "proc", binary="codex")
     for _ in range(3):
         assert codex._query("SELECT id FROM threads", ()) == []
     assert len(opened) == 3
