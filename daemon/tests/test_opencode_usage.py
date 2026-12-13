@@ -19,8 +19,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi import FastAPI
 
+import muxtower
 from muxtower.errors import NotFound
-from muxtower.infra.db import Database
+from muxtower.infra.db import Database, statements
 from muxtower.sources.opencode import store_db
 from muxtower.tokens import service as token_service
 from muxtower.tokens.models import ThresholdSource
@@ -534,36 +535,86 @@ def test_the_totals_show_what_opencode_recorded_and_estimate_only_the_rest(openc
     assert (lifetime.cost_usd, lifetime.unpriced) == (2.0, 2)  # the estimate of every priced one, as before
 
 
-def test_a_response_counted_before_its_cost_was_kept_gets_it_on_the_read_again(tmp_path: Path) -> None:
-    db = Database(tmp_path / "state.db")
-    db.migrate()
-    with db.connect() as conn:  # as it was before 057: a store read to its end, a transcript beside it
-        conn.execute("DELETE FROM schema_migrations WHERE version = '057_token_cost'")
-        conn.execute("ALTER TABLE token_responses DROP COLUMN cost")
-        conn.executemany(
-            "INSERT INTO token_logs (session_id, path, thread, file_id, offset, state, read_at) "
-            "VALUES ('s1', ?, ?, '1:2', 1, ?, '2026-01-01T00:00:00+00:00')",
-            [("db#ses_a", "ses_a", json.dumps({"after": [T0, pid(T0)], "caught_up": True})),
-             ("a.jsonl", "a", json.dumps({"tokens": 5}))],
-        )  # fmt: skip
-        conn.execute(
-            "INSERT INTO token_responses (session_id, thread, response_id, at, model, input, cache_read, "
-            "cache_write, output) VALUES ('s1', 'ses_a', ?, '2026-01-01T00:00:00+00:00', 'acme/model-1', 7, 0, 0, 1)",
-            (pid(T0),),
-        )
-    db.migrate()
-    store = TokenStore(db)
-    assert [log.path for log in store.logs("s1")] == ["a.jsonl"]  # the store's is read again, from its start
-    [row] = store.responses("s1")
-    assert row.cost is None
-    store.save("s1", LogRead("db#ses_a", "ses_a", "1:2", 1, {}, datetime.now(UTC)), [
-        Response(pid(T0), row.at, "acme/model-1", 7, 0, 0, 1, cost=0.02),
-    ])  # fmt: skip
-    store.save("s1", LogRead("db#ses_a", "ses_a", "1:2", 1, {}, datetime.now(UTC)), [
-        Response(pid(T0), row.at, "acme/model-1", 7, 0, 0, 1),  # read once more without one: kept
-    ])  # fmt: skip
-    assert [(r.input, r.cost) for r in store.responses("s1")] == [(7, 0.02)]
-    assert [r.cost for r in store.responses("s1", "ses_a")] == [0.02]
+def _as_057_finds_it(tokens: TokenStore) -> None:
+    """The state database as 057 finds it, of what was read before it: no cost kept, then its own UPDATE."""
+    with tokens.db.connect() as conn:
+        conn.execute("UPDATE token_responses SET cost = NULL")
+        for statement in statements(MIGRATION_057.read_text()):
+            if "ADD COLUMN" not in statement:  # the column is there: the rest of it, as it runs
+                conn.execute(statement)
+
+
+MIGRATION_057 = Path(muxtower.__file__).parent / "infra" / "migrations" / "057_token_cost.sql"
+
+
+def _compacted_then_new(opencode: Store) -> None:
+    """ses_a: an earlier compaction at 160k (its call past the later point); a call at 156k, an automatic
+    compaction, its summary, a call after; then a /new: ses_b."""
+    first = opencode.message("msg_0", "ses_a")
+    opencode.step(pid(T0 - 10), first, "ses_a", T0 - 10, inp=160_000, cost=0.1)
+    opencode.part(pid(T0 - 9), opencode.message("msg_0c", "ses_a", model=None), "ses_a", T0 - 9,
+                  {"type": "compaction", "auto": True})  # fmt: skip
+    opencode.step(pid(T0 - 8), first, "ses_a", T0 - 8, inp=8000, cost=0.1)
+    m = opencode.message("msg_1", "ses_a")
+    opencode.step(pid(T0), m, "ses_a", T0, inp=5000, read=150_000, out=1000, cost=0.4)
+    opencode.part(pid(T0 + 1), opencode.message("msg_2", "ses_a", model=None), "ses_a", T0 + 1,
+                  {"type": "compaction", "auto": True})  # fmt: skip
+    opencode.step(pid(T0 + 2), opencode.message("msg_3", "ses_a", summary=True), "ses_a", T0 + 2, inp=170_000,
+                  cost=0.3)  # fmt: skip
+    opencode.step(pid(T0 + 3), opencode.message("msg_4", "ses_a"), "ses_a", T0 + 3, inp=9000, out=100, cost=0.02)
+    opencode.step(pid(T0 + 4), opencode.message("msg_5", "ses_b"), "ses_b", T0 + 4, inp=12_000, cost=0.05)
+
+
+def test_an_archived_sessions_usage_is_the_same_after_057(opencode: Store, tokens: TokenStore) -> None:
+    _compacted_then_new(opencode)
+    usage_of(tokens, watch(opencode, "ses_b", "ses_a")).poll()
+    archived = Watched("s1", USAGE, None, None, "OpenCode store")  # no longer watched: never read again
+    with tokens.db.connect() as conn:
+        conn.execute("UPDATE token_responses SET cost = NULL")  # as it was counted before 057
+    before = usage_of(tokens).detail(archived, ZoneInfo("UTC"), "UTC")
+    _as_057_finds_it(tokens)
+    after = usage_of(tokens).detail(archived, ZoneInfo("UTC"), "UTC")  # a restart, after the migration
+    assert after == before
+    assert (after.thread.responses, after.coverage.logs) == (5, 2)  # its conversation (read last) and logs, kept
+
+
+def test_a_live_session_gets_its_costs_on_the_read_again_its_counts_and_threshold_as_they_were(
+    opencode: Store, tokens: TokenStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _compacted_then_new(opencode)
+    watched = watch(opencode, "ses_b", "ses_a")
+    usage = usage_of(tokens, watched)
+    for _ in range(3):
+        usage.poll()
+    context = usage.context("s1")
+    assert context is not None
+    assert (context.tokens, context.threshold, context.threshold_source) == (12_000, 156_000, ThresholdSource.OBSERVED)
+    counted = [(r.at, r.input, r.cache_read, r.output) for r in tokens.responses("s1")]
+    kept = {log.path: (OpenCodeStoreReader(log.state).observed(), OpenCodeStoreReader(log.state).peaks())
+            for log in tokens.logs("s1")}  # fmt: skip
+    _as_057_finds_it(tokens)
+    monkeypatch.setattr(token_service, "STORE_BATCH", 1)  # caught up one part a round: each step of it seen
+    again = usage_of(tokens, watched)  # the restart the migration came with
+    for _ in range(15):
+        again.poll()
+        now = again.context("s1")  # none while its own conversation is history again, never a fallback
+        assert now is None or (now.threshold, now.threshold_source) == (156_000, ThresholdSource.OBSERVED)
+        for log in tokens.logs("s1"):  # read again into the state it kept: nothing kept changes
+            reader = OpenCodeStoreReader(log.state)
+            assert (reader.observed(), reader.peaks()) == kept[log.path]
+    assert again.context("s1") == context
+    assert [(r.at, r.input, r.cache_read, r.output) for r in tokens.responses("s1")] == counted  # each once
+    lifetime = again.detail(watched, ZoneInfo("UTC"), "UTC").lifetime
+    assert (lifetime.responses, lifetime.recorded, lifetime.recorded_cost_usd) == (6, 6, 0.97)
+
+
+def test_a_cost_once_kept_stays_when_a_read_brings_none(tokens: TokenStore) -> None:
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    log = LogRead("db#ses_a", "ses_a", "1:2", 1, {}, at)
+    tokens.save("s1", log, [Response(pid(T0), at, MODEL, 7, 0, 0, 1, cost=0.02)])
+    tokens.save("s1", log, [Response(pid(T0), at, MODEL, 7, 0, 0, 1)])  # read once more without one
+    assert [(r.input, r.cost) for r in tokens.responses("s1")] == [(7, 0.02)]
+    assert [r.cost for r in tokens.responses("s1", "ses_a")] == [0.02]
 
 
 def test_an_opencode_sessions_usage_names_whose_figure_it_is(

@@ -42,6 +42,11 @@ Keyed by format (a runtime's `[usage] reader`), never by runtime.
   old ones (OpenCode 1.18.30, its `Identifier.ascending`). A part written into the past (its time behind the
   cursor: a clock stepped back) is never read: an undercount only, never a count twice.
 
+  Its parts can be read again into the state it kept (migration 057 put the cursor back to the start, to keep
+  each response's cost): that changes nothing kept. A response is its part's id (stored once); a peak is a
+  largest value; a compaction replaces the one kept only when it is later, and what follows one counts only after
+  it, so the observed point stays as it was throughout, never falling back meanwhile.
+
 A reader keeps what it needs to go on after a restart in `state` (JSON), stored with the file's offset (or, for a
 store, its cursor)."""
 
@@ -390,7 +395,7 @@ class OpenCodeStoreReader:
         self._reading = Reading(context, at, model)
         if model:
             self._peaks[model] = max(self._peaks.get(model, 0), context)
-            if (seen := self._compactions.get(model)) is not None:
+            if (seen := self._compactions.get(model)) is not None and at > seen.at:  # since it, never before
                 seen.after = max(seen.after, context)
         return response
 
@@ -399,7 +404,10 @@ class OpenCodeStoreReader:
         self._reading = Reading(None, at, last.model if last else None)
         if data.get("auto") is not True or data.get("overflow") is True:
             return  # by hand, or after the provider refused a request too large: not where it compacts
-        if last is not None and last.tokens and last.model:
+        if last is None or not last.tokens or not last.model:
+            return
+        known = self._compactions.get(last.model)
+        if known is None or at > known.at:  # its latest: one read again (or an older one) changes nothing kept
             self._compactions[last.model] = Compaction(last.tokens, at)
 
     def reading(self) -> Reading | None:
