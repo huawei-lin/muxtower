@@ -1630,6 +1630,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Usage
+         * @description Its context now, the last 7 days by kind, lifetime and current-conversation totals with an API-price
+         *     estimate, its large cache rewrites and what was read. 404: none is read for it (its runtime reads no usage,
+         *     or its machine's muxtower is older). 409: its node is offline. Token counts only, never plan usage.
+         */
+        get: operations["session_usage_v1_sessions__session_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/settings": {
         parameters: {
             query?: never;
@@ -2211,6 +2233,64 @@ export interface components {
              * @description mark its finished turns read as they end
              */
             auto_read: boolean;
+        };
+        /** CacheRewrite */
+        CacheRewrite: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Cache Read
+             * @default 0
+             */
+            cache_read: number;
+            /**
+             * Cache Write
+             * @default 0
+             */
+            cache_write: number;
+            /**
+             * Input
+             * @description uncached input
+             * @default 0
+             */
+            input: number;
+            /** Model */
+            model?: string | null;
+            /**
+             * Output
+             * @default 0
+             */
+            output: number;
+            /**
+             * Share
+             * @description cache_write over that request's whole input
+             */
+            share: number;
+        };
+        /** CacheRewrites */
+        CacheRewrites: {
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /** Last At */
+            last_at?: string | null;
+            /**
+             * Recent
+             * @description newest first
+             */
+            recent?: components["schemas"]["CacheRewrite"][];
+            rule?: components["schemas"]["RewriteRule"];
+            /**
+             * Tokens
+             * @description cache_write of them all
+             * @default 0
+             */
+            tokens: number;
         };
         /**
          * Capabilities
@@ -4071,6 +4151,24 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** RewriteRule */
+        RewriteRule: {
+            /**
+             * Min Share
+             * @default 0.5
+             */
+            min_share: number;
+            /**
+             * Min Tokens
+             * @default 50000
+             */
+            min_tokens: number;
+            /**
+             * Provisional
+             * @default true
+             */
+            provisional: boolean;
+        };
         /** RuntimeInfo */
         RuntimeInfo: {
             /** Available */
@@ -4302,6 +4400,8 @@ export interface components {
             /** Can Auto Approve */
             can_auto_approve: boolean;
             capabilities: components["schemas"]["Capabilities"];
+            /** @description how full its agent's context is (`GET …/usage` for the rest); null: unknown, or its runtime reads no usage, or its machine's muxtower is older */
+            context?: components["schemas"]["SessionContext"] | null;
             /**
              * Continue Blocked
              * @description why it cannot be continued in a terminal now (`capabilities.continue_terminal`); its transcript is checked only when asked (GET /continue)
@@ -4544,6 +4644,36 @@ export interface components {
              */
             working_dir?: string | null;
         };
+        /**
+         * SessionContext
+         * @description How full its agent's context is, for the card. Shown as pressure only with a `threshold`, while not
+         *     `stale`.
+         */
+        SessionContext: {
+            /**
+             * Read At
+             * Format: date-time
+             * @description when that response was written: the reading holds until the next one
+             */
+            read_at: string;
+            /**
+             * Stale
+             * @description its agent went on in a log not read yet, or its log cannot be read: the reading may be past
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Threshold
+             * @description where its agent compacts: its effective window, else its model's; null: unknown
+             */
+            threshold?: number | null;
+            threshold_source?: components["schemas"]["ThresholdSource"] | null;
+            /**
+             * Tokens
+             * @description the context after its agent's last response: that request's whole input
+             */
+            tokens: number;
+        };
         /** SessionName */
         SessionName: {
             /**
@@ -4579,6 +4709,43 @@ export interface components {
          * @enum {string}
          */
         SessionSource: "launched" | "adopted" | "remote_control" | "codex" | "codex_shared";
+        /** SessionUsage */
+        SessionUsage: {
+            context?: components["schemas"]["SessionContext"] | null;
+            coverage: components["schemas"]["UsageCoverage"];
+            /**
+             * Days
+             * @description the last 7 days, oldest first
+             */
+            days?: components["schemas"]["UsageDay"][];
+            /**
+             * Headroom
+             * @description threshold minus tokens, when both are known
+             */
+            headroom?: number | null;
+            /** @description everything counted for this muxtower session, each response once */
+            lifetime: components["schemas"]["UsageTotals"];
+            /**
+             * Model
+             * @description the model of its last response
+             */
+            model?: string | null;
+            /**
+             * Plan Note
+             * @default Plan usage is per account: it cannot be split per session.
+             */
+            plan_note: string;
+            rewrites: components["schemas"]["CacheRewrites"];
+            /** Session Id */
+            session_id: string;
+            /** @description the agent's current conversation (since its last /clear or new log) */
+            thread: components["schemas"]["UsageTotals"];
+            /**
+             * Zone
+             * @description the time zone the days are in
+             */
+            zone: string;
+        };
         /** SessionsFrame */
         SessionsFrame: {
             /** Sessions */
@@ -5124,6 +5291,11 @@ export interface components {
             payload?: unknown;
         };
         /**
+         * ThresholdSource
+         * @enum {string}
+         */
+        ThresholdSource: "effective" | "model";
+        /**
          * TickUsage
          * @description The capture loop: each tick reads and classifies every pane.
          */
@@ -5494,6 +5666,116 @@ export interface components {
             threshold: number;
             /** Value */
             value: number;
+        };
+        /** UsageCoverage */
+        UsageCoverage: {
+            /**
+             * Logs
+             * @description logs (transcripts) read for it
+             * @default 0
+             */
+            logs: number;
+            /**
+             * Missing
+             * @description logs read before that are gone now: what was counted stays
+             * @default 0
+             */
+            missing: number;
+            /**
+             * Source
+             * @description what was read, as people read it: the runtime's label and its log format
+             */
+            source: string;
+            /**
+             * Subagents Counted
+             * @default false
+             */
+            subagents_counted: boolean;
+        };
+        /** UsageDay */
+        UsageDay: {
+            /**
+             * Cache Read
+             * @default 0
+             */
+            cache_read: number;
+            /**
+             * Cache Write
+             * @default 0
+             */
+            cache_write: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Input
+             * @description uncached input
+             * @default 0
+             */
+            input: number;
+            /**
+             * Output
+             * @default 0
+             */
+            output: number;
+            /**
+             * Responses
+             * @default 0
+             */
+            responses: number;
+            /**
+             * Rewrites
+             * @description large cache rewrites that day
+             * @default 0
+             */
+            rewrites: number;
+        };
+        /** UsageTotals */
+        UsageTotals: {
+            /**
+             * Cache Read
+             * @default 0
+             */
+            cache_read: number;
+            /**
+             * Cache Write
+             * @default 0
+             */
+            cache_write: number;
+            /**
+             * Cost Usd
+             * @description an estimate at the runtime's listed API prices, never a bill; null: none priced
+             */
+            cost_usd?: number | null;
+            /**
+             * Input
+             * @description uncached input
+             * @default 0
+             */
+            input: number;
+            /**
+             * Output
+             * @default 0
+             */
+            output: number;
+            /**
+             * Responses
+             * @default 0
+             */
+            responses: number;
+            /**
+             * Since
+             * @description its first response counted
+             */
+            since?: string | null;
+            /**
+             * Unpriced
+             * @description responses of a model with no price listed: not in cost_usd
+             * @default 0
+             */
+            unpriced: number;
         };
         /** UsageWindow */
         UsageWindow: {
@@ -8625,6 +8907,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_usage_v1_sessions__session_id__usage_get: {
+        parameters: {
+            query?: {
+                /** @description the days' time zone (IANA); none: the owner's */
+                tz?: string | null;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionUsage"];
+                };
             };
             /** @description Validation Error */
             422: {

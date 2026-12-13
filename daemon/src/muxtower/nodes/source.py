@@ -35,6 +35,7 @@ from muxtower.sessions.models import (
 from muxtower.sessions.names import NameSeen
 from muxtower.sessions.ports import PaneInputSource, SessionSource
 from muxtower.terminal.models import ImageInput, Resize, Screen, SendInput
+from muxtower.tokens.models import SessionUsage
 
 logger = logging.getLogger("muxtower.nodes")
 
@@ -251,6 +252,14 @@ class NodeSource(PaneInputSource):
                 self.send_input(session_id, SendInput(key="Escape"))
             return session.state
         return InterruptResult.model_validate(self._call(session_id, "interrupt")).state
+
+    def session_usage(self, session_id: str, zone: str | None) -> SessionUsage:
+        """Its token usage, read on its node (protocol 7); a node older than that reads none (404)."""
+        node, _ = self._require(session_id)
+        if not supports(self.nodes.link_of(node.record.name).protocol_version, "session_usage"):
+            raise NotFound(f"{node.record.name} runs an older muxtower: it reads no token usage")
+        params = {"zone": zone} if zone else None
+        return SessionUsage.model_validate(self._call(session_id, "session_usage", params))
 
     def owner_input(self, session_id: str, body: SendInput) -> bool | None:
         node, session = self._require(session_id)

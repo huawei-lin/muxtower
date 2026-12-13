@@ -12,6 +12,7 @@ from muxtower.sessions.images import is_video, shown_images, shown_media
 from muxtower.sessions.ports import SessionSource
 from muxtower.shared.models import SharedFile
 from muxtower.teams.heads import read_head
+from muxtower.tokens.models import SessionContext
 
 
 class StateSource(StrEnum):
@@ -286,6 +287,11 @@ class Session(BaseModel):
     )
     unanswered: UnansweredPrompt | None = Field(
         default=None, description="its last turn ended with no reply to the owner's last message: that message"
+    )
+    context: SessionContext | None = Field(
+        default=None,
+        description="how full its agent's context is (`GET …/usage` for the rest); null: unknown, or its runtime "
+        "reads no usage, or its machine's muxtower is older",
     )
     role: SessionRole | None = None
     remote_id: str | None = Field(

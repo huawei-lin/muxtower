@@ -1,4 +1,5 @@
 import type { Scene, Step } from '../world'
+import { demoContext } from '../token-usage'
 import { HOME, ago, demoSession, reply, tool } from './session'
 import { talk } from './talk'
 import { answered, bold, call, claudeInput, claudeWelcome, gray, green, permission, red, working } from './terminal'
@@ -98,6 +99,7 @@ export function shopApi(): Scene {
       },
       updated_at: ago(0.3),
       team_role: 'worker',
+      context: demoContext(331_000),
       team_note: 'Implements what research agreed on',
       git: { repo: `${HOME}/code/shop-api`, worktree: `${HOME}/code/shop-api`, branch: 'main', remote: 'acme/shop-api' },
       project: 'acme/shop-api',

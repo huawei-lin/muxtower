@@ -65,6 +65,8 @@ from muxtower.teams.ports import Checkout, TeamRecord
 from muxtower.terminal.models import Resize, Screen, SendInput
 from muxtower.terminal.service import TerminalService
 from muxtower.terminal.submit import GONE
+from muxtower.tokens.models import SessionContext, SessionUsage
+from muxtower.tokens.ports import TokenUsageSource
 
 Capability = Literal["screen", "conversation", "resize", "terminate", "rename", "archive", "place"]
 WHAT = {
@@ -154,6 +156,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.team: Callable[[str], TeamRecord | None] | None = None  # set by the team service: a session's role
         self.checkout: Callable[[str], Checkout] | None = None  # set by the team service: git, per folder here
         self.writing: Callable[[str], list[AlsoWriting]] | None = None  # set by the app: `writes/`
+        # Token usage (`tokens/`), set by the app: a session's context now, for its card; its detail, read here.
+        self.token_context: Callable[[str], SessionContext | None] | None = None
+        self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
@@ -399,6 +404,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         transcript, key = self.local.transcript_of(session.id), self.local.transcript_key(session.runtime)
         self.name_store.backfill(session.id, transcript, key)
         return self.name_store.offered(session.id, session.name)
+
+    def token_usage(self, session_id: str, zone: str | None = None) -> SessionUsage:
+        """Blocking. Its token usage in detail: read on its node for a node's session (`zone`: the days' time zone,
+        IANA; none: the owner's). NotFound when none is read for it."""
+        session = self.get(session_id)
+        if isinstance(source := self.source_of(session_id), TokenUsageSource):
+            return source.session_usage(session_id, zone).model_copy(update={"session_id": session_id})
+        if self.token_detail is None or source is not None:
+            raise NotFound("no token usage is read for this session")
+        return self.token_detail(session, zone)
 
     def conversation(self, session_id: str, after: int, limit: int, around: int | None = None) -> Conversation:
         """From the transcript of the Claude Code in the session's pane (the whole history, also for one that

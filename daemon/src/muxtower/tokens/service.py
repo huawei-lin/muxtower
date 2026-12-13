@@ -1,0 +1,234 @@
+"""Reads each session's agent log as it grows (`readers.py`), keeps every response it finds (`store.py`), and
+knows each session's context now, for its card (`context`). The detail is worked out when asked (`detail.py`).
+
+One poll loop: each round reads what the logs gained since the last (from the offset kept, at most READ_BUDGET
+bytes a round, whole lines only); a log replaced at its path (another file) is read again from its start, which
+counts nothing twice. A session whose agent went on in another log (/clear, a resume) is read there; the logs it
+had before stay counted. Kept in SQLite, so a restart or a log the agent removed loses nothing counted."""
+
+import asyncio
+import logging
+import os
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, tzinfo
+from pathlib import Path
+from typing import BinaryIO
+
+from muxtower.infra.bus import EventBus
+from muxtower.tokens.compact import compact_window
+from muxtower.tokens.detail import detail
+from muxtower.tokens.models import SessionContext, SessionUsage, ThresholdSource
+from muxtower.tokens.readers import USAGE_READERS, Reading, Response, UsageReader
+from muxtower.tokens.spec import UsageConfig
+from muxtower.tokens.store import LogRead, TokenStore
+
+logger = logging.getLogger("muxtower.tokens")
+
+POLL_SECONDS = 10.0
+READ_BUDGET = 16 * 1024 * 1024  # bytes read a round, over every log: a first read of a long log takes a few rounds
+WARN_EVERY = 3600.0
+
+
+@dataclass(frozen=True)
+class Watched:
+    """A session whose agent's log is read, as the app wires it (`wiring.py`)."""
+
+    session_id: str
+    usage: UsageConfig
+    path: str | None  # its log now; None: none known (an archived session: its logs as last read)
+    thread: str | None  # that log's conversation id
+    source: str  # what is read, as people read it
+    home: Path | None = None  # the agent's home (its account's), for its settings
+    cwd: str | None = None
+
+
+def threshold_of(
+    watched: Watched, reading: Reading | None, read_window: Callable[..., int | None] = compact_window
+) -> tuple[int | None, ThresholdSource | None]:
+    """Blocking (reads settings files). Where the agent compacts: the window its owner set (never past the
+    model's), else what "auto" comes to for the model, else the model's window; else unknown."""
+    usage = watched.usage
+    model = reading.model if reading else None
+    entry = usage.model(model)
+    window = (entry.context_window if entry else None) or (reading.window if reading else None) or usage.context_window
+    if usage.compact is not None:
+        if (set_to := read_window(usage.compact, watched.home, watched.cwd, model)) is not None:
+            return (min(set_to, window) if window else set_to), ThresholdSource.EFFECTIVE
+    if entry and entry.auto_compact:
+        return (min(entry.auto_compact, window) if window else entry.auto_compact), ThresholdSource.MODEL
+    return (window, ThresholdSource.MODEL) if window else (None, None)
+
+
+def _line_end(f: BinaryIO) -> int:
+    """How far past where `f` is its line ends (its newline included), or to its end."""
+    skipped = 0
+    while chunk := f.read(1024 * 1024):
+        if (at := chunk.find(b"\n")) >= 0:
+            return skipped + at + 1
+        skipped += len(chunk)
+    return skipped
+
+
+def _file_id(stat: os.stat_result) -> str:
+    return f"{stat.st_dev}:{stat.st_ino}"
+
+
+class TokenUsage:
+    def __init__(self, store: TokenStore, watched: Callable[[], list[Watched]]) -> None:
+        self.store = store
+        self.watched = watched
+        self._lock = threading.Lock()  # guards the caches below; never held across I/O
+        self._logs: dict[str, dict[str, LogRead]] = {}  # session → path → how far read (loaded once from the store)
+        self._contexts: dict[str, SessionContext] = {}
+        self._warned: dict[str, float] = {}
+
+    # --- what the card shows ------------------------------------------------------------------------
+
+    def context(self, session_id: str) -> SessionContext | None:
+        with self._lock:
+            return self._contexts.get(session_id)
+
+    def logs(self, session_id: str) -> list[LogRead]:
+        """Blocking. Every log read for the session, last read last."""
+        with self._lock:
+            known = self._logs.get(session_id)
+        if known is None:
+            return self.store.logs(session_id)
+        return sorted(known.values(), key=lambda log: log.read_at)
+
+    # --- reading --------------------------------------------------------------------------------------
+
+    def poll(self) -> bool:
+        """Blocking. One round over every watched session; whether a card's context changed."""
+        budget, changed = READ_BUDGET, False
+        live = {w.session_id: w for w in self.watched() if w.path}
+        for watched in live.values():
+            try:
+                budget -= self._read(watched, budget)
+                context = self._context(watched)
+            except Exception:  # one session's log must not stop the others
+                logger.exception("token usage of session %s not read", watched.session_id)
+                continue
+            with self._lock:
+                if self._contexts.get(watched.session_id) != context:
+                    changed = True
+                    if context is None:
+                        self._contexts.pop(watched.session_id, None)
+                    else:
+                        self._contexts[watched.session_id] = context
+        with self._lock:
+            for gone in set(self._contexts) - set(live):  # archived, or no log any more: its card shows nothing
+                del self._contexts[gone]
+                changed = True
+            for gone in set(self._logs) - set(live):
+                del self._logs[gone]
+        return changed
+
+    def _known(self, session_id: str) -> dict[str, LogRead]:
+        with self._lock:
+            known = self._logs.get(session_id)
+        if known is None:
+            known = {log.path: log for log in self.store.logs(session_id)}
+            with self._lock:
+                known = self._logs.setdefault(session_id, known)
+        return known
+
+    def _read(self, watched: Watched, budget: int) -> int:
+        """What the session's log gained, kept; the bytes read."""
+        assert watched.path is not None
+        path, known = watched.path, self._known(watched.session_id)
+        thread = watched.thread or path
+        before = known.get(path)
+        try:
+            stat = os.stat(path)
+        except OSError as exc:
+            self._warn(path, exc)
+            if before is not None:
+                known[path] = LogRead(path, before.thread, before.file_id, before.offset,
+                                      {**before.state, "unreadable": True}, before.read_at)  # fmt: skip
+            return 0
+        fresh = before is None or before.file_id != _file_id(stat) or stat.st_size < before.offset
+        if fresh:
+            # A new log of a conversation read before (a resume in another file) goes on from where that one was.
+            earlier = [log for log in known.values() if log.thread == thread and log.path != path]
+            state = dict(max(earlier, key=lambda log: log.read_at).state) if earlier else {}
+            offset = 0
+        else:
+            assert before is not None
+            state, offset = {k: v for k, v in before.state.items() if k != "unreadable"}, before.offset
+        if not fresh and offset == stat.st_size and "unreadable" not in (before.state if before else {}):
+            return 0
+        reader: UsageReader = USAGE_READERS[watched.usage.reader](state)
+        responses: dict[str, Response] = {}
+        try:
+            with open(path, "rb") as f:
+                f.seek(offset)
+                data = f.read(max(budget, 0))
+                end = data.rfind(b"\n") + 1  # whole lines only: the rest is read next time, whole
+                if not end and len(data) >= READ_BUDGET:  # one line longer than a round reads (a tool's images)
+                    end = len(data) + _line_end(f)  # passed over: no usage is that long
+                    data = b""
+        except OSError as exc:
+            self._warn(path, exc)
+            return 0
+        for line in data[:end].splitlines():
+            if line.strip() and (response := reader.feed(line)) is not None:
+                responses[response.id] = response  # its last line is the response
+        log = LogRead(path, thread, _file_id(stat), offset + end, reader.state(), datetime.now(UTC))
+        self.store.save(watched.session_id, log, list(responses.values()))
+        known[path] = log
+        return end
+
+    def _context(self, watched: Watched) -> SessionContext | None:
+        assert watched.path is not None
+        log = self._known(watched.session_id).get(watched.path)
+        if log is None:
+            return None
+        reading = USAGE_READERS[watched.usage.reader](log.state).reading()
+        if reading is None or reading.tokens is None:
+            return None
+        threshold, source = threshold_of(watched, reading)
+        return SessionContext(
+            tokens=reading.tokens, threshold=threshold, threshold_source=source, read_at=reading.at,
+            stale=bool(log.state.get("unreadable")),
+        )  # fmt: skip
+
+    def _warn(self, path: str, exc: OSError) -> None:
+        now = time.monotonic()
+        if now - self._warned.get(path, -WARN_EVERY) >= WARN_EVERY:
+            self._warned[path] = now
+            logger.warning("token usage: %s cannot be read: %s", path, exc.strerror or exc)
+
+    def detail(self, watched: Watched, zone: tzinfo, zone_name: str) -> SessionUsage:
+        """Blocking. Its usage in detail: its current log's conversation as the thread (an archived session: the
+        log read last)."""
+        sid = watched.session_id
+        logs = self.logs(sid)
+        current = next((log for log in logs if log.path == watched.path), logs[-1] if logs else None)
+        if current is not None:
+            logs = [*(log for log in logs if log is not current), current]
+        thread = current.thread if current else None
+        context = self.context(sid) if watched.path else None
+        return detail(
+            sid, watched.usage, self.store.responses(sid), self.store.responses(sid, thread) if thread else [],
+            logs, context, watched.source, zone, zone_name, datetime.now(UTC),
+        )  # fmt: skip
+
+    def forget(self, session_id: str) -> None:
+        """Blocking. Its archived copy was deleted: what was counted for it goes too."""
+        self.store.forget(session_id)
+        with self._lock:
+            self._logs.pop(session_id, None)
+            self._contexts.pop(session_id, None)
+
+    async def run_loop(self, bus: EventBus, seconds: float = POLL_SECONDS) -> None:
+        while True:
+            try:
+                if await asyncio.to_thread(self.poll):
+                    bus.publish("sessions", None)
+            except Exception:
+                logger.exception("token usage poll failed")
+            await asyncio.sleep(seconds)

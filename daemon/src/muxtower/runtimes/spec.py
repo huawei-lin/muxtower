@@ -24,6 +24,7 @@ from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sources.linked import LINKED_PROTOCOLS, pins_loopback
 from muxtower.summaries.cli import SUMMARIZERS
+from muxtower.tokens.spec import UsageConfig, checked_usage
 
 logger = logging.getLogger("muxtower.runtimes")
 
@@ -337,6 +338,9 @@ class RuntimeConfig(BaseModel):
     # ("claude-jsonl", "codex-rollout"); another is dropped at load, logged. None: told by a file's name.
     # It travels with `processes`: the plugin finds a pane's transcript, this reads it (one without, warned).
     transcript: Annotated[str | None, SHIPPED] = None
+    # How its sessions' token usage and context pressure are read (`tokens/spec.py`): a reader of its logs, the
+    # model windows and API prices (an estimate), where it keeps its auto-compact window. None: none shown.
+    usage: Annotated[UsageConfig | None, SHIPPED] = None
 
     @property
     def display_label(self) -> str:
@@ -947,6 +951,8 @@ def _load_dir(
                 except ValueError:
                     logger.error("ignoring [stop] in runtime file %s: no escalation when its pane closes", entry.name)
                     data["stop"] = None  # off, not the shipped one: the owner's file meant something else
+            if "usage" in data:  # a bad entry goes alone, logged; a bad table turns usage off for this runtime
+                data["usage"] = checked_usage(data["usage"], entry.name)
             if "server" in data:
                 try:
                     ServerConfig.model_validate(data["server"])

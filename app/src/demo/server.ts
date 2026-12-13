@@ -12,6 +12,7 @@ import { triggers } from './triggers'
 import { inboxRoute } from './inbox'
 import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
+import { demoUsage } from './token-usage'
 import { mediaRoute } from './media'
 import { keptSpoken, speakLatest } from './spoken'
 import { withAttachments } from './upload'
@@ -224,6 +225,10 @@ const SESSION_ROUTES: Record<string, Handler> = {
     world.mark(id, body.auto_read === true ? { auto_read: true, unread: false } : { auto_read: false })
       ? json(world.session(id))
       : refuse(404, 'no such session'),
+  'GET usage': (world, id) => {
+    const session = world.session(id)
+    return session ? json(demoUsage(session)) : refuse(404, 'no such session')
+  },
   'GET names': (world, id) => {
     const session = world.session(id)
     return session ? json(namesOf(world, id, session)) : refuse(404, 'no such session')

@@ -76,6 +76,7 @@ class SessionArchive:
         self.hide_after_days = hide_after_days
         self.transcripts = transcripts
         self.transcript_key: Callable[[str], str | None] = lambda _: None  # a runtime's transcript format (app)
+        self.deleted: Callable[[str], None] | None = None  # set by the app: what else goes with its copy
         self._lock = threading.Lock()
         self._records = {r.session_id: r for r in repo.list()}
         self.judge: Judge | None = None  # set by the recovery service, which starts them again
@@ -217,5 +218,7 @@ class SessionArchive:
 
     def delete(self, session_id: str) -> None:
         self.repo.delete(session_id)
+        if self.deleted is not None:
+            self.deleted(session_id)  # what else muxtower kept of it (`tokens/`)
         with self._lock:
             self._records.pop(session_id, None)

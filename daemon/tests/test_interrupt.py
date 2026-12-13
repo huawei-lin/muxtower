@@ -153,8 +153,8 @@ def test_a_node_whose_link_is_older_is_interrupted_with_escape_as_a_key(
     asked: list[str] = []
 
     async def run() -> None:
-        link = _link(hub, api, name, asked, PROTOCOL - 1)
-        assert link.protocol_version == PROTOCOL - 1
+        link = _link(hub, api, name, asked, 5)
+        assert link.protocol_version == 5
         [listed] = hub.state.directory.list()
         assert listed.capabilities.interrupt and listed.capabilities.screen  # as the app inferred before
         client, auth = TestClient(hub), _auth(hub)
@@ -171,7 +171,7 @@ def test_a_node_whose_link_is_older_is_interrupted_with_escape_as_a_key(
 
 
 def test_the_method_raises_the_protocol_and_an_older_peer_still_links() -> None:
-    assert "interrupt" in METHODS and PROTOCOL == 6
+    assert "interrupt" in METHODS and PROTOCOL >= 6
     assert not supports(5, "interrupt") and supports(PROTOCOL, "interrupt")
     assert agree(5, OLDEST) == 5  # an older hub or node: the link speaks its protocol, no update asked
     assert OLDEST == 1

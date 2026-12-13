@@ -60,6 +60,10 @@ src/muxtower/
   subscriptions/ plan usage: the Claude and Codex plans this machine's CLIs are signed into (Default and each configured
               account, `sources.py`), read from their providers (never signing in again), told to the hub (`plan_usage` event), kept there per account (`GET /v1/plan-usage`);
               not `usage/`, which is what the daemon process uses
+  tokens/     session token usage and context pressure, read from each agent's own logs by its runtime's `[usage]`
+              (readers keyed by format, model windows and estimated API prices as data, the auto-compact window from
+              the agent's settings); kept in SQLite; `Session.context`, `GET /v1/sessions/{id}/usage`, a node's over
+              the link (`session_usage`); never plan usage
   summaries/  short versions of long replies: a Summarizer port (claude/codex CLI adapters), SQLite cache, background loop
   asr/        speech to text for voice replies: a Transcriber port (OpenAI-compatible adapter: Groq, OpenAI)
   concierge/  the owner's assistant: a Claude Code session kept running, its MCP config, watched sessions

@@ -336,3 +336,100 @@ id = "bypassPermissions"
 label = "Bypass permissions"
 args = ["--permission-mode", "bypassPermissions"]
 dangerous = true
+
+# Token usage and context pressure (tokens/): read from its transcripts (subagents' own files are not read).
+[usage]
+reader = "claude-transcript"
+context_window = 200000  # a model no entry below names
+# Its auto-compact window as its owner set it (/config "Auto-compact window", /autocompact): `autoCompactWindow`
+# in its settings files, per model under `modelSettings` (checked against Claude Code 2.1.346). "auto", or nothing
+# set, is a window Claude Code tunes per model and keeps to itself: the model's window below then serves. Not read:
+# CLAUDE_CODE_AUTO_COMPACT_WINDOW in the agent's environment, and managed (policy) settings.
+[usage.compact]
+format = "json"
+files = ["{home}/settings.json", "{cwd}/.claude/settings.json", "{cwd}/.claude/settings.local.json"]
+key = "autoCompactWindow"
+model_key = "modelSettings.*.autoCompactWindow"
+min_tokens = 100000
+
+# Each model's window, and its API list prices in USD per million tokens (cache write: the 5-minute one): an
+# ESTIMATE of what its tokens would cost on the API, never what a plan bills. Update with the provider's pricing.
+[[usage.models]]
+match = "claude-fable-5-2"
+context_window = 1000000
+input = 8.0
+cache_read = 0.2
+cache_write = 10.0
+output = 40.0
+
+[[usage.models]]
+match = "claude-fable-5"  # 5 and 5.1
+context_window = 1000000
+input = 10.0
+cache_read = 1.0
+cache_write = 12.5
+output = 50.0
+
+[[usage.models]]
+match = "claude-opus-5-5"
+context_window = 1000000
+input = 4.0
+cache_read = 0.2
+cache_write = 5.0
+output = 20.0
+
+[[usage.models]]
+match = "claude-opus-5"
+context_window = 1000000
+input = 5.0
+cache_read = 0.5
+cache_write = 6.25
+output = 25.0
+
+[[usage.models]]
+match = "claude-opus-4"  # 4.6 to 4.8
+context_window = 1000000
+input = 5.0
+cache_read = 0.5
+cache_write = 6.25
+output = 25.0
+
+[[usage.models]]
+match = "claude-sonnet-5-5"
+context_window = 1000000
+input = 2.0
+cache_read = 0.1
+cache_write = 2.5
+output = 10.0
+
+[[usage.models]]
+match = "claude-sonnet-5"
+context_window = 1000000
+input = 2.0
+cache_read = 0.2
+cache_write = 2.5
+output = 10.0
+
+[[usage.models]]
+match = "claude-sonnet-4-6"
+context_window = 1000000
+input = 3.0
+cache_read = 0.3
+cache_write = 3.75
+output = 15.0
+
+[[usage.models]]
+match = "claude-haiku-5-5"
+context_window = 1000000
+input = 0.1
+cache_read = 0.01
+cache_write = 0.125
+output = 0.5
+
+[[usage.models]]
+match = "claude-haiku-4-5"
+context_window = 200000
+input = 1.0
+cache_read = 0.1
+cache_write = 1.25
+output = 5.0

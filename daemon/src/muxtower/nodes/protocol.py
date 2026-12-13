@@ -53,8 +53,9 @@ METHOD_SINCE = {
     "account_logins": 4, "start_account_login": 4, "account_login_screen": 4, "account_login_input": 4,
     "resolve_unsent": 5,
     "interrupt": 6,
+    "session_usage": 7,
 }  # fmt: skip
-PROTOCOL = 6
+PROTOCOL = 7
 assert PROTOCOL == max(METHOD_SINCE.values())
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
@@ -69,7 +70,7 @@ METHODS = frozenset({
     "settings", "set_settings", "mint_token", "revoke_token", "names", "default_folder", "ended_bridges",
     "carries", "attachment", "place", "claude_conversation", "shared", "media", "owner_input", "resolve_held_input",
     "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
-    "resolve_unsent", "interrupt",
+    "resolve_unsent", "interrupt", "session_usage",
 })  # fmt: skip
 
 
@@ -82,6 +83,8 @@ def supports(version: int, method: str) -> bool:
 # media: an image or a video one of its sessions' conversations shows (`nodes/media.py`): `stat`, or `read` a piece
 # of at most 700 KB; read only.
 # shared: a file one of its sessions shared (`shared/`): `stat`, or `read` a piece of at most 1 MB; read only.
+# session_usage: a session's token usage in detail, read there (`tokens/`); read only. An older node's sessions
+# have none (and no `Session.context`).
 # claude_conversation: a Remote Control session's conversation there, before it is continued in a terminal
 # (`continuing/place.py`); read only.
 

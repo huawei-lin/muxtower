@@ -76,6 +76,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
     auto_approve: false,
     can_auto_approve: true,
     queue: 'none',
+    context: null,
     listing: listingFrom(fields),
     needs_you: !!fields.needs_attention || !!fields.trigger_approvals?.length,
     created_at: '2026-01-01T08:00:00Z',

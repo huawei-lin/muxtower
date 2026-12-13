@@ -189,6 +189,9 @@ class NodeApi:
                 return [_json(s) for s in self.settings.change(changes, f"hub ({params.get('actor') or 'owner'})")]
             case "default_folder":
                 return self.settings.settings.sessions.folder() if self.settings else None
+            case "session_usage":  # protocol 7
+                zone = params.get("zone")
+                return _json(d.token_usage(sid, zone if isinstance(zone, str) else None))
             case "names":
                 return [
                     {"name": n.name, "source": n.source, "last_seen": n.last_seen.isoformat()} for n in d.names(sid)

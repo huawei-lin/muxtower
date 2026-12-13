@@ -1,0 +1,100 @@
+"""The token usage tables (`053_token_usage.sql`): each response once per log it is in, and how far each log
+was read. A response read again (a log read from its start, a line that repeats it) keeps its largest numbers:
+a response's lines only grow while it streams, and the same snapshot read again is the same."""
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from muxtower.infra.db import Database
+from muxtower.tokens.readers import Response
+
+DISTINCT = (  # each response of the session once, however many of its logs hold it: its first sight
+    "SELECT response_id, MIN(at) AS at, MAX(model) AS model, MAX(input) AS input, MAX(cache_read) AS cache_read, "
+    "MAX(cache_write) AS cache_write, MAX(output) AS output FROM token_responses WHERE session_id = ? "
+)
+
+
+@dataclass
+class LogRead:
+    path: str
+    thread: str
+    file_id: str
+    offset: int
+    state: dict[str, Any]
+    read_at: datetime
+
+
+@dataclass
+class Row:
+    at: datetime
+    model: str | None
+    input: int
+    cache_read: int
+    cache_write: int
+    output: int
+
+
+def _row(r: Any) -> Row:
+    return Row(datetime.fromisoformat(r["at"]), r["model"], r["input"], r["cache_read"], r["cache_write"], r["output"])
+
+
+class TokenStore:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    def logs(self, session_id: str) -> list[LogRead]:
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT path, thread, file_id, offset, state, read_at FROM token_logs WHERE session_id = ? "
+                "ORDER BY read_at",
+                (session_id,),
+            ).fetchall()
+        return [
+            LogRead(r["path"], r["thread"], r["file_id"], r["offset"], json.loads(r["state"] or "{}"),
+                    datetime.fromisoformat(r["read_at"]))
+            for r in rows
+        ]  # fmt: skip
+
+    def save(self, session_id: str, log: LogRead, responses: list[Response]) -> None:
+        """What one read of a log found, and how far it got, in one transaction."""
+        with self.db.connect() as conn:
+            conn.executemany(
+                "INSERT INTO token_responses (session_id, thread, response_id, at, model, input, cache_read, "
+                "cache_write, output) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (session_id, thread, response_id) DO UPDATE SET model = COALESCE(excluded.model, model), "
+                "input = MAX(input, excluded.input), cache_read = MAX(cache_read, excluded.cache_read), "
+                "cache_write = MAX(cache_write, excluded.cache_write), output = MAX(output, excluded.output)",
+                [
+                    (session_id, log.thread, r.id, r.at.astimezone(UTC).isoformat(), r.model, r.input, r.cache_read,
+                     r.cache_write, r.output)
+                    for r in responses
+                ],
+            )  # fmt: skip
+            conn.execute(
+                "INSERT INTO token_logs (session_id, path, thread, file_id, offset, state, read_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (session_id, path) DO UPDATE SET "
+                "thread = excluded.thread, file_id = excluded.file_id, offset = excluded.offset, "
+                "state = excluded.state, read_at = excluded.read_at",
+                (session_id, log.path, log.thread, log.file_id, log.offset, json.dumps(log.state),
+                 log.read_at.astimezone(UTC).isoformat()),
+            )  # fmt: skip
+
+    def responses(self, session_id: str, thread: str | None = None) -> list[Row]:
+        """Each response once, oldest first: the session's, or those one thread's log holds."""
+        with self.db.connect() as conn:
+            if thread is None:
+                rows = conn.execute(DISTINCT + "GROUP BY response_id ORDER BY at", (session_id,)).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT at, model, input, cache_read, cache_write, output FROM token_responses "
+                    "WHERE session_id = ? AND thread = ? ORDER BY at",
+                    (session_id, thread),
+                ).fetchall()
+        return [_row(r) for r in rows]
+
+    def forget(self, session_id: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM token_responses WHERE session_id = ?", (session_id,))
+            conn.execute("DELETE FROM token_logs WHERE session_id = ?", (session_id,))

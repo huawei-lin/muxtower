@@ -298,6 +298,98 @@
         "title": "AutoRead",
         "type": "object"
       },
+      "CacheRewrite": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cache_read": {
+            "default": 0,
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cache_write": {
+            "default": 0,
+            "title": "Cache Write",
+            "type": "integer"
+          },
+          "input": {
+            "default": 0,
+            "description": "uncached input",
+            "title": "Input",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "output": {
+            "default": 0,
+            "title": "Output",
+            "type": "integer"
+          },
+          "share": {
+            "description": "cache_write over that request's whole input",
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "at",
+          "share"
+        ],
+        "title": "CacheRewrite",
+        "type": "object"
+      },
+      "CacheRewrites": {
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "recent": {
+            "description": "newest first",
+            "items": {
+              "$ref": "#/components/schemas/CacheRewrite"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RewriteRule"
+          },
+          "tokens": {
+            "default": 0,
+            "description": "cache_write of them all",
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "CacheRewrites",
+        "type": "object"
+      },
       "Capabilities": {
         "description": "What a client may offer for this session (sources differ).",
         "properties": {
@@ -4345,6 +4437,27 @@
         "title": "Revert",
         "type": "object"
       },
+      "RewriteRule": {
+        "properties": {
+          "min_share": {
+            "default": 0.5,
+            "title": "Min Share",
+            "type": "number"
+          },
+          "min_tokens": {
+            "default": 50000,
+            "title": "Min Tokens",
+            "type": "integer"
+          },
+          "provisional": {
+            "default": true,
+            "title": "Provisional",
+            "type": "boolean"
+          }
+        },
+        "title": "RewriteRule",
+        "type": "object"
+      },
       "RuntimeInfo": {
         "properties": {
           "available": {
@@ -4828,6 +4941,17 @@
           },
           "capabilities": {
             "$ref": "#/components/schemas/Capabilities"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how full its agent's context is (`GET \u2026/usage` for the rest); null: unknown, or its runtime reads no usage, or its machine's muxtower is older"
           },
           "continue_blocked": {
             "anyOf": [
@@ -5387,6 +5511,56 @@
         "title": "Session",
         "type": "object"
       },
+      "SessionContext": {
+        "description": "How full its agent's context is, for the card. Shown as pressure only with a `threshold`, while not\n`stale`.",
+        "properties": {
+          "read_at": {
+            "description": "when that response was written: the reading holds until the next one",
+            "format": "date-time",
+            "title": "Read At",
+            "type": "string"
+          },
+          "stale": {
+            "default": false,
+            "description": "its agent went on in a log not read yet, or its log cannot be read: the reading may be past",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where its agent compacts: its effective window, else its model's; null: unknown",
+            "title": "Threshold"
+          },
+          "threshold_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThresholdSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tokens": {
+            "description": "the context after its agent's last response: that request's whole input",
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tokens",
+          "read_at"
+        ],
+        "title": "SessionContext",
+        "type": "object"
+      },
       "SessionName": {
         "properties": {
           "last_seen": {
@@ -5447,6 +5621,90 @@
         ],
         "title": "SessionSource",
         "type": "string"
+      },
+      "SessionUsage": {
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/UsageCoverage"
+          },
+          "days": {
+            "description": "the last 7 days, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/UsageDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "headroom": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "threshold minus tokens, when both are known",
+            "title": "Headroom"
+          },
+          "lifetime": {
+            "$ref": "#/components/schemas/UsageTotals",
+            "description": "everything counted for this muxtower session, each response once"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model of its last response",
+            "title": "Model"
+          },
+          "plan_note": {
+            "default": "Plan usage is per account: it cannot be split per session.",
+            "title": "Plan Note",
+            "type": "string"
+          },
+          "rewrites": {
+            "$ref": "#/components/schemas/CacheRewrites"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/UsageTotals",
+            "description": "the agent's current conversation (since its last /clear or new log)"
+          },
+          "zone": {
+            "description": "the time zone the days are in",
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "zone",
+          "lifetime",
+          "thread",
+          "rewrites",
+          "coverage"
+        ],
+        "title": "SessionUsage",
+        "type": "object"
       },
       "SessionsFrame": {
         "properties": {
@@ -6550,6 +6808,14 @@
         "title": "TestFire",
         "type": "object"
       },
+      "ThresholdSource": {
+        "enum": [
+          "effective",
+          "model"
+        ],
+        "title": "ThresholdSource",
+        "type": "string"
+      },
       "TickUsage": {
         "description": "The capture loop: each tick reads and classifies every pane.",
         "properties": {
@@ -7478,6 +7744,146 @@
           "threshold"
         ],
         "title": "UsageAlert",
+        "type": "object"
+      },
+      "UsageCoverage": {
+        "properties": {
+          "logs": {
+            "default": 0,
+            "description": "logs (transcripts) read for it",
+            "title": "Logs",
+            "type": "integer"
+          },
+          "missing": {
+            "default": 0,
+            "description": "logs read before that are gone now: what was counted stays",
+            "title": "Missing",
+            "type": "integer"
+          },
+          "source": {
+            "description": "what was read, as people read it: the runtime's label and its log format",
+            "title": "Source",
+            "type": "string"
+          },
+          "subagents_counted": {
+            "default": false,
+            "title": "Subagents Counted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "UsageCoverage",
+        "type": "object"
+      },
+      "UsageDay": {
+        "properties": {
+          "cache_read": {
+            "default": 0,
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cache_write": {
+            "default": 0,
+            "title": "Cache Write",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "input": {
+            "default": 0,
+            "description": "uncached input",
+            "title": "Input",
+            "type": "integer"
+          },
+          "output": {
+            "default": 0,
+            "title": "Output",
+            "type": "integer"
+          },
+          "responses": {
+            "default": 0,
+            "title": "Responses",
+            "type": "integer"
+          },
+          "rewrites": {
+            "default": 0,
+            "description": "large cache rewrites that day",
+            "title": "Rewrites",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "title": "UsageDay",
+        "type": "object"
+      },
+      "UsageTotals": {
+        "properties": {
+          "cache_read": {
+            "default": 0,
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cache_write": {
+            "default": 0,
+            "title": "Cache Write",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "an estimate at the runtime's listed API prices, never a bill; null: none priced",
+            "title": "Cost Usd"
+          },
+          "input": {
+            "default": 0,
+            "description": "uncached input",
+            "title": "Input",
+            "type": "integer"
+          },
+          "output": {
+            "default": 0,
+            "title": "Output",
+            "type": "integer"
+          },
+          "responses": {
+            "default": 0,
+            "title": "Responses",
+            "type": "integer"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its first response counted",
+            "title": "Since"
+          },
+          "unpriced": {
+            "default": 0,
+            "description": "responses of a model with no price listed: not in cost_usd",
+            "title": "Unpriced",
+            "type": "integer"
+          }
+        },
+        "title": "UsageTotals",
         "type": "object"
       },
       "UsageWindow": {
@@ -11893,6 +12299,67 @@
           }
         },
         "summary": "Send Unsent",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/usage": {
+      "get": {
+        "description": "Its context now, the last 7 days by kind, lifetime and current-conversation totals with an API-price\nestimate, its large cache rewrites and what was read. 404: none is read for it (its runtime reads no usage,\nor its machine's muxtower is older). 409: its node is offline. Token counts only, never plan usage.",
+        "operationId": "session_usage_v1_sessions__session_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the days' time zone (IANA); none: the owner's",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the days' time zone (IANA); none: the owner's",
+              "title": "Tz"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionUsage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Session Usage",
         "tags": [
           "sessions"
         ]

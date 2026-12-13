@@ -189,3 +189,15 @@ placeholder = '^(?:\x1b\[[0-9;]*m)*›(?:\x1b\[[0-9;]*m)*[ \t\u00a0]*\x1b\[2m'
 hook_events = ["UserPromptSubmit"]
 retry_after = 2.5
 give_up_after = 2.5
+
+# Token usage and context pressure (tokens/): read from its rollout files, whose token_count events give running
+# totals (counted as steps) and the model's window. No prices listed: its cost shows no estimate.
+[usage]
+reader = "codex-rollout"
+# Its auto-compact limit as its owner set it, in its config.toml (profiles are not read); unset: the window its
+# rollout gives.
+[usage.compact]
+format = "toml"
+files = ["{home}/config.toml"]
+key = "model_auto_compact_token_limit"
+min_tokens = 1000

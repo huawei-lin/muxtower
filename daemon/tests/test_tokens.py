@@ -1,0 +1,288 @@
+"""Token usage (`tokens/`) from made-up logs: each Claude Code response once however often its transcript repeats
+it, and once per session across a resume's copy; Codex's running totals as steps; the context and its threshold
+(the window the owner set, else the model's); the provisional rewrite rule; what a restart or /clear keeps; a bad
+`[usage]` entry dropped alone."""
+
+import json
+import logging
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from muxtower.infra.db import Database
+from muxtower.tokens.detail import days, is_rewrite, totals
+from muxtower.tokens.models import ThresholdSource
+from muxtower.tokens.readers import ClaudeTranscriptReader, CodexRolloutReader
+from muxtower.tokens.service import TokenUsage, Watched, threshold_of
+from muxtower.tokens.spec import CompactSetting, UsageConfig, checked_usage
+from muxtower.tokens.store import Row, TokenStore
+
+CLAUDE = UsageConfig.model_validate(
+    {
+        "reader": "claude-transcript",
+        "context_window": 200_000,
+        "compact": {
+            "format": "json",
+            "files": ["{home}/settings.json", "{cwd}/.claude/settings.json"],
+            "key": "autoCompactWindow",
+            "model_key": "modelSettings.*.autoCompactWindow",
+            "min_tokens": 100_000,
+        },
+        "models": [
+            {"match": "claude-test-1", "context_window": 1_000_000, "input": 4, "cache_read": 0.2,
+             "cache_write": 5, "output": 20},
+        ],
+    }
+)  # fmt: skip
+CODEX = UsageConfig.model_validate({"reader": "codex-rollout"})
+
+
+def assistant(mid: str, at: str, inp: int, read: int, write: int, out: int, **extra: Any) -> str:
+    usage = {"input_tokens": inp, "cache_read_input_tokens": read, "cache_creation_input_tokens": write,
+             "output_tokens": out}  # fmt: skip
+    line = {"type": "assistant", "timestamp": at, "requestId": f"req-{mid}",
+            "message": {"id": mid, "model": "claude-test-1", "role": "assistant", "usage": usage}}  # fmt: skip
+    return json.dumps({**line, **extra})
+
+
+def token_count(at: str, inp: int, cached: int, out: int, last_input: int, window: int = 272_000) -> str:
+    total = {"input_tokens": inp, "cached_input_tokens": cached, "output_tokens": out,
+             "total_tokens": inp + out}  # fmt: skip
+    info = {"total_token_usage": total, "last_token_usage": {"input_tokens": last_input},
+            "model_context_window": window}  # fmt: skip
+    return json.dumps({"timestamp": at, "type": "event_msg", "payload": {"type": "token_count", "info": info}})
+
+
+def write(path: Path, *lines: str, append: bool = False) -> Path:
+    with path.open("a" if append else "w") as f:
+        f.write("".join(f"{line}\n" for line in lines))
+    return path
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> TokenStore:
+    db = Database(tmp_path / "state.db")
+    db.migrate()
+    return TokenStore(db)
+
+
+def usage_of(store: TokenStore, watched: list[Watched]) -> TokenUsage:
+    return TokenUsage(store, lambda: watched)
+
+
+def watch(path: Path, usage: UsageConfig = CLAUDE, home: Path | None = None, sid: str = "s1") -> Watched:
+    return Watched(sid, usage, str(path), path.stem, "test logs", home, None)
+
+
+# --- Claude Code transcripts --------------------------------------------------------------------------------------
+
+
+def test_a_response_repeated_while_it_streams_and_around_tool_uses_is_counted_once_at_its_last_numbers(
+    tmp_path: Path, store: TokenStore
+) -> None:
+    log = write(
+        tmp_path / "t1.jsonl",
+        assistant("msg_a", "2026-12-10T10:00:00Z", 10, 1000, 200, 5),
+        assistant("msg_a", "2026-12-10T10:00:01Z", 10, 1000, 200, 40),  # the same response, a later block
+        json.dumps({"type": "user", "message": {"role": "user", "content": "tool result"}}),
+        assistant("msg_b", "2026-12-10T10:01:00Z", 20, 1200, 0, 7),
+        assistant("msg_side", "2026-12-10T10:02:00Z", 99, 99, 99, 99, isSidechain=True),  # a subagent's
+    )
+    tokens = usage_of(store, [watch(log)])
+    assert tokens.poll()
+    rows = store.responses("s1")
+    assert [(r.input, r.cache_read, r.cache_write, r.output) for r in rows] == [(10, 1000, 200, 40), (20, 1200, 0, 7)]
+    context = tokens.context("s1")
+    assert context is not None and context.tokens == 20 + 1200 and not context.stale
+    assert context.read_at == datetime(2026, 12, 10, 10, 1, tzinfo=UTC)
+    # Its last line split over two rounds: still one response, its largest numbers.
+    write(log, assistant("msg_b", "2026-12-10T10:01:02Z", 20, 1200, 0, 30), append=True)
+    tokens.poll()
+    assert [r.output for r in store.responses("s1")] == [40, 30]
+
+
+def test_a_resumed_conversation_copied_into_a_new_log_is_not_counted_twice(tmp_path: Path, store: TokenStore) -> None:
+    first = write(tmp_path / "t1.jsonl", assistant("msg_a", "2026-12-10T10:00:00Z", 10, 100, 0, 5))
+    watched = [watch(first)]
+    tokens = usage_of(store, watched)
+    tokens.poll()
+    resumed = write(
+        tmp_path / "t2.jsonl",
+        assistant("msg_a", "2026-12-10T10:00:00Z", 10, 100, 0, 5),  # the history, copied
+        assistant("msg_c", "2026-12-11T09:00:00Z", 3, 300, 0, 9),
+    )
+    watched[0] = watch(resumed)
+    tokens.poll()
+    lifetime = totals(store.responses("s1"), CLAUDE)
+    assert lifetime.responses == 2 and lifetime.output == 14
+    assert totals(store.responses("s1", "t2"), CLAUDE).responses == 2  # the conversation holds both
+
+
+def test_a_clear_starts_a_thread_and_the_lifetime_keeps_what_was_counted(tmp_path: Path, store: TokenStore) -> None:
+    first = write(tmp_path / "t1.jsonl", assistant("msg_a", "2026-12-10T10:00:00Z", 10, 100, 0, 5))
+    watched = [watch(first)]
+    tokens = usage_of(store, watched)
+    tokens.poll()
+    cleared = write(tmp_path / "t2.jsonl", json.dumps({"type": "user", "message": {"content": "hi"}}))
+    watched[0] = watch(cleared)
+    assert tokens.poll()  # its card's context: unknown until the new thread's first response
+    assert tokens.context("s1") is None
+    write(cleared, assistant("msg_d", "2026-12-12T08:00:00Z", 1, 50, 0, 2), append=True)
+    tokens.poll()
+    detail = tokens.detail(watched[0], UTC, "UTC")
+    assert detail.thread.responses == 1 and detail.lifetime.responses == 2
+    assert detail.coverage.logs == 2 and not detail.coverage.subagents_counted
+    first.unlink()  # the agent removed the old log: what was counted stays
+    detail = tokens.detail(watched[0], UTC, "UTC")
+    assert detail.lifetime.responses == 2 and detail.coverage.missing == 1
+
+
+def test_a_restart_goes_on_from_where_reading_stopped(tmp_path: Path, store: TokenStore) -> None:
+    log = write(tmp_path / "t1.jsonl", assistant("msg_a", "2026-12-10T10:00:00Z", 10, 100, 0, 5))
+    usage_of(store, [watch(log)]).poll()
+    write(log, assistant("msg_b", "2026-12-10T10:05:00Z", 1, 400, 0, 5), append=True)
+    again = usage_of(store, [watch(log)])  # a new daemon: the same store
+    again.poll()
+    context = again.context("s1")
+    assert context is not None and context.tokens == 401 and len(store.responses("s1")) == 2
+
+
+def test_a_compaction_leaves_the_context_unknown_until_the_next_response(tmp_path: Path, store: TokenStore) -> None:
+    log = write(
+        tmp_path / "t1.jsonl",
+        assistant("msg_a", "2026-12-10T10:00:00Z", 10, 150_000, 0, 5),
+        json.dumps({"type": "system", "subtype": "compact_boundary", "timestamp": "2026-12-10T10:01:00Z"}),
+    )
+    tokens = usage_of(store, [watch(log)])
+    tokens.poll()
+    assert tokens.context("s1") is None
+
+
+def test_an_unreadable_log_marks_the_reading_stale(tmp_path: Path, store: TokenStore) -> None:
+    log = write(tmp_path / "t1.jsonl", assistant("msg_a", "2026-12-10T10:00:00Z", 10, 100, 0, 5))
+    tokens = usage_of(store, [watch(log)])
+    tokens.poll()
+    log.unlink()
+    assert tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.stale and context.tokens == 110
+
+
+def test_a_log_replaced_at_its_path_is_read_again_without_counting_twice(tmp_path: Path, store: TokenStore) -> None:
+    log = write(tmp_path / "t1.jsonl", assistant("msg_a", "2026-12-10T10:00:00Z", 10, 100, 0, 5))
+    tokens = usage_of(store, [watch(log)])
+    tokens.poll()
+    log.unlink()
+    write(log, assistant("msg_a", "2026-12-10T10:00:00Z", 10, 100, 0, 5))  # rotated: another file, same lines
+    tokens.poll()
+    assert len(store.responses("s1")) == 1
+
+
+# --- Codex rollouts -----------------------------------------------------------------------------------------------
+
+
+def test_codex_running_totals_are_counted_as_steps_never_summed(tmp_path: Path, store: TokenStore) -> None:
+    log = write(
+        tmp_path / "rollout-2026-12-10T10-00-00-0199aaaa-0000-0000-0000-000000000001.jsonl",
+        json.dumps({"type": "turn_context", "payload": {"model": "test-coder"}}),
+        token_count("2026-12-10T10:00:00Z", 1000, 0, 100, 1000),
+        token_count("2026-12-10T10:00:00Z", 1000, 0, 100, 1000),  # the same snapshot again
+        token_count("2026-12-10T10:01:00Z", 2500, 900, 180, 1500),
+    )
+    tokens = usage_of(store, [watch(log, CODEX)])
+    tokens.poll()
+    rows = store.responses("s1")
+    assert [(r.input, r.cache_read, r.cache_write, r.output) for r in rows] == [(1000, 0, 0, 100), (600, 900, 0, 80)]
+    lifetime = totals(rows, CODEX)
+    assert lifetime.input + lifetime.cache_read == 2500 and lifetime.output == 180  # the last totals, not a sum
+    assert lifetime.cost_usd is None and lifetime.unpriced == 2
+    context = tokens.context("s1")
+    assert context is not None and context.tokens == 1500
+    assert (context.threshold, context.threshold_source) == (272_000, ThresholdSource.MODEL)  # its rollout's window
+
+
+def test_codex_after_a_restart_steps_from_the_totals_it_had() -> None:
+    reader = CodexRolloutReader(None)
+    reader.feed(token_count("2026-12-10T10:00:00Z", 1000, 0, 100, 1000).encode())
+    again = CodexRolloutReader(json.loads(json.dumps(reader.state())))
+    step = again.feed(token_count("2026-12-10T10:01:00Z", 1500, 0, 150, 500).encode())
+    assert step is not None and (step.input, step.output) == (500, 50)
+
+
+# --- thresholds ---------------------------------------------------------------------------------------------------
+
+
+def test_the_threshold_is_the_window_the_owner_set_else_the_models(tmp_path: Path) -> None:
+    home, reading = tmp_path / "home", ClaudeTranscriptReader(None)
+    home.mkdir()
+    reading.feed(assistant("msg_a", "2026-12-10T10:00:00Z", 1, 1, 1, 1).encode())
+    watched = watch(tmp_path / "t.jsonl", home=home)
+    assert threshold_of(watched, reading.reading()) == (1_000_000, ThresholdSource.MODEL)
+    (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 400_000}))
+    assert threshold_of(watched, reading.reading()) == (400_000, ThresholdSource.EFFECTIVE)
+    # Per model, it wins over the top-level one; a dated or [1m] key names the model too.
+    per_model = {"claude-test-1[1m]": {"autoCompactWindow": 300_000}}
+    (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 400_000, "modelSettings": per_model}))
+    assert threshold_of(watched, reading.reading()) == (300_000, ThresholdSource.EFFECTIVE)
+    (home / "settings.json").write_text(json.dumps({"autoCompactWindow": "auto"}))
+    assert threshold_of(watched, reading.reading()) == (1_000_000, ThresholdSource.MODEL)
+    (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 5000}))  # below its minimum: not taken
+    assert threshold_of(watched, reading.reading())[1] == ThresholdSource.MODEL
+    (home / "settings.json").write_text("{not json")
+    assert threshold_of(watched, reading.reading()) == (1_000_000, ThresholdSource.MODEL)
+
+
+def test_a_model_no_entry_names_takes_the_default_window_and_none_is_unknown(tmp_path: Path) -> None:
+    reading = CodexRolloutReader(None).reading()
+    assert threshold_of(watch(tmp_path / "t", CLAUDE), reading) == (200_000, ThresholdSource.MODEL)
+    assert threshold_of(watch(tmp_path / "t", CODEX), reading) == (None, None)
+
+
+def test_settings_files_stay_under_the_home_or_the_folder() -> None:
+    with pytest.raises(ValueError):
+        CompactSetting.model_validate({"format": "json", "files": ["/etc/passwd"]})
+    with pytest.raises(ValueError):
+        CompactSetting.model_validate({"format": "json", "files": ["{home}/../x.json"]})
+
+
+# --- rewrites, days, prices ---------------------------------------------------------------------------------------
+
+
+def row(write_: int, read: int = 0, inp: int = 0, at: datetime | None = None) -> Row:
+    return Row(at or datetime(2026, 12, 10, tzinfo=UTC), "claude-test-1", inp, read, write_, 0)
+
+
+def test_a_large_cache_rewrite_writes_over_50k_and_over_half_its_request() -> None:
+    assert is_rewrite(row(60_000, read=40_000))
+    assert not is_rewrite(row(60_000, read=70_000))  # under half of its input: a warm session growing
+    assert not is_rewrite(row(40_000))  # small
+    assert not is_rewrite(row(50_000))  # the rule is "more than"
+
+
+def test_days_are_the_last_seven_in_the_zone_given_and_prices_an_estimate() -> None:
+    zone = ZoneInfo("America/Los_Angeles")
+    rows = [row(60_000, at=datetime(2026, 12, 13, 6, tzinfo=UTC)), row(10, at=datetime(2026, 12, 1, tzinfo=UTC))]
+    found = days(rows, zone, date(2026, 12, 13))
+    assert [d.day for d in found][0] == date(2026, 12, 7) and len(found) == 7
+    assert found[-2].day == date(2026, 12, 12) and found[-2].cache_write == 60_000 and found[-2].rewrites == 1
+    assert sum(d.responses for d in found) == 1  # the older one is outside the week
+    assert totals([Row(rows[0].at, "claude-test-1", 1_000_000, 0, 0, 0)], CLAUDE).cost_usd == 4.0
+
+
+# --- the runtime's table ------------------------------------------------------------------------------------------
+
+
+def test_a_bad_entry_is_dropped_alone_and_an_unknown_reader_turns_usage_off(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.ERROR, "muxtower.tokens")
+    kept = checked_usage(
+        {"reader": "claude-transcript", "models": [{"match": "a", "input": -1}, {"match": "b"}],
+         "compact": {"format": "yaml", "files": ["{home}/x"]}},
+        "x.toml",
+    )  # fmt: skip
+    assert kept is not None and [m["match"] for m in kept["models"]] == ["b"] and kept["compact"] is None
+    assert checked_usage({"reader": "nope"}, "x.toml") is None
+    assert checked_usage("nope", "x.toml") is None
+    assert len(caplog.records) == 4

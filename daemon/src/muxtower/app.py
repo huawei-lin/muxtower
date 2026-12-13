@@ -125,6 +125,7 @@ from muxtower.teams.tasks import TaskService
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.ports import TmuxPort
 from muxtower.terminal.service import TerminalService
+from muxtower.tokens.wiring import LocalTokens
 from muxtower.triggers.models import Trigger
 from muxtower.triggers.modes import StartModes, shipped_start_modes
 from muxtower.triggers.service import TriggerService
@@ -319,6 +320,9 @@ def create_app(
     directory.writing = Writing(writes, lambda sid: r.name if (r := sessions.repo.get(sid)) else None).of
     team_tasks = TaskService(teams, directory, SqliteTaskRepository(db))
     titles = directory.titles = Titles(directory)
+    token_usage = LocalTokens(db, sessions, lambda: settings.inbox.zone())  # each session's tokens, read from its logs
+    directory.token_context, directory.token_detail = token_usage.service.context, token_usage.detail
+    archive.deleted = token_usage.service.forget
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -349,6 +353,7 @@ def create_app(
                 "remote-places": remote_places.run_loop(bus),
                 "watches": watches.run_loop(bus),
                 "titles": titles.run_loop(bus),
+                "tokens": token_usage.service.run_loop(bus),
                 "usage": usage.run_loop(),
                 "recovery": recovery.run_loop(bus),
                 "search-index": _indexing(indexer),
@@ -554,7 +559,7 @@ def create_app(
         placements=placements, archiver=archiver, launcher=launcher, nodes=nodes, hub=hub, summaries=summaries,
         concierge=concierge, teams=teams, remote_places=remote_places, team_tasks=team_tasks, usage=usage,
         plan_book=plan_book, plan_reader=plan_reader, recovery=recovery, writes=writes, continuer=continuer,
-        watches=watches, update_check=update_check,
+        watches=watches, update_check=update_check, token_usage=token_usage,
         direct=DirectAccess(nodes, node_sessions.call), feature_settings=feature_settings,
         chip_groups=chip_groups, project_order=project_order, playbook=playbook,
         project_colours=project_colours, inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
