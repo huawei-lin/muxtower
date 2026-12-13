@@ -125,3 +125,38 @@ it('Esc closes only the drawer on top: one left inert under another keeps still'
   fireEvent.keyDown(document, { key: 'Escape' })
   expect(under).not.toHaveBeenCalled()
 })
+
+// Was e2e/layout.spec.ts ("no blank column after …"): the sidebar docked again while its drawer was open (a
+// wider layout picked, Alt+F, the window widened) must put back the page it pushed aside.
+it('gone while open (docked again), or no longer a drawer, puts the page it pushed back', () => {
+  panelWidth()
+  function Docking() {
+    const content = useRef<HTMLDivElement>(null)
+    const [mode, setMode] = useState<'drawer' | 'docked' | 'gone'>('drawer')
+    return (
+      <>
+        {mode !== 'gone' && (
+          <Drawer drawer={mode === 'drawer'} open onOpenChange={() => {}} label="Navigation" push={content}>
+            <nav>sidebar</nav>
+          </Drawer>
+        )}
+        <div ref={content} data-testid="content">
+          the list
+        </div>
+        <button onClick={() => setMode('docked')}>dock</button>
+        <button onClick={() => setMode('gone')}>remove</button>
+        <button onClick={() => setMode('drawer')}>drawer</button>
+      </>
+    )
+  }
+  render(<Docking />)
+  const content = screen.getByTestId('content')
+  expect(content.style.transform).toBe('translateX(288px)')
+  fireEvent.click(screen.getByRole('button', { name: 'dock' }))
+  expect(content.style.transform).toBe('')
+  fireEvent.click(screen.getByRole('button', { name: 'drawer' }))
+  expect(content.style.transform).toBe('translateX(288px)')
+  fireEvent.click(screen.getByRole('button', { name: 'remove' }))
+  expect(content.style.transform).toBe('')
+  expect(content.style.transition).toBe('')
+})
