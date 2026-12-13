@@ -15,7 +15,7 @@ import pytest
 from muxtower.infra.db import Database
 from muxtower.tokens.detail import days, is_rewrite, totals
 from muxtower.tokens.models import ThresholdSource
-from muxtower.tokens.readers import ClaudeTranscriptReader, CodexRolloutReader
+from muxtower.tokens.readers import ClaudeTranscriptReader, CodexRolloutReader, Reading
 from muxtower.tokens.service import TokenUsage, Watched, threshold_of
 from muxtower.tokens.spec import CompactSetting, UsageConfig, checked_usage
 from muxtower.tokens.store import Row, TokenStore
@@ -755,3 +755,48 @@ def test_a_sessions_own_compaction_comes_before_a_later_one_of_another(tmp_path:
     first, second = tokens.context("s1"), tokens.context("s2")
     assert first is not None and (first.threshold, first.threshold_source) == (420_000, ThresholdSource.OBSERVED)
     assert second is not None and second.threshold == 355_000
+
+
+def test_another_sessions_compaction_this_one_went_past_is_not_borrowed(tmp_path: Path) -> None:
+    watched = watch(tmp_path / "t.jsonl")
+    at = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+    now = Reading(150_000, datetime(2026, 12, 10, 10, 0, tzinfo=UTC), "claude-test-2")  # the TOML guesses 400k
+    borrowed = (355_000, at)
+    # Below this session's largest request on the model: it compacts elsewhere (a window set where it is not read).
+    assert threshold_of(watched, now, peak=380_000, borrowed=borrowed) == (400_000, ThresholdSource.MODEL_DEFAULT)
+    assert threshold_of(watched, now, peak=487_000, borrowed=borrowed) == (1_000_000, ThresholdSource.MODEL)
+    # Or below its context now, with no largest request known (a reader whose responses are not requests).
+    big = Reading(360_000, now.at, "claude-test-2")
+    assert threshold_of(watched, big, borrowed=borrowed) == (400_000, ThresholdSource.MODEL_DEFAULT)
+    # Above both: borrowed.
+    assert threshold_of(watched, now, peak=300_000, borrowed=borrowed) == (355_000, ThresholdSource.OBSERVED)
+    # Its own compaction is not checked against its peak here (its reader tested it against its log): kept.
+    assert threshold_of(watched, now, observed=(355_000, at), peak=380_000, borrowed=borrowed) == (
+        355_000,
+        ThresholdSource.OBSERVED,
+    )
+
+
+def test_a_session_that_went_past_another_ones_compaction_does_not_borrow_it(tmp_path: Path, store: TokenStore) -> None:
+    two = lambda line: line.replace("claude-test-1", "claude-test-2")  # noqa: E731  the TOML guesses 400k for it
+    theirs = write(
+        tmp_path / "t1.jsonl",
+        two(assistant("msg_a", "2026-12-10T08:00:00Z", 8, 300_000, 0, 1)),
+        boundary("2026-12-10T08:05:00Z", "auto", 355_000),
+        two(assistant("msg_b", "2026-12-10T08:06:00Z", 8, 20_000, 0, 1)),
+    )
+    # Raised where it is not read: ran to 380k without compacting, now back at 150k after a manual compaction.
+    mine = write(
+        tmp_path / "t2.jsonl",
+        two(assistant("msg_c", "2026-12-10T09:00:00Z", 8, 380_000, 0, 1)),
+        boundary("2026-12-10T09:05:00Z", "manual", 380_009),
+        two(assistant("msg_d", "2026-12-10T09:06:00Z", 8, 150_000, 0, 1)),
+    )
+    fresh = write(tmp_path / "t3.jsonl", two(assistant("msg_e", "2026-12-10T10:00:00Z", 8, 90_000, 0, 1)))
+    tokens = sessions_on(tmp_path, store, theirs, mine, fresh)
+    tokens.poll()
+    own, past, other = tokens.context("s1"), tokens.context("s2"), tokens.context("s3")
+    assert own is not None and (own.threshold, own.threshold_source) == (355_000, ThresholdSource.OBSERVED)
+    assert past is not None and (past.threshold, past.threshold_source) == (400_000, ThresholdSource.MODEL_DEFAULT)
+    assert not past.over
+    assert other is not None and (other.threshold, other.threshold_source) == (355_000, ThresholdSource.OBSERVED)

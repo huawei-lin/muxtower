@@ -60,17 +60,20 @@ def window_of(watched: Watched, reading: Reading | None) -> int | None:
 
 def threshold_of(
     watched: Watched, reading: Reading | None, read_window: Callable[..., int | None] = compact_window,
-    observed: tuple[int, datetime] | None = None, peak: int = 0,
+    observed: tuple[int, datetime] | None = None, peak: int = 0, borrowed: tuple[int, datetime] | None = None,
 ) -> tuple[int | None, ThresholdSource | None]:  # fmt: skip
     """Blocking (reads settings files). Where the agent compacts, most trusted first: the window its owner set,
-    the context its last automatic compaction of this model was at (`observed`: the tokens, when), the TOML's
-    guess at its own "auto" window, the model's window; never past the model's window. Else unknown.
+    the context its last automatic compaction of this model was at (`observed`: the tokens, when), else another
+    session's (`borrowed`), the TOML's guess at its own "auto" window, the model's window; never past the model's
+    window. Else unknown.
 
     The TOML's guess is passed over once this session's context on that model went past it, now or ever (`peak`:
     its largest request on the model): it compacts elsewhere. Never for another session's context: it may have a
-    window of its own that is not read (its environment, a managed setting). An observed compaction comes proved
-    right (a reader drops one a later context of its log went past before the next). The owner's setting is kept
-    even when the context is past it (it is said to be `over`)."""
+    window of its own that is not read (its environment, a managed setting). Its own observed compaction comes
+    proved right (a reader drops one a later context of its log went past before the next). A borrowed one was
+    never tested by this session's contexts: it is passed over once this session's context on that model went
+    past it, now or ever, like the guess (this one compacts elsewhere: its window may be set where it is not
+    read). The owner's setting is kept even when the context is past it (it is said to be `over`)."""
     usage = watched.usage
     model = reading.model if reading else None
     tokens = reading.tokens if reading and reading.tokens else 0
@@ -85,6 +88,8 @@ def threshold_of(
             return capped(set_to), ThresholdSource.SETTING
     if observed and observed[0]:
         return capped(observed[0]), ThresholdSource.OBSERVED
+    if borrowed and borrowed[0] and max(tokens, peak) <= borrowed[0]:
+        return capped(borrowed[0]), ThresholdSource.OBSERVED
     if entry and entry.auto_compact and max(tokens, peak) <= capped(entry.auto_compact):
         return capped(entry.auto_compact), ThresholdSource.MODEL_DEFAULT
     return (window, ThresholdSource.MODEL) if window else (None, None)
@@ -316,10 +321,10 @@ class TokenUsage:
         reading, seen = found
         assert reading.tokens is not None and watched.path is not None
         model = reading.model or ""
-        observed = seen.get(model) or pooled.get(model)  # its own, else the latest of the others'
         threshold, source = threshold_of(
-            watched, reading, lambda *_: setting, observed=observed, peak=self._peak(watched, model)
-        )
+            watched, reading, lambda *_: setting, observed=seen.get(model), peak=self._peak(watched, model),
+            borrowed=pooled.get(model),  # the latest of the others'
+        )  # fmt: skip
         log = self._known(watched.session_id)[watched.path]
         return SessionContext(
             tokens=reading.tokens, threshold=threshold, threshold_source=source,
