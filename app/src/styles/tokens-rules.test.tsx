@@ -1,10 +1,11 @@
 // Two base rules of tokens.css, read from the file and matched (`Element.matches`) against what the app's own
 // components draw: jsdom lays nothing out and applies no cascade layers, so the rule's selector is what is
 // checked here; the pixels it gives are the browser's.
+import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -13,6 +14,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Sidebar } from '@/routes/-sidebar'
+import { wrapper } from '@/test/render'
+
+vi.mock('@/features/sessions/hooks/use-session-entries', () => ({
+  useSessionEntries: () => ({ entries: [], daemons: [], loading: false }),
+}))
 
 const css = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
 
@@ -99,16 +106,28 @@ describe('what can be pressed shows the pointer', () => {
 describe('what a scrolling column holds keeps its height: the column scrolls instead', () => {
   const keeps = selectorOf('flex-shrink: 0;')
 
-  it('the rows of a column that scrolls (the sidebar: the Inbox row among them)', () => {
+  it('the rows of a column that scrolls: the real sidebar, its Inbox row among them (0.1.252: it was squashed)', async () => {
+    const root = createRootRoute({ component: () => <Sidebar /> })
+    const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <RouterProvider router={router} />
+      </Wrapper>,
+    )
+    const inbox = await screen.findByRole('link', { name: 'Inbox' })
+    expect(inbox.matches(keeps)).toBe(true)
+    // What it is kept from: the sidebar's own column, which scrolls.
+    expect(inbox.parentElement!.className).toMatch(/\bflex-col\b.*\boverflow-y-auto\b/)
+  })
+
+  it('a nested scroller and a textarea in such a column may still yield to what is around them', () => {
     render(
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-        <a href="/inbox">Inbox</a>
         <div className="overflow-y-auto">a nested scroller</div>
         <textarea aria-label="Draft" />
       </div>,
     )
-    expect(screen.getByRole('link', { name: 'Inbox' }).matches(keeps)).toBe(true)
-    // A nested scroller and a textarea may still yield to what is around them.
     expect(screen.getByText('a nested scroller').matches(keeps)).toBe(false)
     expect(screen.getByRole('textbox', { name: 'Draft' }).matches(keeps)).toBe(false)
   })
