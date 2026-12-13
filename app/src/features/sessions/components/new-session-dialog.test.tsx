@@ -8,11 +8,16 @@ import { DAEMON_URL, server } from '@/test/server'
 import { NewSessionDialog, type NewSessionPreset } from './new-session-dialog'
 
 /** The dialog open on a daemon whose default folder is ~/projects; what Start sends is collected. */
-function show(preset?: (daemonId: string) => NewSessionPreset, accounts?: AccountInfo[], nodes: Partial<NodeInfo>[] = []) {
+function show(
+  preset?: (daemonId: string) => NewSessionPreset,
+  accounts?: AccountInfo[],
+  nodes: Partial<NodeInfo>[] = [],
+  me: Record<string, unknown> = {},
+) {
   const sent: Record<string, unknown>[] = []
   server.use(
     http.get(`${DAEMON_URL}/v1/me`, () =>
-      HttpResponse.json({ token_name: 'phone', daemon_name: 'box', default_folder: '~/projects', accounts }),
+      HttpResponse.json({ token_name: 'phone', daemon_name: 'box', default_folder: '~/projects', accounts, ...me }),
     ),
     http.get(`${DAEMON_URL}/v1/runtimes`, () =>
       HttpResponse.json([{ name: 'claude-code', binary: 'claude', available: true, headless: false }]),
@@ -209,4 +214,23 @@ it('opens the configured account login on the node that refused the launch', asy
   fireEvent.click(start)
   fireEvent.click(await screen.findByRole('button', { name: 'Log in' }))
   expect(await screen.findByText('Waiting for sign-in')).toBeInTheDocument()
+})
+
+it.each([
+  ['prefilled', null],
+  ['typed', '~/projects/scratch'],
+])('a %s home path follows the computer picked: sent as ~/…, for that computer to read from its own home', async (_, typed) => {
+  const runtimes = [{ name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, headless: false, has_hooks: true }]
+  const laptop = { name: 'laptop', online: true, home_folder: '/Users/dev', default_folder: '/Users/dev/code', runtimes }
+  const sent = show((daemonId) => ({ daemonId, node: null, cwd: '/home/me/code/web-app' }), undefined, [laptop as Partial<NodeInfo>], {
+    home_folder: '/home/me',
+  })
+  const folder = await screen.findByRole('combobox')
+  await waitFor(() => expect(folder).toHaveValue('~/code/web-app')) // the hub's home, shown as ~
+  if (typed) fireEvent.change(folder, { target: { value: typed } })
+  fireEvent.click(await screen.findByRole('button', { name: 'laptop' }))
+  expect(folder).toHaveValue(typed ?? '~/code/web-app') // not the hub's absolute path
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ node: 'laptop', cwd: typed ?? '~/code/web-app' })
 })
