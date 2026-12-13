@@ -12,7 +12,7 @@ from muxtower.errors import Invalid, Unavailable
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, device, named, owner_mark
 from muxtower.mcp.tool import Tool
-from muxtower.playbook.service import INLINE, PlaybookStore, render
+from muxtower.playbook.service import PlaybookStore, headed, pointer, render
 from muxtower.sessions.models import Session
 from muxtower.teams.ports import Task
 from muxtower.teams.service import Member, TeamService
@@ -28,8 +28,8 @@ INSTRUCTIONS = """\
 muxtower runs the owner's coding agent sessions, on this machine and others, and lets them work as a team.
 - First call my_team: it says who you are (your session, role and project) and who else works on your
   project, with each one's role, device, state, folder and branch.
-- The owner's team playbook, when they wrote one, is at the top of my_team: follow it (read_playbook for all
-  of it).
+- The owner's team playbook, when they wrote one: read it once per conversation (read_playbook) and follow
+  it, and read it again whenever my_team names a version you have not read in this conversation.
 - No role yet? Ask the owner what you are for, or set the one they just gave you (set_role). A teammate
   without one can be given one the same way (set_role with its session_id).
 - A role is free text and means what the owner and the agents make of it; muxtower only keeps it. Decide
@@ -173,8 +173,8 @@ class TeamTools:
                  "of your project with its role, device, state, folder, branch and the tasks it was sent last. "
                  "Call it first.", TeamArgs, self.my_team),
             Tool("read_playbook", "The owner's team playbook as it applies to your project (or `project`): the "
-                 "shared one and the project's additions, or the project's own when it replaces it, all of it. "
-                 "my_team shows its start.", PlaybookArgs, self.read_playbook),
+                 "shared one and the project's additions, or the project's own when it replaces it: all of it, "
+                 "its version first.", PlaybookArgs, self.read_playbook),
             Tool("set_role", "Set what a session is for (free text, a few words, plus an optional note): yours, "
                  "or a teammate's by session_id. An empty role clears it.", RoleArgs, self.set_role),
             Tool("set_project", "Move a session (yours by default) to a project, a new name making a new one; "
@@ -212,8 +212,8 @@ class TeamTools:
             return "\n".join(out)
         others = [m for m in members if m.project == mine.project and m.session.id != me]
         recent = self.tasks.recent([m.session.id for m in [mine, *others]]) if self.tasks else {}
-        playbook = render(self.playbook.effective(mine.project), INLINE) if self.playbook else ""
-        out = [playbook, ""] if playbook else []
+        playbook = pointer(render(self.playbook.effective(mine.project))) if self.playbook else ""
+        out = [playbook] if playbook else []
         out += [f"You: {_who(mine)} · project {_project(mine)}", *_writing(mine)]
         if mine.session.id in recent:
             out.append(_tasks(recent[mine.session.id], mine.session))
@@ -237,7 +237,11 @@ class TeamTools:
         if project is None and (me := CALLER.get().session_id):
             project = next((m.project for m in self.teams.members() if m.session.id == me), None)
         text = render(self.playbook.effective(project)) if self.playbook else ""
-        return text or "The owner has written no team playbook" + (f" for {project}" if project else "") + " (yet)."
+        return (
+            headed(text)
+            if text
+            else "The owner has written no team playbook" + (f" for {project}" if project else "") + " (yet)."
+        )
 
     def send_task(self, args: TaskArgs) -> str:
         assert self.tasks is not None

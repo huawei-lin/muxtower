@@ -445,6 +445,8 @@ def create_app(
     node_api.search = search.local
     node_api.search_status = lambda: search.status().model_dump(mode="json")
     playbook = PlaybookStore(db)  # the owner's team playbook: kept here when this daemon is the hub
+    # Fresh start's handover leaves out the line naming read_playbook where the project has none; only a hub knows.
+    directory.has_playbook = lambda project: hub_store.load() is not None or bool(playbook.effective(project))
     triggers = TriggerStore(db)  # outside events that reach an agent (`triggers/`): kept on the hub
     # A session whose agent's trigger waits for the owner's approval needs them: listed so, until it is decided.
     directory.trigger_asks = triggers.asks

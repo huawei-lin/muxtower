@@ -49,7 +49,8 @@ logger = logging.getLogger("muxtower.fresh_start")
 SIGNAL_SECONDS = 30.0  # from typing the command to its SessionStart
 IDLE_SECONDS = 120.0  # from the new conversation to idle at an empty box, for the handover
 UNDER_WAY = "a fresh start of this session is under way: wait for its handover"
-TEAM_TOOLS = "my_team"  # a line naming it is left out for a session that cannot call muxtower's tools
+TEAM_TOOLS = ("my_team", "read_playbook")  # a line naming one is left out where muxtower's tools cannot be called
+PLAYBOOK_TOOL = "read_playbook"  # a line naming it is left out where the session's project has no playbook
 
 DEFAULT_MESSAGE = DEFAULT_FRESH_START_MESSAGE  # the setting's (`config.py`)
 
@@ -62,6 +63,11 @@ def with_role(template: str, role: str | None) -> str:
     return "\n".join(line for line in lines if "{role}" not in line)
 
 
+def without_playbook(text: str) -> str:
+    """The hub's part too, where it knows the session's project has no playbook: the lines sending it there left out."""
+    return "\n".join(line for line in text.splitlines() if PLAYBOOK_TOOL not in line)
+
+
 def finish(text: str, previous: str | None, team_tools: bool) -> str:
     """The pane's daemon's part: `{previous}` filled in (its lines left out when not known), the lines naming
     muxtower's tools left out where they cannot be called, and the rest as one line: a newline could send it early."""
@@ -71,7 +77,7 @@ def finish(text: str, previous: str | None, team_tools: bool) -> str:
             if not previous:
                 continue
             line = line.replace("{previous}", previous)
-        if TEAM_TOOLS in line and not team_tools:
+        if not team_tools and any(tool in line for tool in TEAM_TOOLS):
             continue
         if line.strip():
             kept.append(" ".join(line.split()))

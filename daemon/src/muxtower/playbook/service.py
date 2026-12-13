@@ -1,11 +1,15 @@
 """The owner's team playbook: how their agent teams work together, in their own words, kept on the hub for
 every machine and project. One shared playbook, and per project either additions to it or a replacement.
 Every save is a new version (history; a revert saves an old one again). Sessions read the playbook that
-applies to them at the top of `my_team` (`read_playbook` for all of it). muxtower ships it empty and
-assumes nothing about how a team is made up.
+applies to them with `read_playbook`, its version at the top; `my_team` names that version and its size in one
+line, and asks for it to be read once per conversation (muxtower cannot know what an agent has read: a
+compaction, a clear, a subagent). The version is a short hash of the text as read (`version_of`), so it changes
+exactly when what the session would read does. muxtower ships it empty and assumes nothing about how a team is
+made up.
 
 A node keeps none: it asks its hub (`nodes/asked.py`)."""
 
+import hashlib
 import threading
 from datetime import UTC, datetime
 from typing import Literal
@@ -18,7 +22,6 @@ from muxtower.infra.db import Database
 SHARED = "shared"
 PROJECTS = "projects/"  # a project's scope: projects/<its name>
 MAX_TEXT = 20_000
-INLINE = 1_500  # what my_team shows of it before pointing at read_playbook
 
 Mode = Literal["add", "replace"]
 
@@ -72,23 +75,43 @@ def _label(part: PlaybookPart) -> str:
     return f"{part.scope.removeprefix(PROJECTS)} {how} (v{part.version})"
 
 
-def render(parts: list[PlaybookPart], limit: int | None = None) -> str:
-    """The playbook a session reads, each part marked where it comes from; cut at `limit` characters, at a
-    line, with what is left said. Empty when there is none."""
+def render(parts: list[PlaybookPart]) -> str:
+    """The playbook a session reads, each part marked where it comes from. Empty when there is none."""
     if not parts:
         return ""
     lines = ["Team playbook (the owner's: how their teams work; follow it):"]
     for part in parts:
         lines += [f"— {_label(part)} —", *part.text.strip().splitlines()]
-    if limit is None or sum(len(line) + 1 for line in lines) <= limit:
-        return "\n".join(lines)
-    kept: list[str] = []
-    for line in lines:
-        if sum(len(k) + 1 for k in kept) + len(line) > limit:
-            break
-        kept.append(line)
-    left = len(lines) - len(kept)
-    return "\n".join([*kept, f"… {left} more line{'s' if left != 1 else ''}: read_playbook for all of it"])
+    return "\n".join(lines)
+
+
+def version_of(text: str) -> str:
+    """The version a session is told of the playbook it reads: the first 8 hex digits of the sha256 of the text,
+    so the same text is the same version on every machine, and any change to it is another."""
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
+def size_of(text: str) -> str:
+    """Its length in words a session reads: "900 chars", "4.5k chars"."""
+    n = len(text)
+    return f"{n} chars" if n < 1000 else f"{n / 1000:.1f}".removesuffix(".0") + "k chars"
+
+
+def pointer(text: str) -> str:
+    """my_team's line about the playbook `text` (rendered): its version and size, and when to read it. Empty when
+    there is none."""
+    if not text:
+        return ""
+    v = version_of(text)
+    return (
+        f"Team playbook {v} ({size_of(text)}): if you have not read {v} in this conversation, call read_playbook "
+        "now and follow it."
+    )
+
+
+def headed(text: str) -> str:
+    """What read_playbook gives: the playbook with its version at the top."""
+    return f"Team playbook version {version_of(text)}.\n{text}"
 
 
 class PlaybookStore:

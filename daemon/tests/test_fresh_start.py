@@ -16,8 +16,9 @@ from fastapi.testclient import TestClient
 
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.protocol import PROTOCOL, supports
+from muxtower.playbook.service import PutPlaybook
 from muxtower.runtimes.spec import load_runtimes
-from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, FreshStarts, finish, with_role
+from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, FreshStarts, finish, with_role, without_playbook
 from muxtower.sessions.models import FreshStartPhase
 from muxtower.teams.ports import Task
 from tests import screens
@@ -88,13 +89,14 @@ def test_the_handover_leaves_out_the_role_line_without_a_role_and_the_team_line_
     with_one = with_role(DEFAULT_MESSAGE, "API developer")
     said = finish(with_one, "/srv/acme/conv-a.jsonl", team_tools=True)
     assert said == (
-        "Your conversation was cleared to save cost. Your role: API developer. Call my_team and follow your team's "
-        "playbook before carrying on. Your previous conversation is in /srv/acme/conv-a.jsonl (search it, don't read "
-        "it whole), if you need detail."
+        "Your conversation was cleared to save cost. Your role: API developer. Call read_playbook and follow your "
+        "team's playbook before carrying on. Your previous conversation is in /srv/acme/conv-a.jsonl (search it, "
+        "don't read it whole), if you need detail."
     )
     bare = finish(with_role(DEFAULT_MESSAGE, None), None, team_tools=False)
     assert bare == "Your conversation was cleared to save cost."  # no role, no tools, no earlier file: one line left
     assert "\n" not in said  # one line: a newline could send it early
+    assert "read_playbook" not in finish(without_playbook(with_one), None, team_tools=True)  # the project has none
 
 
 # --- the action ----------------------------------------------------------------------------------------------------
@@ -108,7 +110,10 @@ def test_a_fresh_start_types_the_clear_then_the_handover_once_its_new_conversati
     client, auth = TestClient(app), _auth(app)
     assert app.state.directory.get(sid).capabilities.fresh_start
     preview = client.get(f"/v1/sessions/{sid}/fresh-start", headers=auth)
-    assert preview.status_code == 200 and "Call my_team" in preview.json()["message"]
+    assert preview.status_code == 200 and "read_playbook" not in preview.json()["message"]  # no playbook here
+    app.state.playbook.put("shared", PutPlaybook(text="- Report once, then go on.", base_version=0), "phone")
+    preview = client.get(f"/v1/sessions/{sid}/fresh-start", headers=auth)
+    assert "Call read_playbook" in preview.json()["message"]
     assert "Your role" not in preview.json()["message"] and pane.sent == []  # no role yet; a preview types nothing
     started = client.post(f"/v1/sessions/{sid}/fresh-start", headers=auth)
     assert started.status_code == 202 and started.json()["message"] == preview.json()["message"]

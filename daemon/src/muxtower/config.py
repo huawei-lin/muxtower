@@ -302,14 +302,15 @@ class SessionSettings(BaseModel):
 
 DEFAULT_FRESH_START_MESSAGE = """Your conversation was cleared to save cost.
 Your role: {role}.
-Call my_team and follow your team's playbook before carrying on.
+Call read_playbook and follow your team's playbook before carrying on.
 Your previous conversation is in {previous} (search it, don't read it whole), if you need detail."""
 
 
 class FreshStartSettings(BaseModel):
     """`[fresh_start]`: what a session is told after Fresh start (`sessions/fresh_start.py`), one sentence a line:
     `{role}` its role (a line holding it is left out when it has none), `{previous}` where its earlier conversation
-    is; a line naming my_team is left out for a session that cannot call muxtower's tools."""
+    is; a line naming read_playbook (or my_team) is left out for a session that cannot call muxtower's tools, and
+    one naming read_playbook where the hub knows its project has no playbook."""
 
     message: str = Field(default=DEFAULT_FRESH_START_MESSAGE, min_length=1, max_length=4000)
 

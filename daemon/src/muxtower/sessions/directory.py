@@ -28,7 +28,7 @@ from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archived_bridges import archived_owners, bridges_of, duplicate
 from muxtower.sessions.decorate import decorate
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
-from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role
+from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role, without_playbook
 from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.linking import Linker, NoConversation
 from muxtower.sessions.marks import SessionMarks
@@ -170,6 +170,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
         self.fresh_start_message: Callable[[], str] = lambda: DEFAULT_MESSAGE  # set by the app: the owner's setting
+        # Whether a project has a team playbook (the hub knows); True where it is not known: the line naming
+        # read_playbook is then kept, and read_playbook says there is none.
+        self.has_playbook: Callable[[str | None], bool] = lambda _: True
         self._held: dict[str, dict[str, HeldInput]] = {}
         self._held_login: set[str] = set()
         self._login_dropped: dict[str, str] = {}
@@ -998,6 +1001,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict("this session is archived")
         if message is None:
             message = with_role(self.fresh_start_message(), session.team_role)
+            if not self.has_playbook(session.project):
+                message = without_playbook(message)
         source = self.source_of(session_id)
         if source is not None:
             if not isinstance(source, FreshStarting):

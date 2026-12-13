@@ -280,7 +280,7 @@ function freshStart(world: World, id: string): Response {
   const lines = [
     'Your conversation was cleared to save cost.',
     session.team_role ? `Your role: ${session.team_role}.` : null,
-    "Call my_team and follow your team's playbook before carrying on.",
+    "Call read_playbook and follow your team's playbook before carrying on.",
     `Your previous conversation is in /home/dev/.claude/projects/demo/${id}.jsonl (search it, don't read it whole), if you need detail.`,
   ]
   return json({ session_id: id, message: lines.filter(Boolean).join(' ') })
