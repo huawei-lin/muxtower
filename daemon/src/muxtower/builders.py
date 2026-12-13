@@ -46,13 +46,15 @@ def build_token_service(settings: Settings, db: Database | None = None) -> Token
     return TokenService(SqliteTokenRepository(db), extra)
 
 
-def build_remote_control(settings: Settings) -> RemoteControlSource | None:
+def build_remote_control(settings: Settings, home: Path | None) -> RemoteControlSource | None:
+    """`home`: the Claude Code runtime's (`agent_home`), where its credentials are unless the config names them."""
     rc = settings.remote_control
     if not rc.enabled:
         return None
     from muxtower.sources.remote_control.adapter import AnthropicRemoteControl  # only when enabled
 
-    return RemoteControlSource(AnthropicRemoteControl(rc.credentials_path, rc.config_path), rc.environments)
+    default = home / ".credentials.json" if home else None
+    return RemoteControlSource(AnthropicRemoteControl(rc.credentials_path, rc.config_path, default), rc.environments)
 
 
 def summarizing_runtimes(runtimes: dict[str, Runtime]) -> dict[str, str]:

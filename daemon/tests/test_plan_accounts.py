@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from muxtower.agents.account_models import AccountConfig
 from muxtower.notify import notices
 from muxtower.runtimes.spec import builtin_spec
-from muxtower.subscriptions.credentials import CliLogins, Unreadable
+from muxtower.subscriptions.credentials import Unreadable
 from muxtower.subscriptions.models import LoginState, PlanLogin, PlanReport, PlanReports, Provider
 from muxtower.subscriptions.parse import account_key
 from muxtower.subscriptions.ports import ClaudeLogin, CodexLogin, Secret
@@ -26,7 +26,7 @@ from muxtower.subscriptions.reader import PlanReader
 from muxtower.subscriptions.service import PlanBook
 from muxtower.subscriptions.sources import PlanSource
 from muxtower.subscriptions.wiring import plan_sources
-from tests.plan_fakes import CLAUDE_TOKEN, CODEX_ACCOUNT, ORG, FakeApi, FakeLogins, clock, codex_jwt
+from tests.plan_fakes import CLAUDE_TOKEN, CODEX_ACCOUNT, ORG, FakeApi, FakeLogins, cli_logins, clock, codex_jwt
 
 NOW = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
 WORK, PERSONAL = Path("/made/up/claude-work"), Path("/made/up/codex-personal")
@@ -157,7 +157,7 @@ def test_each_account_is_read_from_its_own_folder_with_the_usual_reader(tmp_path
         return httpx.Response(200, json=replies[str(request.url)])
 
     home = tmp_path / "home"  # the Default logins: none here
-    reader = PlanReader(CliLogins(home, env={}), ProviderClient(httpx.MockTransport(answer)), lambda: True,
+    reader = PlanReader(cli_logins(home), ProviderClient(httpx.MockTransport(answer)), lambda: True,
                         accounts=sources)  # fmt: skip
     reader.tick()
     (work,) = reader.reports()

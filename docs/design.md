@@ -555,7 +555,9 @@ joined, if any; a node keeps its own API and UI.
   session's runtime (for a source's sessions, the one the source declares: `SessionSourcePort.runtime`)
   gives its spec, whose `login_check` names the login adapter (`agents/logins/registry.py`) that reads the
   account from the runtime's home (`agents/home.py` `runtime_home`: its `account_home_env`, else its
-  `account_default_folder`).
+  `account_default_folder`). Turning accounts off in an owner's copy (blanking those) means no account
+  choices or launches for it (`runtime_home` is None); its files stay in the shipped home, so its label, its
+  plan's Default login and the login variables a launch compares are still read there (`agent_home`).
 
 ## When the hub is down
 

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from muxtower.agents.home import runtime_home
+from muxtower.agents.home import agent_home
 from muxtower.subscriptions.models import Provider
 from muxtower.subscriptions.ports import ClaudeLogin, CodexLogin, NoPlan, Secret
 
@@ -50,20 +50,16 @@ def jwt_claims(token: str) -> dict[str, Any]:
 
 class CliLogins:
     def __init__(
-        self, home: Path, env: Mapping[str, str] = os.environ, runtimes: "Mapping[str, RuntimeConfig] | None" = None
+        self, home: Path, runtimes: "Mapping[str, RuntimeConfig]", env: Mapping[str, str] = os.environ
     ) -> None:
         self.home = home
         self.env = env
-        if runtimes is None:  # the shipped runtimes (tests)
-            from muxtower.runtimes.spec import load_runtimes
-
-            runtimes = {name: rt.config for name, rt in load_runtimes(None).items()}
         self.specs = runtimes
 
     def default_root(self, plan: Provider) -> Path | None:
         """A plan's Default login folder: the home of the runtime whose TOML names that `plan`."""
         for spec in self.specs.values():
-            if spec.plan == plan and (root := runtime_home(spec, self.home, self.env)) is not None:
+            if spec.plan == plan and (root := agent_home(spec, self.home, self.env)) is not None:
                 return root
         return None
 

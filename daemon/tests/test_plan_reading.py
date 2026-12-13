@@ -9,13 +9,12 @@ from pathlib import Path
 import httpx
 import pytest
 
-from muxtower.subscriptions.credentials import CliLogins
 from muxtower.subscriptions.models import PlanReports, Provider
 from muxtower.subscriptions.parse import account_key, claude_windows, codex_windows, rate_limit_event
 from muxtower.subscriptions.ports import NoPlan
 from muxtower.subscriptions.provider_client import CLAUDE_PROFILE, CLAUDE_USAGE, CODEX_USAGE, ProviderClient
 from muxtower.subscriptions.reader import PlanReader
-from tests.plan_fakes import CLAUDE_TOKEN, CODEX_ACCOUNT, ORG, FakeApi, FakeLogins, clock, codex_jwt
+from tests.plan_fakes import CLAUDE_TOKEN, CODEX_ACCOUNT, ORG, FakeApi, FakeLogins, cli_logins, clock, codex_jwt
 
 
 def _reader(now: datetime, on: list[bool] | None = None) -> tuple[PlanReader, FakeLogins, FakeApi]:
@@ -108,7 +107,7 @@ def test_only_the_three_usage_urls_are_asked_never_a_refresh(tmp_path: Path) -> 
         replies = {CLAUDE_USAGE: {"limits": []}, CLAUDE_PROFILE: {"organization": {"uuid": ORG}}, CODEX_USAGE: {}}
         return httpx.Response(200, json=replies[str(request.url)])
 
-    reader = PlanReader(CliLogins(tmp_path, env={}), ProviderClient(httpx.MockTransport(answer)), lambda: True)
+    reader = PlanReader(cli_logins(tmp_path), ProviderClient(httpx.MockTransport(answer)), lambda: True)
     reader.tick()
     assert sorted(str(r.url) for r in asked) == sorted([CLAUDE_USAGE, CLAUDE_PROFILE, CODEX_USAGE])
     assert all(r.method == "GET" and not r.content for r in asked)
@@ -131,15 +130,15 @@ def test_a_token_never_appears_in_a_log_line_or_an_error(tmp_path: Path, caplog:
         return httpx.Response(500, text=f"echo {token}")
 
     caplog.set_level(logging.DEBUG)
-    reader = PlanReader(CliLogins(tmp_path, env={}), ProviderClient(httpx.MockTransport(leaky)), lambda: True)
+    reader = PlanReader(cli_logins(tmp_path), ProviderClient(httpx.MockTransport(leaky)), lambda: True)
     reader.tick()
 
     def broken(request: httpx.Request) -> httpx.Response:
         raise RuntimeError(f"bug holding {request.headers['authorization']}")
 
-    PlanReader(CliLogins(tmp_path, env={}), ProviderClient(httpx.MockTransport(broken)), lambda: True).tick()
+    PlanReader(cli_logins(tmp_path), ProviderClient(httpx.MockTransport(broken)), lambda: True).tick()
     (tmp_path / ".codex" / "auth.json").write_text('{"tokens": {"access_token": "' + CLAUDE_TOKEN)  # half written
-    PlanReader(CliLogins(tmp_path, env={}), ProviderClient(httpx.MockTransport(broken)), lambda: True).tick()
+    PlanReader(cli_logins(tmp_path), ProviderClient(httpx.MockTransport(broken)), lambda: True).tick()
     assert "plan usage" in caplog.text  # it did say what failed
     codex_token = codex_jwt(now + timedelta(days=3))
     for token in (CLAUDE_TOKEN, codex_token, codex_token.split(".")[1], "MADEUP"):
@@ -152,14 +151,14 @@ def test_a_token_never_appears_in_a_log_line_or_an_error(tmp_path: Path, caplog:
 def test_the_cli_files_say_nothing_else_and_an_api_key_sign_in_has_no_plan(tmp_path: Path) -> None:
     now = datetime.now(UTC)
     _files(tmp_path, now)
-    logins = CliLogins(tmp_path, env={})
+    logins = cli_logins(tmp_path)
     claude, codex = logins.claude(), logins.codex()
     assert claude and claude.plan == "max" and claude.expires_at and claude.expires_at > now
     assert codex and codex.account_id == CODEX_ACCOUNT and codex.plan == "plus" and codex.expires_at
     (tmp_path / ".codex" / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "sk-made-up", "tokens": None}))
     assert isinstance(logins.codex(), NoPlan)  # signed in, with no plan: not listed, not "missing"
-    assert CliLogins(tmp_path / "nowhere", env={}).claude() is None
-    moved = CliLogins(tmp_path / "nowhere", env={"CLAUDE_CONFIG_DIR": str(tmp_path / ".claude")}).claude()
+    assert cli_logins(tmp_path / "nowhere").claude() is None
+    moved = cli_logins(tmp_path / "nowhere", {"CLAUDE_CONFIG_DIR": str(tmp_path / ".claude")}).claude()
     assert moved is not None
 
 

@@ -8,7 +8,8 @@ from typing import Any
 
 import httpx
 
-from muxtower.subscriptions.credentials import Unreadable
+from muxtower.runtimes.spec import load_runtimes
+from muxtower.subscriptions.credentials import CliLogins, Unreadable
 from muxtower.subscriptions.ports import ClaudeLogin, CodexLogin, NoPlan, Secret
 
 CLAUDE_TOKEN = "sk-ant-oat01-MADEUPclaudeTOKEN0123456789"
@@ -122,3 +123,10 @@ class Clock:
 
     def __call__(self) -> datetime:
         return self.at
+
+
+def cli_logins(home: Path, env: dict[str, str] | None = None) -> CliLogins:
+    """The CLIs' logins under `home`, found by the shipped runtimes' specs."""
+    return CliLogins(
+        home, {name: rt.config for name, rt in load_runtimes(None).items()}, env={} if env is None else env
+    )

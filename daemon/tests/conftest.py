@@ -29,7 +29,7 @@ def no_real_plans(monkeypatch: pytest.MonkeyPatch) -> None:
     from muxtower.subscriptions import wiring
     from muxtower.subscriptions.provider_client import ProviderClient
 
-    monkeypatch.setattr(wiring, "CliLogins", lambda home, **_: NoLogins())
+    monkeypatch.setattr(wiring, "CliLogins", lambda home, *_, **__: NoLogins())
     monkeypatch.setattr(wiring, "ProviderClient", lambda: ProviderClient(refusing_transport()))
 
 
