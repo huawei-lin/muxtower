@@ -108,7 +108,7 @@ describe('the session header', () => {
     renderHeader({ ...base, state: 'needs_answer', needs_attention: true } as Session)
     await screen.findByRole('heading', { name: 'Plan the launch' })
     const meta = document.querySelector('[data-component="session meta"]')!
-    // Which facts and in what order; how they give way at 390 px is e2e's (session-header.spec).
+    // Which facts and in what order; how they give way at 390 px is geometry, left to the browser.
     expect(meta.textContent).toBe('Has a question·worker·acme/shop')
     expect([...meta.querySelectorAll('[data-tag]')].map((t) => t.getAttribute('data-tag'))).toEqual(['role', 'project'])
   })
