@@ -1,6 +1,6 @@
 import { useMatch, useNavigate } from '@tanstack/react-router'
 import { chordMatches, overlayOpen, paletteKeys, SHORTCUTS } from '@/lib/shortcuts'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CommandPalette, type PaletteItem, type PaletteSection } from '@/components/ui/command-palette'
 import { ink, look } from '@/components/ui/intents'
 import { ProjectTag } from '@/components/ui/project-hue'
@@ -65,10 +65,15 @@ export function PaletteHost() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  // The palette (and the open session's actions it offers) is made when first opened, not with every page:
+  // closed, it showed nothing, yet drew again with every change to any session. Kept after, for its close.
+  const open = usePalette((s) => s.open)
+  const [made, setMade] = useState(open)
+  if (open && !made) setMade(true)
   return (
     <>
       <ShortcutSheet />
-      {current ? (
+      {!made ? null : current ? (
         <SessionActions daemonId={current.daemon.id} session={current.session} open>
           {(actions) => <Palette entries={entries} current={current} actions={actions} />}
         </SessionActions>
