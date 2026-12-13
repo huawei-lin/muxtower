@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(new URL("../app/package.json", import.meta.url));
 const ts = require("typescript");
+// `labels` come too (runtime_names.py), for a check of brand text that is not made yet (its backlog).
 const { names, fixture } = JSON.parse(readFileSync(0, "utf8"));
 const comparisons = new Set([
   ts.SyntaxKind.EqualsEqualsToken,

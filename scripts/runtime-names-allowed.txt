@@ -1,10 +1,22 @@
 # Repository-relative path, stripped source line, reason (tab-separated).
 app/src/features/sessions/model/facets.ts	if (session.capabilities?.headless || session.source === 'codex') return 'Headless'	Older-daemon fallback: the session source enum (whose headless wire value shares a runtime name) for a daemon that sends no capabilities.headless; goes with OLDEST.
+daemon/src/muxtower/agents/codex/processes.py	self.login_home = AgentHome("codex", self.home)	Codex's own process adapter: it finds the Codex home its own runtime's processes write, by that runtime's name.
+daemon/src/muxtower/agents/logins/registry.py	"claude-code": LoginAdapter(	Registry key: the login check a runtime TOML names in `login_check` (LOGIN_ADAPTERS, keyed by check, not runtime).
+daemon/src/muxtower/agents/logins/registry.py	"codex": LoginAdapter(codex.check, codex.processes, codex.label),	Registry key: the login check a runtime TOML names in `login_check` (LOGIN_ADAPTERS, keyed by check, not runtime).
+daemon/src/muxtower/agents/plugins.py	PROCESS_PLUGINS: dict[str, Callable[[PluginContext], ClaudeProcessPort]] = {"claude": _claude, "codex": _codex}	Registry key: the process plugin a runtime TOML names in `processes` (PROCESS_PLUGINS, keyed by plugin, not runtime).
+daemon/src/muxtower/concierge/service.py	session = self.sessions.create(CreateSession(runtime="claude-code", cwd=str(cwd), name=cfg.name, args=args))	The concierge is a Claude Code session by design: it names the runtime it starts, compares nothing.
+daemon/src/muxtower/config.py	OLD_LAUNCH_KEYS = {"claude-code": ("claude_code_mode", "claude_code_args"), "codex": ("codex_mode", "codex_args")}	Older settings keys (claude_code_mode, codex_args…) read as launch.mode/args for a daemon downgraded and back; goes with OLDEST.
 daemon/src/muxtower/config.py	binary: str = "codex"	The default executable of the headless Codex source's own setting (codex.binary), not a runtime check.
+daemon/src/muxtower/config.py	codex: CodexSettings = Field(default_factory=CodexSettings)	The [codex] section configures the headless Codex source itself (a4 exception); its move to a shared-server section is backlog.
 daemon/src/muxtower/hooks/claude_code.py	name = "claude-code"	Registry key: the hook harness a runtime TOML names in `hooks`.
 daemon/src/muxtower/hooks/codex.py	name = "codex"	Registry key: the hook harness a runtime TOML names in `hooks`.
+daemon/src/muxtower/mcp/session_tools.py	runtime: str = Field(default="claude-code", description="claude-code, codex, …")	The MCP start_session's documented default runtime; names it, compares nothing.
+daemon/src/muxtower/sessions/claude_processes.py	return path if AgentHome("claude-code", self.home).contains(path) else None	Claude Code's own process adapter: it finds the Claude home its own runtime's processes write, by that runtime's name.
+daemon/src/muxtower/sessions/names.py	ALIASES = {"claude": AGENT, "codex": AGENT, "set in claude": SET_IN_AGENT}	Stored provenance an older daemon wrote ("claude", "codex"), read as the neutral form; not a runtime.
 daemon/src/muxtower/sessions/ports.py	CODEX = "codex"  # a Codex thread muxtower runs headless, in its own Codex app-server	SessionSource enum value; the same string as a runtime name, not a runtime.
+daemon/src/muxtower/sources/codex/adapter.py	super().__init__("codex", socket_path, socket_path)	Codex's own app-server adapter: the shared server it connects to is its runtime's.
 daemon/src/muxtower/sources/codex/service.py	runtime = "codex"  # the runtime it starts headless (`HeadlessStarter`)	The Codex source is Codex's own adapter: it names the runtime of the sessions it starts.
+daemon/src/muxtower/sources/codex/thread.py	runtime="codex",	Codex's own source: it declares the runtime of the threads it lists, as Remote Control's does.
 daemon/src/muxtower/sources/remote_control/view.py	RUNTIME = "claude-code"  # the runtime Remote Control sessions run (`RemoteControlSource.runtime`)	Remote Control is Claude's own source: it declares the runtime its sessions run (SessionSourcePort.runtime), as the Codex source does.
 daemon/src/muxtower/subscriptions/models.py	CODEX = "codex"	Plan-usage Provider enum value (whose plan), not a runtime.
 daemon/src/muxtower/triggers/models.py	runtime: str = "claude-code"	The default runtime a trigger starts when its config names none; compares nothing.
