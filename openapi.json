@@ -386,6 +386,18 @@
             "title": "Place",
             "type": "boolean"
           },
+          "remote_control": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "it is (or its pane is also) a Claude Remote Control session: archiving ends it there too. null: not said (a daemon before this field: then `remote_id` without `linked_thread` meant it)",
+            "title": "Remote Control"
+          },
           "rename": {
             "title": "Rename",
             "type": "boolean"

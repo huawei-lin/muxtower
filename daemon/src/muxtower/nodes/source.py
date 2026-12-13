@@ -222,14 +222,20 @@ class NodeSource(PaneInputSource):
         return Screen.model_validate(result).model_copy(update={"session_id": session_id})
 
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
     ) -> tuple[AgentState, str]:
-        params = {"option": option} if answers is None else {"option": option, "answers": answers}
+        """`expected` goes to its node, which answers only that request (a node before it ignores it)."""
+        params: dict[str, object] = {"option": option}
+        if answers is not None:
+            params["answers"] = answers
+        if expected is not None:
+            params["expected"] = expected
         result = ApprovalResult.model_validate(self._call(session_id, "approve", params))
         return result.state, result.option or ""
 
-    def deny(self, session_id: str) -> AgentState:
-        return ApprovalResult.model_validate(self._call(session_id, "deny")).state
+    def deny(self, session_id: str, expected: str | None = None) -> AgentState:
+        params = {"expected": expected} if expected is not None else None
+        return ApprovalResult.model_validate(self._call(session_id, "deny", params)).state
 
     def send_input(self, session_id: str, body: SendInput) -> None:
         self._call(session_id, "input", {"body": body.model_dump(mode="json")})

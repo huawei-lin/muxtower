@@ -196,13 +196,13 @@ class CodexSource:
         return (pending.state if pending else AgentState.IDLE), picked or refusal(request)
 
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
     ) -> tuple[AgentState, str]:
         if answers is not None:
             raise Invalid("pick an option: a Codex question is answered one at a time")
         return self._request(session_id, option)
 
-    def deny(self, session_id: str) -> AgentState:
+    def deny(self, session_id: str, expected: str | None = None) -> AgentState:
         with self._lock:
             request = list(self._thread(session_id).requests.values())[-1:] or None
         if request is None:

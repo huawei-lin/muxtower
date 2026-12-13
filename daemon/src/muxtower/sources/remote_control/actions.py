@@ -50,12 +50,12 @@ class RcActions:
             return request, rc.view
 
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
     ) -> tuple[AgentState, str]:
         request, view = self._answerable(session_id)
         return prompts.approve(self.port, session_id, request, view, option, answers)
 
-    def deny(self, session_id: str) -> AgentState:
+    def deny(self, session_id: str, expected: str | None = None) -> AgentState:
         request, view = self._answerable(session_id)
         return prompts.deny(self.port, session_id, request, view)
 

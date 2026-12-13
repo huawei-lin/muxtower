@@ -159,6 +159,11 @@ class Capabilities(BaseModel):
         description="with `remote_id`: the link is a thread of the agent's own shared server (messages go there, "
         "archiving closes only the pane), not Remote Control",
     )
+    remote_control: bool | None = Field(
+        default=None,
+        description="it is (or its pane is also) a Claude Remote Control session: archiving ends it there too. "
+        "null: not said (a daemon before this field: then `remote_id` without `linked_thread` meant it)",
+    )
     resume: bool = Field(
         default=False,
         description="an archived session that can be started again with its conversation (POST /resume); when it "

@@ -59,6 +59,8 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             bang_commands=bool(runtime and runtime.config.bang_commands),
             left_backgrounds=bool(runtime and runtime.config.left_backgrounds),
             linked_thread=bool(runtime and runtime.config.linked_thread),
+            # bound to Remote Control (the monitor's id); a linked server's session is not
+            remote_control=live.remote_id is not None and not (runtime and runtime.config.linked_thread),
             # its TOML steps, or a linked server's own abort while its link is up
             interrupt=bool(runtime and (runtime.config.interrupt or (live.linked and runtime.config.server))),
         ),  # fmt: skip

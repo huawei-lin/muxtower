@@ -2299,6 +2299,11 @@ export interface components {
              * @default false
              */
             place: boolean;
+            /**
+             * Remote Control
+             * @description it is (or its pane is also) a Claude Remote Control session: archiving ends it there too. null: not said (a daemon before this field: then `remote_id` without `linked_thread` meant it)
+             */
+            remote_control?: boolean | null;
             /** Rename */
             rename: boolean;
             /** Resize */

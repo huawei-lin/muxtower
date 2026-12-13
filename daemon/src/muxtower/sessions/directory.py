@@ -871,7 +871,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 if self.held(session_id):
                     self._observe_held_login(session_id)
                 return self.approvals.approve(session_id, option, answers=answers)
-        state, picked = source.approve(session_id, option, answers)
+        state, picked = source.approve(session_id, option, answers, expected)
         return ApprovalResult(session_id=session_id, state=state, option=picked)
 
     def interrupt(self, session_id: str) -> AgentState:
@@ -913,4 +913,4 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 if self.held(session_id):
                     self._observe_held_login(session_id)
                 return self.approvals.deny(session_id)
-        return ApprovalResult(session_id=session_id, state=source.deny(session_id), option=None)
+        return ApprovalResult(session_id=session_id, state=source.deny(session_id, expected), option=None)

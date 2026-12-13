@@ -239,3 +239,57 @@ def test_stop_goes_through_the_route_to_the_server_s_abort(
     link._set(link.state.DOWN)  # unlinked, and no TOML steps: no Stop
     assert not client.get(f"/v1/sessions/{session_id}", headers=auth).json()["capabilities"]["interrupt"]
     assert client.post(f"/v1/sessions/{session_id}/interrupt", headers=auth).status_code == 409
+
+
+def test_a_hub_sends_the_request_it_saw_to_the_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_nodes import nodes
+
+    _, source, _ = nodes(tmp_path)
+    asked: list[tuple[str, str, dict[str, Any] | None]] = []
+    sent = {"session_id": "mac~a1", "state": "busy", "option": "always"}
+    monkeypatch.setattr(source, "_call", lambda sid, method, params=None: asked.append((sid, method, params)) or sent)
+    source.approve("mac~a1", "always", None, "per_2")
+    source.deny("mac~a1", "per_2")
+    source.deny("mac~a1")  # nothing to compare: as a hub before it sent
+    assert asked == [
+        ("mac~a1", "approve", {"option": "always", "expected": "per_2"}),
+        ("mac~a1", "deny", {"expected": "per_2"}),
+        ("mac~a1", "deny", None),
+    ]
+
+
+def test_a_node_whose_request_is_another_answers_409(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    from muxtower.errors import Conflict
+    from muxtower.nodes.api import NodeApi
+
+    session_id, _ = _up(linked_app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"),
+                        permission("per_1", "ses_a"))  # fmt: skip
+    api = NodeApi(linked_app.state.directory, None, None, None, linked_app.state.audit, None)  # type: ignore[arg-type]
+    with pytest.raises(Conflict):
+        api.handle("approve", {"session_id": session_id, "option": "always", "expected": "per_0"})
+    with pytest.raises(Conflict):
+        api.handle("deny", {"session_id": session_id, "expected": "per_0"})
+    assert server.posts() == []
+
+
+def test_a_linked_pane_is_never_called_remote_control(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    from muxtower.mcp.describe import reached
+
+    session_id, _ = _up(linked_app, tmux, tmp_path, created("ses_a"))
+    session = linked_app.state.directory.get(session_id)
+    assert session.remote_id == "ses_a" and session.capabilities.remote_control is False
+    assert not session.capabilities.linked_thread
+    line = reached(session, "hub")
+    assert "Remote Control" not in line and line.endswith("'s server")
+    bound = session.model_copy(
+        update={"capabilities": session.capabilities.model_copy(update={"remote_control": True})}
+    )
+    assert reached(bound, "hub").endswith(", also Remote Control")
+    older = session.model_copy(
+        update={"capabilities": session.capabilities.model_copy(update={"remote_control": None})}
+    )
+    assert reached(older, "hub").endswith(", also Remote Control")  # a node before the field: as it said then

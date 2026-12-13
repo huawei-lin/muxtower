@@ -133,3 +133,14 @@ it('a thread archived in its agent’s own service says so with the agent’s la
   rerender(thread as unknown as Partial<Session>) // no runtime_label: a daemon from before it
   expect(screen.getByText(/This archives the thread in codex, which ends it\./)).toBeInTheDocument()
 })
+
+it('a pane linked to its agent’s own server is not on Remote Control; a daemon before `remote_control` is read as before', () => {
+  const linked = { remote_id: 'ses_demo', capabilities: { ...pane.capabilities, remote_control: false } }
+  const { rerender } = archive(linked as unknown as Partial<Session>)
+  expect(screen.getByText(/This ends the agent and closes its tmux pane\./)).toBeInTheDocument()
+  expect(screen.queryByText(/Remote Control/)).toBeNull()
+  rerender({ remote_id: 'cse_demo', capabilities: { ...pane.capabilities, remote_control: true } } as unknown as Partial<Session>)
+  expect(screen.getByText(/archives it on Remote Control/)).toBeInTheDocument()
+  rerender({ remote_id: 'cse_demo', capabilities: pane.capabilities } as unknown as Partial<Session>) // the field missing
+  expect(screen.getByText(/archives it on Remote Control/)).toBeInTheDocument()
+})

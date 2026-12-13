@@ -137,6 +137,7 @@ def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
             place=True,
             images=True,
             interrupt=True,
+            remote_control=True,
         ),
         summary=summary,
         unread=bool(raw.get("unread")),

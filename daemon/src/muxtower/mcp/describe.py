@@ -57,8 +57,13 @@ def harness(s: Session) -> str:
 
 def reached(s: Session, hub: str) -> str:
     daemon = f"muxtower on {s.node or hub}"
-    shared = f", also in {label(s)}'s shared app-server"
-    also = (shared if s.capabilities.linked_thread else ", also Remote Control") if s.remote_id else ""
+    also = ""
+    if s.remote_id and s.capabilities.linked_thread:
+        also = f", also in {label(s)}'s shared app-server"
+    elif s.capabilities.remote_control or (s.capabilities.remote_control is None and s.remote_id):
+        also = ", also Remote Control"  # (None: a node before the field, where `remote_id` meant it)
+    elif s.remote_id:
+        also = f", also on {label(s)}'s server"  # a pane linked to its agent's own server
     if s.source is SessionSource.LAUNCHED:
         return f"{daemon}: started in tmux{also}"
     if s.source is SessionSource.ADOPTED:
