@@ -16,6 +16,9 @@ DISTINCT = (  # each response of the session once, however many of its logs hold
 )
 
 
+CHUNK = 500  # responses written in one transaction
+
+
 @dataclass
 class LogRead:
     path: str
@@ -58,7 +61,18 @@ class TokenStore:
         ]  # fmt: skip
 
     def save(self, session_id: str, log: LogRead, responses: list[Response]) -> None:
-        """What one read of a log found, and how far it got, in one transaction."""
+        """What one read of a log found, in transactions of at most CHUNK responses (the database's lock is held
+        for one at a time), and how far it got with the last: a read cut short is read again, and a response read
+        again keeps its largest numbers, so nothing counts twice."""
+        rows = [
+            (session_id, log.thread, r.id, r.at.astimezone(UTC).isoformat(), r.model, r.input, r.cache_read,
+             r.cache_write, r.output)
+            for r in responses
+        ]  # fmt: skip
+        for start in range(0, max(len(rows), 1), CHUNK):
+            self._save(session_id, log, rows[start : start + CHUNK], last=start + CHUNK >= len(rows))
+
+    def _save(self, session_id: str, log: LogRead, rows: list[tuple[Any, ...]], last: bool) -> None:
         with self.db.connect() as conn:
             conn.executemany(
                 "INSERT INTO token_responses (session_id, thread, response_id, at, model, input, cache_read, "
@@ -66,12 +80,10 @@ class TokenStore:
                 "ON CONFLICT (session_id, thread, response_id) DO UPDATE SET model = COALESCE(excluded.model, model), "
                 "input = MAX(input, excluded.input), cache_read = MAX(cache_read, excluded.cache_read), "
                 "cache_write = MAX(cache_write, excluded.cache_write), output = MAX(output, excluded.output)",
-                [
-                    (session_id, log.thread, r.id, r.at.astimezone(UTC).isoformat(), r.model, r.input, r.cache_read,
-                     r.cache_write, r.output)
-                    for r in responses
-                ],
-            )  # fmt: skip
+                rows,
+            )
+            if not last:
+                return
             conn.execute(
                 "INSERT INTO token_logs (session_id, path, thread, file_id, offset, state, read_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (session_id, path) DO UPDATE SET "

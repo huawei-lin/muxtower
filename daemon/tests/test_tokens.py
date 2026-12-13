@@ -376,10 +376,6 @@ def test_a_guess_the_context_went_past_is_passed_over_and_a_setting_is_kept_but_
     past = type(past)(past.tokens, past.at, "claude-test-2")  # the TOML guesses 400k for it, the window is 1M
     watched = watch(tmp_path / "t.jsonl", home=home)
     assert threshold_of(watched, past) == (1_000_000, ThresholdSource.MODEL)
-    # Another session's context past it proves the guess wrong for this model's sessions too.
-    small = type(past)(120_000, past.at, "claude-test-2")
-    assert threshold_of(watched, small) == (400_000, ThresholdSource.MODEL_DEFAULT)
-    assert threshold_of(watched, small, beyond=487_258) == (1_000_000, ThresholdSource.MODEL)
     # An observed compaction a later, larger context went past is wrong too; one after it still holds.
     compacted = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
     assert threshold_of(watched, past, observed=(450_000, compacted)) == (1_000_000, ThresholdSource.MODEL)
@@ -460,3 +456,121 @@ def test_a_log_read_before_caught_up_was_kept_is_current_once_seen_at_its_end(
     again.poll()
     context = again.context("s1")
     assert context is not None and context.tokens == 100_001
+
+
+def sessions_on(tmp_path: Path, store: TokenStore, *logs: Path, homes: list[Path | None] | None = None) -> TokenUsage:
+    watched = [watch(log, home=(homes or [None] * len(logs))[i], sid=f"s{i + 1}") for i, log in enumerate(logs)]
+    return usage_of(store, watched)
+
+
+def test_another_sessions_context_past_the_guess_leaves_this_ones_guess(tmp_path: Path, store: TokenStore) -> None:
+    two = lambda line: line.replace("claude-test-1", "claude-test-2")  # noqa: E731  the TOML guesses 400k for it
+    past = write(tmp_path / "t1.jsonl", two(assistant("msg_a", "2026-12-10T10:00:00Z", 8, 487_000, 250, 1)))
+    small = write(tmp_path / "t2.jsonl", two(assistant("msg_b", "2026-12-10T10:00:00Z", 8, 120_000, 0, 1)))
+    tokens = sessions_on(tmp_path, store, past, small)
+    tokens.poll()
+    first, second = tokens.context("s1"), tokens.context("s2")
+    assert first is not None and (first.threshold, first.threshold_source) == (1_000_000, ThresholdSource.MODEL)
+    # It may have a window of its own not read here: the other keeps the guess.
+    assert second is not None and (second.threshold, second.threshold_source) == (
+        400_000,
+        ThresholdSource.MODEL_DEFAULT,
+    )
+
+
+def test_an_automatic_compaction_in_one_session_is_evidence_for_the_others_unless_it_had_a_setting(
+    tmp_path: Path, store: TokenStore
+) -> None:
+    compacted = write(
+        tmp_path / "t1.jsonl",
+        assistant("msg_a", "2026-12-10T10:00:00Z", 8, 300_000, 0, 1),
+        boundary("2026-12-10T10:05:00Z", "auto", 355_000),
+        assistant("msg_b", "2026-12-10T10:06:00Z", 8, 20_000, 0, 1),
+    )
+    other = write(tmp_path / "t2.jsonl", assistant("msg_c", "2026-12-10T11:00:00Z", 8, 90_000, 0, 1))
+    tokens = sessions_on(tmp_path, store, compacted, other)
+    tokens.poll()
+    context = tokens.context("s2")
+    assert context is not None and (context.threshold, context.threshold_source) == (355_000, ThresholdSource.OBSERVED)
+    # The same compaction in a session whose owner set its window says nothing of the others.
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 360_000}))
+    again = TokenStore(Database(tmp_path / "again.db"))
+    again.db.migrate()
+    tokens = sessions_on(tmp_path, again, compacted, other, homes=[home, None])
+    tokens.poll()
+    first = tokens.context("s1")
+    assert first is not None and first.threshold_source == ThresholdSource.SETTING
+    context = tokens.context("s2")
+    assert context is not None and context.threshold_source == ThresholdSource.MODEL
+
+
+def test_the_reading_thread_is_lowered_on_linux_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from muxtower.tokens import service
+
+    calls: list[tuple[int, int, int]] = []
+    monkeypatch.setattr(service.os, "getpriority", lambda which, who: 0, raising=False)
+    monkeypatch.setattr(
+        service.os, "setpriority", lambda which, who, value: calls.append((which, who, value)), raising=False
+    )
+    monkeypatch.setattr(service.sys, "platform", "darwin")
+    service._lower_priority()
+    assert calls == []  # a thread id there is not a process id: it could name another process
+    monkeypatch.setattr(service.sys, "platform", "linux")
+    service._lower_priority()
+    assert [(who, value) for _, who, value in calls] == [(service.threading.get_native_id(), service.NICER)]
+
+
+def test_a_slow_round_halves_the_next_ones_budget_and_quick_ones_bring_it_back(
+    tmp_path: Path, store: TokenStore
+) -> None:
+    from muxtower.tokens import service
+
+    log = write(tmp_path / "t1.jsonl", assistant("msg_a", "2026-12-10T10:00:00Z", 1, 100, 0, 1))
+    tokens = usage_of(store, [watch(log)])
+    ticks = iter([0.0, 0.9, 1.0, 1.8, 2.0, 2.1, 3.0, 3.1])
+    tokens.clock = lambda: next(ticks)
+    tokens.poll()
+    assert tokens.budget == service.READ_BUDGET // 2
+    tokens.poll()
+    assert tokens.budget == service.READ_BUDGET // 4
+    tokens.poll()
+    tokens.poll()
+    assert tokens.budget == service.READ_BUDGET
+
+
+def test_a_line_longer_than_a_halved_round_is_still_read_whole(
+    tmp_path: Path, store: TokenStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    big = assistant("msg_a", "2026-12-10T10:00:00Z", 1, 200_000, 0, 1, note="x" * 5000)
+    log = write(tmp_path / "t1.jsonl", big, assistant("msg_b", "2026-12-10T10:01:00Z", 1, 210_000, 0, 1))
+    tokens = usage_of(store, [watch(log)])
+    tokens.budget = 1000  # a slow machine's round: less than the first line
+    tokens.clock = lambda: 0.0
+    tokens.poll()
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.tokens == 210_001
+    assert len(store.responses("s1")) == 2
+
+
+def test_a_long_read_is_kept_in_short_transactions(tmp_path: Path, store: TokenStore) -> None:
+    from muxtower.tokens import store as store_module
+
+    lines = [assistant(f"msg_{i}", "2026-12-10T10:00:00Z", 1, 1000 + i, 0, 1) for i in range(1203)]
+    log = write(tmp_path / "t1.jsonl", *lines)
+    commits = 0
+    real = store.db.connect
+
+    def counted():  # type: ignore[no-untyped-def]
+        nonlocal commits
+        commits += 1
+        return real()
+
+    store.db.connect = counted  # type: ignore[method-assign]
+    usage_of(store, [watch(log)]).poll()
+    store.db.connect = real  # type: ignore[method-assign]
+    assert store_module.CHUNK == 500
+    assert len(store.responses("s1")) == 1203
+    assert commits >= 3  # 500, 500, 203 (and the reads around them)

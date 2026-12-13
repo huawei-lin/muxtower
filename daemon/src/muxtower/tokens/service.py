@@ -9,6 +9,7 @@ had before stay counted. Kept in SQLite, so a restart or a log the agent removed
 import asyncio
 import logging
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -31,6 +32,8 @@ logger = logging.getLogger("muxtower.tokens")
 POLL_SECONDS = 10.0
 CATCH_UP_SECONDS = 2.0  # between rounds while a log's history is still being read (a round costs ~0.1 s of CPU)
 READ_BUDGET = 16 * 1024 * 1024  # bytes read a round, over every log: a first read of a long log takes a few rounds
+SLOW_ROUND = 0.5  # seconds: a round that took longer halves the next one's budget (back up as rounds go quick)
+MIN_BUDGET = 1024 * 1024
 NICER = 10  # the reading thread's priority, below the daemon's (Linux: per thread)
 WARN_EVERY = 3600.0
 
@@ -57,15 +60,16 @@ def window_of(watched: Watched, reading: Reading | None) -> int | None:
 
 def threshold_of(
     watched: Watched, reading: Reading | None, read_window: Callable[..., int | None] = compact_window,
-    observed: tuple[int, datetime] | None = None, beyond: int | None = None,
+    observed: tuple[int, datetime] | None = None,
 ) -> tuple[int | None, ThresholdSource | None]:  # fmt: skip
     """Blocking (reads settings files). Where the agent compacts, most trusted first: the window its owner set,
     the context its last automatic compaction of this model was at (`observed`: the tokens, when), the TOML's
     guess at its own "auto" window, the model's window; never past the model's window. Else unknown.
 
-    A guess a context has gone past is proved wrong and passed over: an observed compaction by a later, larger
-    context of this session; the TOML's guess by `beyond`, the largest current context of any session on this
-    model. The owner's setting is kept even then (the context is said to be `over` it)."""
+    A guess this session's context has gone past is proved wrong for it and passed over: an observed compaction
+    before a larger context, the TOML's guess below it. Never another session's context: it may have a window of
+    its own that is not read (its environment, a managed setting). The owner's setting is kept even then (the
+    context is said to be `over` it)."""
     usage = watched.usage
     model = reading.model if reading else None
     tokens = reading.tokens if reading and reading.tokens else 0
@@ -82,7 +86,7 @@ def threshold_of(
         at_compaction, when = observed
         if not (reading and tokens > at_compaction and reading.at > when):
             return capped(at_compaction), ThresholdSource.OBSERVED
-    if entry and entry.auto_compact and max(tokens, beyond or 0) <= capped(entry.auto_compact):
+    if entry and entry.auto_compact and tokens <= capped(entry.auto_compact):
         return capped(entry.auto_compact), ThresholdSource.MODEL_DEFAULT
     return (window, ThresholdSource.MODEL) if window else (None, None)
 
@@ -108,6 +112,8 @@ def _line_end(f: BinaryIO) -> int:
 def _lower_priority() -> None:
     """The reading thread yields to the rest of the daemon (its event loop above all): on Linux a thread's nice
     value is its own, set by its id; elsewhere, or where it cannot be, as it is."""
+    if sys.platform != "linux":  # elsewhere a thread's native id is not a process id: it could name another
+        return
     try:
         tid = threading.get_native_id()
         os.setpriority(os.PRIO_PROCESS, tid, min(19, os.getpriority(os.PRIO_PROCESS, tid) + NICER))
@@ -128,6 +134,8 @@ class TokenUsage:
         self._contexts: dict[str, SessionContext] = {}
         self._warned: dict[str, float] = {}
         self.behind = False  # a log's history was still being read at the last round
+        self.budget = READ_BUDGET  # bytes the next round may read
+        self.clock: Callable[[], float] = time.monotonic
 
     # --- what the card shows ------------------------------------------------------------------------
 
@@ -149,7 +157,7 @@ class TokenUsage:
         """Blocking. One round over every watched session; whether a card's context changed. Logs read to their
         end are read first (what they gained is small and makes a card current); those still catching up with
         their history share what is left of the round's budget."""
-        budget, changed = READ_BUDGET, False
+        budget, changed, started = self.budget, False, self.clock()
         live = {w.session_id: w for w in self.watched() if w.path}
         for watched in sorted(live.values(), key=lambda w: not self._caught_up(w)):
             try:
@@ -158,13 +166,19 @@ class TokenUsage:
                 logger.exception("token usage of session %s not read", watched.session_id)
         self.behind = not all(self._caught_up(w) for w in live.values())
         readings = {sid: self._reading(w) for sid, w in live.items()}
-        beyond: dict[str, int] = {}  # each model's largest current context: what a guess of it must not be below
-        for found in readings.values():
-            if found and found[0].model and found[0].tokens:
-                beyond[found[0].model] = max(beyond.get(found[0].model, 0), found[0].tokens)
+        settings = {sid: self._setting(w, readings[sid]) for sid, w in live.items()}
+        # Where agents compacted on their own, each model's latest of every session that has no window set (one that
+        # has compacts where it was told, which says nothing of the others): evidence for all of them.
+        pooled: dict[str, tuple[int, datetime]] = {}
+        for sid, found in readings.items():
+            if found is None or settings[sid] is not None:
+                continue
+            for model, seen in found[1].items():
+                if model not in pooled or seen[1] > pooled[model][1]:
+                    pooled[model] = seen
         for sid, watched in live.items():
             try:
-                context = self._context(watched, readings[sid], beyond)
+                context = self._context(watched, readings[sid], settings[sid], pooled)
             except Exception:
                 logger.exception("token context of session %s not worked out", sid)
                 continue
@@ -181,6 +195,8 @@ class TokenUsage:
                 changed = True
             for gone in set(self._logs) - set(live):
                 del self._logs[gone]
+        slow = self.clock() - started > SLOW_ROUND  # a busy machine: read less a round until it is quick again
+        self.budget = max(MIN_BUDGET, self.budget // 2) if slow else min(READ_BUDGET, self.budget * 2)
         return changed
 
     def _caught_up(self, watched: Watched) -> bool:
@@ -236,9 +252,15 @@ class TokenUsage:
                 data = f.read(budget)
                 at_end = len(data) < budget  # read to the file's end as it is: what is left is a line being written
                 end = data.rfind(b"\n") + 1  # whole lines only: the rest is read next time, whole
-                if not end and len(data) >= READ_BUDGET:  # one line longer than a round reads (a tool's images)
-                    end = len(data) + _line_end(f)  # passed over: no usage is that long
-                    data, at_end = b"", False
+                if not end and data and not at_end:  # one line longer than what this round may read
+                    rest = f.read(max(0, READ_BUDGET - len(data)))  # read whole, up to a full round's bytes
+                    if (cut := rest.find(b"\n")) >= 0:
+                        data += rest[: cut + 1]
+                        end = len(data)
+                    elif len(data) + len(rest) >= READ_BUDGET:  # longer than a round ever reads (a tool's
+                        end = len(data) + len(rest) + _line_end(f)  # images): passed over, no usage is that long
+                        data = b""
+                    # else: the file ends inside it, a line still being written: read whole next time
         except OSError as exc:
             self._warn(path, exc)
             return 0
@@ -252,9 +274,9 @@ class TokenUsage:
         known[path] = log
         return end
 
-    def _reading(self, watched: Watched) -> tuple[Reading, tuple[int, datetime] | None] | None:
+    def _reading(self, watched: Watched) -> tuple[Reading, dict[str, tuple[int, datetime]]] | None:
         """Its current log's reading, once that log is read to its end (before, it is history: a reading from
-        weeks ago would pass for now), and the last automatic compaction of its model in any of its logs."""
+        weeks ago would pass for now), and each model's last automatic compaction in any of its logs."""
         assert watched.path is not None
         known = self._known(watched.session_id)
         log = known.get(watched.path)
@@ -269,16 +291,27 @@ class TokenUsage:
             for model, (tokens, at) in make(other.state).observed().items():
                 if model not in seen or at > seen[model][1]:
                     seen[model] = (tokens, at)
-        return reading, seen.get(reading.model or "")
+        return reading, seen
+
+    @staticmethod
+    def _setting(watched: Watched, found: tuple[Reading, dict[str, tuple[int, datetime]]] | None) -> int | None:
+        """Blocking (reads its settings files). The window its owner set for its agent's model, if any."""
+        if found is None or watched.usage.compact is None:
+            return None
+        return compact_window(watched.usage.compact, watched.home, watched.cwd, found[0].model)
 
     def _context(
-        self, watched: Watched, found: tuple[Reading, tuple[int, datetime] | None] | None, beyond: dict[str, int]
-    ) -> SessionContext | None:
+        self, watched: Watched, found: tuple[Reading, dict[str, tuple[int, datetime]]] | None, setting: int | None,
+        pooled: dict[str, tuple[int, datetime]],
+    ) -> SessionContext | None:  # fmt: skip
         if found is None:
             return None
-        reading, observed = found
+        reading, seen = found
         assert reading.tokens is not None and watched.path is not None
-        threshold, source = threshold_of(watched, reading, observed=observed, beyond=beyond.get(reading.model or ""))
+        model = reading.model or ""
+        own, others = seen.get(model), pooled.get(model)
+        observed = max((o for o in (own, others) if o), key=lambda o: o[1], default=None)  # the latest
+        threshold, source = threshold_of(watched, reading, lambda *_: setting, observed=observed)
         log = self._known(watched.session_id)[watched.path]
         return SessionContext(
             tokens=reading.tokens, threshold=threshold, threshold_source=source,
