@@ -1,17 +1,19 @@
 """Usage readers: an agent's log lines → the model responses it records (tokens by kind) and its context now.
 Keyed by format (a runtime's `[usage] reader`), never by runtime.
 
-- `claude-transcript`: an assistant line's `message.usage`. One response is written on several lines (one per
-  content block, while it streams, around tool uses), all with its message id (or request id): it is one
-  response, its last line's numbers. Its context is that response's input: uncached + cache read + cache write.
-  A compaction boundary (a `system` line, subtype `compact_boundary`) leaves the context unknown until the next
-  response. An automatic one (`compactMetadata.trigger` "auto"; `preTokens` the context it compacted at, both
-  checked against the Agent SDK 0.3.346 that ships with Claude Code 2.1.346 and a real row) is where this agent
-  compacts that model, observed: the model of the last response before it, else of the next. The latest replaces
-  any earlier one; a later context larger than it in this log, before the next, proves it wrong (it is dropped).
-  One marked `precomputed` (a summary made ahead, put in where the context had got to, seen near the window) is
-  not where it was set to compact: not observed. The other keys are not read, and some lines lack some.
-  Subagent (sidechain) lines are not read: subagents are not counted.
+- `claude-transcript`: an assistant line's `message.usage`. One response is written on several lines (one per content
+  block, while it streams, around tool uses), all with its message id (or request id): it is one response, its last
+  line's numbers. Its context is that response's input: uncached + cache read + cache write. How long its prompt cache
+  lives: `usage.cache_creation` (`ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`, named in Claude Code
+  2.1.346) of the latest response that wrote, the shorter where it wrote both (`cache_ttl`). A compaction boundary (a
+  `system` line, subtype `compact_boundary`) leaves the context unknown until the next response, whose context is a
+  fresh start's size after it (`fresh`). An automatic one (`compactMetadata.trigger` "auto"; `preTokens` the context
+  it compacted at, both checked against the Agent SDK 0.3.346 that ships with Claude Code 2.1.346 and a real row) is
+  where this agent compacts that model, observed: the model of the last response before it, else of the next. The
+  latest replaces any earlier one; a later context larger than it in this log, before the next, proves it wrong (it is
+  dropped). One marked `precomputed` (a summary made ahead, put in where the context had got to, seen near the window)
+  is not where it was set to compact: not observed. The other keys are not read, and some lines lack some. Subagent
+  (sidechain) lines are not read: subagents are not counted.
 - `codex-rollout`: `token_count` events carry the thread's running totals, so a response is the step from the
   totals before (never a sum of snapshots); a snapshot no larger than the last is one already counted. Its input
   holds its cached part. The context is the last request's input (`last_token_usage`), the window
@@ -97,6 +99,8 @@ class UsageReader(Protocol):
     def reading(self) -> Reading | None: ...
     def observed(self) -> dict[str, tuple[int, datetime]]: ...  # model → the context its last auto compaction was at
     def peaks(self) -> dict[str, int]: ...  # model → its largest context, where the reader keeps them
+    def cache_ttl(self) -> int | None: ...  # seconds its prompt cache lives after a request, where its log says
+    def fresh(self) -> tuple[int, datetime] | None: ...  # the context of the first response after a compaction
     def state(self) -> dict[str, Any]: ...
 
 
@@ -148,6 +152,17 @@ def _int(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
+TTL_FIELDS = (("ephemeral_5m_input_tokens", 300), ("ephemeral_1h_input_tokens", 3600))  # shortest first
+
+
+def _ttl_of(written: object) -> int | None:
+    """How long what a response wrote to the cache is kept (Claude's `usage.cache_creation`): the shortest of
+    what it wrote, since the prefix's end, written last, goes first. None: it wrote nothing, or does not say."""
+    if not isinstance(written, dict):
+        return None
+    return next((seconds for key, seconds in TTL_FIELDS if _int(written.get(key))), None)
+
+
 def _json(line: bytes) -> dict[str, Any] | None:
     try:
         payload = json.loads(line)
@@ -176,6 +191,14 @@ class ClaudeTranscriptReader:
             if isinstance(pending, dict) and _int(pending.get("tokens"))
             else None
         )
+        self._ttl = _int(said.get("ttl")) or None
+        fresh = said.get("fresh")
+        self._fresh = (
+            (_int(fresh.get("tokens")), _when(fresh.get("at")))
+            if isinstance(fresh, dict) and _int(fresh.get("tokens"))
+            else None
+        )
+        self._compacted_since = said.get("compacted_since") is True  # a compaction, no response after it yet
 
     def feed(self, line: bytes) -> Response | None:
         if not any(word in line for word in self.WANTED):
@@ -199,6 +222,10 @@ class ClaudeTranscriptReader:
             cache_write=_int(usage.get("cache_creation_input_tokens")), output=_int(usage.get("output_tokens")),
         )  # fmt: skip
         self._reading = Reading(response.request_input, response.at, response.model)
+        if (ttl := _ttl_of(usage.get("cache_creation"))) is not None:
+            self._ttl = ttl
+        if self._compacted_since:
+            self._fresh, self._compacted_since = (response.request_input, response.at), False
         if response.model:
             if self._pending is not None:
                 self._compactions[response.model], self._pending = self._pending, None
@@ -209,6 +236,7 @@ class ClaudeTranscriptReader:
     def _compacted(self, payload: dict[str, Any]) -> None:
         at, model = _when(payload.get("timestamp")), self._reading.model if self._reading else None
         self._reading = Reading(None, at, model)
+        self._compacted_since = True  # by hand or on its own: the next response starts from the summary
         meta = payload.get("compactMetadata")
         if not isinstance(meta, dict) or meta.get("trigger") != "auto" or meta.get("precomputed") is True:
             return
@@ -228,9 +256,21 @@ class ClaudeTranscriptReader:
     def peaks(self) -> dict[str, int]:
         return {}  # its responses' inputs are its contexts: the store's
 
+    def cache_ttl(self) -> int | None:
+        return self._ttl
+
+    def fresh(self) -> tuple[int, datetime] | None:
+        return self._fresh
+
     def state(self) -> dict[str, Any]:
         r = self._reading
         found: dict[str, Any] = {"tokens": r.tokens, "at": r.at.isoformat(), "model": r.model} if r else {}
+        if self._ttl:
+            found["ttl"] = self._ttl
+        if self._fresh is not None:
+            found["fresh"] = {"tokens": self._fresh[0], "at": self._fresh[1].isoformat()}
+        if self._compacted_since:
+            found["compacted_since"] = True
         if self._compactions:
             found["observed"] = {
                 m: {"tokens": c.tokens, "at": c.at.isoformat(), "after": c.after} for m, c in self._compactions.items()
@@ -299,6 +339,12 @@ class CodexRolloutReader:
 
     def peaks(self) -> dict[str, int]:
         return {}  # none: a response may be several requests
+
+    def cache_ttl(self) -> int | None:
+        return None  # its rollout says what was read from a cache, never for how long it is kept
+
+    def fresh(self) -> tuple[int, datetime] | None:
+        return None
 
     def state(self) -> dict[str, Any]:
         found: dict[str, Any] = {"totals": self._totals, "model": self._model}
@@ -418,6 +464,12 @@ class OpenCodeStoreReader:
 
     def peaks(self) -> dict[str, int]:
         return dict(self._peaks)
+
+    def cache_ttl(self) -> int | None:
+        return None  # its parts count cache reads and writes, never how long they are kept
+
+    def fresh(self) -> tuple[int, datetime] | None:
+        return None
 
     def state(self) -> dict[str, Any]:
         r = self._reading

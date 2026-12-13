@@ -340,6 +340,9 @@ dangerous = true
 # Token usage and context pressure (tokens/): read from its transcripts (subagents' own files are not read).
 [usage]
 reader = "claude-transcript"
+# Writing its cache costs more than plain input (1.25x for 5 minutes, 2x for an hour): advice on when to compact or
+# start fresh is given. How long the cache lives is read from each response (`usage.cache_creation`).
+cache_write_premium = true
 context_window = 200000  # a model no entry below names
 # Its auto-compact window as its owner set it (/config "Auto-compact window", /autocompact): `autoCompactWindow`
 # in its settings files, per model under `modelSettings` (checked against Claude Code 2.1.346). "auto", or nothing

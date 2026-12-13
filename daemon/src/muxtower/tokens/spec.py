@@ -69,6 +69,9 @@ class UsageConfig(BaseModel):
     reader: str  # a format of USAGE_READERS
     context_window: int | None = Field(default=None, ge=1000)  # for a model no entry names, unless its log says
     compact: CompactSetting | None = None
+    # Writing its prompt cache costs more than plain input (Claude's): advice on when to compact or start fresh is
+    # worth giving. Without it the cache's state is shown where its log says it, without advice.
+    cache_write_premium: bool = False
     models: list[ModelUsage] = Field(default_factory=list)
 
     def model(self, model_id: str | None) -> ModelUsage | None:

@@ -120,6 +120,16 @@ class TokenStore:
             ).fetchall()
         return {r["model"]: r["peak"] for r in rows}
 
+    def first_turn(self, session_id: str) -> tuple[int, datetime] | None:
+        """Its latest conversation's first response: that request's input, and when."""
+        with self.db.connect() as conn:
+            row = conn.execute(  # SQLite: with MIN(), the other columns are of the row that has it
+                "SELECT MIN(at) AS at, input + cache_read + cache_write AS tokens FROM token_responses "
+                "WHERE session_id = ? GROUP BY thread ORDER BY at DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+        return (row["tokens"], datetime.fromisoformat(row["at"])) if row and row["tokens"] else None
+
     def sessions(self) -> set[str]:
         with self.db.connect() as conn:
             rows = conn.execute("SELECT session_id FROM token_logs UNION SELECT session_id FROM token_responses")

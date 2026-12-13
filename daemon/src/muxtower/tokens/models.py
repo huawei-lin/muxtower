@@ -24,6 +24,20 @@ class ThresholdSource(StrEnum):
     MODEL = "model"  # the model's whole window, from the runtime's TOML or the agent's log
 
 
+class CacheState(BaseModel):
+    """Its agent's prompt cache, as its log says: how long a request keeps it, and when it goes if nothing is sent."""
+
+    ttl_seconds: int = Field(description="how long the cache lives after a request (300 or 3600 for Claude)")
+    expires_at: datetime = Field(
+        description="its last response's time plus the TTL: a device counts down to it by its own clock (the "
+        "response's time is after the request that refreshed it, so this can be late by that response's length)"
+    )
+    premium: bool = Field(
+        description="writing the cache costs more than plain input (the runtime's `cache_write_premium`): only then "
+        "is advice given"
+    )
+
+
 class SessionContext(BaseModel):
     """How full its agent's context is, for the card. Shown as pressure only with a `threshold`, while not
     `stale`."""
@@ -43,6 +57,12 @@ class SessionContext(BaseModel):
     stale: bool = Field(
         default=False,
         description="its agent went on in a log not read yet, or its log cannot be read: the reading may be past",
+    )
+    cache: CacheState | None = Field(default=None, description="null: its log does not say how long its cache lives")
+    fresh_start_tokens: int | None = Field(
+        default=None,
+        description="about what its context would be after a fresh start: its latest conversation's first response, "
+        "or its first after a compaction, whichever came last; null: none seen",
     )
 
 

@@ -800,3 +800,80 @@ def test_a_session_that_went_past_another_ones_compaction_does_not_borrow_it(tmp
     assert past is not None and (past.threshold, past.threshold_source) == (400_000, ThresholdSource.MODEL_DEFAULT)
     assert not past.over
     assert other is not None and (other.threshold, other.threshold_source) == (355_000, ThresholdSource.OBSERVED)
+
+
+# --- the prompt cache and a fresh start's size ---------------------------------------------------------------------
+
+
+def cached(mid: str, at: str, read: int, write_: int, *, five: int = 0, hour: int = 0) -> str:
+    """A response whose usage says how long what it wrote is kept (`cache_creation`)."""
+    line = json.loads(assistant(mid, at, 2, read, write_, 10))
+    line["message"]["usage"]["cache_creation"] = {"ephemeral_5m_input_tokens": five, "ephemeral_1h_input_tokens": hour}
+    return json.dumps(line)
+
+
+def ttl_of(*lines: str) -> int | None:
+    reader = ClaudeTranscriptReader()
+    for line in lines:
+        reader.feed(line.encode())
+    return ClaudeTranscriptReader(reader.state()).cache_ttl()  # as kept, read again
+
+
+def test_the_cache_ttl_is_the_latest_writes_and_the_shorter_of_two() -> None:
+    assert ttl_of(cached("m1", "2026-12-10T10:00:00Z", 0, 5_000, hour=5_000)) == 3600
+    assert ttl_of(cached("m1", "2026-12-10T10:00:00Z", 0, 5_000, five=5_000)) == 300
+    assert ttl_of(cached("m1", "2026-12-10T10:00:00Z", 0, 5_000, five=1_000, hour=4_000)) == 300
+    # a response that only read keeps the TTL of the last that wrote
+    hour_then_read = (cached("m1", "2026-12-10T10:00:00Z", 0, 5_000, hour=5_000),
+                      cached("m2", "2026-12-10T10:01:00Z", 5_000, 0))  # fmt: skip
+    assert ttl_of(*hour_then_read) == 3600
+    assert ttl_of(assistant("m1", "2026-12-10T10:00:00Z", 2, 0, 5_000, 10)) is None  # its log does not say
+    odd = json.loads(cached("m1", "2026-12-10T10:00:00Z", 0, 5_000))
+    odd["message"]["usage"]["cache_creation"] = {"ephemeral_1h_input_tokens": "many"}
+    assert ttl_of(json.dumps(odd)) is None
+    assert CodexRolloutReader().cache_ttl() is None
+
+
+def test_the_card_says_when_the_cache_goes_and_whether_writing_it_costs_more(tmp_path: Path, store: TokenStore) -> None:
+    log = write(tmp_path / "t1.jsonl", cached("m1", "2026-12-10T10:00:00Z", 100_000, 30_000, hour=30_000))
+    tokens = usage_of(store, [watch(log, CLAUDE.model_copy(update={"cache_write_premium": True}))])
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.cache is not None
+    assert context.cache.ttl_seconds == 3600 and context.cache.premium
+    assert context.cache.expires_at == datetime(2026, 12, 10, 11, 0, tzinfo=UTC)
+    plain = write(tmp_path / "t2.jsonl", assistant("m1", "2026-12-10T10:00:00Z", 2, 0, 5_000, 10))
+    other = usage_of(store, [watch(plain, sid="s2")])
+    other.poll()
+    said = other.context("s2")
+    assert said is not None and said.cache is None  # no TTL in its log: nothing shown
+
+
+def test_a_fresh_start_is_sized_by_the_latest_first_turn_or_first_response_after_a_compaction(
+    tmp_path: Path, store: TokenStore
+) -> None:
+    first = write(
+        tmp_path / "t1.jsonl",
+        assistant("m1", "2026-12-10T10:00:00Z", 2, 0, 24_000, 10),  # its first turn
+        assistant("m2", "2026-12-10T10:05:00Z", 2, 300_000, 1_000, 10),
+    )
+    watched = [watch(first)]
+    tokens = usage_of(store, watched)
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.fresh_start_tokens == 24_002
+    write(first, boundary("2026-12-10T11:00:00Z", "manual", 301_000),
+          assistant("m3", "2026-12-10T11:01:00Z", 2, 0, 31_000, 10),  # after the compaction: its summary in it
+          assistant("m4", "2026-12-10T11:05:00Z", 2, 60_000, 1_000, 10), append=True)  # fmt: skip
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.fresh_start_tokens == 31_002
+    cleared = write(tmp_path / "t2.jsonl", assistant("m5", "2026-12-10T12:00:00Z", 2, 0, 19_000, 10))
+    watched[0] = watch(cleared)  # a /clear: a new conversation, whose first turn is the latest
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.fresh_start_tokens == 19_002
+    again = usage_of(store, watched)  # a restart: from the store and the kept state
+    again.poll()
+    context = again.context("s1")
+    assert context is not None and context.fresh_start_tokens == 19_002

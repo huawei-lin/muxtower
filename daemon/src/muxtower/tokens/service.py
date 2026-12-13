@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import BinaryIO, cast
 
@@ -29,7 +29,7 @@ from muxtower.errors import Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.tokens.compact import compact_window
 from muxtower.tokens.detail import detail
-from muxtower.tokens.models import SessionContext, SessionUsage, ThresholdSource
+from muxtower.tokens.models import CacheState, SessionContext, SessionUsage, ThresholdSource
 from muxtower.tokens.readers import USAGE_READERS, LineReader, Reading, Response, StoreReader, source_of
 from muxtower.tokens.spec import UsageConfig
 from muxtower.tokens.store import LogRead, TokenStore
@@ -168,6 +168,8 @@ class TokenUsage:
         self._logs: dict[str, dict[str, LogRead]] = {}  # session → path → how far read (loaded once from the store)
         self._contexts: dict[str, SessionContext] = {}
         self._peaks: dict[str, dict[str, int]] = {}  # session → model → its largest request (loaded once)
+        # session → its latest conversation's first response (tokens, when), loaded again after a new log is read
+        self._firsts: dict[str, tuple[int, datetime] | None] = {}
         self._warned: dict[str, float] = {}
         self.behind = False  # a log's history was still being read at the last round
         self.budget = READ_BUDGET  # bytes the next round may read
@@ -233,6 +235,8 @@ class TokenUsage:
                 del self._logs[gone]
             for gone in set(self._peaks) - set(live):
                 del self._peaks[gone]
+            for gone in set(self._firsts) - set(live):
+                del self._firsts[gone]
         slow = self.clock() - started > SLOW_ROUND  # a busy machine: read less a round until it is quick again
         self.budget = max(MIN_BUDGET, self.budget // 2) if slow else min(READ_BUDGET, self.budget * 2)
         return changed
@@ -316,6 +320,8 @@ class TokenUsage:
         self.store.save(watched.session_id, log, list(responses.values()))
         known[path] = log
         with self._lock:
+            if fresh and responses:  # a new log: maybe a new conversation, whose first response this holds
+                self._firsts.pop(watched.session_id, None)
             if (peaks := self._peaks.get(watched.session_id)) is not None and reader.contexts_in_responses:
                 for r in responses.values():
                     if r.model:
@@ -420,12 +426,35 @@ class TokenUsage:
             borrowed=pooled.get(model),  # the latest of the others'
         )  # fmt: skip
         log = self._known(watched.session_id)[watched.path]
+        ttl = USAGE_READERS[watched.usage.reader](log.state).cache_ttl()
+        cache = (
+            CacheState(ttl_seconds=ttl, expires_at=reading.at + timedelta(seconds=ttl),
+                       premium=watched.usage.cache_write_premium)
+            if ttl
+            else None
+        )  # fmt: skip
         return SessionContext(
             tokens=reading.tokens, threshold=threshold, threshold_source=source,
             share=min(1.0, round(reading.tokens / threshold, 4)) if threshold else None,
             over=bool(threshold and reading.tokens > threshold), window=window_of(watched, reading),
             model=reading.model, read_at=reading.at, stale=bool(log.state.get("unreadable")),
+            cache=cache, fresh_start_tokens=self._fresh_start(watched),
         )  # fmt: skip
+
+    def _fresh_start(self, watched: Watched) -> int | None:
+        """Blocking (the first time: the store). About what a fresh start's context would be: the latest of its
+        conversations' first responses and its first responses after a compaction."""
+        sid = watched.session_id
+        with self._lock:
+            loaded = sid in self._firsts
+            first = self._firsts.get(sid)
+        if not loaded:
+            first = self.store.first_turn(sid)
+            with self._lock:
+                self._firsts[sid] = first
+        make = USAGE_READERS[watched.usage.reader]
+        points = [p for p in (first, *(make(log.state).fresh() for log in self._known(sid).values())) if p]
+        return max(points, key=lambda p: p[1])[0] if points else None
 
     def _peak(self, watched: Watched, model: str) -> int:
         """Blocking (the first time: the store). The session's largest context on the model, every thread: its

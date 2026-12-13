@@ -2293,6 +2293,28 @@ export interface components {
             tokens: number;
         };
         /**
+         * CacheState
+         * @description Its agent's prompt cache, as its log says: how long a request keeps it, and when it goes if nothing is sent.
+         */
+        CacheState: {
+            /**
+             * Expires At
+             * Format: date-time
+             * @description its last response's time plus the TTL: a device counts down to it by its own clock (the response's time is after the request that refreshed it, so this can be late by that response's length)
+             */
+            expires_at: string;
+            /**
+             * Premium
+             * @description writing the cache costs more than plain input (the runtime's `cache_write_premium`): only then is advice given
+             */
+            premium: boolean;
+            /**
+             * Ttl Seconds
+             * @description how long the cache lives after a request (300 or 3600 for Claude)
+             */
+            ttl_seconds: number;
+        };
+        /**
          * Capabilities
          * @description What a client may offer for this session (sources differ).
          */
@@ -4650,6 +4672,13 @@ export interface components {
          *     `stale`.
          */
         SessionContext: {
+            /** @description null: its log does not say how long its cache lives */
+            cache?: components["schemas"]["CacheState"] | null;
+            /**
+             * Fresh Start Tokens
+             * @description about what its context would be after a fresh start: its latest conversation's first response, or its first after a compaction, whichever came last; null: none seen
+             */
+            fresh_start_tokens?: number | null;
             /**
              * Model
              * @description the model of that response
