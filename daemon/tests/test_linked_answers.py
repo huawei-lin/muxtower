@@ -2,6 +2,7 @@
 a linked pane's own server, as it lists its requests now; a message waits on our side while the session works.
 Everything is faked: no OpenCode runs, no socket is opened."""
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,7 @@ class Server:
     def __init__(self) -> None:
         self.permissions: list[dict[str, Any]] = [PERMISSION]
         self.questions: list[dict[str, Any]] = [QUESTION]
+        self.sessions: list[dict[str, Any]] = [{"id": "ses_a", "time": {"updated": 1}}]  # its root sessions
         self.sent: list[tuple[str, str, object]] = []
         self.missing: set[str] = set()  # paths answered 404
         self.failing: str | None = None  # a path whose request goes out and gets no answer
@@ -62,7 +64,7 @@ class Server:
             raise Unavailable("the agent's server did not answer in time")
         answers: dict[str, Any] = {
             "/permission": self.permissions, "/question": self.questions,
-            "/session?roots=true&limit=20": [{"id": "ses_a", "time": {"updated": 1}}], "/session/status": {},
+            "/session?roots=true&limit=20": self.sessions, "/session/status": {},
         }  # fmt: skip
         return answers.get(path) if method == "GET" else None
 
@@ -248,13 +250,26 @@ def test_a_message_goes_at_once_while_idle_and_waits_while_it_works(
     assert directory.get(session_id).held_inputs == []
 
 
-def test_a_message_before_any_conversation_is_refused_with_why(
+def test_the_first_message_of_a_fresh_tui_is_typed_in_and_the_link_takes_its_session(
     linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
 ) -> None:
+    """A phone-started OpenCode shows no session until its first message: that one goes into the TUI (which
+    starts the session it shows), the next waits for its turn, and the link knows the session from then on."""
     session_id, link = _up(linked_app, tmux, tmp_path)
-    assert linked_app.state.sessions.linker.current(session_id) is None  # an idle TUI with nothing open yet
-    with pytest.raises(Conflict, match="no conversation open yet"):
-        linked_app.state.directory.send_input(session_id, SendInput(text="hello"))
+    linker, directory = linked_app.state.sessions.linker, linked_app.state.directory
+    server.permissions, server.questions, server.sessions = [], [], []  # a fresh server: no session at all
+    linker._read_again(session_id, linker._links[session_id])  # as on connecting
+    assert linker.current(session_id) is None  # an idle TUI with nothing open yet
+    assert directory.get(session_id).state == AgentState.IDLE
+    assert directory.send_or_hold(session_id, SendInput(text="hello")) is False  # sent, not held
+    assert ("text", "hello") in _pane(tmux, session_id).sent and server.posts() == []
+    assert directory.send_or_hold(session_id, SendInput(text="and then")) is True  # waits for that turn
+    link.on_event(created("ses_a"))  # the TUI started its session
+    link.on_event(status("ses_a", "busy"))
+    assert linker.current(session_id) == "ses_a" and directory.get(session_id).remote_id == "ses_a"
+    link.on_event(status("ses_a", "idle"))
+    directory.deliver_held()
+    assert server.posts() == [("/session/ses_a/prompt_async", {"parts": [{"type": "text", "text": "and then"}]})]
 
 
 def test_unlinked_it_is_the_pane_s_as_before(
@@ -345,3 +360,33 @@ def test_a_held_message_whose_send_failed_is_said_unsent_and_sent_again_by_the_o
     assert directory.get(session_id).unsent is None
     with pytest.raises(NotFound):
         directory.resolve_unsent(session_id, dropped.id, send=True)
+
+
+def test_an_opencode_from_before_the_link_runs_on_its_screen_quietly(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Panes that were running when the link came (started without `--port`, or not by muxtower) have no link
+    file and no server: never linked, relaunched or retried, nothing logged; their screen says their state."""
+    from muxtower.sessions.models import CreateSession, StateSource
+    from tests import screens
+
+    app = make_app()
+    sessions, directory = app.state.sessions, app.state.directory
+    sessions.linker.launched = lambda record, password: None  # as an older release started it: no link file
+    started = sessions.create(CreateSession(runtime="opencode", cwd=str(tmp_path), name="Plan the launch"))
+    adopted = tmux.add_pane("default", "work", "opencode")  # one muxtower did not start
+    pane = next(p for p in tmux.panes.values() if p.info.session_name == started.tmux_session)
+    pane.screen = adopted.screen = screens.OPENCODE_IDLE
+    with caplog.at_level(logging.DEBUG, logger="muxtower"):
+        for _ in range(3):
+            app.state.monitor.tick()
+            assert sessions.linker.relink() == 0
+    listed = {s.id: s for s in directory.list()}
+    assert len(listed) == 2 and not sessions.linker._links
+    for session in listed.values():
+        assert sessions.link_files.load(session.id) is None
+        assert (session.state, session.state_source) == (AgentState.IDLE, StateSource.SCREEN)
+        assert not session.capabilities.interrupt and session.remote_id is None
+    directory.send_input(started.id, SendInput(text="typed"))  # into its terminal, as before the link
+    assert ("text", "typed") in pane.sent
+    assert [r for r in caplog.records if r.levelno >= logging.INFO and "link" in r.getMessage()] == []

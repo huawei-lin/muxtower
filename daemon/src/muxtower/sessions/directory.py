@@ -530,7 +530,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict(PICTURES_ONLY)
         remote = self.source_of(session.remote_id) if session.remote_id else None
         linker = self._linker(session_id) if source is None and body.text is not None else None
-        if linker is not None and body.text is not None:
+        if linker is not None and body.text is not None and not linker.has_conversation(session_id):
+            # A fresh TUI shows no session of its agent's yet: the first message is typed in, as into any pane,
+            # and the TUI starts the session it shows (its link then hears of it). Not made over the API: that
+            # session would not be the one the TUI shows, and showing it would mean driving the TUI's controls.
+            self.terminal.send(session_id, body)
+            linker.typed(session_id)
+        elif linker is not None and body.text is not None:
             # A pane linked to its agent's own server: the message goes to the session it shows, whole.
             files = self.terminal.attachments.paths(session_id, body.attachments)
             linker.prompt(session_id, "".join(as_pasted(path) for path in files) + body.text, body.images)

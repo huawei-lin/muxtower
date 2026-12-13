@@ -298,6 +298,19 @@ class Linker:
         linked.link.call(lambda client: linked.actions.prompt(client, current, text, images))
         self._sent[session_id] = self.clock()
 
+    def has_conversation(self, session_id: str) -> bool:
+        """Its pane shows a session of its agent's (None yet: a fresh TUI, before its first message)."""
+        linked = self._up(session_id)
+        if linked is None:
+            return False
+        with linked.lock:
+            return linked.tracker.current is not None
+
+    def typed(self, session_id: str) -> None:
+        """A message went into its pane's terminal (the first, which starts its agent's session): the next
+        waits for that turn as for one sent over the link (`takes_message`)."""
+        self._sent[session_id] = self.clock()
+
     def takes_message(self, session_id: str) -> bool:
         """Whether a message may go now: no message sent before it still waits for its turn to start (or has
         waited `TURN_START_SECONDS`, when the server never started one)."""
