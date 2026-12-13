@@ -325,6 +325,7 @@ class FakeServer:
         self.scripts = list(scripts)
         self.made: list[tuple[int, str, str]] = []
         self.calls: list[str] = []
+        self.not_answering = 0  # connects whose first request gets no answer yet (its agent still starting)
 
     def protocol(self) -> LinkedProtocol:
         return LinkedProtocol("fake", "--host", self._client, OpenCodeTracker, OpenCodeActions)
@@ -336,6 +337,9 @@ class FakeServer:
         class Client:
             def request(self, method: str, path: str, body: object = None, timeout: float = 5) -> Any:
                 server.calls.append(f"{method} {path}")
+                if server.not_answering:
+                    server.not_answering -= 1
+                    raise Unavailable(oc.TIMED_OUT)
                 return {"healthy": True}
 
             @contextmanager
@@ -445,3 +449,18 @@ def test_closing_ends_the_link() -> None:
     _until(link, lambda: LinkState.UP in seen)
     assert link.state == LinkState.CLOSED
     assert "close" in server.calls
+
+
+def test_a_server_still_starting_is_not_news_until_it_stays_silent(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It listens before it answers: its first tries say nothing at INFO; one that never answers does, later."""
+    caplog.set_level(logging.DEBUG, "muxtower")
+    server = FakeServer()
+    server.not_answering = 5
+    link, seen = _link(server, owner=lambda port: len(server.made) < 5)
+    monkeypatch.setattr(link._stop, "wait", lambda seconds=None: False)
+    link.run()
+    said = [(r.levelno, r.getMessage()) for r in caplog.records if "down:" in r.getMessage()]
+    assert [level for level, _ in said] == [logging.DEBUG] * 3 + [logging.INFO] * 2
+    assert all(oc.TIMED_OUT in text for _, text in said)

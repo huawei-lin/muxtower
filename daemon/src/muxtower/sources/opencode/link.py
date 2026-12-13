@@ -22,6 +22,7 @@ from muxtower.sources.opencode.ports import Event, Resync, ServerPort
 
 logger = logging.getLogger("muxtower.linked")
 BACKOFF = (1.0, 2.0, 4.0, 8.0, 15.0)  # seconds before each attempt after a drop; the last repeats
+STARTING_TRIES = 3  # tries (over about 3 s) a link that was never up says nothing of: its agent is starting
 HEALTH = "/global/health"
 CLOSE_SECONDS = 2.0
 NOT_LINKED = "the agent's server is not linked now"
@@ -50,6 +51,8 @@ class ServerLink:
         self.owner, self.on_event, self.on_state, self.resync = owner, on_event, on_state, resync
         self.state = LinkState.CONNECTING
         self._stop = threading.Event()
+        self._tries = 0  # connections tried
+        self._was_up = False  # it was up once
         self._client: ServerPort | None = None
         self._thread: threading.Thread | None = None
 
@@ -109,12 +112,13 @@ class ServerLink:
     def _connect(self) -> bool:
         """One connection, until it drops; whether it was up."""
         client = self._client = self.protocol.client(self.port, self._username, self._password)
+        self._tries += 1
         up = False
         try:
             client.request("GET", HEALTH)
             with client.events() as events:
                 self.resync(client)
-                up = True
+                up = self._was_up = True
                 self._set(LinkState.UP)
                 for event in events:
                     if self._stop.is_set():
@@ -126,7 +130,10 @@ class ServerLink:
             logger.info("session %s: the server on port %d was reset; linking again", self.session_id, self.port)
         except (Unavailable, Conflict, NotFound) as exc:  # fixed texts (`client.py`): nothing secret in them
             if not self._stop.is_set():
-                logger.info("session %s: link to port %d down: %s", self.session_id, self.port, exc)
+                # Its agent still starting (it listens before it answers): not news, for its first few tries.
+                starting = not self._was_up and self._tries <= STARTING_TRIES
+                level = logging.DEBUG if starting else logging.INFO
+                logger.log(level, "session %s: link to port %d down: %s", self.session_id, self.port, exc)
         except Exception as exc:  # noqa: BLE001 - one bad event must not end the link: logged, connected again
             logger.warning("session %s: link to port %d failed (%s)", self.session_id, self.port, type(exc).__name__)
         finally:
