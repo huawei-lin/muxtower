@@ -42,6 +42,7 @@ class HookState:
     detail: str | None = None
     last_message: str | None = None
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
+    options: list[Option] = field(default_factory=list)  # a linked server's ways to answer its request
     interrupted: bool = False  # idle because the owner stopped the turn (a linked server said so): no "finished"
 
     def dump(self) -> str:
@@ -49,7 +50,7 @@ class HookState:
         age = time.monotonic() - self.at
         data = {"state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
                 "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions],
-                "interrupted": self.interrupted}  # fmt: skip
+                "interrupted": self.interrupted, "options": [o.model_dump() for o in self.options]}  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
@@ -63,6 +64,7 @@ class HookState:
             last_message=data.get("last_message"),
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
             interrupted=bool(data.get("interrupted")),
+            options=[Option.model_validate(o) for o in data.get("options") or []],
         )
 
 
@@ -205,7 +207,11 @@ def _linked(hook: HookState | None) -> Effective:
         return Effective(AgentState.UNKNOWN, StateSource.REMOTE, None, None)
     if hook.state in ATTENTION_STATES:
         pending = PendingAction(
-            state=hook.state, tool_name=hook.tool_name, detail=hook.detail, questions=hook.questions
+            state=hook.state,
+            tool_name=hook.tool_name,
+            detail=hook.detail,
+            questions=hook.questions,
+            options=hook.options,
         )
         return Effective(hook.state, StateSource.REMOTE, None, pending)
     source = StateSource.STALE_HOOK if hook.interrupted and hook.state == AgentState.IDLE else StateSource.REMOTE

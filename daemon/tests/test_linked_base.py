@@ -22,6 +22,7 @@ from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.models import CreateSession
 from muxtower.sources.linked import LINKED_PROTOCOLS, LinkedProtocol
 from muxtower.sources.opencode import client as oc
+from muxtower.sources.opencode.actions import OpenCodeActions
 from muxtower.sources.opencode.link import LinkState, ServerLink
 from muxtower.sources.opencode.ports import Event, ServerPort
 from muxtower.sources.opencode.state import OpenCodeTracker
@@ -325,7 +326,7 @@ class FakeServer:
         self.calls: list[str] = []
 
     def protocol(self) -> LinkedProtocol:
-        return LinkedProtocol("fake", "--host", self._client, OpenCodeTracker)
+        return LinkedProtocol("fake", "--host", self._client, OpenCodeTracker, OpenCodeActions)
 
     def _client(self, port: int, username: str, password: str) -> ServerPort:
         self.made.append((port, username, password))
@@ -431,7 +432,7 @@ def test_a_server_that_never_comes_up_backs_off_further(monkeypatch: pytest.Monk
         monkeypatch.setattr(client, "request", lambda *a, **k: (_ for _ in ()).throw(Unavailable(oc.UNREACHABLE)))
         return client
 
-    link.protocol = LinkedProtocol("fake", "--host", health_fails, OpenCodeTracker)
+    link.protocol = LinkedProtocol("fake", "--host", health_fails, OpenCodeTracker, OpenCodeActions)
     monkeypatch.setattr(link._stop, "wait", lambda s=None: waits.append(s or 0) or False)
     link.run()
     assert waits == [1.0, 2.0, 4.0, 8.0, 15.0, 15.0, 15.0]

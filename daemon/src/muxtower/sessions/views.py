@@ -59,7 +59,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             bang_commands=bool(runtime and runtime.config.bang_commands),
             left_backgrounds=bool(runtime and runtime.config.left_backgrounds),
             linked_thread=bool(runtime and runtime.config.linked_thread),
-            interrupt=bool(runtime and runtime.config.interrupt),
+            interrupt=bool(runtime and runtime.config.interrupt) or live.linked,  # a linked server's own abort
         ),  # fmt: skip
         state=eff.state,
         state_source=eff.source,

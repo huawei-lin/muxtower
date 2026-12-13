@@ -22,6 +22,7 @@ from muxtower.agent_text import truncate
 from muxtower.errors import NotFound
 from muxtower.hooks.linked import LinkedEvent, LinkedKind
 from muxtower.runtimes.models import PendingQuestion, QuestionOption
+from muxtower.sources.opencode.actions import PERMISSION_OPTIONS
 from muxtower.sources.opencode.ports import Event, Resync, ServerPort
 
 logger = logging.getLogger("muxtower.linked")
@@ -82,6 +83,18 @@ class OpenCodeTracker:
         return (
             [LinkedEvent(LinkedKind.TURN_ENDED, last_message=self.replies.get(self.current or ""))] if turn_end else []
         )
+
+    def shown_request(self) -> str | None:
+        return next((r for r, asked in self.pending.items() if self._shown(asked.session_id)), None)
+
+    def busy_session(self) -> str | None:
+        """The session to stop: the current one when it works, else a subagent of it that does."""
+        if self.current in self.busy:
+            return self.current
+        return next((s for s in sorted(self.busy) if self._shown(s)), None)
+
+    def forget(self, request_id: str) -> None:
+        self.pending.pop(request_id, None)
 
     def pushes(self, event: LinkedEvent) -> bool:
         """Whether entering attention for `event` is news: once per request."""
@@ -265,7 +278,10 @@ def _permission(p: dict[str, Any]) -> Asked | None:
     patterns = [x for x in p.get("patterns") or [] if isinstance(x, str)]
     tool = _str(p.get("permission"))
     detail = truncate(", ".join(patterns)) if patterns else None
-    return Asked(sid, LinkedEvent(LinkedKind.PERMISSION_ASKED, request_id=request, tool_name=tool, detail=detail))
+    asked = LinkedEvent(
+        LinkedKind.PERMISSION_ASKED, request_id=request, tool_name=tool, detail=detail, options=PERMISSION_OPTIONS
+    )
+    return Asked(sid, asked)
 
 
 def _question(p: dict[str, Any]) -> Asked | None:

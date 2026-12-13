@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 from muxtower.approval.models import Answers, ApprovalResult
@@ -88,6 +88,9 @@ SOURCE_NAMES = {
     SessionSource.CODEX_SHARED: AGENT,
 }
 
+
+if TYPE_CHECKING:
+    from muxtower.sessions.linking import Linker
 
 logger = logging.getLogger("muxtower.sessions")
 
@@ -469,7 +472,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if body.attachments and source is not None:
             raise Conflict(PICTURES_ONLY)
         remote = self.source_of(session.remote_id) if session.remote_id else None
-        if source is None and remote is not None and body.text is not None and session.capabilities.linked_thread:
+        linker = self._linker(session_id) if source is None and body.text is not None else None
+        if linker is not None and body.text is not None:
+            # A pane linked to its agent's own server: the message goes to the session it shows, whole.
+            files = self.terminal.attachments.paths(session_id, body.attachments)
+            linker.prompt(session_id, "".join(as_pasted(path) for path in files) + body.text, body.images)
+        elif source is None and remote is not None and body.text is not None and session.capabilities.linked_thread:
             # A pane that is also a thread of its agent's shared server (Codex's app-server): the message goes
             # to the thread, whole (its files' paths ahead of the words).
             files = self.terminal.attachments.paths(session_id, body.attachments)
@@ -507,6 +515,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
         """Send a teammate's message only after checking the pane under the same lock as owner input."""
         with self._input_lock(session_id):
+            if self._linker(session_id) is not None and (
+                self.get(session_id).state != AgentState.IDLE or not self._takes_message(session_id)
+            ):
+                return False  # a linked session takes a message only between turns (`_send_or_hold_linked`)
             if self.get(session_id).needs_attention or shown_is_dialog(self._input_screen(session_id, required=True)):
                 return False
             self.send_input(session_id, body)
@@ -598,6 +610,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         The owner decides what to do with those held messages.
         """
         with self._input_lock(session_id):
+            if body.text is not None and self._linker(session_id) is not None:
+                return self._send_or_hold_linked(session_id, body)
             if body.text is not None:
                 session = self.get(session_id)
                 if session.archived_at:
@@ -637,6 +651,25 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             if body.text is not None:
                 self._clear_login_notice(session_id)
             return False
+
+    def _send_or_hold_linked(self, session_id: str, body: SendInput) -> bool:
+        """A linked pane's message (under its input lock): sent while its session is idle and nothing waits
+        before it; else held, and sent by itself at its next idle (`_deliver_session_input`). OpenCode would take a
+        message while it works too; holding it here keeps what it does then out of the question."""
+        session = self.get(session_id)
+        if session.archived_at:
+            raise Conflict("this session is archived")
+        if body.dialog_rule is not None:
+            raise Conflict("that text dialog is no longer open")
+        with self._held_lock:
+            waiting = self._held.get(session_id, {})
+            if session.state != AgentState.IDLE or waiting or not self._takes_message(session_id):
+                waiting[uuid4().hex] = HeldInput(body, True)
+                self._held[session_id] = waiting
+                self.terminal.monitor.sessions_changed()
+                return True
+        self.send_input(session_id, body)
+        return False
 
     def forget_input(self, session_id: str) -> None:
         with self._held_lock:
@@ -719,6 +752,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if session is None or session.archived_at or session.interrupted_at:
             self.forget_input(session_id)
             return
+        if self._linker(session_id) is not None:
+            if session.state == AgentState.IDLE and self._takes_message(session_id):  # one turn per message
+                with self._held_lock:
+                    first = next(iter(self._held.get(session_id, {})), None)
+                if first is not None:
+                    try:
+                        self.send_input(session_id, self._take_held(session_id, first))
+                    except Exception:  # noqa: BLE001 - its text is not logged; the owner sends it again
+                        logger.warning("a held message to %s could not be sent", session_id)
+            return
         if session.pending and session.pending.login:
             self._mark_login(session_id)
         elif self._at_prompt(session):
@@ -757,8 +800,21 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         with self._held_lock:
             return len(self._held.get(session_id, {}))
 
+    def _linker(self, session_id: str) -> "Linker | None":
+        """Its pane's link to its agent's own server, when it is up (`sessions/linking.py`)."""
+        linker = self.local.linker
+        return linker if linker is not None and linker.linked(session_id) else None
+
+    def _takes_message(self, session_id: str) -> bool:
+        linker = self.local.linker
+        return linker is None or linker.takes_message(session_id)
+
     def approve(self, session_id: str, option: str | None, answers: Answers | None = None) -> ApprovalResult:
         source = self.source_of(session_id)
+        if source is None and (linker := self._linker(session_id)) and linker.answers_for(session_id):
+            # Its server holds the request: answered there, as it lists it now (gone: Conflict).
+            picked = linker.approve(session_id, option, answers)
+            return ApprovalResult(session_id=session_id, state=AgentState.BUSY, option=picked)
         if source is None:
             with self._input_lock(session_id):
                 if self.held(session_id):
@@ -781,6 +837,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             if not isinstance(source, Interruptible):
                 raise Conflict("this session cannot be interrupted from muxtower")
             return source.interrupt(session_id)
+        if (linker := self._linker(session_id)) is not None:
+            linker.interrupt(session_id)  # its server's abort, of the session (or subagent) at work, if any
+            return session.state
         if session.state != AgentState.BUSY:  # idle, or waiting on the owner: Escape there would deny the prompt
             return session.state
         runtime = self.local.runtimes.get(session.runtime)
@@ -794,6 +853,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def deny(self, session_id: str) -> ApprovalResult:
         source = self.source_of(session_id)
+        if source is None and (linker := self._linker(session_id)) and linker.answers_for(session_id):
+            linker.deny(session_id)
+            return ApprovalResult(session_id=session_id, state=AgentState.BUSY, option=None)
         if source is None:
             with self._input_lock(session_id):
                 if self.held(session_id):

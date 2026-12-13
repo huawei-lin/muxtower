@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from muxtower.hooks.linked import LinkedEvent
+    from muxtower.terminal.models import ImageInput
 
 REQUEST_SECONDS = 5.0  # each request, a resync's included
 
@@ -58,3 +59,30 @@ class Tracker(Protocol):
     def pushes(self, event: "LinkedEvent") -> bool:
         """Whether entering attention for `event` is news (once per request)."""
         ...
+
+    def shown_request(self) -> str | None:
+        """The id of the request the pane's session waits on now, if any."""
+        ...
+
+    def busy_session(self) -> str | None:
+        """The agent's own session that works now (the current one or a subagent of it), if any."""
+        ...
+
+    def forget(self, request_id: str) -> None:
+        """The request was answered here (or is gone): no longer pending."""
+        ...
+
+
+class LinkedActions(Protocol):
+    """What muxtower does on a linked server (each call given a client made after the owner check)."""
+
+    def approve(
+        self, client: ServerPort, request_id: str, option: str | None, answers: list[list[str]] | None
+    ) -> str | None:
+        """Answers the request as the server lists it now; the option answered (None: answers). Conflict when it
+        is gone."""
+        ...
+
+    def deny(self, client: ServerPort, request_id: str) -> None: ...
+    def abort(self, client: ServerPort, session: str) -> None: ...
+    def prompt(self, client: ServerPort, session: str, text: str, images: "list[ImageInput] | None") -> None: ...

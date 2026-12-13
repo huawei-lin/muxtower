@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from muxtower.agent_text import truncate
-from muxtower.runtimes.models import AgentState, PendingQuestion
+from muxtower.runtimes.models import AgentState, Option, PendingQuestion
 from muxtower.sessions.live import HookState
 
 
@@ -29,6 +29,7 @@ class LinkedEvent:
     interrupted: bool = False  # TURN_ENDED: the owner stopped the turn; no "finished"
     request_id: str | None = None  # *_ASKED, ANSWERED: the request's own id on the server
     tool_name: str | None = None  # PERMISSION_ASKED
+    options: list[Option] = field(default_factory=list)  # PERMISSION_ASKED: how it may be answered
     detail: str | None = None  # PERMISSION_ASKED: what it asks to do; TURN_STARTED: e.g. "retrying (attempt 2)"
     questions: list[PendingQuestion] = field(default_factory=list)  # QUESTION_ASKED
     error: str | None = None  # ERROR: the error's name and message, nothing else
@@ -52,7 +53,9 @@ def apply_linked(previous: HookState | None, event: LinkedEvent | None) -> HookS
         ended.interrupted = event.interrupted
         return ended
     if kind == LinkedKind.PERMISSION_ASKED:
-        return state(AgentState.NEEDS_PERMISSION, event.tool_name, event.detail)
+        asked = state(AgentState.NEEDS_PERMISSION, event.tool_name, event.detail)
+        asked.options = list(event.options)
+        return asked
     if kind == LinkedKind.QUESTION_ASKED:
         asked = state(AgentState.NEEDS_ANSWER)
         asked.questions = list(event.questions)

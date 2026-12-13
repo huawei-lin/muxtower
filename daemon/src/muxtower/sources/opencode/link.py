@@ -14,6 +14,7 @@ import logging
 import threading
 from collections.abc import Callable
 from enum import StrEnum
+from typing import TypeVar
 
 from muxtower.errors import Conflict, NotFound, Unavailable
 from muxtower.sources.linked import LinkedProtocol
@@ -23,6 +24,8 @@ logger = logging.getLogger("muxtower.linked")
 BACKOFF = (1.0, 2.0, 4.0, 8.0, 15.0)  # seconds before each attempt after a drop; the last repeats
 HEALTH = "/global/health"
 CLOSE_SECONDS = 2.0
+NOT_LINKED = "the agent's server is not linked now"
+T = TypeVar("T")
 
 
 class LinkState(StrEnum):
@@ -64,6 +67,20 @@ class ServerLink:
             client.close()
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(CLOSE_SECONDS)
+
+    def call(self, action: Callable[[ServerPort], T]) -> T:
+        """Blocking. `action` on a client of its own, made only after the port is checked to be the pane's own
+        listener again, as before every connect; Unavailable when the link is not up or the check fails."""
+        if self.state != LinkState.UP:
+            raise Unavailable(NOT_LINKED)
+        if not self.owner(self.port):
+            logger.warning("session %s: port %d is not its pane's listener: nothing sent", self.session_id, self.port)
+            raise Unavailable(NOT_LINKED)
+        client = self.protocol.client(self.port, self._username, self._password)
+        try:
+            return action(client)
+        finally:
+            client.close()
 
     def _set(self, state: LinkState) -> None:
         if state != self.state:

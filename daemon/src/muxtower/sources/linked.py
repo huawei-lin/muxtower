@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from muxtower.sources.opencode.ports import ServerPort, Tracker
+    from muxtower.sources.opencode.ports import LinkedActions, ServerPort, Tracker
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,7 @@ class LinkedProtocol:
     # (port on 127.0.0.1, username, password) -> a client of one such server; the only network code
     client: Callable[[int, str, str], "ServerPort"]
     tracker: Callable[[], "Tracker"]  # what one server says of its pane, kept; one per link
+    actions: Callable[[], "LinkedActions"]  # answers, abort, messages
 
 
 def _opencode(port: int, username: str, password: str) -> "ServerPort":
@@ -35,6 +36,12 @@ def _opencode_tracker() -> "Tracker":
     return OpenCodeTracker()
 
 
+def _opencode_actions() -> "LinkedActions":
+    from muxtower.sources.opencode.actions import OpenCodeActions
+
+    return OpenCodeActions()
+
+
 LOOPBACK = "127.0.0.1"
 
 
@@ -47,5 +54,5 @@ def pins_loopback(protocol: LinkedProtocol, args: list[str]) -> bool:
 
 
 LINKED_PROTOCOLS: dict[str, LinkedProtocol] = {
-    "opencode": LinkedProtocol("opencode", "--hostname", _opencode, _opencode_tracker)
+    "opencode": LinkedProtocol("opencode", "--hostname", _opencode, _opencode_tracker, _opencode_actions)
 }
