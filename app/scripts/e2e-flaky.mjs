@@ -43,5 +43,5 @@ for (const { name, file, line, title } of flaky) {
 }
 console.log(`e2e-flaky: ${flaky.length} flaky (at most ${MAX} tolerated)`)
 if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `flaky=${flaky.length}\n`)
-for (const error of runErrors) console.log(`::error::e2e run failed: ${error.split('\n')[0].replace(/%/g, '%25')}`)
+for (const error of runErrors) console.log(`::error::e2e run failed: ${error.split('\n')[0].replace(/%/g, '%25').replace(/\r/g, '%0D')}`)
 process.exit(flaky.length > MAX || runErrors.length ? 1 : 0)
