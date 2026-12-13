@@ -23,9 +23,12 @@ Keyed by format (a runtime's `[usage] reader`), never by runtime.
   ("step") leaves a `step-finish` part with that call's `tokens` (input uncached, output visible, reasoning apart,
   cache read and write) and `cost`; its message (`modelID`, `providerID`) says the model. A response is one such
   part (its id); its output counts the reasoning, billed as output; its model is "providerID/modelID" (one model
-  id is another model's limits and prices under another provider). Its context is that call's total: input,
-  both caches, output and reasoning, as OpenCode's own overflow check counts it (`tokens.total`, or the sum)
-  when it decides to compact; so its context, its observed compaction and its peaks are that one measure, not
+  id is another model's limits and prices under another provider). Its context is that call's whole size, the
+  sum of its input, both caches, output and reasoning: what OpenCode's own overflow check compares when it
+  decides to compact (its `tokens.total` where the provider gave one, else the sum without the reasoning). The
+  sum, never `total`: `total` is each provider's own, and the sum is the same where it counts as the AI SDK
+  does (input with its caches, plus output with its reasoning). So its context, its observed compaction and its
+  peaks are that one measure, not
   Claude's request input (which leaves the output out), and the ring reaches its end where OpenCode compacts.
   The steps of a compaction's own summary call (its message `summary`) are counted as usage but are no context:
   that call reads the whole context it compacts. A `compaction` part leaves the context unknown until the next
@@ -36,7 +39,8 @@ Keyed by format (a runtime's `[usage] reader`), never by runtime.
   on update) and its id, which orders parts written in one millisecond (OpenCode's ascending ids: 12 hex digits of
   ms * 4096 + a per-process counter, then random characters). Never the id alone: it keeps only the low 48 bits
   of that number, so it wraps every 2^36 ms (about 795 days; last on 2026-08-14), after which new ids sort below
-  old ones (OpenCode 1.18.30, its `Identifier.ascending`).
+  old ones (OpenCode 1.18.30, its `Identifier.ascending`). A part written into the past (its time behind the
+  cursor: a clock stepped back) is never read: an undercount only, never a count twice.
 
 A reader keeps what it needs to go on after a restart in `state` (JSON), stored with the file's offset (or, for a
 store, its cursor)."""

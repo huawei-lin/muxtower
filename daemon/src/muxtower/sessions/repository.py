@@ -1,3 +1,4 @@
+import builtins
 import json
 import sqlite3
 from collections.abc import Iterable
@@ -105,3 +106,22 @@ class SqliteSessionRepository:
         """Every Remote Control session a session's agent has run, to that session."""
         with self.db.connect() as conn:
             return {row["remote_id"]: row["session_id"] for row in conn.execute("SELECT * FROM session_remote_ids")}
+
+    def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None:
+        """The agent's own conversations this session's pane showed over its link (never Remote Control's: those
+        are `note_remote_ids`): each is this session's from now on."""
+        at = datetime.now(UTC).isoformat()
+        with self.db.connect() as conn:
+            conn.executemany(
+                """INSERT INTO session_agent_ids (agent_id, session_id, seen_at) VALUES (?, ?, ?)
+                   ON CONFLICT(agent_id) DO UPDATE SET session_id = excluded.session_id, seen_at = excluded.seen_at""",
+                [(a, session_id, at) for a in agent_ids if a],
+            )
+
+    def agent_ids_of(self, session_id: str) -> builtins.list[str]:
+        """The agent's own conversations this session's pane showed over its link, oldest first."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT agent_id FROM session_agent_ids WHERE session_id = ? ORDER BY seen_at, agent_id", (session_id,)
+            )
+            return [row["agent_id"] for row in rows]

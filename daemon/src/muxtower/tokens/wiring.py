@@ -4,7 +4,7 @@ runtime's `[usage]`), and a session's detail. A runtime without `[usage]` is rea
 A runtime whose reader reads its agent's store (`readers.py` "store") has no transcript file while it runs: what
 is read is the conversation its pane shows (`SessionRecord.agent_id`, which the link keeps) located as its archive
 locates it (its transcript format's `locate`), and the others its pane showed before (a /new, a switch: the
-`session_remote_ids` kept for it), which stay counted."""
+`session_agent_ids` kept for it), which stay counted."""
 
 from collections.abc import Callable
 from datetime import tzinfo
@@ -57,19 +57,14 @@ class LocalTokens:
     def watched(self) -> list[Watched]:
         """Every live session here whose runtime reads usage, with its transcript now."""
         found = []
-        shown: dict[str, list[str]] | None = None  # session → the agent's conversations it showed (read once)
         for record in self.sessions.repo.list():
             runtime = self.sessions.runtime_of(record)
             if runtime is None or (usage := runtime.config.usage) is None:
                 continue
             spec, also = runtime.config, tuple[str, ...]()
             if source_of(usage.reader) == "store":
-                if shown is None:
-                    shown = {}
-                    for remote, owner in self.sessions.repo.remote_ids().items():
-                        shown.setdefault(owner, []).append(remote)
                 path = self._located(spec, record.agent_id)
-                others = sorted(set(shown.get(record.id, ())) - {record.agent_id})
+                others = [a for a in self.sessions.repo.agent_ids_of(record.id) if a != record.agent_id]
                 also = tuple(p for p in (self._located(spec, other) for other in others) if p)
             else:
                 path = self.sessions.transcript_of(record.id)

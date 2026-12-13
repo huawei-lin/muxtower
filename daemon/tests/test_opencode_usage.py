@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi import FastAPI
 
+from muxtower.errors import NotFound
 from muxtower.infra.db import Database
 from muxtower.sources.opencode import store_db
 from muxtower.tokens import service as token_service
@@ -302,3 +303,137 @@ def test_a_linked_pane_reads_the_conversation_it_shows_and_those_it_showed(
     db = data / "opencode" / "opencode.db"
     assert (watched.session_id, watched.path, watched.also) == (session_id, f"{db}#ses_b", (f"{db}#ses_a",))
     assert watched.thread == "ses_b"
+
+
+# --- follow-ups: the agent's ids apart from Remote Control's, an idle pane asks nothing, the measure ------------
+
+
+def _linked_app(make_app: Callable[..., FastAPI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+    data = tmp_path / "data"
+    (data / "opencode").mkdir(parents=True)
+    Store(data / "opencode" / "opencode.db")
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    (tmp_path / "config" / "runtimes").mkdir(parents=True)
+    (tmp_path / "config" / "runtimes" / "linked.toml").write_text(
+        'transcript = "opencode-db"\n' + RUNTIME + '\n[usage]\nreader = "opencode-store"\n'
+    )
+    return make_app()
+
+
+def test_a_linked_panes_conversations_are_never_remote_control_ids(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, server: Server,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    app = _linked_app(make_app, tmp_path, monkeypatch)
+    session_id, link = _up(app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"))
+    link.on_event(created("ses_b"))  # /new
+    link.on_event(status("ses_b", "busy"))
+    directory, repo = app.state.directory, app.state.sessions.repo
+    assert [s.remote_id for s in directory.list() if s.id == session_id] == ["ses_b"]  # listed: bridges noted
+    assert repo.remote_ids() == {}  # what bridges, former bridges and routing by id read: no ses_
+    with pytest.raises(NotFound):
+        directory.get("ses_a")  # never routed to the pane as a Remote Control id would be
+    assert repo.agent_ids_of(session_id) == ["ses_a", "ses_b"]
+
+
+def test_a_pane_linked_before_its_ids_were_kept_keeps_its_old_one_after_a_new(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, server: Server,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    app = _linked_app(make_app, tmp_path, monkeypatch)
+    session_id, link = _up(app, tmux, tmp_path)
+    repo = app.state.sessions.repo
+    record = repo.get(session_id)
+    record.agent_id = "ses_old"  # what an earlier release kept: its agent id, and no row of it
+    repo.upsert(record)
+    link.on_event(created("ses_new"))
+    link.on_event(status("ses_new", "busy"))
+    assert set(repo.agent_ids_of(session_id)) == {"ses_new", "ses_old"}
+    [watched] = app.state.token_usage.watched()
+    db = tmp_path / "data" / "opencode" / "opencode.db"
+    assert (watched.path, watched.also) == (f"{db}#ses_new", (f"{db}#ses_old",))
+
+
+def test_the_migration_moves_a_linked_panes_ids_out_of_the_remote_control_table(tmp_path: Path) -> None:
+    db = Database(tmp_path / "state.db")
+    db.migrate()
+    with db.connect() as conn:  # as it was before 055, with what the list noted then
+        conn.execute("DELETE FROM schema_migrations WHERE version = '055_session_agent_ids'")
+        conn.execute("DROP TABLE session_agent_ids")
+        conn.execute(
+            "INSERT INTO sessions (id, name, runtime, cwd, source, socket, tmux_session, pane_id, created_at, "
+            "agent_id) VALUES ('pane', 'Plan the launch', 'opencode', '/srv', 'launched', 's', 't', '%1', 'x', "
+            "'ses_now')"
+        )
+        bridge = json.dumps({"capabilities": {"remote_control": True}})
+        thread = json.dumps({"capabilities": {"remote_control": False}})
+        conn.executemany(
+            "INSERT INTO archived_sessions (session_id, remote_id, session, archived_at) VALUES (?, ?, ?, 'x')",
+            [("gone", "ses_gone", thread), ("rc-pane", "session_rc", bridge)],
+        )
+        conn.executemany(
+            "INSERT INTO session_remote_ids (remote_id, session_id, seen_at) VALUES (?, ?, 'x')",
+            [("ses_now", "pane"), ("ses_gone", "gone"), ("session_rc", "rc-pane"), ("session_live", "pane")],
+        )
+    db.migrate()
+    with db.connect() as conn:
+        remote = {r["remote_id"] for r in conn.execute("SELECT remote_id FROM session_remote_ids")}
+        agents = {r["agent_id"]: r["session_id"] for r in conn.execute("SELECT * FROM session_agent_ids")}
+    assert remote == {"session_rc", "session_live"}  # Remote Control's stay
+    assert agents == {"ses_now": "pane", "ses_gone": "gone"}
+
+
+def _counting(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    asked: list[str] = []
+    real = store_db.read_usage
+
+    def counted(db: Path, session_id: str, *args: Any, **kwargs: Any) -> store_db.UsageBatch:
+        asked.append(session_id)
+        return real(db, session_id, *args, **kwargs)
+
+    monkeypatch.setattr(store_db, "read_usage", counted)
+    return asked
+
+
+def test_an_idle_pane_asks_its_store_nothing_its_old_conversations_neither(
+    opencode: Store, tokens: TokenStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opencode.step(pid(T0), opencode.message("msg_1", "ses_a"), "ses_a", T0, inp=10)
+    opencode.step(pid(T0 + 1), opencode.message("msg_2", "ses_b"), "ses_b", T0 + 1, inp=20)
+    asked = _counting(monkeypatch)
+    usage = usage_of(tokens, watch(opencode, "ses_b", "ses_a"))  # after a /new: ses_a is `also`
+    usage.poll()  # read to their ends
+    assert sorted(asked) == ["ses_a", "ses_b"]
+    asked.clear()
+    for _ in range(3):
+        usage.poll()
+    assert asked == []  # caught up, and the store's files as they were: no query, no scan
+    opencode.step(pid(T0 + 2), opencode.message("msg_3", "ses_b"), "ses_b", T0 + 2, inp=30)  # a write
+    usage.poll()
+    assert sorted(asked) == ["ses_a", "ses_b"]  # the files changed: each asked once
+    asked.clear()
+    usage.poll()
+    assert asked == []
+    assert sorted(r.input for r in tokens.responses("s1")) == [10, 20, 30]
+
+
+def test_the_context_is_the_sum_of_a_step_shaped_as_anthropics() -> None:
+    # A step-finish as OpenCode 1.18.30 writes one for an anthropic model (its keys; every value made up): the
+    # provider's `total` is input with its caches plus output, and the sum of the parts is that.
+    step = {
+        "type": "step-finish", "reason": "tool-calls", "snapshot": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+        "cost": 0.0213, "tokens": {"total": 43_312, "input": 12, "output": 800, "reasoning": 0,
+                                   "cache": {"read": 41_000, "write": 1_500}},
+        "id": pid(T0), "messageID": "msg_1", "sessionID": "ses_a",
+    }  # fmt: skip
+    message = {"role": "assistant", "providerID": "anthropic", "modelID": "claude-sonnet-4-5", "summary": False}
+    reader = OpenCodeStoreReader()
+    response = reader.feed_part(store_db.UsagePart(pid(T0), T0, step, message))
+    assert response is not None and response.model == "anthropic/claude-sonnet-4-5"
+    reading = reader.reading()
+    assert reading is not None and reading.tokens == 43_312 == step["tokens"]["total"]  # type: ignore[index]
+    # A provider's `total` that says otherwise is not read: the sum is.
+    other = {**step, "tokens": {**step["tokens"], "total": 1}}  # type: ignore[dict-item]
+    reader.feed_part(store_db.UsagePart(pid(T0 + 1), T0 + 1, other, message))
+    again = reader.reading()
+    assert again is not None and again.tokens == 43_312

@@ -4,6 +4,7 @@ is two Protocols. Who implements which is listed in `conformance.py`."""
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -64,6 +65,8 @@ class SessionRepository(Protocol):
     def load_hook_state(self, session_id: str) -> str | None: ...
     def note_remote_ids(self, session_id: str, remote_ids: Iterable[str]) -> None: ...
     def remote_ids(self) -> dict[str, str]: ...
+    def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None: ...
+    def agent_ids_of(self, session_id: str) -> builtins.list[str]: ...
 
 
 @dataclass(frozen=True)

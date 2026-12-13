@@ -8,7 +8,9 @@ had before stay counted. Kept in SQLite, so a restart or a log the agent removed
 
 A reader whose source is an agent's store (`readers.py`, "store") is read the same way, by a cursor in place of
 an offset: each of the agent's conversations a session showed is a "log" (its locator), up to STORE_BATCH parts a
-round each. A store missing or that cannot be read reads nothing (logged once per file) and stops no round."""
+round each. A store missing or that cannot be read reads nothing (logged once per file) and stops no round. A
+conversation read to its end is not asked again while its store's files are as they were (`_stamp`): its query
+walks every part the conversation has (OpenCode's index is on its session alone), so an idle pane asks nothing."""
 
 import asyncio
 import logging
@@ -134,6 +136,19 @@ def _lower_priority() -> None:
 
 def _file_id(stat: os.stat_result) -> str:
     return f"{stat.st_dev}:{stat.st_ino}"
+
+
+def _stamp(file: str, stat: os.stat_result) -> list[int | None]:
+    """A store's files as they are: the database's and its write-ahead log's modification time and size (SQLite
+    in WAL mode, as OpenCode runs it, writes to the log first). An empty log is as none: opening the store
+    creates one, our read-only reads too. Taken before a read: a write during it is read next time."""
+    try:
+        wal: os.stat_result | None = os.stat(file + "-wal")
+    except OSError:
+        wal = None
+    if wal is None or wal.st_size == 0:
+        return [stat.st_mtime_ns, stat.st_size, None, None]
+    return [stat.st_mtime_ns, stat.st_size, wal.st_mtime_ns, wal.st_size]
 
 
 class TokenUsage:
@@ -312,6 +327,9 @@ class TokenUsage:
             return 0
         fresh = before is None or before.file_id != _file_id(stat)  # another store at that path: from its start
         state = {} if fresh or before is None else {k: v for k, v in before.state.items() if k != "unreadable"}
+        stamp = _stamp(file, stat)
+        if state.get("caught_up") and state.get("stamp") == stamp and not (before and before.state.get("unreadable")):
+            return 0  # read to its end, and nothing written to the store since: not asked
         if budget <= 0 and not state.get("caught_up"):  # its history waits for the next round's bytes
             return 0
         reader = cast(StoreReader, make(state))
@@ -321,7 +339,10 @@ class TokenUsage:
             self._unreadable(watched.session_id, before)
             return 0
         if not fresh and before is not None and not batch.rows and before.state == state and state.get("caught_up"):
-            return 0  # nothing new, and read to its end before: nothing written
+            # Nothing new here (the store changed for another conversation): the stamp kept here only, not written.
+            known[path] = LogRead(before.path, before.thread, before.file_id, before.offset,
+                                  {**before.state, "stamp": stamp}, before.read_at)  # fmt: skip
+            return 0
         responses: dict[str, Response] = {}
         for part in batch.parts:
             if (response := reader.feed_part(part)) is not None:
@@ -331,8 +352,8 @@ class TokenUsage:
         size = batch.size if batch.size is not None else state.get("size")
         size = max(size if isinstance(size, int) else 0, offset)
         caught_up = batch.rows < STORE_BATCH
-        log = LogRead(path, kind.thread_of(path), _file_id(stat), offset,
-                      {**reader.state(), "caught_up": caught_up, "size": size}, datetime.now(UTC))  # fmt: skip
+        said = {**reader.state(), "caught_up": caught_up, "size": size, "stamp": stamp}
+        log = LogRead(path, kind.thread_of(path), _file_id(stat), offset, said, datetime.now(UTC))
         self.store.save(watched.session_id, log, list(responses.values()))
         known[path] = log
         return batch.read

@@ -154,13 +154,15 @@ class Linker:
 
     def _know(self, session_id: str, agent_id: str | None) -> None:
         """The agent's own id of the conversation its pane shows (`SessionRecord.agent_id`): what its archive reads
-        once the pane has ended, and what resumes it. Each one it showed is kept as the session's
-        (`session_remote_ids`): its token usage goes on being counted after a /new or a switch."""
+        once the pane has ended, and what resumes it. Each one it showed is kept as the session's, the one it
+        replaces too (a pane linked before they were kept: its old one after a /new), in `session_agent_ids`, never
+        as Remote Control's: its token usage goes on being counted after a /new or a switch."""
         record = self.sessions.repo.get(session_id)
         if agent_id and record is not None and record.agent_id != agent_id:
+            replaced = record.agent_id
             record.agent_id = agent_id
             self.sessions.repo.upsert(record)
-            self.sessions.repo.note_remote_ids(session_id, [agent_id])
+            self.sessions.repo.note_agent_ids(session_id, [a for a in (replaced, agent_id) if a])
 
     def _load(self, tracker: Tracker, guard: threading.Lock, client: ServerPort) -> None:
         with guard:

@@ -334,8 +334,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _note_bridges(self, live: Iterable[Session]) -> None:
         """Every session's Remote Control session, kept as its for good (a node's too: the hub lists them),
-        so that once it has ended, its bridge goes with it (`ended_bridges.py`) instead of staying on its own."""
-        new = [(s.id, s.remote_id) for s in live if s.remote_id and (s.id, s.remote_id) not in self._bridges_noted]
+        so that once it has ended, its bridge goes with it (`ended_bridges.py`) instead of staying on its own. A
+        linked pane's `remote_id` is its agent's own conversation (`remote_control` false), never noted here."""
+        new = [
+            (s.id, s.remote_id)
+            for s in live
+            if s.remote_id
+            and s.capabilities.remote_control is not False
+            and (s.id, s.remote_id) not in self._bridges_noted
+        ]
         for session_id, remote_id in new:
             self.local.repo.note_remote_ids(session_id, [remote_id])
             self._bridges_noted.add((session_id, remote_id))
