@@ -22,6 +22,7 @@ import { useSlashSource } from '@/features/slash-commands/hooks/use-slash-source
 import { SessionActionsMenu } from '@/features/sessions/components/session-actions-menu'
 import { SessionSkeleton } from '@/features/sessions/components/session-skeleton'
 import { ContinueLink } from '@/features/sessions/components/continue-dialog'
+import { StartingFresh } from '@/features/sessions/components/starting-fresh'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
@@ -458,7 +459,13 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                   </>
                 ) : null
               }
-              cover={!textDialog && dictation.active ? <VoiceBar dictation={dictation} /> : null}
+              cover={
+                session.fresh_start ? (
+                  <StartingFresh session={session} />
+                ) : !textDialog && dictation.active ? (
+                  <VoiceBar dictation={dictation} />
+                ) : null
+              }
               mention={textDialog ? undefined : mention}
               commands={commands}
               guard={guardKey}

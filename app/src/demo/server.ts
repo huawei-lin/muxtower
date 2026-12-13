@@ -225,6 +225,12 @@ const SESSION_ROUTES: Record<string, Handler> = {
     world.mark(id, body.auto_read === true ? { auto_read: true, unread: false } : { auto_read: false })
       ? json(world.session(id))
       : refuse(404, 'no such session'),
+  // Fresh start: the words the daemon would type after the clear (the demo's agents are scripted: nothing is cleared).
+  'GET fresh-start': (world, id) => freshStart(world, id),
+  'POST fresh-start': (world, id) => {
+    const answer = freshStart(world, id)
+    return answer.ok ? new Response(answer.body, { status: 202, headers: answer.headers }) : answer
+  },
   'GET usage': (world, id) => {
     const session = world.session(id)
     return session ? json(demoUsage(session)) : refuse(404, 'no such session')
@@ -263,6 +269,21 @@ const SESSION_ROUTES: Record<string, Handler> = {
     return world.resize(id, body.cols) ? empty() : refuse(409, 'this session has no screen')
   },
   'POST resize/release': (world, id) => (world.resize(id, null) ? empty() : refuse(409, 'this session has no screen')),
+}
+
+/** What a demo session would be told after a fresh start, or why it cannot start one now. */
+function freshStart(world: World, id: string): Response {
+  const session = world.session(id)
+  if (!session) return refuse(404, 'no such session')
+  if (!session.capabilities.fresh_start) return refuse(409, 'its runtime cannot start a fresh conversation here')
+  if (session.state !== 'idle' || session.needs_attention) return refuse(409, 'it is at work or waiting on you: wait until it is idle')
+  const lines = [
+    'Your conversation was cleared to save cost.',
+    session.team_role ? `Your role: ${session.team_role}.` : null,
+    "Call my_team and follow your team's playbook before carrying on.",
+    `Your previous conversation is in /home/dev/.claude/projects/demo/${id}.jsonl (search it, don't read it whole), if you need detail.`,
+  ]
+  return json({ session_id: id, message: lines.filter(Boolean).join(' ') })
 }
 
 const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: URL) => Response> = {

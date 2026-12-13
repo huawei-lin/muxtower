@@ -10,7 +10,9 @@ import type { Session, SessionUsage } from '@/lib/api/types'
 import { useHandNote, useHandoffTargets } from '@/lib/handoff'
 import { usageProblem, useSessionUsage } from '../api/use-session-usage'
 import { askText, deviceZone } from '../model/usage'
-import { CacheRewrites, Coverage, CurrentContext, LastDays, Lifetime } from './usage-sections'
+import { useNow } from '@/lib/use-now'
+import { FreshStartDialog } from './fresh-start-dialog'
+import { CacheRewrites, Coverage, CurrentContext, LastDays, Lifetime, PromptCache } from './usage-sections'
 
 /** A session's context and token usage (its ⓘ, its ring, its ⋯ "Context & usage"): read-only, its days in
  *  this device's zone; from it the owner may ask the project's hand-off role to look, never by itself. */
@@ -26,8 +28,11 @@ export function UsageDialog({ daemonId, session, onClose }: { daemonId: string; 
 
 export function UsageBody({ daemonId, session, now: fixed }: { daemonId: string; session: Session; now?: number }) {
   const [zone] = useState(deviceZone)
+  const [fresh, setFresh] = useState(false)
   const query = useSessionUsage(daemonId, session.id, zone)
   const now = fixed ?? query.dataUpdatedAt
+  const ticking = useNow(30_000) // the cache's countdown: by this device's clock
+  const clock = fixed ?? Math.max(ticking, now)
   if (query.isPending)
     return (
       <Loading label="Loading usage…">
@@ -56,6 +61,12 @@ export function UsageBody({ daemonId, session, now: fixed }: { daemonId: string;
   return (
     <div className="flex flex-col gap-4">
       <CurrentContext usage={usage} now={now} />
+      <PromptCache
+        usage={usage}
+        now={clock}
+        onFreshStart={session.capabilities.fresh_start && !session.fresh_start ? () => setFresh(true) : undefined}
+      />
+      {fresh ? <FreshStartDialog daemonId={daemonId} session={session} onClose={() => setFresh(false)} /> : null}
       <LastDays usage={usage} now={now} />
       <CacheRewrites usage={usage} now={now} />
       <Lifetime usage={usage} now={now} />

@@ -26,6 +26,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
   place: () => 'Move…',
   team: () => 'Team…',
   usage: () => 'Context & usage…',
+  fresh: () => 'Fresh start…',
   continue: () => 'Continue in terminal…',
   hide: (s) => (s.hidden ? 'Show in the list' : 'Hide from the list'),
   archive: () => 'Archive',
@@ -38,6 +39,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
 const DETAIL: Partial<Record<SessionAction['id'], (session: Session) => string>> = {
   team: (s) => roleShown(s) ?? 'No role yet',
   archive: () => 'Ends the agent, keeps the history',
+  fresh: () => 'Clears its conversation, then tells it its role',
   continue: (s) => `Closes it in the Claude app, goes on in a terminal on ${deviceOf(s) ?? 'its machine'}`,
   resume: (s) => (s.archived_at ? 'Starts it again, its conversation where it left off' : ''),
 }

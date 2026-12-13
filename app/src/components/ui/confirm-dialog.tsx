@@ -63,6 +63,7 @@ export interface ConfirmProgress {
  * (Shift+Enter on the action is dropped, not pressed). `children` stand between the description and the
  * buttons; a failure (`progress.error`) shows above them, and the dialog stays, the focus back on the action.
  * The weight may change while it is open (a session starts working): the keys follow, the focus stays.
+ * `disabled`: the action cannot be done now (its reason shown in `children`); no key confirms it either.
  */
 export function ConfirmDialog({
   weight,
@@ -72,6 +73,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   progress,
+  disabled = false,
   children,
 }: {
   weight: ConfirmWeight
@@ -83,6 +85,7 @@ export function ConfirmDialog({
   /** Cancel, Esc, the close button, a tap outside. */
   onCancel: () => void
   progress?: ConfirmProgress
+  disabled?: boolean
   children?: ReactNode
 }) {
   const actionRef = useRef<HTMLButtonElement>(null)
@@ -91,7 +94,7 @@ export function ConfirmDialog({
   const w = WEIGHT[weight]
   const pending = progress?.isPending ?? false
   const confirm = () => {
-    if (!pending) onConfirm()
+    if (!pending && !disabled) onConfirm()
   }
   const cancel = () => {
     progress?.reset?.()
@@ -134,7 +137,13 @@ export function ConfirmDialog({
           <Button ref={cancelRef} variant="ghost" onClick={cancel}>
             Cancel
           </Button>
-          <Button ref={actionRef} variant={w.variant} disabled={pending} aria-keyshortcuts={ariaKeysOf(w.key)} onClick={confirm}>
+          <Button
+            ref={actionRef}
+            variant={w.variant}
+            disabled={pending || disabled}
+            aria-keyshortcuts={ariaKeysOf(w.key)}
+            onClick={confirm}
+          >
             {action}
             {hints ? (
               <kbd data-hint aria-hidden className={look.buttonKeys}>

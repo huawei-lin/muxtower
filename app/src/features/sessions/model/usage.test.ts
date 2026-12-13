@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionContext, SessionUsage, UsageTotals } from '@/lib/api/types'
-import { askText, costLine, costOf, dayLabel, readAgo, ringOf, todayIn, tokens, unpricedOf, whenIn } from './usage'
+import { askText, cacheOf, costLine, costOf, dayLabel, readAgo, ringOf, todayIn, tokens, unpricedOf, whenIn } from './usage'
 
 const NOW = Date.parse('2026-12-11T10:00:00Z')
 const at = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
@@ -136,5 +136,46 @@ describe('the detail’s figures', () => {
       'Last 7 days: 1.31M tokens, 1 large cache rewrite.',
       'Since muxtower started counting it: 1.05M tokens, no price data.',
     ])
+  })
+})
+
+describe('the prompt cache', () => {
+  const until = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
+  const cached = (tokens: number, expiresIn: number, more: Partial<SessionContext> = {}) =>
+    context(tokens, { cache: { ttl_seconds: 3600, expires_at: until(expiresIn), premium: true }, fresh_start_tokens: 25_000, ...more })
+
+  it('is left out where its lifetime is not known', () => {
+    expect(cacheOf(context(331_000), NOW)).toBeNull()
+    expect(cacheOf(null, NOW)).toBeNull()
+  })
+
+  it('counts down to its expiry by the device’s clock, the last minute read as expired', () => {
+    expect(cacheOf(cached(331_000, 24), NOW)).toEqual({
+      warm: true,
+      status: 'Cache: 23 min left',
+      cost: 'Next message reads ~331k from cache',
+      advice: 'compact', // 331k of 400k: past 70%, compact while it is cached
+    })
+    expect(cacheOf(cached(331_000, 1.5), NOW)?.status).toBe('Cache: under a minute left')
+    const gone = cacheOf(cached(331_000, 0.5), NOW)!
+    expect(gone.warm).toBe(false) // within the margin
+    expect(gone.status).toBe('Cache expired just now')
+  })
+
+  it('says what the next message rewrites once expired, and that a fresh start is cheaper at 5× its size', () => {
+    expect(cacheOf(cached(343_000, -179), NOW)).toEqual({
+      warm: false,
+      status: 'Cache expired 3 h ago',
+      cost: 'Next message rewrites ~343k tokens · Fresh start ~25k',
+      advice: 'fresh',
+    })
+    expect(cacheOf(cached(120_000, -60), NOW)?.advice).toBeNull() // under 5× of 25k
+    expect(cacheOf(cached(343_000, -60, { fresh_start_tokens: null }), NOW)?.cost).toBe('Next message rewrites ~343k tokens')
+  })
+
+  it('gives no advice where writing the cache costs no more than input, nor under 70% warm', () => {
+    const plain = { ttl_seconds: 300, expires_at: until(4), premium: false }
+    expect(cacheOf(context(331_000, { cache: plain }), NOW)?.advice).toBeNull()
+    expect(cacheOf(cached(200_000, 30), NOW)?.advice).toBeNull()
   })
 })

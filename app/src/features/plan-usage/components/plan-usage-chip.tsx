@@ -5,7 +5,7 @@ import { ink } from '@/components/ui/intents'
 import { Popover } from '@/components/ui/popover'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { usePlanUsage } from '../api/use-plan-usage'
-import { useNow } from '../hooks/use-now'
+import { useNow } from '@/lib/use-now'
 import type { PlanAccount, UsageWindow } from '@/lib/api/types'
 import {
   accountName,

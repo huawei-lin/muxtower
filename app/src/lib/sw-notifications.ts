@@ -17,10 +17,10 @@ export interface NotificationRegistration {
 export const sessionTag = (ref: string, sessionId: string) => `${ref}:${sessionId}`
 
 /** The daemon's own notices (`PushPayload.kind` on the daemon): shown under `${ref}:${kind}`, or for an Inbox
- *  item, a trigger, a trigger waiting for approval or a plan's account `${ref}:inbox:<id>`,
- *  `${ref}:trigger:<name>`, `${ref}:trigger_approval:<name>`, `${ref}:plan_usage:<provider>:<key>`; cleared only
- *  when the daemon names them. */
-export const NOTICE_KINDS = ['login', 'recovery', 'trigger', 'trigger_approval', 'inbox', 'plan_usage'] as const
+ *  item, a trigger, a trigger waiting for approval, a plan's account or a session's failed fresh start
+ *  `${ref}:inbox:<id>`, `${ref}:trigger:<name>`, `${ref}:trigger_approval:<name>`,
+ *  `${ref}:plan_usage:<provider>:<key>`, `${ref}:fresh_start:<session>`; cleared only when the daemon names them. */
+export const NOTICE_KINDS = ['login', 'recovery', 'trigger', 'trigger_approval', 'inbox', 'plan_usage', 'fresh_start'] as const
 export type NoticeKind = (typeof NOTICE_KINDS)[number]
 /** A push's kind: a session's (`attention`, `done`), a notice of the daemon's own, or a clear. */
 export type PushKind = 'attention' | 'done' | NoticeKind | 'clear'
@@ -48,11 +48,13 @@ export interface PushRef {
 const inboxItemOf = (data: PushRef) => (data.kind === 'inbox' && typeof data.inbox_item === 'number' ? data.inbox_item : null)
 
 /** The tag a push is shown under: its session's; else one per Inbox item, per trigger or per plan's account
- *  (the newest replaces the last); else one per kind of the daemon's own news. */
+ *  (the newest replaces the last); else one per kind of the daemon's own news. A failed fresh start names its
+ *  session but has a tag of its own, so it neither replaces that session's notification nor goes with it. */
 export function pushTag(ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
   // A trigger's, before its session's: an approval names the session that made it, and is no news of that session.
   if ((data.kind === 'trigger' || data.kind === 'trigger_approval') && data.trigger) return `${ref}:${data.kind}:${data.trigger}`
+  if (data.kind === 'fresh_start' && data.session_id) return `${ref}:fresh_start:${data.session_id}`
   if (data.session_id) return sessionTag(ref, data.session_id)
   if (item !== null) return `${ref}:inbox:${item}`
   if (data.kind === 'plan_usage' && data.plan_account) return `${ref}:plan_usage:${data.plan_account}`

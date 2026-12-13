@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
 import type { SessionUsage } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
@@ -94,12 +94,12 @@ function targets(default_role: string | null, holders = 1) {
     ),
   )
 }
-function show() {
+function show(shown = session) {
   const Wrapper = wrapper()
   const daemon = addDaemon()
   render(
     <Wrapper>
-      <UsageBody daemonId={daemon.id} session={session} now={NOW} />
+      <UsageBody daemonId={daemon.id} session={shown} now={NOW} />
     </Wrapper>,
   )
 }
@@ -229,5 +229,89 @@ describe('asking the PM', () => {
       ['item', { project: 'acme/photo-album', text: expect.stringContaining('"photo-album TL" (s1)') }],
       ['hand', { project: 'acme/photo-album', role: 'PM' }],
     ])
+  })
+})
+
+describe('the prompt cache', () => {
+  const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
+  const withCache = (minutes: number, fresh_start_tokens: number | null = 25_000) => {
+    const cache = { ttl_seconds: 3600, expires_at: at(minutes), premium: true }
+    usage.context = { ...usage.context!, cache, fresh_start_tokens }
+  }
+  const before = usage.context
+  afterEach(() => {
+    usage.context = before
+  })
+
+  it('is left out where its lifetime is not known', async () => {
+    answer()
+    show()
+    await screen.findByRole('region', { name: 'Current context' })
+    expect(screen.queryByRole('region', { name: 'Prompt cache' })).toBeNull()
+  })
+
+  it('warm: counts down and advises compacting while cached, never doing it', async () => {
+    withCache(24)
+    answer()
+    show()
+    const cache = await screen.findByRole('region', { name: 'Prompt cache' })
+    expect(cache).toHaveTextContent('Cache: 23 min left')
+    expect(cache).toHaveTextContent('Next message reads ~344k from cache')
+    expect(cache).toHaveTextContent('Compact now while cached')
+  })
+
+  it('expired: Fresh start shows the words it will send, and sends them only once confirmed', async () => {
+    withCache(-180)
+    answer()
+    const posted: string[] = []
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/s1/fresh-start`, () =>
+        HttpResponse.json({ session_id: 's1', message: 'Your conversation was cleared to save cost. Your role: TL.' }),
+      ),
+      http.post(`${DAEMON_URL}/v1/sessions/s1/fresh-start`, () => {
+        posted.push('s1')
+        return HttpResponse.json(
+          { session_id: 's1', message: 'Your conversation was cleared to save cost. Your role: TL.' },
+          { status: 202 },
+        )
+      }),
+    )
+    show()
+    const cache = await screen.findByRole('region', { name: 'Prompt cache' })
+    expect(cache).toHaveTextContent('Cache expired 3 h ago')
+    expect(cache).toHaveTextContent('Next message rewrites ~344k tokens · Fresh start ~25k')
+    expect(cache).toHaveTextContent('Fresh start is cheaper')
+    fireEvent.click(within(cache).getByRole('button', { name: 'Fresh start' }))
+    const confirm = await screen.findByRole('alertdialog')
+    expect(await within(confirm).findByText('Your conversation was cleared to save cost. Your role: TL.')).toBeInTheDocument()
+    expect(posted).toEqual([])
+    const go = within(confirm).getByRole('button', { name: /Start fresh/ })
+    await waitFor(() => expect(go).toBeEnabled())
+    fireEvent.click(go)
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(posted).toEqual(['s1'])
+  })
+
+  it('says why it cannot start fresh now, its action off', async () => {
+    withCache(-180)
+    answer()
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/s1/fresh-start`, () =>
+        HttpResponse.json({ detail: 'it is at work: wait until it is idle' }, { status: 409 }),
+      ),
+    )
+    show()
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Prompt cache' })).getByRole('button', { name: 'Fresh start' }))
+    const confirm = await screen.findByRole('alertdialog')
+    expect(await within(confirm).findByText('Not now: it is at work: wait until it is idle')).toBeInTheDocument()
+    expect(within(confirm).getByRole('button', { name: /Start fresh/ })).toBeDisabled()
+  })
+
+  it('offers no Fresh start where the session cannot, or while one is under way', async () => {
+    withCache(-180)
+    answer()
+    show(wholeSession({ ...session, fresh_start: 'clearing' }))
+    const cache = await screen.findByRole('region', { name: 'Prompt cache' })
+    expect(within(cache).queryByRole('button', { name: 'Fresh start' })).toBeNull()
   })
 })

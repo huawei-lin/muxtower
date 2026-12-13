@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { Island, morph, prefersStill } from '@/components/ui/island'
 import { Ring } from '@/components/ui/meter'
 import { usePlanUsage } from '../api/use-plan-usage'
-import { useNow } from '../hooks/use-now'
+import { useNow } from '@/lib/use-now'
 import type { PlanAccount } from '@/lib/api/types'
 import {
   accountName,

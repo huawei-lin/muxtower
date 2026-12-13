@@ -227,6 +227,15 @@ it("tells a session's tag from the daemon's own notices, which every push kind n
   expect(isSessionTag('no-colon')).toBe(false)
 })
 
+it("a session's failed fresh start: one notification per session, apart from its own, opening that session", () => {
+  const data = { kind: 'fresh_start' as const, session_id: 'build-box~5a6b' }
+  const failed = pushTag('d1', data)
+  expect(failed).toBe('d1:fresh_start:build-box~5a6b') // the daemon's notice key, after its ref
+  expect(failed).not.toBe(pushTag('d1', { kind: 'attention', session_id: 'build-box~5a6b' }))
+  expect(isSessionTag(failed)).toBe(false)
+  expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
+})
+
 it("an agent's trigger waiting for approval: one notification per trigger, apart from its news and its session's, opening that session", () => {
   const data = { kind: 'trigger_approval' as const, trigger: 'acme-web-releases', session_id: 'build-box~5a6b' }
   const asks = pushTag('d1', data)

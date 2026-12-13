@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import {
   Archive,
+  Eraser,
   Eye,
   EyeOff,
   FolderInput,
@@ -29,6 +30,7 @@ import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
 import { useNewSessionRequest } from '../store'
 import { ContinueDialog } from './continue-dialog'
+import { FreshStartDialog } from './fresh-start-dialog'
 import { PlaceDialog } from './place-dialog'
 import { RenameDialog } from './rename-dialog'
 import { ResumeDialog } from './resume-dialog'
@@ -37,7 +39,21 @@ import { TeamDialog } from './team-dialog'
 import { UsageDialog } from './usage-dialog'
 
 export interface SessionAction {
-  id: 'read' | 'pin' | 'new' | 'rename' | 'place' | 'team' | 'usage' | 'continue' | 'hide' | 'archive' | 'interrupt' | 'delete' | 'resume'
+  id:
+    | 'read'
+    | 'pin'
+    | 'new'
+    | 'rename'
+    | 'place'
+    | 'team'
+    | 'usage'
+    | 'fresh'
+    | 'continue'
+    | 'hide'
+    | 'archive'
+    | 'interrupt'
+    | 'delete'
+    | 'resume'
   label: string
   icon: LucideIcon
   tone?: 'accent' | 'neutral' | 'danger'
@@ -54,7 +70,7 @@ export const ACTION_KEYS: Partial<Record<SessionAction['id'], string>> = MENU_KE
 
 /** What the owner can do to a session from anywhere it is shown (a list row's swipe tray or menu, the
  *  session's own menu): mark read or unread, pin or unpin, rename, move (say where it runs), continue in a terminal
- *  (a session only in the Claude app), hide or show, interrupt,
+ *  (a session only in the Claude app), start fresh (where its runtime can), hide or show, interrupt,
  *  archive (the one way to end it: the agent ends, its history is kept); rename, move and archive only where
  *  its capabilities allow. An archived session can only be deleted from the archive;
  *  one a restart interrupted can be started again or archived. Renders
@@ -81,7 +97,9 @@ export function SessionActions({
   const interrupt = useInterruptSession(daemonId, session.id)
   const startHere = useNewSessionRequest((s) => s.start)
   const here = presetForSession(daemonId, session, useNodeNames(daemonId)) // null: not where one can start
-  const [dialog, setDialog] = useState<'rename' | 'place' | 'team' | 'usage' | 'continue' | 'archive' | 'delete' | 'resume' | null>(null)
+  const [dialog, setDialog] = useState<
+    'rename' | 'place' | 'team' | 'usage' | 'fresh' | 'continue' | 'archive' | 'delete' | 'resume' | null
+  >(null)
   const ids = { daemonId, sessionId: session.id }
   const leaving = (then: () => void) => (open ? () => void navigate({ to: '/', search: true }).then(then) : then)
 
@@ -155,6 +173,17 @@ export function SessionActions({
       live.push({ id: 'place', label: 'Move', icon: FolderInput, tone: 'neutral', run: () => setDialog('place'), menuOnly: true })
     live.push({ id: 'team', label: 'Team', icon: Users, tone: 'neutral', run: () => setDialog('team'), menuOnly: true })
     live.push(usage)
+    // Its conversation cleared and its role told again (asks first, with the words): where its runtime can.
+    if (session.capabilities.fresh_start)
+      live.push({
+        id: 'fresh',
+        label: 'Fresh start',
+        icon: Eraser,
+        tone: 'neutral',
+        menuOnly: true,
+        run: () => setDialog('fresh'),
+        disabled: session.fresh_start ? 'Starting fresh now' : undefined,
+      })
     live.push(...continued(true))
     live.push(
       session.hidden
@@ -184,6 +213,7 @@ export function SessionActions({
       {dialog === 'rename' ? <RenameDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'place' ? <PlaceDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'usage' ? <UsageDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'fresh' ? <FreshStartDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'team' ? <TeamDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'continue' ? <ContinueDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'archive' && session.capabilities.archive_ends === false ? (

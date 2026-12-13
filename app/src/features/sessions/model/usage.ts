@@ -56,6 +56,53 @@ export function ringOf(context: SessionContext | null | undefined): ContextRing 
   }
 }
 
+/** Advice on the prompt cache (`CacheState.premium` runtimes only): warm, compact while it is cached from this
+ *  share of the threshold on; expired, a fresh start is cheaper once the rewrite is this many times its size. */
+export const COMPACT_AT = 0.7
+export const FRESH_TIMES = 5
+/** The last minute of a cache reads as expired: the device's clock may be a little off the daemon's, and the
+ *  cache was refreshed a little before the response the daemon dates it by. */
+export const CACHE_MARGIN_MS = 60_000
+
+export interface CacheView {
+  warm: boolean
+  /** "Cache: 23 min left", "Cache: under a minute left" / "Cache expired 3 h ago". */
+  status: string
+  /** What the next message costs: read from the cache, or the whole context written again (and a fresh start's size). */
+  cost: string
+  /** Never acted on by itself. Null: no advice (none fits, or writing the cache costs no more than input). */
+  advice: 'compact' | 'fresh' | null
+}
+
+/** The Prompt cache block's words, or null where the cache's lifetime is not known (the block is left out). */
+export function cacheOf(context: SessionContext | null | undefined, now: number): CacheView | null {
+  const cache = context?.cache
+  if (!context || !cache) return null
+  const left = new Date(cache.expires_at).getTime() - CACHE_MARGIN_MS - now
+  const fresh = context.fresh_start_tokens ?? null
+  if (left > 0) {
+    const minutes = Math.floor(left / 60_000)
+    const share = context.threshold ? context.tokens / context.threshold : null
+    return {
+      warm: true,
+      status: minutes < 1 ? 'Cache: under a minute left' : `Cache: ${minutes} min left`,
+      cost: `Next message reads ~${tokens(context.tokens)} from cache`,
+      advice: cache.premium && share !== null && share >= COMPACT_AT ? 'compact' : null,
+    }
+  }
+  return {
+    warm: false,
+    status: `Cache expired ${expiredAgo(-left)}`,
+    cost: `Next message rewrites ~${tokens(context.tokens)} tokens${fresh ? ` · Fresh start ~${tokens(fresh)}` : ''}`,
+    advice: cache.premium && fresh && context.tokens >= FRESH_TIMES * fresh ? 'fresh' : null,
+  }
+}
+
+/** How long ago the cache went (counted from where the device calls it gone): "just now", "4 min ago", "3 h ago". */
+function expiredAgo(ms: number): string {
+  return readAgo(new Date(0).toISOString(), ms)
+}
+
 /** How long ago a reading was taken: "just now", "1 min ago", "5 min ago", "2 h ago", "3 d ago". */
 export function readAgo(at: string, now: number = Date.now()): string {
   const minutes = Math.floor(Math.max(0, now - new Date(at).getTime()) / 60_000)

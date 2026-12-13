@@ -1,4 +1,6 @@
+import { Eraser } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 import { Meter } from '@/components/ui/meter'
 import { BarLegend, StackedBars, type BarSeries } from '@/components/ui/stacked-bars'
@@ -6,6 +8,7 @@ import type { SessionUsage, UsageTotals } from '@/lib/api/types'
 import {
   SOURCE_SENTENCES,
   WARN_AT,
+  cacheOf,
   costLine,
   dayLabel,
   percentOf,
@@ -81,6 +84,30 @@ export function CurrentContext({ usage, now }: { usage: SessionUsage; now: numbe
         {context.model ? ` ${context.model}.` : null}
       </p>
       {context.stale ? <p className={ink.noteWarning}>This reading may be old: its log could not be read lately.</p> : null}
+    </Part>
+  )
+}
+
+/** (a′) The prompt cache: how long it is warm (counted down by this device's clock), what the next message
+ *  costs, and, where writing the cache costs more than input, advice: compact while it is cached, or a fresh
+ *  start once a rewrite would be much the larger. Never done by itself; Fresh start asks first
+ *  (`onFreshStart`, where the session can). Left out where the cache's lifetime is not known. */
+export function PromptCache({ usage, now, onFreshStart }: { usage: SessionUsage; now: number; onFreshStart?: () => void }) {
+  const cache = cacheOf(usage.context, now)
+  if (!cache) return null
+  return (
+    <Part title="Prompt cache" aside={cache.status}>
+      <p className={ink.hint}>{cache.cost}</p>
+      {cache.advice === 'compact' ? (
+        <p className={ink.noteWarning}>Compact now while cached: it reads the context from the cache, cheaply.</p>
+      ) : cache.advice === 'fresh' ? (
+        <p className={ink.noteWarning}>Fresh start is cheaper: the next message writes the whole context to the cache again.</p>
+      ) : null}
+      {onFreshStart ? (
+        <Button variant="outline" size="sm" className="self-start" onClick={onFreshStart}>
+          <Eraser aria-hidden /> Fresh start
+        </Button>
+      ) : null}
     </Part>
   )
 }

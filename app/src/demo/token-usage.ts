@@ -13,6 +13,9 @@ export function demoContext(tokens: number, threshold = 400_000): SessionContext
     model: 'claude-opus-5-5',
     read_at: ago(3),
     stale: false,
+    // A 1-hour cache from its last response 3 minutes ago (the card's Prompt cache counts down from it).
+    cache: { ttl_seconds: 3600, expires_at: new Date(Date.parse(ago(3)) + 3_600_000).toISOString(), premium: true },
+    fresh_start_tokens: 25_000,
   }
 }
 
