@@ -5,6 +5,7 @@ leaves it out: the hub fills it from its own runtimes where it knows the runtime
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -12,7 +13,7 @@ from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.decorate import decorate
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.sessions.ports import SessionSource
-from tests.test_notify_text import session
+from tests.test_notify_text import CAPS, session
 
 
 def test_each_runtime_says_its_label(client: TestClient, auth: dict[str, str]) -> None:
@@ -47,3 +48,35 @@ def test_an_override_without_a_label_keeps_the_shipped_one_and_an_empty_one_fall
     loaded = load_runtimes(tmp_path)
     assert loaded["codex"].config.label == "Codex"  # Shipped: a copy made before the field keeps it
     assert loaded["shell"].config.label is None
+
+
+def test_a_label_too_long_in_a_copy_drops_only_the_label(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    long = "x" * 41
+    (tmp_path / "codex.toml").write_text(f'name = "codex"\nbinary = "codex"\nlabel = "{long}"\nenter_delay = 0.5\n')
+    codex = load_runtimes(tmp_path)["codex"]
+    assert codex.source.startswith("user:")  # the owner's file, kept
+    assert codex.config.enter_delay == 0.5 and codex.config.label is None and codex.config.display_label == "codex"
+    assert "ignoring label in runtime file codex.toml" in caplog.text and long not in caplog.text
+
+
+def test_display_label_is_the_label_else_the_name(tmp_path: Path) -> None:
+    shipped = load_runtimes(None)
+    assert shipped["claude-code"].config.display_label == "Claude Code"
+    (tmp_path / "shell.toml").write_text('name = "shell"\nbinary = "sh"\n')
+    assert load_runtimes(tmp_path)["shell"].config.display_label == "shell"
+
+
+def test_an_older_nodes_codex_threads_still_say_archiving_ends_them_in_codex(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app()
+
+    def from_node(source: SessionSource, caps_sent: dict[str, object]) -> Session:
+        sent = session(id="mac~t1", node="mac", machine="mac", source=source, runtime="codex").model_dump(mode="json")
+        sent["capabilities"] = caps_sent
+        return decorate(Session.model_validate(sent), app.state.directory)
+
+    older = {k: v for k, v in CAPS.model_dump(mode="json").items() if k != "archive_ends_agent_history"}
+    assert from_node(SessionSource.CODEX, older).capabilities.archive_ends_agent_history
+    assert from_node(SessionSource.CODEX_SHARED, older).capabilities.archive_ends_agent_history
+    assert not from_node(SessionSource.LAUNCHED, older).capabilities.archive_ends_agent_history  # a pane: no
+    newer = {**older, "archive_ends_agent_history": False}  # a newer node's own say is kept
+    assert not from_node(SessionSource.CODEX, newer).capabilities.archive_ends_agent_history

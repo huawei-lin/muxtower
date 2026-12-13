@@ -62,3 +62,15 @@ def test_a_message_held_from_another_session_asks_whether_to_deliver_it() -> Non
         ),
     )  # fmt: skip
     assert attention_text(held) == ("web", "web received a message from builder-7: deliver?")
+
+
+def test_a_dialog_is_named_after_its_agents_label_or_runtime() -> None:
+    def waiting(**over: Any) -> str:
+        pending = PendingAction(state=AgentState.NEEDS_ANSWER, kind="dialog", detail="Pick a model")
+        return attention_text(session(state=AgentState.NEEDS_ANSWER, pending=pending, **over))[1]
+
+    assert waiting(runtime="opencode", runtime_label="OpenCode").startswith(
+        "Waiting on an OpenCode dialog: Pick a model"
+    )
+    assert waiting(runtime_label="Claude Code").startswith("Waiting on a Claude Code dialog: Pick a model")
+    assert waiting(runtime="opencode").startswith("Waiting on an opencode dialog: ")  # from an older node

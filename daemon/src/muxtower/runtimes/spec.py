@@ -281,12 +281,13 @@ class Shipped:
 
 
 SHIPPED = Shipped()
+LABEL_CHARS = 40  # a runtime's label: longer, it is dropped (its name shows), logged
 
 
 class RuntimeConfig(BaseModel):
     name: str
     # Its name as people read it ("Claude Code"): what the app and the agents' tools show. None: `name`.
-    label: Annotated[str | None, SHIPPED] = Field(default=None, max_length=40)
+    label: Annotated[str | None, SHIPPED] = Field(default=None, max_length=LABEL_CHARS)
     binary: str
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
     # An agent can connect to the team without reporting hook events. Its inline configuration
@@ -307,6 +308,11 @@ class RuntimeConfig(BaseModel):
     # The subscription its logins are signed into, whose usage is read (`subscriptions/`: "claude", "codex");
     # None: no plan. An unknown one turns off that runtime's plan usage, logged (`subscriptions/wiring.py`).
     plan: Annotated[str | None, SHIPPED] = None
+
+    @property
+    def display_label(self) -> str:
+        """Its name as people read it: `label`, else `name`."""
+        return self.label or self.name
 
     @field_validator(
         "label",
@@ -899,6 +905,9 @@ def _load_dir(
                 except ValueError:
                     logger.error("ignoring [stop] in runtime file %s: no escalation when its pane closes", entry.name)
                     data["stop"] = None  # off, not the shipped one: the owner's file meant something else
+            if "label" in data and not (isinstance(data["label"], str) and len(data["label"]) <= LABEL_CHARS):
+                logger.error("ignoring label in runtime file %s: up to %d characters of text", entry.name, LABEL_CHARS)
+                data["label"] = None  # its name, not the shipped label: the owner's file meant something else
             named = data.get("name")
             default = shipped.get(named) if shipped and isinstance(named, str) else None
             if default is not None:

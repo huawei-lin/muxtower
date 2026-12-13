@@ -8,6 +8,9 @@ from muxtower.sessions.merged import deeper
 from muxtower.sessions.models import GitPlace, NotifyLevel, Placement, Session, SessionRole
 from muxtower.sessions.ports import SessionSource
 
+# Sources whose sessions, archived, end in the agent's own service (`Capabilities.archive_ends_agent_history`).
+AGENT_HISTORY_SOURCES = frozenset({SessionSource.CODEX, SessionSource.CODEX_SHARED})
+
 if TYPE_CHECKING:
     from muxtower.sessions.directory import SessionDirectory
 
@@ -20,7 +23,16 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
     update: dict[str, object] = {}
     # What a node sent is its own (it knows its runtimes); an older node sends none: this daemon's, if it knows it.
     if session.runtime_label is None and (runtime := d.local.runtimes.get(session.runtime)):
-        update["runtime_label"] = runtime.config.label or runtime.config.name
+        update["runtime_label"] = runtime.config.display_label
+    sent = session.capabilities
+    if (
+        session.node is not None
+        and session.source in AGENT_HISTORY_SOURCES
+        and "archive_ends_agent_history" not in sent.model_fields_set
+    ):
+        # Compat for a node from before the field (it sends none): its Codex threads still end in Codex when
+        # archived. Goes when nodes/protocol.py OLDEST rises past the release that added it.
+        update["capabilities"] = sent.model_copy(update={"archive_ends_agent_history": True})
     marks = d.marks.get(session.id) if d.marks else None
     if d.marks and marks:
         # About the agent's output since the owner looked, not any event (a restart reconnects things).
@@ -70,7 +82,8 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         update["trigger_approvals"] = asks  # kept on the hub, which lists a node's sessions too
     if d.concierge_id and session.id == d.concierge_id:
         update["role"] = SessionRole.CONCIERGE
-        update["capabilities"] = session.capabilities.model_copy(update={"archive": False})  # it is restarted
+        caps = update.get("capabilities", session.capabilities)
+        update["capabilities"] = caps.model_copy(update={"archive": False})  # type: ignore[attr-defined]  # restarted
     if d.continuing and session.source == SessionSource.REMOTE_CONTROL and session.node is None:
         offered, why = d.continuing(session.model_copy(update=update))  # where it runs, as decorated
         if offered:

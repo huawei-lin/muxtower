@@ -8,10 +8,17 @@ from muxtower.runtimes.models import DIALOG, AgentState
 from muxtower.sessions.models import Session
 
 BODY_CHARS = 180
-DIALOG_REASON = "Waiting on a Claude Code dialog"
 FOLDER_CHARS = 32  # longer folders keep their last two parts
 _MARKS = re.compile(r"\*\*|__|`|^#+\s+|^>\s+|^[-*]\s+", re.MULTILINE)
 _HOME = re.compile(r"^/(?:home|Users)/[^/]+(?=/|$)|^/root(?=/|$)")
+
+
+def dialog_reason(label: str | None) -> str:
+    """What a session in a dialog known only as one waits on: "Waiting on a Claude Code dialog" (as the app's
+    `dialogReason`). Without its agent's name, a dialog."""
+    if not label:
+        return "Waiting on a dialog"
+    return f"Waiting on {'an' if label[0].lower() in 'aeiou' else 'a'} {label} dialog"
 
 
 def one_line(text: str, limit: int = BODY_CHARS) -> str:
@@ -40,7 +47,8 @@ def attention_text(session: Session) -> tuple[str, str]:
         sender = pending.sender or "another session"
         return session.name, _with_place(f"{session.name} received a message from {sender}: deliver?", session)
     if pending and pending.kind == DIALOG:  # a dialog known only as one: its title, when it has one
-        what = f"{DIALOG_REASON}: {detail}" if detail else DIALOG_REASON
+        reason = dialog_reason(session.runtime_label or session.runtime)  # an older node's: its runtime's name
+        what = f"{reason}: {detail}" if detail else reason
         return session.name, _with_place(what, session)
     match session.state:
         case AgentState.NEEDS_PERMISSION:
