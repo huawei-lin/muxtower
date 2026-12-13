@@ -9,7 +9,7 @@ import pytest
 from muxtower.infra.db import Database
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.names import AGENT, MUXTOWER, SessionNames, source_label
-from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of, kind_of
+from muxtower.sessions.transcript_formats import SNIFFED_KEPT, TRANSCRIPT_FORMATS, _sniffed, agent_id_of, kind_of
 
 
 def _names(tmp_path: Path) -> SessionNames:
@@ -34,6 +34,12 @@ def test_an_unknown_format_in_a_runtime_file_is_dropped_with_a_log(
     (tmp_path / "codex.toml").write_text('name = "codex"\nbinary = "codex"\ntranscript = "papyrus"\n')
     assert load_runtimes(tmp_path)["codex"].config.transcript is None
     assert "ignoring transcript in runtime file codex.toml" in caplog.text
+    assert "names processes but no transcript" in caplog.text
+
+
+def test_a_runtime_naming_its_processes_and_its_transcript_is_not_warned(caplog: pytest.LogCaptureFixture) -> None:
+    load_runtimes(None)
+    assert "names processes but no transcript" not in caplog.text
 
 
 def test_the_format_comes_from_its_key_and_only_without_one_from_the_files_name(
@@ -48,6 +54,9 @@ def test_the_format_comes_from_its_key_and_only_without_one_from_the_files_name(
     assert caplog.text.count("by its name") == 2
     kind_of(None, rollout)
     assert caplog.text.count("by its name") == 2  # once a file
+    for n in range(SNIFFED_KEPT + 5):  # the files remembered are bounded
+        kind_of(None, f"/srv/{n}.jsonl")
+    assert len(_sniffed) <= SNIFFED_KEPT
 
 
 def test_the_agents_id_is_read_by_the_transcripts_format() -> None:

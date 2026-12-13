@@ -61,6 +61,7 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
     "claude-jsonl": TranscriptKind("claude-jsonl", _claude, uuid_at_end, by_line=True, names=_claude_names),
     "codex-rollout": TranscriptKind("codex-rollout", _rollout, uuid_at_end, by_line=False),
 }
+SNIFFED_KEPT = 1000  # files told by name, remembered so each is logged once (a bound: then logged again)
 _sniffed: set[str] = set()
 
 
@@ -70,6 +71,8 @@ def kind_of(key: str | None, path: str) -> TranscriptKind:
         return TRANSCRIPT_FORMATS[key]
     sniffed = "codex-rollout" if os.path.basename(path).startswith("rollout-") else "claude-jsonl"
     if path not in _sniffed:
+        if len(_sniffed) >= SNIFFED_KEPT:
+            _sniffed.clear()
         _sniffed.add(path)
         logger.info("transcript %s: its runtime names no format; read as %s, by its name", path, sniffed)
     return TRANSCRIPT_FORMATS[sniffed]

@@ -13,6 +13,8 @@ import { ink, look } from '@/components/ui/intents'
 /** Where a name it went by came from, for a daemon too old to say (`source_label`): its own provenance. */
 const FROM: Record<string, string> = {
   muxtower: 'earlier name',
+  agent: "the agent's title",
+  'set in agent': 'set in the agent',
   claude: "Claude's title",
   'set in claude': 'set in Claude',
   'remote control': 'Remote Control title',

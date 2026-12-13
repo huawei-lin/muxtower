@@ -323,6 +323,7 @@ class RuntimeConfig(BaseModel):
     processes: Annotated[str | None, SHIPPED] = None
     # How its transcript files are read: a format of `sessions/transcript_formats.py` TRANSCRIPT_FORMATS
     # ("claude-jsonl", "codex-rollout"); another is dropped at load, logged. None: told by a file's name.
+    # It travels with `processes`: the plugin finds a pane's transcript, this reads it (one without, warned).
     transcript: Annotated[str | None, SHIPPED] = None
 
     @property
@@ -984,6 +985,8 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     if transcript is not None and transcript not in TRANSCRIPT_FORMATS:
         logger.error("ignoring transcript in runtime file %s: no such format (%s)", file, ", ".join(TRANSCRIPT_FORMATS))
         transcript = None
+    if plugin is not None and transcript is None:  # its panes are linked, but their transcripts read by a guess
+        logger.warning("runtime file %s names processes but no transcript: its transcripts are told by name", file)
     if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin, transcript) == (
         config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode, config.summarizer,
         config.processes, config.transcript,
