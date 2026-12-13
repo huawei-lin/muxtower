@@ -556,14 +556,21 @@ class Runtime:
             return found
         return shown + found.string.count("\n", 0, found.start())
 
-    def dialog_lines(self, lines: list[str], box: int | None | Unfinished) -> list[str] | None:
+    def dialog_lines(
+        self, lines: list[str], box: int | None | Unfinished, with_frame: bool = False
+    ) -> list[str] | None:
         """Where a dialog can be: the whole screen while no input box shows at the bottom; else only the panel
         framed right above the box (`panel_rule`), or nowhere (None). Nowhere too while it is not known
-        whether the box shows: the words of a dialog quoted above it would be taken for one."""
+        whether the box shows: the words of a dialog quoted above it would be taken for one. `with_frame` keeps
+        the panel's frame line (a menu's width, which tells a split word in a wrapped label, is read off it).
+        Never the conversation above the box: a past prompt echoed there ("❯ " and its wrapped lines,
+        indented) lines up like a list of choices."""
         if box is TIMED_OUT:
             return None
         top = self._panel_top(lines, box)
-        return lines if box is None else lines[top + 1 : box] if top is not None else None
+        if box is None:
+            return lines
+        return lines[top + (0 if with_frame else 1) : box] if top is not None else None
 
     def _panel_top(self, lines: list[str], box: int | None | Unfinished) -> int | None:
         """The rule line that frames the panel right above the input box, while the box shows."""
@@ -730,7 +737,9 @@ class Runtime:
     def parse_menu(self, screen: str, notes: bool = False) -> Menu | None:
         """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input. With
         `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice."""
-        lines = left_of_preview(self.menu_lines(screen)[-self.config.menu.search_last_lines :])
+        shown = screen.rstrip().splitlines()
+        where = self.dialog_lines(shown, self.box_at(shown), with_frame=True) or []
+        lines = left_of_preview(where[-self.config.menu.search_last_lines :])
         for cursor in (self.config.menu.cursor, *self.config.menu.other_cursors):
             for at in range(len(lines) - 1, -1, -1):
                 if lines[at].lstrip().startswith(cursor):
@@ -738,19 +747,6 @@ class Runtime:
                     if menu is not None and len(menu.options) >= 2:
                         return menu
         return None
-
-    def menu_lines(self, screen: str) -> list[str]:
-        """Where a menu can be: where a dialog can be (`dialog_lines`), with the rule that frames a panel above
-        the input box (its width tells a split word in a wrapped label). Never the conversation above the box: a
-        past prompt echoed there ("❯ " and its wrapped lines, indented) lines up like a list of choices."""
-        lines = screen.rstrip().splitlines()
-        box = self.box_at(lines)
-        if box is None:
-            return lines
-        if box is TIMED_OUT:
-            return []
-        top = self._panel_top(lines, box)
-        return lines[top:box] if top is not None and isinstance(box, int) else []
 
     def _menu_at(self, lines: list[str], at: int, cursor: str, notes: bool = False) -> Menu | None:
         cursor_line = lines[at]
