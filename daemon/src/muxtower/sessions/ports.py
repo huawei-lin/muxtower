@@ -208,6 +208,15 @@ class PaneInputSource(Protocol):
 
 
 @runtime_checkable
+class Interruptible(Protocol):
+    """A source that stops what one of its sessions is doing in its own way (an API call, not a key)."""
+
+    def interrupt(self, session_id: str) -> AgentState:
+        """Stops its turn, if one runs; its state when asked (idempotent: nothing running sends nothing)."""
+        ...
+
+
+@runtime_checkable
 class TurnEndSource(Protocol):
     """A source whose log records turn ends (Remote Control's `result`): how a session's last turn ended."""
 

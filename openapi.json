@@ -342,6 +342,12 @@
             "title": "Images",
             "type": "boolean"
           },
+          "interrupt": {
+            "default": false,
+            "description": "what it is doing can be stopped (POST /interrupt): its source can, or its runtime says how",
+            "title": "Interrupt",
+            "type": "boolean"
+          },
           "keys": {
             "description": "tmux key names input accepts; empty = any",
             "items": {
@@ -2368,6 +2374,24 @@
         ],
         "title": "InstallKind",
         "type": "string"
+      },
+      "InterruptResult": {
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AgentState",
+            "description": "its state when asked: idle (nothing ran) is no error, nothing was sent"
+          }
+        },
+        "required": [
+          "session_id",
+          "state"
+        ],
+        "title": "InterruptResult",
+        "type": "object"
       },
       "ItemStatus": {
         "enum": [
@@ -10604,6 +10628,49 @@
           }
         },
         "summary": "Send Input",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/interrupt": {
+      "post": {
+        "description": "Stops what it is doing: its source's own way, else the steps its runtime's TOML says (Escape). Idempotent:\na session with nothing running answers its state and is sent nothing. 409 when it cannot be interrupted.",
+        "operationId": "interrupt_v1_sessions__session_id__interrupt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterruptResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Interrupt",
         "tags": [
           "sessions"
         ]

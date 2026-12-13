@@ -131,6 +131,7 @@ export function releaseNotes(): Scene {
         holds_dialog_input: false,
         left_backgrounds: false,
         linked_thread: false,
+        interrupt: false,
       },
       origin: 'claude_desktop',
       machine: 'mac',

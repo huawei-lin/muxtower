@@ -33,6 +33,8 @@ busy_stale_hidden_seconds = 600
 auto_approve_states = ["needs_permission", "needs_trust"]
 
 resume = ["resume"]
+# What stops its turn (POST /interrupt): Escape, as in its terminal.
+interrupt = [{ key = "Escape" }]
 option_values = [
   "-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile",
   "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--local-provider",

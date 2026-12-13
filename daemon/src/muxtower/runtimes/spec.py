@@ -418,6 +418,9 @@ class RuntimeConfig(BaseModel):
     # Continue in terminal resumes a Remote Control session's conversation with it (`continuing/`): exactly
     # one runtime may say so, else the feature is off, logged (`continuing.place.continuing_runtime`).
     continues_remote_control: Annotated[StrictBool, SHIPPED] = False
+    # What stops its turn in its pane (POST /interrupt), sent as `[deny] send` is. Empty: it cannot be
+    # interrupted from muxtower (`Capabilities.interrupt` false); no default in code.
+    interrupt: Annotated[list[Step], SHIPPED] = Field(default_factory=list)
     rules: list[RuleConfig] = Field(default_factory=list)
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation
     # (followed by its id), and which options take a value, to tell them from a first prompt (never resent).

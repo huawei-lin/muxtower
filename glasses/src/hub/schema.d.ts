@@ -1179,6 +1179,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/interrupt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Interrupt
+         * @description Stops what it is doing: its source's own way, else the steps its runtime's TOML says (Escape). Idempotent:
+         *     a session with nothing running answers its state and is sent nothing. 409 when it cannot be interrupted.
+         */
+        post: operations["interrupt_v1_sessions__session_id__interrupt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/items/{seq}/media/{index}": {
         parameters: {
             query?: never;
@@ -2245,6 +2266,12 @@ export interface components {
              */
             images: boolean;
             /**
+             * Interrupt
+             * @description what it is doing can be stopped (POST /interrupt): its source can, or its runtime says how
+             * @default false
+             */
+            interrupt: boolean;
+            /**
              * Keys
              * @description tmux key names input accepts; empty = any
              */
@@ -3166,6 +3193,13 @@ export interface components {
          * @enum {string}
          */
         InstallKind: "pipx" | "uv_tool" | "pip" | "uv_pip" | "unknown";
+        /** InterruptResult */
+        InterruptResult: {
+            /** Session Id */
+            session_id: string;
+            /** @description its state when asked: idle (nothing ran) is no error, nothing was sent */
+            state: components["schemas"]["AgentState"];
+        };
         /**
          * ItemStatus
          * @enum {string}
@@ -7643,6 +7677,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    interrupt_v1_sessions__session_id__interrupt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterruptResult"];
+                };
             };
             /** @description Validation Error */
             422: {

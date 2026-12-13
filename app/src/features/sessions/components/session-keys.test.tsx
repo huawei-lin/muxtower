@@ -44,12 +44,29 @@ function watch() {
 
 const alt = (code: string, key: string) => fireEvent.keyDown(window, { code, key, altKey: true })
 
-it('Alt+I interrupts the agent while it works (Esc, as the menu does), by the key, so Option+I counts', async () => {
+it('Alt+I interrupts the agent while it works (an older daemon: Esc, as the menu does), by the key, so Option+I counts', async () => {
   const asked = watch()
   renderMenu({})
   await screen.findByRole('button', { name: 'More actions' })
   alt('KeyI', 'Dead') // Option+I on a Mac: a dead key ("ˆ")
   await waitFor(() => expect(asked).toMatchObject([{ path: 'input', body: { key: 'Escape' } }]))
+})
+
+it("Alt+I asks the daemon's interrupt route where the session says it can be interrupted", async () => {
+  const asked = watch()
+  renderMenu({ capabilities: { ...base.capabilities, interrupt: true } as unknown as Session['capabilities'] })
+  await screen.findByRole('button', { name: 'More actions' })
+  alt('KeyI', 'i')
+  await waitFor(() => expect(asked).toMatchObject([{ path: 'interrupt' }]))
+})
+
+it('Alt+I does nothing for a session that says it cannot be interrupted', async () => {
+  const asked = watch()
+  renderMenu({ capabilities: { ...base.capabilities, interrupt: false } as unknown as Session['capabilities'] })
+  await screen.findByRole('button', { name: 'More actions' })
+  alt('KeyI', 'i')
+  await new Promise((r) => setTimeout(r, 50))
+  expect(asked).toEqual([])
 })
 
 it('Alt+I does nothing while the agent is not working', async () => {
@@ -95,7 +112,7 @@ it('neither acts inside a dialog', async () => {
 it('the menu says the shortcuts in the tooltips of Interrupt and Mark as unread', async () => {
   renderMenu({})
   fireEvent.pointerDown(await screen.findByRole('button', { name: 'More actions' }), { button: 0, pointerType: 'mouse' })
-  expect(await screen.findByRole('menuitem', { name: /Interrupt/ })).toHaveAttribute('title', 'Interrupt: sends Esc (Alt+I)')
+  expect(await screen.findByRole('menuitem', { name: /Interrupt/ })).toHaveAttribute('title', 'Interrupt: stops its turn (Alt+I)')
   expect(screen.getByRole('menuitem', { name: /Mark as unread/ })).toHaveAttribute('title', 'Mark as unread (Alt+R)')
   expect(screen.getByRole('menuitem', { name: /Rename/ })).not.toHaveAttribute('title')
 })

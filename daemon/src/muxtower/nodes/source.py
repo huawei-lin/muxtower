@@ -24,7 +24,14 @@ from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import supports
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.images import ImageFile
-from muxtower.sessions.models import Capabilities, Conversation, CreateSession, Session, UpdateSession
+from muxtower.sessions.models import (
+    Capabilities,
+    Conversation,
+    CreateSession,
+    InterruptResult,
+    Session,
+    UpdateSession,
+)
 from muxtower.sessions.names import NameSeen
 from muxtower.sessions.ports import PaneInputSource, SessionSource
 from muxtower.terminal.models import ImageInput, Resize, Screen, SendInput
@@ -96,6 +103,9 @@ class NodeSource(PaneInputSource):
         if not node.online:
             update.update(offline=True, capabilities=OFFLINE, needs_attention=False)
             update.update(can_auto_approve=False, queue=Queue.NONE)
+        elif session.capabilities.interrupt and node.link and not supports(node.link.protocol_version, "interrupt"):
+            # A link too old to ask it of (a node newer than this hub's link speaks): not offered here.
+            update["capabilities"] = session.capabilities.model_copy(update={"interrupt": False})
         return session.model_copy(update=update)
 
     def listed_as(self, name: str, session: Session) -> str | None:
@@ -221,6 +231,10 @@ class NodeSource(PaneInputSource):
 
     def send_input(self, session_id: str, body: SendInput) -> None:
         self._call(session_id, "input", {"body": body.model_dump(mode="json")})
+
+    def interrupt(self, session_id: str) -> AgentState:
+        """Its turn stopped by its node (protocol 6; an older node's link: NodeOutdated, a 409)."""
+        return InterruptResult.model_validate(self._call(session_id, "interrupt")).state
 
     def owner_input(self, session_id: str, body: SendInput) -> bool | None:
         node, session = self._require(session_id)

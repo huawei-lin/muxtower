@@ -54,6 +54,17 @@ export function useTerminateSession(daemonId: string, sessionId: string) {
 }
 
 /** Ends the session and keeps it to read under Archived; the list reloads to show it there. */
+/** Stops what it is doing (`capabilities.interrupt`): its source's own way, else its runtime's keys. */
+export function useInterruptSession(daemonId: string, sessionId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(await client!.POST('/v1/sessions/{session_id}/interrupt', { params: { path: { session_id: sessionId } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
+  })
+}
+
 export function useArchiveSession(daemonId: string, sessionId: string) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()

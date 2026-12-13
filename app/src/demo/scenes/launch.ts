@@ -70,6 +70,7 @@ export function launch(long = 0): Scene {
         holds_dialog_input: false,
         left_backgrounds: false,
         linked_thread: false,
+        interrupt: false,
       },
       origin: 'claude_desktop',
       state_source: 'remote',

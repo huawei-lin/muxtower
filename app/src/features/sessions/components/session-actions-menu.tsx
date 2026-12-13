@@ -28,7 +28,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
   continue: () => 'Continue in terminal…',
   hide: (s) => (s.hidden ? 'Show in the list' : 'Hide from the list'),
   archive: () => 'Archive',
-  interrupt: () => 'Interrupt (Esc)',
+  interrupt: () => 'Interrupt',
   delete: (s) => (s.interrupted_at ? 'Delete' : 'Delete from the archive'),
   resume: (s) => (s.archived_at ? 'Resume' : 'Start again'),
 }
@@ -44,7 +44,7 @@ const DETAIL: Partial<Record<SessionAction['id'], (session: Session) => string>>
 /** The actions with a shortcut outside the menu too (on the session page): said in their item's tooltip. */
 const PAGE_KEYS: Partial<Record<SessionAction['id'], { id: ShortcutId; title: (s: Session) => string }>> = {
   read: { id: 'read', title: MENU_LABEL.read },
-  interrupt: { id: 'interrupt', title: () => 'Interrupt: sends Esc' },
+  interrupt: { id: 'interrupt', title: () => 'Interrupt: stops its turn' },
 }
 
 const pageTitle = (id: SessionAction['id'], session: Session) => {

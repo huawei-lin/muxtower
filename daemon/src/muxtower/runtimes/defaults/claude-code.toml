@@ -22,6 +22,8 @@ plan = "claude"
 default_state = "idle"
 auto_approve_states = ["needs_permission", "needs_trust"]
 resume = ["--resume"]
+# What stops its turn (POST /interrupt): Escape, as in its terminal.
+interrupt = [{ key = "Escape" }]
 lookup_continued_transcript = true
 # Continue in terminal resumes a Remote Control session's conversation with it (only one runtime may).
 # Remove this line in a copy under another name: two runtimes with it turn Continue in terminal off.

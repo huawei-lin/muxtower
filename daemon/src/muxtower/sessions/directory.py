@@ -44,6 +44,7 @@ from muxtower.sessions.owner_marks import OwnerMarks
 from muxtower.sessions.ports import (
     ClaudeProcessPort,
     InlineMediaSource,
+    Interruptible,
     PaneInputSource,
     SessionSource,
     SessionSourcePort,
@@ -765,6 +766,35 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 return self.approvals.approve(session_id, option, answers=answers)
         state, picked = source.approve(session_id, option, answers)
         return ApprovalResult(session_id=session_id, state=state, option=picked)
+
+    def interrupt(self, session_id: str) -> AgentState:
+        """Stops what it is doing (`Capabilities.interrupt`): its source's own way (`Interruptible`: an API call,
+        a node's daemon), else its runtime's `interrupt` steps typed into its pane. Its state when asked; one
+        idle, or ended, is sent nothing (idempotent)."""
+        session = self.get(session_id)
+        if session.archived_at:
+            raise Conflict("this session is archived")
+        if not session.capabilities.interrupt:
+            raise Conflict("this session cannot be interrupted from muxtower")
+        source = self.source_of(session_id)
+        if source is not None:
+            if not isinstance(source, Interruptible):
+                raise Conflict("this session cannot be interrupted from muxtower")
+            return source.interrupt(session_id)
+        if session.state in (AgentState.IDLE, AgentState.UNKNOWN):
+            return session.state
+        runtime = self.local.runtimes.get(session.runtime)
+        steps = runtime.config.interrupt if runtime else []
+        if not steps:
+            raise Conflict("this session cannot be interrupted from muxtower")
+        record = self.local.record(session_id)
+        with self._input_lock(session_id):
+            for step in steps:
+                if step.text is not None:
+                    self.local.tmux.send_text(record.pane, step.text)
+                elif step.key is not None:
+                    self.local.tmux.send_key(record.pane, step.key)
+        return session.state
 
     def deny(self, session_id: str) -> ApprovalResult:
         source = self.source_of(session_id)

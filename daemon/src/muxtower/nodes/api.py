@@ -23,7 +23,7 @@ from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.former_bridges import carrying
 from muxtower.sessions.launcher import Launcher
-from muxtower.sessions.models import Session, UpdateSession
+from muxtower.sessions.models import InterruptResult, Session, UpdateSession
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
 from muxtower.settings.service import SettingsService
@@ -41,6 +41,7 @@ def _json(value: Any) -> Any:
 MUTATING = frozenset({
     "input", "approve", "deny", "update", "terminate", "archive", "create", "recover", "resume_archived",
     "accept_suggestion", "send_now", "resolve_unsent", "owner_input", "resolve_held_input", "send_if_no_dialog",
+    "interrupt",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
 CHANGES_LIST = MUTATING | {"mark_read"}
@@ -125,6 +126,8 @@ class NodeApi:
                 return _json(d.approve(sid, params.get("option"), params.get("answers")))
             case "deny":
                 return _json(d.deny(sid))
+            case "interrupt":  # protocol 6
+                return _json(InterruptResult(session_id=sid, state=d.interrupt(sid)))
             case "attachment":
                 result = self.uploads.handle(sid, params)
                 if params.get("step") == "finish":  # its name and size; never what is in it

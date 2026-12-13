@@ -20,6 +20,7 @@ from muxtower.sessions.models import (
     CreateSession,
     DetectedFolder,
     HideSession,
+    InterruptResult,
     MarkRead,
     PinSession,
     Placement,
@@ -351,6 +352,15 @@ def approve(
     result = directory.approve(session_id, body.option, body.answers)
     audit.record(device.name, "approve", session_id, f"state={result.state} option={result.option}")
     return result
+
+
+@router.post("/sessions/{session_id}/interrupt")
+def interrupt(session_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> InterruptResult:
+    """Stops what it is doing: its source's own way, else the steps its runtime's TOML says (Escape). Idempotent:
+    a session with nothing running answers its state and is sent nothing. 409 when it cannot be interrupted."""
+    state = directory.interrupt(session_id)
+    audit.record(device.name, "interrupt", session_id, f"state={state}")
+    return InterruptResult(session_id=session_id, state=state)
 
 
 @router.post("/sessions/{session_id}/deny")

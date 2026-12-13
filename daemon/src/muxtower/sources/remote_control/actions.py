@@ -121,3 +121,10 @@ class RcActions:
         if key not in KEYS:
             raise Conflict("this session only takes Escape (interrupt) as a key")
         self.port.interrupt(session_id)
+
+    def interrupt(self, session_id: str) -> AgentState:
+        """Its turn interrupted over Remote Control, unless it is idle (nothing to stop)."""
+        session = self.get(session_id)
+        if session.state != AgentState.IDLE:
+            self.port.interrupt(session_id)
+        return session.state

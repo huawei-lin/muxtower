@@ -143,6 +143,10 @@ class Capabilities(BaseModel):
         default=False,
         description="archiving archives the thread in the agent's own service (`runtime_label`), which ends it",
     )
+    interrupt: bool = Field(
+        default=False,
+        description="what it is doing can be stopped (POST /interrupt): its source can, or its runtime says how",
+    )
     linked_thread: bool = Field(
         default=False,
         description="with `remote_id`: the link is a thread of the agent's own shared server (messages go there, "
@@ -629,3 +633,8 @@ class ConversationNews:
 
     items: list[ConversationItem]
     thread: str | None = None
+
+
+class InterruptResult(BaseModel):
+    session_id: str
+    state: AgentState = Field(description="its state when asked: idle (nothing ran) is no error, nothing was sent")

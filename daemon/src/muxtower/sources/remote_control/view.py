@@ -136,6 +136,7 @@ def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
             archive=True,
             place=True,
             images=True,
+            interrupt=True,
         ),
         summary=summary,
         unread=bool(raw.get("unread")),

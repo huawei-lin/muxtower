@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { Session } from '@/lib/api/types'
+import { useInterruptSession } from '../api/use-session-mutations'
 import { MENU_KEYS } from '@/lib/shortcuts'
 import { useHideSession, useMarkRead, usePinSession } from '../api/use-session-marks'
 import { useRecoverSessions } from '../api/use-recovery'
@@ -75,6 +76,7 @@ export function SessionActions({
   const pin = usePinSession()
   const recover = useRecoverSessions(daemonId)
   const input = useSendInput(daemonId, session.id)
+  const interrupt = useInterruptSession(daemonId, session.id)
   const startHere = useNewSessionRequest((s) => s.start)
   const here = presetForSession(daemonId, session, useNodeNames(daemonId)) // null: not where one can start
   const [dialog, setDialog] = useState<'rename' | 'place' | 'team' | 'continue' | 'archive' | 'delete' | 'resume' | null>(null)
@@ -148,15 +150,17 @@ export function SessionActions({
         : { id: 'hide', label: 'Hide', icon: EyeOff, tone: 'neutral', run: leaving(() => hide.mutate({ ...ids, hidden: true })) },
     )
     if (session.capabilities.archive) live.push(archive)
-    // What it is doing now, stopped (Escape, as in its terminal); the session goes on.
-    if (session.state === 'busy' && session.capabilities.screen)
+    // What it is doing now, stopped (its source's way, else its runtime's keys); the session goes on. A daemon
+    // too old to say (`capabilities.interrupt` missing) is sent Escape for a terminal's, as before.
+    const stops = interruptOf(session)
+    if (session.state === 'busy' && stops)
       live.push({
         id: 'interrupt',
         label: 'Interrupt',
         icon: OctagonX,
         tone: 'neutral',
         menuOnly: true,
-        run: () => input.mutate({ key: 'Escape' }),
+        run: () => (stops === 'route' ? interrupt.mutate() : input.mutate({ key: 'Escape' })),
       })
     return live
   }
@@ -179,4 +183,12 @@ export function SessionActions({
       ) : null}
     </>
   )
+}
+
+/** How its turn is stopped: by the daemon's interrupt route (`capabilities.interrupt`), by Escape for a
+ *  terminal's from a daemon too old to say, or not at all. */
+export function interruptOf(session: Session): 'route' | 'escape' | null {
+  const said = (session.capabilities as { interrupt?: boolean }).interrupt
+  if (said !== undefined) return said ? 'route' : null
+  return session.capabilities.screen ? 'escape' : null
 }

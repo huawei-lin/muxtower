@@ -228,6 +228,15 @@ class CodexSource:
             raise Conflict("nothing is running")
         self.port.request("turn/interrupt", {"threadId": session_id, "turnId": turn_id})
 
+    def interrupt(self, session_id: str) -> AgentState:
+        """Its turn interrupted (`turn/interrupt`), if one runs."""
+        session = self.get(session_id)
+        with self._lock:
+            turn_id = self._thread(session_id).turn_id
+        if turn_id is not None:
+            self.port.request("turn/interrupt", {"threadId": session_id, "turnId": turn_id})
+        return session.state
+
     def mark_read(self, session_id: str) -> None:
         self.get(session_id)  # read state is muxtower's own (marks)
 

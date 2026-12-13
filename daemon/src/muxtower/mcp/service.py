@@ -17,6 +17,7 @@ from muxtower.mcp.team_tools import Forward, TeamTools
 from muxtower.mcp.tool import Tool
 from muxtower.mcp.watch_tools import WatchTools, watch_tools
 from muxtower.nodes.protocol import REACH_TOOLS
+from muxtower.runtimes.models import AgentState
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.launcher import Launcher
@@ -102,7 +103,8 @@ class McpTools:
             Tool("approve", "Answer a session's pending permission prompt or question with an option.",
                  ApproveArgs, self.approve),
             Tool("deny", "Decline a session's pending prompt.", SessionArg, self.deny),
-            Tool("interrupt", "Stop what a session is doing (Escape).", SessionArg, self.interrupt),
+            Tool("interrupt", "Stop what a session is doing (its turn); nothing if it is idle.", SessionArg,
+                 self.interrupt),  # fmt: skip
         ]  # fmt: skip
         self.session_tools = SessionTools(directory, launcher, hub, machines, teams, archiver)
         tools += self.session_tools.tools()
@@ -235,5 +237,5 @@ class McpTools:
 
     def interrupt(self, args: SessionArg) -> str:
         s = self._target(args.session_id)
-        self.directory.send_input(s.id, SendInput(key="Escape"))
-        return f"{s.name}: interrupted."
+        state = self.directory.interrupt(s.id)
+        return f"{s.name}: nothing was running ({state})." if state == AgentState.IDLE else f"{s.name}: interrupted."
