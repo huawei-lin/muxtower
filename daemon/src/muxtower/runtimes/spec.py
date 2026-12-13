@@ -420,6 +420,10 @@ class RuntimeConfig(BaseModel):
     # Its own command that retitles the conversation (Claude Code: `/rename <name>`): typed in, idle, when
     # the owner renames a session in muxtower (`sessions/titles.py`). None: it has no such command.
     rename_command: Annotated[str | None, SHIPPED] = None
+    # A slash command (`/compact`, one word after the slash, never a path: `slash/service.parse`) to a pane linked
+    # to its server is typed into its terminal, not sent over the link: its TUI runs its own commands (OpenCode's
+    # /compact, /new, /sessions are the TUI's, not its server's). Held while it works, as any message.
+    slash_via_terminal: Annotated[StrictBool, SHIPPED] = False
     # Its prompt runs a line that starts with `!` as a shell command (Claude Code): the app offers to put code in so.
     bang_commands: Annotated[StrictBool, SHIPPED] = False
     # ← at its empty prompt moves the conversation to the background (Claude Code 2.1.322+): the app asks first.

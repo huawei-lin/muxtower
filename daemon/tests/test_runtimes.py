@@ -336,4 +336,6 @@ def test_opencode_links_to_its_server_and_escalates_its_stop() -> None:
     assert config.stop is not None and config.stop.escalate
     assert not config.linked_thread  # a linked server's session is no Codex shared thread (nor Remote Control)
     assert config.transcript == "opencode-db" and not config.hooks
+    assert config.slash_via_terminal  # its /compact, /new are its TUI's
+    assert not load_runtimes(None)["claude-code"].config.slash_via_terminal
     assert config.resume == ["--session"]  # started again on its own conversation (`ses_…`)

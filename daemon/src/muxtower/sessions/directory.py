@@ -59,6 +59,7 @@ from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turn_end import after_turn_end
 from muxtower.shared.directory import Sharing
+from muxtower.slash.service import parse as parse_slash
 from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE
 from muxtower.summaries.service import SummaryService
 from muxtower.teams.ports import Checkout, TeamRecord
@@ -530,7 +531,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict(PICTURES_ONLY)
         remote = self.source_of(session.remote_id) if session.remote_id else None
         linker = self._linker(session_id) if source is None and body.text is not None else None
-        if linker is not None and body.text is not None and not linker.has_conversation(session_id):
+        if linker is not None and body.text is not None and self._slash_via_terminal(session.runtime, body.text):
+            # Its TUI runs its own commands (`slash_via_terminal`): typed in. Not awaited as a turn (/model,
+            # /sessions start none); a message after one that does (/compact) is queued by the agent meanwhile.
+            self.terminal.send(session_id, body)
+        elif linker is not None and body.text is not None and not linker.has_conversation(session_id):
             # A fresh TUI shows no session of its agent's yet: the first message is typed in, as into any pane,
             # and the TUI starts the session it shows (its link then hears of it). Not made over the API: that
             # session would not be the one the TUI shows, and showing it would mean driving the TUI's controls.
@@ -555,6 +560,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
             source.send_key(session_id, body.key)
+
+    def _slash_via_terminal(self, runtime: str, text: str) -> bool:
+        found = self.local.runtimes.get(runtime)
+        return bool(found and found.config.slash_via_terminal) and parse_slash(text) is not None
 
     def upload(self, session_id: str, name: str, media_type: str) -> Upload:
         """A file for a message to this session, saved here (`attachments/`): only for one in a pane here."""

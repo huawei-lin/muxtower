@@ -417,3 +417,45 @@ def test_after_muxtower_restarts_a_pane_keeps_its_own_session_not_the_newest(
     linker._start(sessions.repo.get(session_id), 4096, "pw")  # relinked: a new tracker, from its record
     linker._read_again(session_id, linker._links[session_id])
     assert linker.current(session_id) == "ses_a"  # not ses_b, newer but another pane's
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_a_slash_command_goes_through_the_tui_where_its_runtime_says(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, server: Server, flag: bool
+) -> None:
+    """OpenCode's /compact, /new are its TUI's, not its server's: typed in, never sent to the model as a prompt."""
+    (tmp_path / "config" / "runtimes").mkdir(parents=True)
+    head = "slash_via_terminal = true\n" if flag else ""
+    (tmp_path / "config" / "runtimes" / "linked.toml").write_text(head + RUNTIME)
+    app = make_app()
+    session_id, link = _up(app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"), status("ses_a", "idle"))
+    directory, pane = app.state.directory, _pane(tmux, session_id)
+    assert directory.send_or_hold(session_id, SendInput(text="/compact")) is False
+    if flag:
+        assert ("text", "/compact") in pane.sent and server.posts() == []
+    else:  # a runtime that does not say so: over the link, as before
+        assert server.posts()[-1][0] == "/session/ses_a/prompt_async"
+        return
+    link.on_event(status("ses_a", "busy"))  # its turn (the compaction) began
+    assert directory.send_or_hold(session_id, SendInput(text="/model gpt-5")) is True  # held while it works
+    link.on_event(status("ses_a", "idle"))
+    directory.deliver_held()
+    assert ("text", "/model gpt-5") in pane.sent and server.posts() == []
+    # A path is no command (the app's rule: one word after the slash): it goes to the model.
+    directory.send_or_hold(session_id, SendInput(text="/etc/hosts: why is localhost listed twice?"))
+    assert server.posts() == [
+        (
+            "/session/ses_a/prompt_async",
+            {"parts": [{"type": "text", "text": "/etc/hosts: why is localhost listed twice?"}]},
+        )
+    ]
+
+
+def test_the_slash_rule_is_the_app_s() -> None:
+    """`isSlashCommand` (app/src/lib/slash-command.ts): one word after the slash, then a space or the end."""
+    from muxtower.slash.service import parse
+
+    assert parse("/compact") == ("compact", "/compact") and parse("  /model opus ")[0] == "model"  # type: ignore[index]
+    for text in ("/etc/hosts: why?", "/usr/bin/env", "//compact", "/", "hello /compact", "compact"):
+        assert parse(text) is None, text
+    assert parse("/etc: why") is not None  # one word, then a space: a command, in the app too

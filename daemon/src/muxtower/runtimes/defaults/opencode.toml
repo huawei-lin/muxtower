@@ -10,6 +10,8 @@ prompt_args = ["--prompt={prompt}"]
 transcript = "opencode-db"
 # Started again (an archived or interrupted session): its conversation, by the `ses_…` its link said it showed.
 resume = ["--session"]
+# Its slash commands (/compact, /new, /sessions…) are its TUI's: typed into its terminal, not sent over the link.
+slash_via_terminal = true
 
 # Nothing on screen says idle for sure when no rule matches: the link (or a rule) says.
 default_state = "unknown"
