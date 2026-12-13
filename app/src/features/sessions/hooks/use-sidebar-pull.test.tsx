@@ -128,6 +128,32 @@ describe('while the list slides back into place (a drawer that pushed it just sh
     expect(startsPullBeside(other, 60, list)).toBe(false)
     expect(startsPullBeside(document.body, 300, list)).toBe(false) // where the list already is: its own rules
   })
+
+  it('beside the list too, never on what swipes or scrolls sideways itself: the same rules as on the list', () => {
+    const sidebar = { move: vi.fn(), end: vi.fn() }
+    useLayoutDrawer.setState({ sidebarPull: sidebar })
+    const { getByTestId } = render(
+      <>
+        <List over />
+        <nav data-own-swipe data-testid="own">
+          chips
+        </nav>
+        <div data-testid="scroller" style={{ overflowX: 'auto' }}>
+          <span data-testid="inside">a wide row, scrolled</span>
+        </div>
+      </>,
+    )
+    at(getByTestId('list'), 288)
+    const scroller = getByTestId('scroller')
+    Object.defineProperties(scroller, { scrollWidth: { value: 900 }, clientWidth: { value: 300 }, scrollLeft: { value: 120 } })
+    expect(startsPullBeside(getByTestId('own'), 60, getByTestId('list'))).toBe(false)
+    expect(startsPullBeside(getByTestId('inside'), 60, getByTestId('list'))).toBe(false)
+    swipe(getByTestId('own'), 60, 300)
+    swipe(getByTestId('inside'), 60, 300)
+    expect(sidebar.move).not.toHaveBeenCalled()
+    swipe(document.body, 60, 300) // the page's shell: still pulls
+    expect(sidebar.move).toHaveBeenCalled()
+  })
 })
 
 describe('Back', () => {

@@ -17,12 +17,13 @@ export function startsPull(target: EventTarget | null, x: number, root: HTMLElem
 
 /** Whether a swipe right that began outside the list, at `x`, may pull the sidebar all the same: the list is
  *  still sliding back to where the finger is (a drawer that pushed it aside just shut: Back, then a quick swipe,
- *  lands left of where the list is yet, on the page's shell). Not at the screen's edge, and not on another
- *  dialog (an open drawer's own swipes are its own). */
+ *  lands left of where the list is yet, on the page's shell). Not on another dialog (an open drawer's own swipes
+ *  are its own), and never where `startsPull` says no (the edge, what swipes or scrolls sideways itself), so
+ *  the two cannot part if something is ever drawn left of the list. */
 export function startsPullBeside(target: EventTarget | null, x: number, root: HTMLElement): boolean {
-  if (x < EDGE_PX || x >= root.getBoundingClientRect().left) return false
+  if (x >= root.getBoundingClientRect().left) return false
   const dialog = target instanceof Element ? target.closest('[role="dialog"]') : null
-  return !dialog || dialog.contains(root)
+  return (!dialog || dialog.contains(root)) && startsPull(target, x, root)
 }
 
 /** A swipe right on the session list (`el`), anywhere but where `startsPull` says no, pulls the sidebar
