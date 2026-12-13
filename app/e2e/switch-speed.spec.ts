@@ -8,7 +8,9 @@
 // The guards (the default): a session switch in a crowded list (80 sessions), and a 400-item conversation
 // opened (the demo's "Plan the launch", grown with `?long=400`), CPU ×1, each under BUDGET_MS.
 //
-// The full table (every interaction, 28 and 80 sessions, CPU ×1 and ×4):
+// The full table (every interaction, 28 and 80 sessions, CPU ×1 and ×4), and a cold open (a page of its own
+// loaded at "Plan the launch", 19 and 400 items, to the paint showing its header and last item; a desktop's
+// screen, or a phone's with MUXTOWER_SWITCH_COLD_PHONE=1):
 //   MUXTOWER_SWITCH_REPORT=1 npx playwright test switch-speed
 // Which components: a profiling build (React's profiling build, unminified) and a call tree from CPU samples:
 //   MUXTOWER_SWITCH_REPORT=1 MUXTOWER_SWITCH_PROFILE=1 npx playwright test switch-speed
@@ -18,7 +20,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { callTree, interactions, startTrace, type Interaction } from './trace-cpu'
+import { callTree, interactions, load, startTrace, type Interaction, type Load } from './trace-cpu'
 
 /** The guard's budget (ms of main-thread CPU, CPU ×1, 80 sessions, median of the clicks): about twice what
  *  a switch costs now (30-33 ms on the 8-core machine it was measured on, 2026-11), under the 75-102 ms it
@@ -31,6 +33,8 @@ const PROFILE = !!process.env.MUXTOWER_SWITCH_PROFILE
 const SIZES = (process.env.MUXTOWER_SWITCH_SESSIONS ?? (REPORT ? '0,80' : '80')).split(',').map(Number)
 const CPUS = (process.env.MUXTOWER_SWITCH_CPU ?? (REPORT ? '1,4' : '1')).split(',').map(Number)
 const CLICKS = Number(process.env.MUXTOWER_SWITCH_CLICKS ?? 9)
+/** Conversation sizes a cold open is reported at (0: the demo's own 19 items). */
+const COLD_LONG = (process.env.MUXTOWER_SWITCH_COLD_LONG ?? '0,400').split(',').map(Number)
 
 let server: Server | undefined
 let dir: string | undefined
@@ -117,7 +121,7 @@ function installResultWatch() {
         observer?.disconnect()
       }
     })
-    observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
   }
   // Event Timing: each interaction's longest event.
   const seen = new Map<number, number>()
@@ -137,7 +141,18 @@ function installReactProfile() {
   let lastCommit = 0
   // Why these drew (a profiling run): mounted, new props (which), or which hook's state changed (by its
   // place in the component, counting every hook).
-  const WHY = ['SessionsLayout', 'RootLayout', 'SessionsNav', 'SessionView', 'ProjectChips', 'DeviceTree', 'SessionList', 'Palette']
+  const WHY = [
+    'SessionsLayout',
+    'RootLayout',
+    'SessionsNav',
+    'SessionView',
+    'ProjectChips',
+    'DeviceTree',
+    'SessionList',
+    'Palette',
+    'QuickAdd',
+    'ConversationView',
+  ]
   const causes = new Map<string, number>()
   w.__causes = causes
   type Hook = { memoizedState: unknown; queue: unknown; next: Hook | null }
@@ -191,6 +206,9 @@ function installReactProfile() {
       const since = lastCommit
       lastCommit = performance.now()
       if (!w.__profiling) return
+      // Each commit: when, and what it drew (a cold open's profile prints them).
+      const commit = { at: Math.round(lastCommit), ms: 0, top: new Map<string, number>() }
+      ;((w.__commits ??= []) as (typeof commit)[]).push(commit)
       const stack: Fiber[] = [root.current]
       while (stack.length) {
         const f = stack.pop()!
@@ -207,10 +225,13 @@ function installReactProfile() {
           e.ms += f.selfBaseDuration
           e.n++
           byName.set(name, e)
+          commit.ms += f.selfBaseDuration
+          commit.top.set(name, (commit.top.get(name) ?? 0) + f.selfBaseDuration)
           if (WHY.includes(name)) {
             const why = whyRendered(f)
             const k = `${name} ← ${why}`
             causes.set(k, (causes.get(k) ?? 0) + 1)
+            commit.top.set(`[${k}]`, 0)
           }
         }
         if (f.sibling) stack.push(f.sibling)
@@ -428,6 +449,129 @@ const sidebarProject: Kind = {
   },
 }
 
+/** A cold open: a page of its own (nothing cached) loaded at "Plan the launch", traced from before the
+ *  navigation to the paint showing its header and its last item. `long`: grown to that many items; `phone`:
+ *  on a phone's screen (390×844: the list and the sidebar are drawers, shut), else a desktop's. A profiling
+ *  build adds to `tree` (its CPU samples) and `renders` (React render time by component). */
+async function coldOpen(
+  browser: Browser,
+  url: string,
+  cpu: number,
+  {
+    long = 0,
+    phone = false,
+    tree,
+    renders,
+  }: { long?: number; phone?: boolean; tree?: Map<string, number>; renders?: Map<string, { ms: number; n: number }> },
+): Promise<Load> {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 })
+  await page.addInitScript(installResultWatch)
+  if (PROFILE) await page.addInitScript(installReactProfile)
+  if (PROFILE) await page.addInitScript(() => ((window as unknown as { __profiling: boolean }).__profiling = true))
+  const last = Math.max(long, 19)
+  const conditions: Condition[] = [
+    { sel: 'section:has(textarea) header h1', text: LONG_NAME },
+    { sel: `[role="log"][aria-label="Conversation"] [data-seq="${last}"]` },
+  ]
+  await page.addInitScript((c) => (window as unknown as { __expectResult: (c: unknown) => void }).__expectResult(c), conditions)
+  const cdp = await context.newCDPSession(page)
+  if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu })
+  const stop = await startTrace(cdp, PROFILE)
+  await page.goto(`${url}${long ? `?long=${long}` : ''}#/d/demo/s/plan-launch`)
+  await page
+    .waitForFunction(() => (window as unknown as { __resultAt: number }).__resultAt > 0, null, { timeout: 60_000 })
+    .catch(() => console.log('cold open: no result'))
+  await page.waitForTimeout(500)
+  const events = await stop()
+  const got = load(events, 'result')
+  if (tree) for (const [fn, ms] of callTree(events, [got.span])) tree.set(fn, (tree.get(fn) ?? 0) + ms)
+  if (PROFILE && renders) {
+    const top = await page.evaluate(() => [...(window as unknown as { __renders: Map<string, { ms: number; n: number }> }).__renders])
+    for (const [name, { ms, n }] of top) {
+      const e = renders.get(name) ?? { ms: 0, n: 0 }
+      renders.set(name, { ms: e.ms + ms, n: e.n + n })
+    }
+    if (process.env.MUXTOWER_SWITCH_VERBOSE)
+      for (const c of await page.evaluate(() =>
+        ((window as unknown as { __commits?: { at: number; ms: number; top: Map<string, number> }[] }).__commits ?? []).map((c) => ({
+          at: c.at,
+          ms: Math.round(c.ms * 10) / 10,
+          top: [...c.top]
+            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+            .filter(([n], i) => i < 12 || n.startsWith('['))
+            .map(([n, ms]) => (n.startsWith('[') ? n : `${n} ${ms.toFixed(1)}`))
+            .join(', '),
+        })),
+      ))
+        if (c.ms >= 1) console.log(`    commit at ${c.at} ms: ${c.ms} ms (${c.top})`)
+    const causes = await page.evaluate(() => [...(window as unknown as { __causes: Map<string, number> }).__causes])
+    for (const [why, n] of causes) renders.set(`  why: ${why}`, { ms: 0, n: (renders.get(`  why: ${why}`)?.n ?? 0) + n })
+  }
+  await context.close()
+  return got
+}
+
+const COLD_RUNS = Number(process.env.MUXTOWER_SWITCH_COLD_RUNS ?? 5)
+/** The report's cold opens on a phone's screen, in place of a desktop's. */
+const COLD_PHONE = !!process.env.MUXTOWER_SWITCH_COLD_PHONE
+
+/** Cold opens on each target in turn, `n` each. */
+async function measureCold(browser: Browser, cpu: number, long: number, n: number, phone = COLD_PHONE) {
+  const urls = TARGETS.length ? TARGETS.map(([, u]) => u) : [base]
+  const out = urls.map((): Load[] => [])
+  const trees = urls.map(() => new Map<string, number>())
+  const renders = urls.map(() => new Map<string, { ms: number; n: number }>())
+  for (let i = 0; i < n; i++)
+    for (const [k, url] of urls.entries())
+      out[k]!.push(await coldOpen(browser, url, cpu, { long, phone, tree: PROFILE ? trees[k] : undefined, renders: renders[k] }))
+  if (PROFILE)
+    trees.forEach((tree, k) => {
+      console.log(`\n${LABELS[k]} cold open ×${cpu}: React render time by component, open to result (ms per open, renders)`)
+      const byMs = [...renders[k]!]
+        .filter(([name]) => !name.startsWith(' '))
+        .sort((a, b) => b[1].ms - a[1].ms)
+        .slice(0, 40)
+      for (const [name, { ms, n: c }] of byMs) console.log(`  ${(ms / n).toFixed(1).padStart(8)}  ${String(c / n).padStart(6)}  ${name}`)
+      for (const [name, { n: c }] of [...renders[k]!].filter(([name]) => name.startsWith(' ')).sort((a, b) => b[1].n - a[1].n))
+        console.log(`  ${String(c / n).padStart(6)} ${name}`)
+      console.log(`\n${LABELS[k]} cold open ×${cpu}: call tree (inclusive ms per open)`)
+      const sorted = [...tree].sort((a, b) => b[1] - a[1])
+      for (const [fn, ms] of [
+        ...sorted.filter(([fn]) => !fn.startsWith('self ')).slice(0, 60),
+        ...sorted.filter(([fn]) => fn.startsWith('self ')).slice(0, 30),
+      ])
+        console.log(`  ${(ms / n).toFixed(1).padStart(7)}  ${fn}`)
+    })
+  return out
+}
+
+function printCold(label: string, cpu: number, long: number, r: Load[], phone = COLD_PHONE) {
+  const kinds = [...new Set(r.flatMap((x) => Object.keys(x.kinds)))]
+  console.log(
+    [
+      label,
+      `cold open ${long || 19} items${phone ? ', phone' : ''}`,
+      `×${cpu}`,
+      `to paint ${median(r.map((x) => x.toPaint))} ms CPU (min ${quantile(
+        r.map((x) => x.toPaint),
+        0,
+      )}, max ${quantile(
+        r.map((x) => x.toPaint),
+        1,
+      )})`,
+      `longest task ${median(r.map((x) => x.longest[0]))} (${r.map((x) => x.longest[1]).join(', ')})`,
+      `result task ${median(r.map((x) => x.resultTask))}`,
+      `wall ${median(r.map((x) => x.wallToPaint))}`,
+      `[${kinds.map((k) => `${k} ${median(r.map((x) => x.kinds[k] ?? 0))}`).join(', ')}]`,
+      `n=${r.length}${r.some((x) => x.missing) ? ` (${r.filter((x) => x.missing).length} without a result)` : ''}`,
+    ].join(' | '),
+  )
+  if (process.env.MUXTOWER_SWITCH_VERBOSE)
+    for (const x of r) console.log(`    long tasks: ${x.longTasks.map(([ms, w]) => `${ms} ${w}`).join('; ')}`)
+}
+
 function print(label: string, sessions: number, cpu: number, m: Measured) {
   const r = m.runs
   const paint = r.map((x) => x.toPaint)
@@ -532,6 +676,14 @@ if (REPORT) {
         await reactProfile(pages, `${tag} sidebar project`, async () => (m = await measure(pages, sidebarProject, CLICKS)))
         show(m)
         for (const page of pages) await page.context().close()
+      })
+  // A cold open: the page loaded at a conversation, nothing cached.
+  for (const cpu of CPUS)
+    for (const long of COLD_LONG)
+      test(`report: cold open, ${long || 19} items, CPU ×${cpu}`, async ({ browser }) => {
+        test.setTimeout(900_000)
+        const r = await measureCold(browser, cpu, long, COLD_RUNS)
+        r.forEach((x, k) => printCold(LABELS[k]!, cpu, long, x))
       })
   // A long conversation opened (pages of its own: the demo grows it only with `?long=`).
   for (const cpu of CPUS)

@@ -194,6 +194,81 @@ export function interactions(
   return out
 }
 
+export interface Load {
+  /** Main-thread CPU (ms) from the start of the trace (before the navigation) to the end of the paint that
+   *  showed the result: every task of the page's main thread counted. */
+  toPaint: number
+  /** The same in wall-clock ms, from the first task. */
+  wallToPaint: number
+  /** The longest task (CPU ms) in that span, and what ran in it. */
+  longest: [number, string]
+  /** Tasks over 50 ms (CPU) in that span: [ms, what ran]. */
+  longTasks: [number, string][]
+  /** CPU (ms) of the task the result was committed in. */
+  resultTask: number
+  /** CPU (ms) by kind of work, within `toPaint`. */
+  kinds: Record<string, number>
+  span: [number, number]
+  missing?: boolean
+}
+
+/** A page load measured to the first paint after its result mark (`resultMark`), on the main thread the
+ *  mark is on (a navigation may move the page to a renderer of its own). */
+export function load(events: TraceEvent[], resultMark: string): Load {
+  const mark = events
+    .filter((e) => e.name === resultMark && (e.ph === 'R' || e.ph === 'I' || e.ph === 'n' || e.ph === 'b' || e.ph === 'X'))
+    .sort((a, b) => a.ts - b.ts)[0]
+  const { pid, tid } = mark ?? mainThread(events)
+  const on = events.filter((e) => e.pid === pid && e.tid === tid)
+  const tasks: TraceEvent[] = []
+  for (const t of on.filter((e) => e.ph === 'X' && e.name === 'ThreadControllerImpl::RunTask').sort((a, b) => a.ts - b.ts)) {
+    const last = tasks.at(-1)
+    if (last && t.ts < last.ts + (last.dur ?? 0)) continue
+    tasks.push(t)
+  }
+  const at = mark?.ts ?? Infinity
+  const markTask = tasks.find((t) => t.ts <= at && at <= t.ts + (t.dur ?? 0))
+  const after = markTask ? markTask.ts + (markTask.dur ?? 0) : at
+  const paint = on
+    .filter((e) => e.ph === 'X' && (e.name === 'Paint' || e.name === 'Commit') && e.ts >= after)
+    .sort((a, b) => a.ts - b.ts)[0]
+  const end = paint ? paint.ts + (paint.dur ?? 0) : after
+  const span = tasks.filter((t) => t.ts < end)
+  const start = span[0]?.ts ?? 0
+  const what = (t: TraceEvent) => {
+    const inner = on
+      .filter((e) => e.ts >= t.ts && e.ts < t.ts + (t.dur ?? 0) && e.ph === 'X' && KIND[e.name] === 'script')
+      .sort((x, y) => (y.dur ?? 0) - (x.dur ?? 0))[0]
+    return inner ? `${inner.name}${inner.args?.data?.type ? ` ${String(inner.args.data.type)}` : ''}` : t.name
+  }
+  const ms = (t: TraceEvent) => Math.round((t.tdur ?? 0) / 100) / 10
+  const longest = [...span].sort((a, b) => (b.tdur ?? 0) - (a.tdur ?? 0))[0]
+  const kinds: Record<string, number> = {}
+  const known = on
+    .filter((e) => e.ph === 'X' && KIND[e.name] && e.ts >= start && e.ts < end)
+    .sort((x, y) => x.ts - y.ts || (y.dur ?? 0) - (x.dur ?? 0))
+  const stack: TraceEvent[] = []
+  for (const e of known) {
+    while (stack.length && stack.at(-1)!.ts + (stack.at(-1)!.dur ?? 0) <= e.ts) stack.pop()
+    const t = (e.tdur ?? e.dur ?? 0) / 1000
+    kinds[KIND[e.name]!] = (kinds[KIND[e.name]!] ?? 0) + t
+    const parent = stack.at(-1)
+    if (parent) kinds[KIND[parent.name]!] = (kinds[KIND[parent.name]!] ?? 0) - t
+    stack.push(e)
+  }
+  for (const k of Object.keys(kinds)) kinds[k] = Math.round(kinds[k]! * 10) / 10
+  return {
+    toPaint: Math.round(span.reduce((s, t) => s + (t.tdur ?? t.dur ?? 0), 0) / 100) / 10,
+    wallToPaint: Math.round((end - start) / 100) / 10,
+    longest: longest ? [ms(longest), what(longest)] : [0, ''],
+    longTasks: span.filter((t) => (t.tdur ?? 0) > 50_000).map((t): [number, string] => [ms(t), what(t)]),
+    resultTask: markTask ? ms(markTask) : -1,
+    kinds,
+    span: [start, end],
+    ...(mark ? {} : { missing: true }),
+  }
+}
+
 /** CPU samples (the profiling build: unminified names) within [from, to] µs, as inclusive ms per function. */
 export function callTree(events: TraceEvent[], spans: [number, number][]): Map<string, number> {
   const nodes = new Map<number, { name: string; parent?: number }>()
