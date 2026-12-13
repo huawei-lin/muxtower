@@ -144,3 +144,9 @@ it('a pane linked to its agent’s own server is not on Remote Control; a daemon
   rerender({ remote_id: 'cse_demo', capabilities: pane.capabilities } as unknown as Partial<Session>) // the field missing
   expect(screen.getByText(/archives it on Remote Control/)).toBeInTheDocument()
 })
+
+it('Team opens the session’s Team dialog, titled by its project', async () => {
+  renderActions({ ...base, project: 'acme/billing', capabilities: caps } as unknown as Session)
+  fireEvent.click(await screen.findByRole('button', { name: 'Team' }))
+  expect(await screen.findByRole('dialog', { name: 'Team · acme/billing' })).toHaveAccessibleDescription('Release notes')
+})

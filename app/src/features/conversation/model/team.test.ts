@@ -104,6 +104,17 @@ describe('team traffic', () => {
     expect(teamTitle(group(rows))).toBe('1 message · ci-build')
   })
 
+  it('names the first three senders of a run in order of appearance and counts the rest', () => {
+    const rows = conversationRows([
+      event('session_id="s1" name="build" finished a turn', 1), reply('Noted.', 2),
+      task('shop-api', 'Review the branch', 3), reply('On it.', 4),
+      trigger('nightly-deploy', 'deploy failed', 5), tool(6),
+      task('docs', 'Proof-read it', 7), tool(8), reply('Sent the PM the status', 9),
+    ]) // prettier-ignore
+    expect(shape(rows)).toEqual(['team(8)', 'reply:Sent the PM the status'])
+    expect(teamTitle(group(rows))).toBe('4 messages · muxtower, shop-api, nightly-deploy +1')
+  })
+
   it("leaves the owner's prompts and their Inbox's hand-off unfolded", () => {
     const items = [
       owner('Plan the launch'), tool(), reply('Planned.'),

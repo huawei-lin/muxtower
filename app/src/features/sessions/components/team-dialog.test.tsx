@@ -131,6 +131,22 @@ describe('TeamDialog', () => {
     expect(project).toHaveValue('acme/docs')
   })
 
+  it('once moved, is retitled by the new project, the session among its members, and keeps the pick on blur', () => {
+    const view = open()
+    const project = field('Project')
+    fireEvent.focus(project)
+    fireEvent.click(screen.getByRole('option', { name: /acme\/docs/ }))
+    // Saved: the list holds the session in its new project (`useUpdateTeam`), and the dialog is given it.
+    const moved = { ...LEAD, project: 'acme/docs' }
+    entries = entries.map((e) => (e.session.id === 'lead' ? { ...e, session: moved } : e))
+    view.rerender(<TeamDialog daemonId="d1" session={moved} onClose={() => {}} />)
+    const dialog = screen.getByRole('dialog', { name: 'Team · acme/docs' })
+    expect(within(within(dialog).getByRole('list', { name: 'Members' })).getByText('this session')).toBeInTheDocument()
+    fireEvent.blur(project)
+    expect(project).toHaveValue('acme/docs')
+    expect(mutate).toHaveBeenCalledTimes(1)
+  })
+
   it('puts a set project back to what its folder works out, and says what that is', () => {
     open(session('lead', 'billing lead', { project: 'Launch', project_auto: false }))
     fireEvent.click(screen.getByRole('button', { name: 'Automatic (from its folder)' }))

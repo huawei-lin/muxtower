@@ -44,6 +44,8 @@ it('opens in order, the teammate named, and closes again from the same row; kept
   expect(inside[0]).toMatch(/^docs →Review the draft/)
   expect(inside.slice(1).join('|')).toMatch(/make check|Ran make check/)
   expect(inside.at(-1)).toContain('Checking the links first.')
+  // The run's last reply stays outside the opened group.
+  expect(screen.getByText('Reviewed: two fixes, sent back.').closest('[data-in-group]')).toBeNull()
   unmount()
   render(<ConversationView items={items} />) // opened again: as left
   expect(screen.getByRole('button', { name: /1 message/ })).toHaveAttribute('aria-expanded', 'true')
