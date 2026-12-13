@@ -6,7 +6,9 @@ reading only the columns listed in `READABLE`, and a transaction (BEGIN and COMM
 other tables and columns, ATTACH, PRAGMA, any write. There is no fallback that allows everything. The reads run in
 one read transaction: in WAL mode, which the live OpenCodes on the same file use, that is one consistent snapshot.
 There is no page copy (no backup API, no `immutable=1`): a copy would hold the token pages the authorizer keeps
-out, and the file is shared with every live OpenCode on that data directory."""
+out, and the file is shared with every live OpenCode on that data directory. Read-only never makes or changes the
+database file itself; opening a cleanly closed WAL database may create its empty `-wal` and `-shm` sidecars, as the
+same user, which OpenCode then uses as its own (harmless)."""
 
 import json
 import logging

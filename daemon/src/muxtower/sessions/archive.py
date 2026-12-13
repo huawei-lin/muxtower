@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from muxtower.errors import Conflict
+from muxtower.errors import Conflict, Unavailable
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.models import Capabilities, Conversation, ConversationItem, ResumeBlock, Session, StateSource
 from muxtower.sessions.ports import ArchiveRecord, ArchiveRepository
@@ -170,7 +170,15 @@ class SessionArchive:
             raise Conflict("this session is not archived")
         if record.transcript and self.transcripts:
             key = self.transcript_key(Session.model_validate_json(record.session).runtime)
-            return self.transcripts.conversation(session_id, record.transcript, after, limit, key)
+            try:
+                said = self.transcripts.conversation(session_id, record.transcript, after, limit, key)
+            except Unavailable:
+                if record.items is None:
+                    raise
+            else:
+                if said.latest_seq > 0 or record.items is None:
+                    return said
+            # Its agent's store cannot be read or no longer holds it (deleted there): the items kept beside it.
         items = [ConversationItem.model_validate(i) for i in json.loads(record.items or "[]")]
         newer = [i for i in items if i.seq > after]
         page = newer[-limit:] if after == 0 else newer[:limit]
@@ -191,7 +199,8 @@ class SessionArchive:
             remote_id=session.remote_id,
             session=session.model_dump_json(),
             transcript=transcript,
-            items=None if transcript or items is None else json.dumps([i.model_dump(mode="json") for i in items]),
+            # its items: where it has no transcript, or beside one in its agent's store (the caller's choice)
+            items=None if items is None else json.dumps([i.model_dump(mode="json") for i in items]),
             archived_at=datetime.now(UTC),
             relaunch=relaunch,
         )

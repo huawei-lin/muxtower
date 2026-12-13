@@ -72,10 +72,13 @@ class Archiver:
                     transcript = readers.transcript(home, record.agent_id) if readers else None
                 else:
                     transcript = directory.processes.transcript_for(record.agent_id)
+        stored = None
         if transcript is None and own is None:
-            transcript = _stored(directory, session.id, session.runtime)
+            transcript = stored = _stored(directory, session.id, session.runtime)
         items = None
-        if transcript is None and session.capabilities.conversation:
+        # Kept too beside a store's locator (archive = end + keep): the agent's store may lose it later (the
+        # owner deletes it there, a migration), and the archive then reads these.
+        if (transcript is None or stored is not None) and session.capabilities.conversation:
             items = directory.conversation(session.id, 0, ARCHIVED_ITEMS).items
         # Remote Control first; then where it runs: a source's own session (a node's, Codex's), or tmux here.
         # A node's session that also runs Remote Control is archived there too: its node has no Remote

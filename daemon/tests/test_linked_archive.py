@@ -19,6 +19,7 @@ from muxtower.sources import linked as linked_registry
 from muxtower.sources.linked import LinkedProtocol
 from muxtower.sources.opencode import archive, store_db
 from muxtower.sources.opencode.actions import OpenCodeActions
+from muxtower.sources.opencode.ports import Event
 from muxtower.sources.opencode.state import OpenCodeTracker
 from tests.fakes import FakeTmux
 from tests.test_linked_answers import Server, _up
@@ -145,7 +146,7 @@ def test_a_store_that_cannot_be_read_is_unavailable_and_told_once(tmp_path: Path
         store_db.read_session(tmp_path / "missing.db", "ses_a")
     told = [r for r in caplog.records if "cannot be read" in r.getMessage()]
     assert len(told) == 2  # once per file
-    assert not (tmp_path / "missing.db").exists()  # read-only: never made
+    assert not (tmp_path / "missing.db").exists()  # read-only: the database itself is never made
 
 
 def test_the_locator_names_the_store_and_the_session(db: Path, tmp_path: Path) -> None:
@@ -198,7 +199,7 @@ def test_an_archived_linked_pane_is_read_from_the_store(
     assert linked_app.state.sessions.repo.get(session_id).agent_id == "ses_a"  # its link said which
     linked_app.state.archiver.archive(session_id)
     record = linked_app.state.archiver.archive_store.record(session_id)
-    assert record.transcript == f"{data}/opencode/opencode.db#ses_a" and record.items is None
+    assert record.transcript == f"{data}/opencode/opencode.db#ses_a" and record.items is not None
     directory = linked_app.state.directory
     said = directory.conversation(session_id, 0, 50)
     assert said.thread == "ses_a"
@@ -215,3 +216,28 @@ def test_an_archived_linked_pane_without_its_store_keeps_its_items(
     linked_app.state.archiver.archive(session_id)
     record = linked_app.state.archiver.archive_store.record(session_id)
     assert record.transcript is None and record.items is not None  # what the pane showed, kept as before
+
+
+def test_an_archive_outlives_its_session_in_the_store(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    (data / "opencode").mkdir(parents=True)
+    db = make_db(data / "opencode" / "opencode.db")
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    session_id, link = _up(linked_app, tmux, tmp_path, created("ses_a"))
+    link.on_event(Event("message.updated", {"info": {"id": "msg_7", "role": "assistant", "sessionID": "ses_a"}}))
+    shown = {"id": "prt_7", "messageID": "msg_7", "sessionID": "ses_a", "type": "text", "text": "What the pane showed."}
+    link.on_event(Event("message.part.updated", {"part": shown}))
+    linked_app.state.archiver.archive(session_id)
+    record = linked_app.state.archiver.archive_store.record(session_id)
+    assert record.transcript is not None and record.items is not None  # the locator, and the items beside it
+    directory = linked_app.state.directory
+    assert "Here is the plan." in [i.text for i in directory.conversation(session_id, 0, 50).items]  # the store's
+    with sqlite3.connect(db) as owner:  # the owner deletes the session in OpenCode
+        owner.execute("DELETE FROM part WHERE session_id = 'ses_a'")
+        owner.execute("DELETE FROM message WHERE session_id = 'ses_a'")
+        owner.execute("DELETE FROM session WHERE id = 'ses_a'")
+    assert [i.text for i in directory.conversation(session_id, 0, 50).items] == ["What the pane showed."]
+    db.unlink()  # or the store is gone (a migration, another schema): the same
+    assert [i.text for i in directory.conversation(session_id, 0, 50).items] == ["What the pane showed."]
