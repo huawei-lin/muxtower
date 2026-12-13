@@ -195,8 +195,11 @@ def test_a_node_s_session_is_started_again_on_its_node_unless_it_is_offline(tmp_
         def list(self) -> list[ArchiveRecord]:
             return list(self.rows.values())
 
-        def add(self, record: ArchiveRecord) -> None:
+        def add(self, record: ArchiveRecord, replace: bool = True) -> bool:
+            if not replace and record.session_id in self.rows:
+                return False
             self.rows[record.session_id] = record
+            return True
 
         def delete(self, session_id: str) -> None:
             self.rows.pop(session_id, None)
@@ -291,3 +294,30 @@ def test_a_resume_that_lasts_is_a_session_again_and_ends_as_one(
     now[0] += PROVEN_SECONDS  # it started: a minute on
     _pane_ends(app, tmux, sid)
     assert app.state.sessions.repo.get(sid) is None and app.state.archiver.archive_store.record(sid) is None
+
+
+def test_archived_again_soon_after_a_resume_keeps_the_newer_archive(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    """A reconcile that looked before the owner archived it again must not put the older copy back over it."""
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    archive = app.state.archiver.archive_store
+    older = archive.record(sid)
+    recovery = app.state.sessions.ended_early.__self__
+    now = [1000.0]
+    recovery.clock = lambda: now[0]
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    seen = app.state.sessions.repo.get(sid)  # reconcile's look, before the owner archives it again
+    now[0] += 5
+    app.state.archiver.archive(sid)
+    newer = archive.record(sid)
+    assert newer is not None and newer != older
+    assert recovery.ended_early(seen) is False  # nothing put back, nothing interrupted
+    assert archive.record(sid) == newer and app.state.sessions.repo.get(sid) is None
+    assert recovery._starting == {}  # archiving dropped the hold
+    assert archive.put_back(older) is False and archive.record(sid) == newer  # never replaces
+    assert archive.repo.add(older, replace=False) is False
+    assert {r.session_id: r for r in archive.repo.list()}[sid] == newer

@@ -25,10 +25,11 @@ class SqliteArchiveRepository:
         with self.db.connect() as conn:
             return [_record(r) for r in conn.execute("SELECT * FROM archived_sessions ORDER BY archived_at")]
 
-    def add(self, record: ArchiveRecord) -> None:
+    def add(self, record: ArchiveRecord, replace: bool = True) -> bool:
+        """Whether it was written: `replace` False keeps a record already there (a newer one) instead."""
         with self.db.connect() as conn:
-            conn.execute(
-                """INSERT OR REPLACE INTO archived_sessions
+            cursor = conn.execute(
+                f"""INSERT OR {"REPLACE" if replace else "IGNORE"} INTO archived_sessions
                    (session_id, remote_id, session, transcript, items, archived_at, relaunch)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (
@@ -41,6 +42,7 @@ class SqliteArchiveRepository:
                     record.relaunch,
                 ),
             )
+            return cursor.rowcount > 0
 
     def delete(self, session_id: str) -> None:
         with self.db.connect() as conn:

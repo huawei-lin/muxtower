@@ -80,6 +80,7 @@ class SessionArchive:
         self._lock = threading.Lock()
         self._records = {r.session_id: r for r in repo.list()}
         self.judge: Judge | None = None  # set by the recovery service, which starts them again
+        self.on_kept: Callable[[str], None] | None = None  # set by the recovery service: archived (again) here
         # Each record's view, read once: kept while the record is the same object (a change replaces it)
         # and so is whether it can be started again. Listed sessions are never changed in place.
         self._kept: dict[str, tuple[ArchiveRecord, Session, ResumeBlock | None, Session]] = {}
@@ -215,6 +216,8 @@ class SessionArchive:
         self.repo.add(record)
         with self._lock:
             self._records[session.id] = record
+        if self.on_kept is not None:
+            self.on_kept(session.id)  # archived since it was started again: no longer a start to put back
 
     def take_out(self, session_id: str) -> ArchiveRecord | None:
         """Out of Archived because it runs again (`recovery/`): what else muxtower kept of it stays with it."""
@@ -222,11 +225,14 @@ class SessionArchive:
         with self._lock:
             return self._records.pop(session_id, None)
 
-    def put_back(self, record: ArchiveRecord) -> None:
-        """Archived again as it was (its start failed: `recovery/`)."""
-        self.repo.add(record)
+    def put_back(self, record: ArchiveRecord) -> bool:
+        """Archived again as it was (its start failed: `recovery/`), unless it was archived again meanwhile (a
+        newer record, never replaced); whether it was."""
         with self._lock:
+            if record.session_id in self._records or not self.repo.add(record, replace=False):
+                return False
             self._records[record.session_id] = record
+            return True
 
     def delete(self, session_id: str) -> None:
         self.repo.delete(session_id)

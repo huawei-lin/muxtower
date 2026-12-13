@@ -242,3 +242,23 @@ def test_a_recovery_whose_agent_exits_at_once_waits_again_and_is_not_retried_by_
     recovery.check()
     fresh.state.monitor.tick()
     assert len(tmux.panes) == panes  # auto does not start it again by itself, over and over
+
+
+def test_a_recovery_archived_soon_after_is_not_interrupted_again(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    session_id, _ = _start(app, tmux, tmp_path, "worker")
+    sessions = app.state.sessions
+    sessions.know_agent(sessions.repo.get(session_id), f"/home/dev/.claude/projects/x/{AGENT}.jsonl")
+    fresh = make_app()
+    _restart(tmux)
+    fresh.state.monitor.tick()
+    tmux.servers[SOCKET] = "5:55"
+    recovery = fresh.state.sessions.ended_early.__self__
+    recovery.recover([session_id])
+    seen = fresh.state.sessions.repo.get(session_id)  # an older look
+    fresh.state.archiver.archive(session_id)
+    assert recovery.ended_early(seen) is False
+    assert fresh.state.sessions.repo.get(session_id) is None  # no interrupted record beside its archive
+    assert fresh.state.archiver.archive_store.record(session_id) is not None

@@ -74,6 +74,7 @@ class RecoveryService:
         self.resumability = Resumability(sessions, processes, lambda node: self.node_online(node))
         if archive is not None:
             archive.judge = self.resumability.resumable_all
+            archive.on_kept = self.proven
 
     def interrupted(self) -> list[Session]:
         """The sessions here that wait to be started again."""
@@ -179,18 +180,28 @@ class RecoveryService:
             self._starting = {k: v for k, v in self._starting.items() if now - v[1] < PROVEN_SECONDS}
             self._starting[session_id] = (archived, now)
 
+    def proven(self, session_id: str) -> None:
+        """No longer a start to put back (archived again, by the owner)."""
+        with self._starting_lock:
+            self._starting.pop(session_id, None)
+
     def ended_early(self, record: SessionRecord) -> bool:
         """Its pane is gone: when it was started again moments ago, put back where it was (Archived, with its
-        kept copy, or interrupted) instead of forgotten; whether it was."""
+        kept copy, or interrupted) instead of forgotten; whether it was. Never over what happened since (from a
+        reconcile's older look): archived again, or already let go."""
         with self._starting_lock:
             held = self._starting.pop(record.id, None)
         if held is None or self.clock() - held[1] >= PROVEN_SECONDS:
             return False
+        if (self.archive is not None and self.archive.record(record.id) is not None) or (
+            self.sessions.repo.get(record.id) is None
+        ):
+            return False
         archived, _ = held
         if archived is not None and self.archive is not None:
-            logger.warning("session %s (%s): resume failed: its agent exited at once; back under Archived",
-                           record.id, record.name)  # fmt: skip
-            self.archive.put_back(archived)  # before its live record goes: what is counted for it stays
+            if self.archive.put_back(archived):  # before its live record goes: what is counted for it stays
+                logger.warning("session %s (%s): resume failed: its agent exited at once; back under Archived",
+                               record.id, record.name)  # fmt: skip
             self.sessions.forget(record.id)
         else:
             logger.warning("session %s (%s): starting it again failed: its agent exited at once; interrupted again",
