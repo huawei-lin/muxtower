@@ -17,7 +17,6 @@ from muxtower.nodes.protocol import METHODS, OLDEST, PROTOCOL, Hello, agree, sup
 from muxtower.runtimes.models import AgentState
 from muxtower.sources.codex.ports import Message
 from muxtower.sources.remote_control.service import RemoteControlSource
-from muxtower.terminal.models import SendInput
 from tests import screens
 from tests.fakes import FakeTmux
 from tests.rc_fakes import FakeRemoteControl, session
@@ -147,23 +146,26 @@ def test_a_nodes_session_is_interrupted_by_its_node(
     asyncio.run(run())
 
 
-def test_a_node_whose_link_is_older_is_not_offered_it_and_never_asked(
+def test_a_node_whose_link_is_older_is_interrupted_with_escape_as_a_key(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
-    _, api, pane, hub, name = _node_and_hub(make_app, tmux, tmp_path)
+    node, api, pane, hub, name = _node_and_hub(make_app, tmux, tmp_path)
     asked: list[str] = []
 
     async def run() -> None:
         link = _link(hub, api, name, asked, PROTOCOL - 1)
         assert link.protocol_version == PROTOCOL - 1
         [listed] = hub.state.directory.list()
-        assert not listed.capabilities.interrupt  # the node says it can; its link cannot ask it
-        answer = await asyncio.to_thread(TestClient(hub).post, f"/v1/sessions/{listed.id}/interrupt",
-                                         headers=_auth(hub))  # fmt: skip
-        assert answer.status_code == 409 and asked == [] and pane.sent == []
-        # What an older hub does, a key, still reaches it.
-        await asyncio.to_thread(hub.state.directory.send_input, listed.id, SendInput(key="Escape"))
-        assert asked == ["input"] and pane.sent == [("key", "Escape")]
+        assert listed.capabilities.interrupt and listed.capabilities.screen  # as the app inferred before
+        client, auth = TestClient(hub), _auth(hub)
+        answer = await asyncio.to_thread(client.post, f"/v1/sessions/{listed.id}/interrupt", headers=auth)
+        assert answer.status_code == 200 and answer.json()["state"] == "busy"
+        assert asked == ["input"] and pane.sent == [("key", "Escape")]  # never the method it does not know
+        pane.screen = screens.IDLE
+        node.state.monitor.tick()
+        hub.state.nodes.on_event(name, "sessions", api.sessions())
+        answer = await asyncio.to_thread(client.post, f"/v1/sessions/{listed.id}/interrupt", headers=auth)
+        assert answer.json()["state"] == "idle" and asked == ["input"]  # idle: nothing sent
 
     asyncio.run(run())
 
@@ -175,7 +177,7 @@ def test_the_method_raises_the_protocol_and_an_older_peer_still_links() -> None:
     assert OLDEST == 1
 
 
-def test_an_older_nodes_session_without_the_field_is_not_offered_it(
+def test_an_older_nodes_screen_session_without_the_field_is_offered_it_as_before(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     _, api, _, hub, name = _node_and_hub(make_app, tmux, tmp_path)
@@ -188,6 +190,19 @@ def test_an_older_nodes_session_without_the_field_is_not_offered_it(
         _link(hub, api, name, asked, 5)
         hub.state.nodes.on_event(name, "sessions", sent)
         [listed] = hub.state.directory.list()
-        assert not listed.capabilities.interrupt
+        assert listed.capabilities.interrupt  # a screen session, as the app inferred
 
     asyncio.run(run())
+
+
+def test_a_session_waiting_on_the_owner_is_not_sent_anything(make_app: Callable[..., FastAPI], tmux: FakeTmux) -> None:
+    app = make_app()
+    sid, pane = _pane(app, tmux, screens.PERMISSION)
+    assert app.state.directory.get(sid).state == AgentState.NEEDS_PERMISSION
+    answer = TestClient(app).post(f"/v1/sessions/{sid}/interrupt", headers=_auth(app))
+    assert answer.json()["state"] == "needs_permission" and pane.sent == []  # Escape would deny it
+    port = FakeRemoteControl()
+    source = RemoteControlSource(port, {"env_box": "build-box"})
+    port.sessions = [session("cse_1", worker_status="requires_action")]
+    source.tick()
+    assert source.interrupt("cse_1") == AgentState.NEEDS_PERMISSION and port.calls == []

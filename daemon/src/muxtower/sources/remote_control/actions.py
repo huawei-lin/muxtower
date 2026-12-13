@@ -123,8 +123,8 @@ class RcActions:
         self.port.interrupt(session_id)
 
     def interrupt(self, session_id: str) -> AgentState:
-        """Its turn interrupted over Remote Control, unless it is idle (nothing to stop)."""
+        """Its turn interrupted over Remote Control while it works; idle, or waiting on the owner, nothing."""
         session = self.get(session_id)
-        if session.state != AgentState.IDLE:
+        if session.state == AgentState.BUSY:
             self.port.interrupt(session_id)
         return session.state

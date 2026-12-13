@@ -12,12 +12,22 @@ from muxtower.sessions.live import ScreenState, merge
 from muxtower.sessions.models import StateSource
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
+from muxtower.terminal.ports import PaneRef, TmuxPort
 
 logger = logging.getLogger("muxtower.approval")
 
 # Hooks fire before the dialog is drawn. When no screen rule recognises the dialog (custom theme, new
 # agent version), a hook-reported dialog is trusted only after it has had time to render.
 HOOK_ONLY_SETTLE_SECONDS = 1.0
+
+
+def send_steps(tmux: TmuxPort, pane: PaneRef, steps: list[Step]) -> None:
+    """A runtime's steps typed into a pane, in order: text as typed, a key by its tmux name (deny, interrupt)."""
+    for step in steps:
+        if step.text is not None:
+            tmux.send_text(pane, step.text)
+        elif step.key is not None:
+            tmux.send_key(pane, step.key)
 
 
 class ApprovalService:
@@ -62,11 +72,7 @@ class ApprovalService:
         return state, screen
 
     def _send(self, record: SessionRecord, steps: list[Step]) -> None:
-        for step in steps:
-            if step.text is not None:
-                self.sessions.tmux.send_text(record.pane, step.text)
-            elif step.key is not None:
-                self.sessions.tmux.send_key(record.pane, step.key)
+        send_steps(self.sessions.tmux, record.pane, steps)
 
     def approve(
         self, session_id: str, option: str | None, strict: bool = False, answers: list[list[str]] | None = None

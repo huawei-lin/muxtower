@@ -15,7 +15,7 @@ from typing import Literal
 from uuid import uuid4
 
 from muxtower.approval.models import Answers, ApprovalResult
-from muxtower.approval.service import ApprovalService
+from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
 from muxtower.errors import Conflict, NotFound
@@ -769,8 +769,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def interrupt(self, session_id: str) -> AgentState:
         """Stops what it is doing (`Capabilities.interrupt`): its source's own way (`Interruptible`: an API call,
-        a node's daemon), else its runtime's `interrupt` steps typed into its pane. Its state when asked; one
-        idle, or ended, is sent nothing (idempotent)."""
+        a node's daemon), else its runtime's `interrupt` steps typed into its pane. Its state when asked; only one
+        working is sent anything (idempotent): idle, or waiting on the owner (a prompt Escape would deny), not."""
         session = self.get(session_id)
         if session.archived_at:
             raise Conflict("this session is archived")
@@ -781,7 +781,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             if not isinstance(source, Interruptible):
                 raise Conflict("this session cannot be interrupted from muxtower")
             return source.interrupt(session_id)
-        if session.state in (AgentState.IDLE, AgentState.UNKNOWN):
+        if session.state != AgentState.BUSY:  # idle, or waiting on the owner: Escape there would deny the prompt
             return session.state
         runtime = self.local.runtimes.get(session.runtime)
         steps = runtime.config.interrupt if runtime else []
@@ -789,11 +789,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict("this session cannot be interrupted from muxtower")
         record = self.local.record(session_id)
         with self._input_lock(session_id):
-            for step in steps:
-                if step.text is not None:
-                    self.local.tmux.send_text(record.pane, step.text)
-                elif step.key is not None:
-                    self.local.tmux.send_key(record.pane, step.key)
+            send_steps(self.local.tmux, record.pane, steps)
         return session.state
 
     def deny(self, session_id: str) -> ApprovalResult:

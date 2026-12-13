@@ -103,9 +103,11 @@ class NodeSource(PaneInputSource):
         if not node.online:
             update.update(offline=True, capabilities=OFFLINE, needs_attention=False)
             update.update(can_auto_approve=False, queue=Queue.NONE)
-        elif session.capabilities.interrupt and node.link and not supports(node.link.protocol_version, "interrupt"):
-            # A link too old to ask it of (a node newer than this hub's link speaks): not offered here.
-            update["capabilities"] = session.capabilities.model_copy(update={"interrupt": False})
+        elif node.link is not None and not supports(node.link.protocol_version, "interrupt"):
+            # Compat for a node below protocol 6 (and before its hello): a screen session is interrupted with
+            # Escape as a key, as before (`interrupt`). Goes when nodes/protocol.py OLDEST reaches 6.
+            caps = session.capabilities
+            update["capabilities"] = caps.model_copy(update={"interrupt": caps.screen})
         return session.model_copy(update=update)
 
     def listed_as(self, name: str, session: Session) -> str | None:
@@ -233,7 +235,15 @@ class NodeSource(PaneInputSource):
         self._call(session_id, "input", {"body": body.model_dump(mode="json")})
 
     def interrupt(self, session_id: str) -> AgentState:
-        """Its turn stopped by its node (protocol 6; an older node's link: NodeOutdated, a 409)."""
+        """Its turn stopped by its node (protocol 6)."""
+        node, session = self._require(session_id)
+        link = self.nodes.link_of(node.record.name)
+        if not supports(link.protocol_version, "interrupt"):
+            # Compat for a node below protocol 6: Escape as a key while it works, as the app sent before. Goes
+            # when nodes/protocol.py OLDEST reaches 6.
+            if session.state == AgentState.BUSY:
+                self.send_input(session_id, SendInput(key="Escape"))
+            return session.state
         return InterruptResult.model_validate(self._call(session_id, "interrupt")).state
 
     def owner_input(self, session_id: str, body: SendInput) -> bool | None:
