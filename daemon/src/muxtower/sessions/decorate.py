@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from muxtower.sessions.merged import deeper
-from muxtower.sessions.models import GitPlace, NotifyLevel, Placement, Session, SessionRole
+from muxtower.sessions.models import Capabilities, GitPlace, NotifyLevel, Placement, Session, SessionRole
 from muxtower.sessions.ports import SessionSource
 
 # Sources whose sessions, archived, end in the agent's own service (`Capabilities.archive_ends_agent_history`).
@@ -13,6 +13,13 @@ AGENT_HISTORY_SOURCES = frozenset({SessionSource.CODEX, SessionSource.CODEX_SHAR
 
 if TYPE_CHECKING:
     from muxtower.sessions.directory import SessionDirectory
+
+
+def _caps(update: dict[str, object], session: Session) -> Capabilities:
+    """Its capabilities as decorated so far."""
+    caps = update.get("capabilities", session.capabilities)
+    assert isinstance(caps, Capabilities)
+    return caps
 
 
 def decorate(session: Session, directory: SessionDirectory) -> Session:
@@ -82,13 +89,11 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         update["trigger_approvals"] = asks  # kept on the hub, which lists a node's sessions too
     if d.concierge_id and session.id == d.concierge_id:
         update["role"] = SessionRole.CONCIERGE
-        caps = update.get("capabilities", session.capabilities)
-        update["capabilities"] = caps.model_copy(update={"archive": False})  # type: ignore[attr-defined]  # restarted
+        update["capabilities"] = _caps(update, session).model_copy(update={"archive": False})  # it is restarted
     if d.continuing and session.source == SessionSource.REMOTE_CONTROL and session.node is None:
         offered, why = d.continuing(session.model_copy(update=update))  # where it runs, as decorated
         if offered:
-            caps = update.get("capabilities", session.capabilities)
-            update["capabilities"] = caps.model_copy(update={"continue_terminal": True})  # type: ignore[attr-defined]
+            update["capabilities"] = _caps(update, session).model_copy(update={"continue_terminal": True})
             update["continue_blocked"] = why
     return session.model_copy(update=update) if update else session
 
