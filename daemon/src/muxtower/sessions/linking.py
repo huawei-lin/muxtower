@@ -143,6 +143,14 @@ class Linker:
                     logger.info("session %s: its conversation could not be read: %s", session_id, exc)
         self._publish_news(session_id, tracker, guard)
 
+    def _know(self, session_id: str, agent_id: str | None) -> None:
+        """The agent's own id of the conversation its pane shows (`SessionRecord.agent_id`): what its archive reads
+        once the pane has ended, and what resumes it."""
+        record = self.sessions.repo.get(session_id)
+        if agent_id and record is not None and record.agent_id != agent_id:
+            record.agent_id = agent_id
+            self.sessions.repo.upsert(record)
+
     def _load(self, tracker: Tracker, guard: threading.Lock, client: ServerPort) -> None:
         with guard:
             tracker.load(client)
@@ -152,6 +160,7 @@ class Linker:
         with guard:
             if tracker.current != self.sessions.live_of(session_id).linked_id:
                 self.sessions.live_of(session_id).linked_id = tracker.current  # `Session.remote_id`
+                self._know(session_id, tracker.current)
                 self.publish("sessions")
             any_news, streamed_only = tracker.has_news()
             if not any_news:

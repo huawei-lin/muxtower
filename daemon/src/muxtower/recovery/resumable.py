@@ -16,7 +16,7 @@ from muxtower.errors import Invalid
 from muxtower.sessions.models import ResumeBlock, Session
 from muxtower.sessions.ports import ArchiveRecord, ConversationLookup, SessionSource
 from muxtower.sessions.service import SessionService
-from muxtower.sessions.transcript_formats import agent_id_of
+from muxtower.sessions.transcript_formats import agent_id_of, file_of
 
 # How long whether an archived session's conversation is found holds while nothing says it changed: a
 # transcript rewritten in place (a `continued-in` added) changes no folder.
@@ -92,7 +92,8 @@ class Resumability:
     def _transcript_gone(self, record: ArchiveRecord, view: Session, agent: str) -> bool:
         if view.account_id is not None or (self._looks_up_continuations(view) and self.processes is not None):
             return self._transcript(record, agent) is None
-        return bool(record.transcript) and not os.path.exists(record.transcript or "")
+        key = self.sessions.transcript_key(view.runtime)
+        return bool(record.transcript) and not os.path.exists(file_of(record.transcript or "", key))
 
     def resumable(self, record: ArchiveRecord, view: Session) -> ResumeBlock | None:
         """None when it can be started again; else why not (`ResumeBlock`). A node's is told by its node; here

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
+from muxtower.errors import Unavailable
 from muxtower.runtimes.models import AgentState
 from muxtower.search.index import SearchIndex, Source
 from muxtower.search.text import Row, claude_rows, item_rows, items_from_json
@@ -33,6 +34,7 @@ ITEM_SOURCES_A_TICK = 3  # conversations fetched whole a tick (Remote Control's 
 SWEEP_TICKS = 12  # sources no session has any more: dropped this often
 ROLLOUT_MAX = 32 * 1024 * 1024  # a Codex rollout read again whole up to this size
 ITEMS_LIMIT = 400
+STORED = "stored"  # the stamp of a conversation read from its agent's store: an ended one, which does not change
 DUTY = 0.1  # at most this share of the time spent indexing (`pause_after`)
 
 
@@ -153,6 +155,9 @@ class Indexer:
     def _file(self, t: Target, was: Source | None, limit: int) -> tuple[int, int]:
         """Rows added from a transcript, and the bytes read for them."""
         assert t.path is not None
+        kind = kind_of(t.transcript_format, t.path)
+        if kind.store is not None:  # kept in its agent's store (an ended session's): read once, whole
+            return self._stored(t, was, kind.store), 0
         try:
             st = os.stat(t.path)
         except OSError:
@@ -182,6 +187,15 @@ class Indexer:
         source = Source(t.key, t.session, offset + used, line + len(lines), stamp if done else None)
         self.read_bytes += used
         return self.index.add(source, rows, replace=replace), used
+
+    def _stored(self, t: Target, was: Source | None, store: Callable[[str], Any]) -> int:
+        if was and was.stamp == STORED and was.session == t.session:
+            return 0
+        try:
+            items = store(t.path or "").after(0, ITEMS_LIMIT)
+        except Unavailable:
+            return 0
+        return self.index.add(Source(t.key, t.session, 0, 0, STORED), item_rows(items), replace=True)
 
     def _rollout(self, t: Target, stamp: str, size: int) -> int:
         if size > ROLLOUT_MAX:

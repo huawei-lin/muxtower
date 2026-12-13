@@ -9,9 +9,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from muxtower.sessions.models import ConversationItem
     from muxtower.sessions.transcripts import TranscriptFormat
 
 logger = logging.getLogger("muxtower.transcripts")
@@ -20,6 +21,16 @@ UUID_AT_END = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 
 # (name, provenance, when) for each name a transcript says its session went by (`sessions/names.py`).
 PastName = tuple[str, str, datetime | None]
+
+
+class StoredConversation(Protocol):
+    """A conversation read whole from its agent's own store (not a file of lines)."""
+
+    @property
+    def latest_seq(self) -> int: ...
+
+    def after(self, seq: int, limit: int) -> list["ConversationItem"]: ...
+    def image(self, seq: int, index: int) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -31,6 +42,11 @@ class TranscriptKind:
     # inline image reads from that line; else the file is read on from its start, a seq being a line.
     by_line: bool
     names: Callable[[str], list[PastName]] | None = None  # the names its file records, None: none kept
+    # Kept in its agent's own store, not a file: its "transcript" is a locator (`locate`), read whole by `store`
+    # (blocking; Unavailable when it cannot be read). None: a file of lines, read by `builder`.
+    store: Callable[[str], StoredConversation] | None = None
+    locate: Callable[[str], str | None] | None = None  # the agent's id of an ended session → its locator, if kept
+    file_of: Callable[[str], str] | None = None  # a locator → the file its store is (whether it is still there)
 
 
 def uuid_at_end(path: str) -> str | None:
@@ -57,9 +73,46 @@ def _claude_names(path: str) -> list[PastName]:
     return from_claude_transcript(path)
 
 
+def _no_lines() -> "TranscriptFormat":
+    raise ValueError("this conversation is kept in its agent's store, not in lines")
+
+
+def _opencode_store(locator: str) -> StoredConversation:
+    from muxtower.sources.opencode.archive import stored
+
+    return stored(locator)
+
+
+def _opencode_locate(agent_id: str) -> str | None:
+    from muxtower.sources.opencode.archive import locate
+
+    return locate(agent_id)
+
+
+def _opencode_file(locator: str) -> str:
+    from muxtower.sources.opencode.archive import SEPARATOR
+
+    return locator.rpartition(SEPARATOR)[0]
+
+
+def _opencode_id(locator: str) -> str | None:
+    from muxtower.sources.opencode.archive import session_of
+
+    return session_of(locator)
+
+
 TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
     "claude-jsonl": TranscriptKind("claude-jsonl", _claude, uuid_at_end, by_line=True, names=_claude_names),
     "codex-rollout": TranscriptKind("codex-rollout", _rollout, uuid_at_end, by_line=False),
+    "opencode-db": TranscriptKind(
+        "opencode-db",
+        _no_lines,
+        _opencode_id,
+        by_line=False,
+        store=_opencode_store,
+        locate=_opencode_locate,
+        file_of=_opencode_file,
+    ),
 }
 SNIFFED_KEPT = 1000  # files told by name, remembered so each is logged once (a bound: then logged again)
 _sniffed: set[str] = set()
@@ -76,6 +129,12 @@ def kind_of(key: str | None, path: str) -> TranscriptKind:
         _sniffed.add(path)
         logger.info("transcript %s: its runtime names no format; read as %s, by its name", path, sniffed)
     return TRANSCRIPT_FORMATS[sniffed]
+
+
+def file_of(transcript: str, key: str | None) -> str:
+    """The file a transcript is kept in: itself, or its agent's store's."""
+    kind = TRANSCRIPT_FORMATS.get(key or "")
+    return kind.file_of(transcript) if kind is not None and kind.file_of is not None else transcript
 
 
 def agent_id_of(transcript: str | None, key: str | None = None) -> str | None:

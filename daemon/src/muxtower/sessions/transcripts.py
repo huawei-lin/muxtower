@@ -175,6 +175,12 @@ class Transcripts:
 
     def conversation(self, session_id: str, path: str, after: int, limit: int, key: str | None) -> Conversation:
         """`key`: the transcript's format, as its session's runtime names it (`transcript_formats.py`)."""
+        kind = kind_of(key, path)
+        if kind.store is not None:  # kept in its agent's own store: read whole
+            stored = kind.store(path)
+            items = stored.after(after, limit)
+            return Conversation(session_id=session_id, items=items, latest_seq=stored.latest_seq,
+                                thread=kind.agent_id(path))  # fmt: skip
         with self._lock:
             followed = self._followed.get(session_id)
             if followed is None or followed.path != path:  # a new Claude Code session (/clear, resume)
@@ -189,6 +195,8 @@ class Transcripts:
         back than the latest kept): where its format's seq says its line (`by_line`), only a few lines before
         it and `limit` after are read; another is read on from its start."""
         kind = kind_of(key, path)
+        if kind.store is not None:
+            return Conversation(session_id=session_id, items=kind.store(path).after(seq - 1, limit), latest_seq=0)
         if not kind.by_line:
             builder = kind.builder()
             with open(path, "rb") as f:
@@ -231,6 +239,10 @@ class Transcripts:
         """Blocking: the base64 of the `index`th image in the result of the tool call `seq` (`sessions/inline.py`),
         read again from the transcript: from that call's line on, until its result. NotFound when there is none."""
         kind = kind_of(key, path)
+        if kind.store is not None:
+            if (data := kind.store(path).image(seq, index)) is None:
+                raise NotFound("the conversation shows no such image")
+            return data
         line = seq // SLOTS if kind.by_line else seq
         builder = kind.builder()
         builder._seq, builder.inline_for = line - 1, seq

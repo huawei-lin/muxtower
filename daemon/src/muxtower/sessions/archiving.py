@@ -10,7 +10,7 @@ from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import ends_when_archived
 from muxtower.sessions.ports import ConversationLookup, SessionRecord
-from muxtower.sessions.transcript_formats import agent_id_of
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +32,16 @@ def relaunch_of(record: SessionRecord | None, transcript: str | None, transcript
         "auto_approve": record.auto_approve,
         "created_at": record.created_at.isoformat(),
     })  # fmt: skip
+
+
+def _stored(directory: SessionDirectory, session_id: str, runtime: str) -> str | None:
+    """Where an agent that keeps its conversations in its own store (OpenCode's database) keeps this one: by the
+    agent's id of it (`SessionRecord.agent_id`, which its link set). None: not such an agent, or not there."""
+    kind = TRANSCRIPT_FORMATS.get(directory.local.transcript_key(runtime) or "")
+    record = directory.local.repo.get(session_id)
+    if kind is None or kind.locate is None or record is None or not record.agent_id:
+        return None
+    return kind.locate(record.agent_id)
 
 
 class Archiver:
@@ -62,6 +72,8 @@ class Archiver:
                     transcript = readers.transcript(home, record.agent_id) if readers else None
                 else:
                     transcript = directory.processes.transcript_for(record.agent_id)
+        if transcript is None and own is None:
+            transcript = _stored(directory, session.id, session.runtime)
         items = None
         if transcript is None and session.capabilities.conversation:
             items = directory.conversation(session.id, 0, ARCHIVED_ITEMS).items

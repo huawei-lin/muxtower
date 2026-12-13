@@ -1,0 +1,40 @@
+"""An ended OpenCode session, kept to read: its locator (`<opencode.db>#<ses_…>`, the archive record's
+"transcript") and its conversation, read whole from OpenCode's store (`store_db.py`) as the live pane showed it
+(`items.py`). The `opencode-db` format of `sessions/transcript_formats.py`."""
+
+import os
+from pathlib import Path
+
+from muxtower.sources.opencode.items import OpenCodeItems
+from muxtower.sources.opencode.store_db import read_session
+
+SEPARATOR = "#"
+STORE = Path("opencode") / "opencode.db"  # under the data home ($XDG_DATA_HOME, else ~/.local/share)
+
+
+def store_path(env: dict[str, str] | None = None, home: Path | None = None) -> Path:
+    """OpenCode's store, as an OpenCode started with this environment uses it."""
+    data = (env if env is not None else os.environ).get("XDG_DATA_HOME")
+    return (Path(data) if data else (home or Path.home()) / ".local" / "share") / STORE
+
+
+def locate(agent_id: str, env: dict[str, str] | None = None, home: Path | None = None) -> str | None:
+    """Where the ended session `agent_id` (`ses_…`) is kept; None when its store is not there."""
+    db = store_path(env, home)
+    if not agent_id or SEPARATOR in agent_id or not db.is_file():
+        return None
+    return f"{db}{SEPARATOR}{agent_id}"
+
+
+def session_of(locator: str) -> str | None:
+    """The OpenCode session a locator names."""
+    _, sep, session = locator.rpartition(SEPARATOR)
+    return session if sep and session else None
+
+
+def stored(locator: str) -> OpenCodeItems:
+    """Blocking. Its conversation, read whole in one snapshot. Unavailable when it cannot be read."""
+    db, _, session = locator.rpartition(SEPARATOR)
+    items = OpenCodeItems(session)
+    items.load(read_session(Path(db), session).messages)
+    return items

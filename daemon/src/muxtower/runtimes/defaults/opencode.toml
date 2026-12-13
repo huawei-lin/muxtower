@@ -4,6 +4,8 @@ name = "opencode"
 label = "OpenCode"
 binary = "opencode"
 prompt_args = ["--prompt={prompt}"]
+# Its conversations, once a pane has ended: read from its own database (sessions/transcript_formats.py)
+transcript = "opencode-db"
 
 [mcp_env]
 OPENCODE_CONFIG_CONTENT = """
