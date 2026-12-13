@@ -60,7 +60,17 @@ it('lists a configured account a machine cannot read, and why', async () => {
   fakeHub({
     enabled: true,
     accounts: [claude()],
-    logins: [{ machine: 'mini', provider: 'codex', runtime: 'codex', account_id: 'personal', account_label: 'personal', state: 'expired' }],
+    logins: [
+      {
+        machine: 'mini',
+        provider: 'codex',
+        provider_label: 'Codex',
+        runtime: 'codex',
+        account_id: 'personal',
+        account_label: 'personal',
+        state: 'expired',
+      },
+    ],
   })
   section()
   fireEvent.click(await toggle())

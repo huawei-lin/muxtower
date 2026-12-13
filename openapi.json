@@ -2579,6 +2579,12 @@
           "provider": {
             "$ref": "#/components/schemas/Provider"
           },
+          "provider_label": {
+            "default": "",
+            "description": "its provider's name as people read it (`provider`'s)",
+            "title": "Provider Label",
+            "type": "string"
+          },
           "runtime": {
             "title": "Runtime",
             "type": "string"
@@ -3594,6 +3600,12 @@
           "provider": {
             "$ref": "#/components/schemas/Provider"
           },
+          "provider_label": {
+            "default": "",
+            "description": "its provider's name as people read it (`provider`'s)",
+            "title": "Provider Label",
+            "type": "string"
+          },
           "windows": {
             "items": {
               "$ref": "#/components/schemas/UsageWindow"
@@ -3959,6 +3971,7 @@
         "type": "object"
       },
       "Provider": {
+        "description": "A plan family, as a runtime's TOML names it (`plan`).",
         "enum": [
           "claude",
           "codex"

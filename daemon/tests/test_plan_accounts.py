@@ -225,7 +225,8 @@ def test_the_app_lists_the_accounts_not_read_by_machine(make_app: Callable[..., 
     (account,) = listed["accounts"]
     assert (account["default"], account["label"]) == (False, "Work")
     assert listed["logins"] == [{"provider": "codex", "account_id": "personal", "account_label": "personal",
-                                 "runtime": "codex", "state": "expired", "machine": "mac"}]  # fmt: skip
+                                 "runtime": "codex", "state": "expired", "machine": "mac",
+                                 "provider_label": "Codex"}]  # fmt: skip
 
 
 # --- a notice per account ------------------------------------------------------------------------------------

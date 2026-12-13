@@ -3256,6 +3256,12 @@ export interface components {
             /** Machine */
             machine: string;
             provider: components["schemas"]["Provider"];
+            /**
+             * Provider Label
+             * @description its provider's name as people read it (`provider`'s)
+             * @default
+             */
+            provider_label: string;
             /** Runtime */
             runtime: string;
             state: components["schemas"]["LoginState"];
@@ -3715,6 +3721,12 @@ export interface components {
             /** Plan */
             plan?: string | null;
             provider: components["schemas"]["Provider"];
+            /**
+             * Provider Label
+             * @description its provider's name as people read it (`provider`'s)
+             * @default
+             */
+            provider_label: string;
             /** Windows */
             windows?: components["schemas"]["UsageWindow"][];
         };
@@ -3875,6 +3887,7 @@ export interface components {
         };
         /**
          * Provider
+         * @description A plan family, as a runtime's TOML names it (`plan`).
          * @enum {string}
          */
         Provider: "claude" | "codex";

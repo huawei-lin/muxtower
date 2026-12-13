@@ -22,6 +22,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from muxtower.subscriptions.models import (
+    PROVIDER_LABELS,
     MachineLogin,
     PlanAccount,
     PlanLogin,
@@ -32,8 +33,6 @@ from muxtower.subscriptions.models import (
 )
 
 logger = logging.getLogger("muxtower.plan_usage")
-
-NAMES = {Provider.CLAUDE: "Claude", Provider.CODEX: "Codex"}
 
 
 @dataclass(frozen=True)
@@ -108,7 +107,11 @@ class PlanBook:
         """Each machine's configured accounts not read now, and why."""
         with self._lock:
             logins = sorted(self._logins.items())
-        return [MachineLogin(machine=machine, **login.model_dump()) for machine, told in logins for login in told]
+        return [
+            MachineLogin(machine=machine, provider_label=PROVIDER_LABELS[login.provider], **login.model_dump())
+            for machine, told in logins
+            for login in told
+        ]
 
     def limited(self, notice: str = "") -> bool:
         """Whether that account (its notice, `Limit.notice`) is limited now; "" (the notice of every account,
@@ -153,7 +156,8 @@ class PlanBook:
         at = until.strftime("%H:%M") if until.date() == now.date() else until.strftime("%a %H:%M")
         plan = f"{limit.plan.capitalize()} plan" if limit.plan else "The plan"
         where = f", used on {', '.join(limit.machines)}" if limit.machines else ""
-        name = f"{NAMES[limit.provider]} ({limit.label})" if limit.label else NAMES[limit.provider]
+        family = PROVIDER_LABELS[limit.provider]
+        name = f"{family} ({limit.label})" if limit.label else family
         return f"{name} limited until {at}", f"{plan}{where}: requests are refused until then."
 
 
@@ -172,7 +176,8 @@ def _accounts(
         configured = [r for _, r in machines if r.account_id is not None]
         default = len(configured) < len(machines)
         accounts.append(PlanAccount(
-            provider=provider, account=account, plan=newest.plan, windows=newest.windows,
+            provider=provider, provider_label=PROVIDER_LABELS[provider], account=account, plan=newest.plan,
+            windows=newest.windows,
             limited_until=max(limits, default=None), observed_at=newest.observed_at,
             machines=[
                 PlanMachine(machine=m, reported_at=r.observed_at, account_id=r.account_id, account_label=_label(r))

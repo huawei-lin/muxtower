@@ -13,7 +13,7 @@ import {
   percentOf,
   percentText,
   planName,
-  PROVIDER_NAME,
+  providerName,
   resetsAt,
   shortKey,
   staleMinutes,
@@ -54,7 +54,7 @@ export function AccountUsage({
     <section className="flex flex-col gap-2" aria-label={accountName(account, accounts)}>
       <div className="flex flex-col gap-0.5">
         <div className="flex items-center gap-2">
-          <Heading className={ink.strong}>{isDefault(account) ? PROVIDER_NAME[account.provider] : accountName(account, accounts)}</Heading>
+          <Heading className={ink.strong}>{isDefault(account) ? providerName(account) : accountName(account, accounts)}</Heading>
           {plan ? <span className={look.tag}>{plan}</span> : null}
           {full ? <span className={ink.codeMeta}>account {shortKey(account)}</span> : null}
         </div>

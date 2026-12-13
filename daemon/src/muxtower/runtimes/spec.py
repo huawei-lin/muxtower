@@ -415,6 +415,9 @@ class RuntimeConfig(BaseModel):
     # Where its conversation went on is looked up from its transcripts (Claude Code moves to a new file on
     # /clear, /compact or a resume), and the lookups kept (`recovery/resumable.py`).
     lookup_continued_transcript: Annotated[StrictBool, SHIPPED] = False
+    # Continue in terminal resumes a Remote Control session's conversation with it (`continuing/`): exactly
+    # one runtime may say so, else the feature is off, logged (`continuing.place.continuing_runtime`).
+    continues_remote_control: Annotated[StrictBool, SHIPPED] = False
     rules: list[RuleConfig] = Field(default_factory=list)
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation
     # (followed by its id), and which options take a value, to tell them from a first prompt (never resent).

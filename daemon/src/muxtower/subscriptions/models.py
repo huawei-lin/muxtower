@@ -17,8 +17,14 @@ from pydantic import BaseModel, Field
 
 
 class Provider(StrEnum):
+    """A plan family, as a runtime's TOML names it (`plan`)."""
+
     CLAUDE = "claude"
     CODEX = "codex"
+
+
+PROVIDER_LABELS = {Provider.CLAUDE: "Claude", Provider.CODEX: "Codex"}  # each family's name as people read it
+PROVIDER_LABEL = Field(default="", description="its provider's name as people read it (`provider`'s)")
 
 
 class WindowKind(StrEnum):
@@ -102,12 +108,14 @@ class MachineLogin(PlanLogin):
     """A configured account of one machine that is not read now (`PlanLogin`)."""
 
     machine: str
+    provider_label: str = PROVIDER_LABEL
 
 
 class PlanAccount(BaseModel):
     """An account, as the newest report of it says, and every machine using it."""
 
     provider: Provider
+    provider_label: str = PROVIDER_LABEL
     account: str = Field(description="the account's key (a hash): show a short form of it, if any")
     plan: str | None = None
     windows: list[UsageWindow] = Field(default_factory=list)

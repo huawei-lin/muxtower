@@ -10,7 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.auth.service import TokenService
-from muxtower.continuing.place import RUNTIME, look
+from muxtower.continuing.place import continuing_runtime, look
 from muxtower.errors import Invalid
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.attachments import NodeUploads
@@ -192,12 +192,16 @@ class NodeApi:
                 ]
             case "claude_conversation":  # a Remote Control session's conversation here (`continuing/place.py`)
                 remote_id, agent_id, cwd = params.get("remote_id"), params.get("agent_id"), params.get("cwd")
+                runtime = continuing_runtime(d.local.runtimes)
+                if runtime is None:
+                    raise Invalid("Continue in terminal is off on this machine: no one runtime continues it")
+                resumes_with: str = runtime
                 return look(
                     self.processes, remote_id if isinstance(remote_id, str) else None,
                     agent_id if isinstance(agent_id, str) else None,
-                    accounts=d.local.continuation_accounts(RUNTIME), cwd=cwd if isinstance(cwd, str) else None,
-                    preflight=lambda folder, agent: d.local.preflight_resume(RUNTIME, folder, agent),
-                    transcript_key=d.local.transcript_key(RUNTIME),
+                    accounts=d.local.continuation_accounts(runtime), cwd=cwd if isinstance(cwd, str) else None,
+                    preflight=lambda folder, agent: d.local.preflight_resume(resumes_with, folder, agent),
+                    transcript_key=d.local.transcript_key(runtime), runtime=runtime,
                 ).as_json()  # fmt: skip
             case "place":  # where a folder here sits in git, for a session the hub lists itself
                 return self.place(str(params.get("cwd") or ""))

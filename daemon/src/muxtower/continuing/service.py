@@ -29,7 +29,6 @@ from collections.abc import Callable
 from muxtower.continuing.keeping import Keeping
 from muxtower.continuing.login import check_login
 from muxtower.continuing.models import Continuation, ContinueStep
-from muxtower.continuing.place import RUNTIME
 from muxtower.continuing.ports import Job, JobStore, Place
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
@@ -63,6 +62,8 @@ class Continuer:
         self.directory, self.remote, self.launcher = directory, remote, launcher
         self.store, self.look, self.audit = store, look, audit
         self.keeping = Keeping(directory)
+        # What its conversations are resumed with (`place.continuing_runtime`); None: the feature is off.
+        self.runtime: str | None = None
         self.is_node: Callable[[str], bool] = lambda _: False  # a machine name that is a node of this hub
         self.source_email: Callable[[], str | None] = lambda: None
         self.online: Callable[[str], bool] = lambda _: False
@@ -146,7 +147,9 @@ class Continuer:
         when its continue was closed but did not start (Retry)."""
         if session.archived_at:
             return session.source == SessionSource.REMOTE_CONTROL and session.id in self._retryables(), None
-        if self.remote is None or session.source != SessionSource.REMOTE_CONTROL or not self.remote.owns(session.id):
+        if self.remote is None or self.runtime is None or session.source != SessionSource.REMOTE_CONTROL:
+            return False, None
+        if not self.remote.owns(session.id):
             return False, None
         return True, self._now(session)[0]
 
@@ -369,9 +372,11 @@ class Continuer:
                 raise Conflict(f"its transcript is no longer on {job.machine}")
             if place.unready:
                 raise Conflict(place.unready)
+            if self.runtime is None or (runtime := self.directory.local.runtimes.get(self.runtime)) is None:
+                raise Conflict("Continue in terminal is off here: no one runtime continues Remote Control")
             request = CreateSession(
-                runtime=RUNTIME, cwd=job.cwd, name=job.name, args=["--resume", place.agent_id or job.agent_id],
-                node=job.node,
+                runtime=runtime.name, cwd=job.cwd, name=job.name,
+                args=[*runtime.config.resume, place.agent_id or job.agent_id], node=job.node,
             )  # fmt: skip
             started = self.launcher.create(request, continuation_source=job.source_email)
         except FAILED as exc:

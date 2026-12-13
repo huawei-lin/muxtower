@@ -1,7 +1,7 @@
 import { Disclosure } from '@/components/ui/disclosure'
 import { ink, look } from '@/components/ui/intents'
 import type { MachineLogin, PlanAccount } from '@/lib/api/types'
-import { accountName, accountTone, LOGIN_STATE, pressing, pressingText, PROVIDER_NAME } from '../model/plan-usage'
+import { accountName, accountTone, LOGIN_STATE, pressing, pressingText, providerName } from '../model/plan-usage'
 import { usePlanUsagePrefs } from '../store'
 import { AccountUsage, toneInk } from './account-usage'
 
@@ -56,7 +56,7 @@ export function OtherAccounts({
           {logins.map((l) => (
             <li key={`${l.machine}:${l.runtime}:${l.account_id}`} className={ink.meta}>
               <span className={ink.strong}>
-                {PROVIDER_NAME[l.provider]} · {l.account_label}
+                {providerName(l)} · {l.account_label}
               </span>{' '}
               on {l.machine}: {LOGIN_STATE[l.state]}
             </li>

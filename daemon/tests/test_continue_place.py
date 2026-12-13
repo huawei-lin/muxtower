@@ -25,26 +25,30 @@ def _files(claude: Path, pid: int, transcript: bool = True, entrypoint: str = "c
 def test_found_by_its_bridge_while_its_app_has_it_open(tmp_path: Path) -> None:
     _files(tmp_path, os.getpid())  # a process that runs
     processes = ClaudeProcesses(tmp_path)
-    assert look(processes, "cse_X", None) == Place(AGENT, "/work/shop", True, True, "claude-desktop")
-    assert look(processes, "cse_OTHER", None) == Place(None, None, False, False)
+    assert look(processes, "cse_X", None, runtime="claude-code") == Place(
+        AGENT, "/work/shop", True, True, "claude-desktop"
+    )
+    assert look(processes, "cse_OTHER", None, runtime="claude-code") == Place(None, None, False, False)
 
 
 def test_by_its_own_id_once_the_app_let_go(tmp_path: Path) -> None:
     _files(tmp_path, 2**22 + 12345)  # no such process
     processes = ClaudeProcesses(tmp_path)
-    assert look(processes, None, AGENT) == Place(AGENT, None, True, False)
+    assert look(processes, None, AGENT, runtime="claude-code") == Place(AGENT, None, True, False)
     # No process has it open any more: still found by its bridge (the file stays), with no holder.
-    assert look(processes, "cse_X", None) == Place(AGENT, "/work/shop", True, False, None)
+    assert look(processes, "cse_X", None, runtime="claude-code") == Place(AGENT, "/work/shop", True, False, None)
 
 
 def test_without_its_transcript(tmp_path: Path) -> None:
     _files(tmp_path, os.getpid(), transcript=False)
-    assert look(ClaudeProcesses(tmp_path), "cse_X", None) == Place(AGENT, "/work/shop", False, True, "claude-desktop")
+    assert look(ClaudeProcesses(tmp_path), "cse_X", None, runtime="claude-code") == Place(
+        AGENT, "/work/shop", False, True, "claude-desktop"
+    )
 
 
 def test_a_terminal_s_claude_code_that_has_it_open_says_so(tmp_path: Path) -> None:
     _files(tmp_path, os.getpid(), entrypoint="cli")
-    assert look(ClaudeProcesses(tmp_path), "cse_X", None).holder == "cli"
+    assert look(ClaudeProcesses(tmp_path), "cse_X", None, runtime="claude-code").holder == "cli"
 
 
 def test_the_start_is_checked_in_its_folder_when_asked(tmp_path: Path) -> None:
@@ -56,9 +60,15 @@ def test_the_start_is_checked_in_its_folder_when_asked(tmp_path: Path) -> None:
         asked.append((folder, agent))
         return "no tmux"
 
-    found = look(processes, "cse_X", None, preflight=preflight)
+    found = look(processes, "cse_X", None, preflight=preflight, runtime="claude-code")
     assert found.checked and found.unready == "no tmux" and asked == [("/work/shop", AGENT)]
     # By its own id after the archive: checked in the folder it is started in.
-    assert look(processes, None, AGENT, cwd="/work/shop", preflight=lambda f, a: None).cwd == "/work/shop"
-    assert look(processes, None, AGENT, preflight=preflight).unready == "its folder there is not known"
-    assert not look(processes, "cse_X", None).checked  # not asked to check
+    assert (
+        look(processes, None, AGENT, cwd="/work/shop", preflight=lambda f, a: None, runtime="claude-code").cwd
+        == "/work/shop"
+    )
+    assert (
+        look(processes, None, AGENT, preflight=preflight, runtime="claude-code").unready
+        == "its folder there is not known"
+    )
+    assert not look(processes, "cse_X", None, runtime="claude-code").checked  # not asked to check

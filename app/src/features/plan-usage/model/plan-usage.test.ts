@@ -10,6 +10,7 @@ import {
   mainWindows,
   modelWindows,
   nearestAccount,
+  providerName,
   percentText,
   planName,
   staleMinutes,
@@ -117,5 +118,13 @@ describe('island subjects', () => {
     const later = claude({ windows: [win('session', 84, 61)] })
     expect(subjectKey(islandSubjects([before], 80)[0]!)).toBe(subjectKey(islandSubjects([later], 80)[0]!))
     expect(subjectKey(islandSubjects([claude({ limited_until: minutes(30) })], 80)[0]!)).toMatch(/^limited:claude:a7f3c09e5d21:/)
+  })
+})
+
+describe('providerName', () => {
+  it('says the provider as the daemon labels it, else, from an older daemon, by its own words', () => {
+    expect(providerName(claude({ provider_label: 'Claude (team)' }))).toBe('Claude (team)')
+    expect(providerName({ provider: 'codex' })).toBe('Codex')
+    expect(accountName(claude({ provider_label: 'Claude (team)' }), [])).toBe('Claude (team)')
   })
 })

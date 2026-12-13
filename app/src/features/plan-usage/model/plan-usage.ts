@@ -1,6 +1,12 @@
 import type { LoginState, MachineLogin, PlanAccount, PlanProvider, PlanUsage, UsageWindow } from '@/lib/api/types'
 
+/** A provider's name, for a daemon too old to say it (`provider_label`). */
 export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex' }
+
+/** A plan's provider as people read it: as the daemon says, else (an older daemon) by its own words. */
+export function providerName(of: { provider: PlanProvider; provider_label?: string }) {
+  return of.provider_label || PROVIDER_NAME[of.provider] || of.provider
+}
 
 /** How often the machines read their plans; a reading older than two of these is said with its age. */
 export const POLL_MS = 5 * 60_000
@@ -90,7 +96,7 @@ export function staleMinutes(account: PlanAccount, now: number) {
 /** How an account is named where several are listed: its provider; with its plan too when the provider comes
  *  twice ("Claude Max", "Claude Pro"); with its short key when even the plan is the same. */
 export function accountName(account: PlanAccount, all: PlanAccount[]) {
-  const name = PROVIDER_NAME[account.provider]
+  const name = providerName(account)
   if (!isDefault(account) && account.label) return `${name} · ${account.label}`
   const same = all.filter((a) => a.provider === account.provider)
   if (same.length < 2) return name

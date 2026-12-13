@@ -41,11 +41,12 @@ from muxtower.concierge.service import ConciergeService
 from muxtower.concierge.store import CONCIERGE_FILES, FileConciergeStore
 from muxtower.config import Settings
 from muxtower.continuing.carry import CarryOver
-from muxtower.continuing.place import RUNTIME, look
+from muxtower.continuing.place import continuing_runtime, look
+from muxtower.continuing.ports import Place
 from muxtower.continuing.repository import SqliteJobStore
 from muxtower.continuing.service import Continuer
 from muxtower.diagnostics.service import DiagnosticsService
-from muxtower.errors import Unavailable
+from muxtower.errors import Conflict, Unavailable
 from muxtower.inbox.firing import InboxWork
 from muxtower.inbox.schedule import InboxSchedule
 from muxtower.inbox.service import InboxService
@@ -461,18 +462,21 @@ def create_app(
          "playbook": playbook, "triggers": triggers, "inbox": inbox},
         lambda topic: bus.publish(topic, None),
     )  # fmt: skip
-    continuer = Continuer(
-        directory, remote_control, launcher, SqliteJobStore(db),
-        lambda node, remote_id, agent_id, cwd: (
-            look(
-                processes, remote_id, agent_id, sessions.continuation_accounts(RUNTIME), cwd,
-                lambda folder, agent: sessions.preflight_resume(RUNTIME, folder, agent),
-                sessions.transcript_key(RUNTIME),
-            ) if node is None
-            else node_sessions.claude_conversation(node, remote_id, agent_id, cwd)
-        ),
-        audit,
-    )  # fmt: skip
+    resumes_with = continuing_runtime(sessions.runtimes, log=True)  # None: Continue in terminal is off
+
+    def look_up(node: str | None, remote_id: str | None, agent_id: str | None, cwd: str | None) -> Place:
+        if node is not None:
+            return node_sessions.claude_conversation(node, remote_id, agent_id, cwd)
+        if (runtime := resumes_with) is None:
+            raise Conflict("Continue in terminal is off here: no one runtime continues Remote Control")
+        return look(
+            processes, remote_id, agent_id, sessions.continuation_accounts(runtime), cwd,
+            lambda folder, agent: sessions.preflight_resume(runtime, folder, agent),
+            sessions.transcript_key(runtime), runtime=runtime,
+        )  # fmt: skip
+
+    continuer = Continuer(directory, remote_control, launcher, SqliteJobStore(db), look_up, audit)
+    continuer.runtime = resumes_with
     if remote_control is not None and isinstance(remote_control.port, RemoteLoginIdentity):
         continuer.source_email = remote_control.port.login_email
     continuer.is_node = lambda machine: machine in nodes.all()
