@@ -17,13 +17,38 @@ Keyed by format (a runtime's `[usage] reader`), never by runtime.
   holds its cached part. The context is the last request's input (`last_token_usage`), the window
   `model_context_window`, where the event gives them.
 
-A reader keeps what it needs to go on after a restart in `state` (JSON), stored with the file's offset."""
+- `opencode-store`: OpenCode keeps its conversations in SQLite (`opencode.db`), not in a log, so this reader's
+  `source` is "store": it is handed a session's parts in the order they were first written, from a cursor
+  (`sources/opencode/store_db.read_usage`: read-only, under its authorizer, one snapshot per read). Each model call
+  ("step") leaves a `step-finish` part with that call's `tokens` (input uncached, output visible, reasoning apart,
+  cache read and write) and `cost`; its message (`modelID`, `providerID`) says the model. A response is one such
+  part (its id); its output counts the reasoning, billed as output; its model is "providerID/modelID" (one model
+  id is another model's limits and prices under another provider). Its context is that call's total: input,
+  both caches, output and reasoning, as OpenCode's own overflow check counts it (`tokens.total`, or the sum)
+  when it decides to compact; so its context, its observed compaction and its peaks are that one measure, not
+  Claude's request input (which leaves the output out), and the ring reaches its end where OpenCode compacts.
+  The steps of a compaction's own summary call (its message `summary`) are counted as usage but are no context:
+  that call reads the whole context it compacts. A `compaction` part leaves the context unknown until the next
+  step; an automatic one (`auto`, not after a provider's overflow error: `overflow`) is observed at the last
+  context before it, for that model. Subagent sessions (children) are not read.
+
+  The cursor is the last part's `time_created` (when it was first written: OpenCode sets it on insert and never
+  on update) and its id, which orders parts written in one millisecond (OpenCode's ascending ids: 12 hex digits of
+  ms * 4096 + a per-process counter, then random characters). Never the id alone: it keeps only the low 48 bits
+  of that number, so it wraps every 2^36 ms (about 795 days; last on 2026-08-14), after which new ids sort below
+  old ones (OpenCode 1.18.30, its `Identifier.ascending`).
+
+A reader keeps what it needs to go on after a restart in `state` (JSON), stored with the file's offset (or, for a
+store, its cursor)."""
 
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from muxtower.sources.opencode.store_db import UsageBatch, UsagePart
 
 
 @dataclass
@@ -52,13 +77,32 @@ class Reading:
 
 
 class UsageReader(Protocol):
+    source: str  # "lines": an append-only log, read by offset; "store": an agent's database, by a cursor
     subagents_counted: bool
+    # A response's request input is a context of the session's (its largest is the session's peak, read from the
+    # store); else the reader keeps its own peaks (`peaks`), by its own measure.
     contexts_in_responses: bool
 
-    def feed(self, line: bytes) -> Response | None: ...
     def reading(self) -> Reading | None: ...
     def observed(self) -> dict[str, tuple[int, datetime]]: ...  # model → the context its last auto compaction was at
+    def peaks(self) -> dict[str, int]: ...  # model → its largest context, where the reader keeps them
     def state(self) -> dict[str, Any]: ...
+
+
+class LineReader(UsageReader, Protocol):
+    def feed(self, line: bytes) -> Response | None: ...
+
+
+class StoreReader(UsageReader, Protocol):
+    def fetch(self, locator: str, limit: int, count: bool) -> "UsageBatch": ...  # blocking; Unavailable
+    def feed_part(self, part: "UsagePart") -> Response | None: ...
+    def passed(self, cursor: tuple[int, str] | None) -> None: ...  # read past `cursor`
+
+    @staticmethod
+    def file_of(locator: str) -> str: ...  # the store's file
+
+    @staticmethod
+    def thread_of(locator: str) -> str: ...  # the conversation a locator names
 
 
 @dataclass
@@ -102,6 +146,7 @@ def _json(line: bytes) -> dict[str, Any] | None:
 
 
 class ClaudeTranscriptReader:
+    source = "lines"
     subagents_counted = False
     contexts_in_responses = True  # a response's input is its request's context: the largest is the session's
     # A line that names neither is not parsed: most of a transcript is tool results, never read for usage.
@@ -168,6 +213,9 @@ class ClaudeTranscriptReader:
     def observed(self) -> dict[str, tuple[int, datetime]]:
         return {m: (c.tokens, c.at) for m, c in self._compactions.items() if c.after <= c.tokens}
 
+    def peaks(self) -> dict[str, int]:
+        return {}  # its responses' inputs are its contexts: the store's
+
     def state(self) -> dict[str, Any]:
         r = self._reading
         found: dict[str, Any] = {"tokens": r.tokens, "at": r.at.isoformat(), "model": r.model} if r else {}
@@ -184,6 +232,7 @@ TOTALS = ("input_tokens", "cached_input_tokens", "output_tokens")
 
 
 class CodexRolloutReader:
+    source = "lines"
     contexts_in_responses = False  # a response is a step between running totals, maybe of several requests
     subagents_counted = False
     WANTED = (b"token_count", b"turn_context")  # the only lines read: the rest is not parsed
@@ -235,6 +284,9 @@ class CodexRolloutReader:
     def observed(self) -> dict[str, tuple[int, datetime]]:
         return {}  # none read from its rollout
 
+    def peaks(self) -> dict[str, int]:
+        return {}  # none: a response may be several requests
+
     def state(self) -> dict[str, Any]:
         found: dict[str, Any] = {"totals": self._totals, "model": self._model}
         if r := self._reading:
@@ -242,7 +294,126 @@ class CodexRolloutReader:
         return found
 
 
+def _count(value: object) -> int:
+    """A token count as OpenCode writes it (a JSON number, maybe written as a float): 0 when not one."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0 or value != value:
+        return 0
+    return int(value) if value < 2**53 else 0
+
+
+class OpenCodeStoreReader:
+    source = "store"
+    subagents_counted = False
+    contexts_in_responses = False  # its contexts include the output, and a summary call is none: its own peaks
+
+    def __init__(self, state: dict[str, Any] | None = None) -> None:
+        said = state or {}
+        after = said.get("after")
+        self.after: tuple[int, str] = (0, "")
+        if isinstance(after, list) and len(after) == 2 and isinstance(after[0], int) and isinstance(after[1], str):
+            self.after = (after[0], after[1])
+        self._reading: Reading | None = None
+        if isinstance(said.get("tokens"), int) or said.get("at"):
+            self._reading = Reading(said.get("tokens"), _when(said.get("at")), said.get("model"))
+        self._compactions = _compactions(said.get("observed"), self._reading)
+        peaks = said.get("peaks")
+        self._peaks = {str(m): _int(v) for m, v in peaks.items() if _int(v)} if isinstance(peaks, dict) else {}
+
+    @staticmethod
+    def file_of(locator: str) -> str:
+        from muxtower.sources.opencode.archive import SEPARATOR
+
+        return locator.rpartition(SEPARATOR)[0]
+
+    @staticmethod
+    def thread_of(locator: str) -> str:
+        from muxtower.sources.opencode.archive import SEPARATOR
+
+        return locator.rpartition(SEPARATOR)[2]
+
+    def fetch(self, locator: str, limit: int, count: bool) -> "UsageBatch":
+        from pathlib import Path
+
+        from muxtower.errors import Unavailable
+        from muxtower.sources.opencode.store_db import read_usage
+
+        db, session = self.file_of(locator), self.thread_of(locator)
+        if not db or not session:
+            raise Unavailable("not a locator of an OpenCode session")
+        return read_usage(Path(db), session, self.after, limit, count)
+
+    def passed(self, cursor: tuple[int, str] | None) -> None:
+        if cursor is not None and cursor > self.after:
+            self.after = cursor
+
+    def feed_part(self, part: "UsagePart") -> Response | None:
+        self.passed((part.time_created, part.id))
+        data, at = part.data, datetime.fromtimestamp(part.time_created / 1000, UTC)
+        if data.get("type") == "compaction":
+            self._compacted(data, at)
+            return None
+        tokens = data.get("tokens")
+        if data.get("type") != "step-finish" or not isinstance(tokens, dict):
+            return None
+        said_cache = tokens.get("cache")
+        cache: dict[str, Any] = said_cache if isinstance(said_cache, dict) else {}
+        provider, model_id = part.message.get("providerID"), part.message.get("modelID")
+        model = model_id if isinstance(model_id, str) and model_id else None
+        if model and isinstance(provider, str) and provider:
+            model = f"{provider}/{model}"
+        response = Response(
+            id=part.id, at=at, model=model, input=_count(tokens.get("input")), cache_read=_count(cache.get("read")),
+            cache_write=_count(cache.get("write")),
+            output=_count(tokens.get("output")) + _count(tokens.get("reasoning")),
+        )  # fmt: skip
+        if part.message.get("summary") is True:
+            return response  # a compaction's summary call: usage, but it read the context it compacts
+        context = response.request_input + response.output
+        self._reading = Reading(context, at, model)
+        if model:
+            self._peaks[model] = max(self._peaks.get(model, 0), context)
+            if (seen := self._compactions.get(model)) is not None:
+                seen.after = max(seen.after, context)
+        return response
+
+    def _compacted(self, data: dict[str, Any], at: datetime) -> None:
+        last = self._reading
+        self._reading = Reading(None, at, last.model if last else None)
+        if data.get("auto") is not True or data.get("overflow") is True:
+            return  # by hand, or after the provider refused a request too large: not where it compacts
+        if last is not None and last.tokens and last.model:
+            self._compactions[last.model] = Compaction(last.tokens, at)
+
+    def reading(self) -> Reading | None:
+        return self._reading
+
+    def observed(self) -> dict[str, tuple[int, datetime]]:
+        return {m: (c.tokens, c.at) for m, c in self._compactions.items() if c.after <= c.tokens}
+
+    def peaks(self) -> dict[str, int]:
+        return dict(self._peaks)
+
+    def state(self) -> dict[str, Any]:
+        r = self._reading
+        found: dict[str, Any] = {"after": list(self.after)}
+        if r:
+            found.update(tokens=r.tokens, at=r.at.isoformat(), model=r.model)
+        if self._compactions:
+            found["observed"] = {
+                m: {"tokens": c.tokens, "at": c.at.isoformat(), "after": c.after} for m, c in self._compactions.items()
+            }
+        if self._peaks:
+            found["peaks"] = self._peaks
+        return found
+
+
 USAGE_READERS: dict[str, Callable[[dict[str, Any] | None], UsageReader]] = {
     "claude-transcript": ClaudeTranscriptReader,
     "codex-rollout": CodexRolloutReader,
+    "opencode-store": OpenCodeStoreReader,
 }
+
+
+def source_of(reader: str) -> str:
+    """What a format of USAGE_READERS reads: "lines" (a log, by offset) or "store" (a database, by a cursor)."""
+    return USAGE_READERS[reader](None).source

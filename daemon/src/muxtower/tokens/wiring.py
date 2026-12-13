@@ -1,5 +1,10 @@
 """Token usage wired to this daemon's sessions: which logs to read (each live pane's transcript, by its
-runtime's `[usage]`), and a session's detail. A runtime without `[usage]` is read for nothing."""
+runtime's `[usage]`), and a session's detail. A runtime without `[usage]` is read for nothing.
+
+A runtime whose reader reads its agent's store (`readers.py` "store") has no transcript file while it runs: what
+is read is the conversation its pane shows (`SessionRecord.agent_id`, which the link keeps) located as its archive
+locates it (its transcript format's `locate`), and the others its pane showed before (a /new, a switch: the
+`session_remote_ids` kept for it), which stay counted."""
 
 from collections.abc import Callable
 from datetime import tzinfo
@@ -11,10 +16,12 @@ from muxtower.infra.db import Database
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.models import Session
+from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
-from muxtower.sessions.transcript_formats import agent_id_of
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.sessions.transcripts import thread_of
 from muxtower.tokens.models import SessionUsage
+from muxtower.tokens.readers import source_of
 from muxtower.tokens.service import TokenUsage, Watched
 from muxtower.tokens.store import TokenStore
 
@@ -50,18 +57,41 @@ class LocalTokens:
     def watched(self) -> list[Watched]:
         """Every live session here whose runtime reads usage, with its transcript now."""
         found = []
+        shown: dict[str, list[str]] | None = None  # session → the agent's conversations it showed (read once)
         for record in self.sessions.repo.list():
             runtime = self.sessions.runtime_of(record)
             if runtime is None or (usage := runtime.config.usage) is None:
                 continue
-            path = self.sessions.transcript_of(record.id)
+            spec, also = runtime.config, tuple[str, ...]()
+            if source_of(usage.reader) == "store":
+                if shown is None:
+                    shown = {}
+                    for remote, owner in self.sessions.repo.remote_ids().items():
+                        shown.setdefault(owner, []).append(remote)
+                path = self._located(spec, record.agent_id)
+                others = sorted(set(shown.get(record.id, ())) - {record.agent_id})
+                also = tuple(p for p in (self._located(spec, other) for other in others) if p)
+            else:
+                path = self.sessions.transcript_of(record.id)
             if not path:
                 continue
-            spec = runtime.config
             home = record.account.root if record.account else agent_home(spec)
             thread = agent_id_of(path, spec.transcript) or thread_of(path)
-            found.append(Watched(record.id, usage, path, thread, _source(spec), home, record.cwd))
+            found.append(Watched(record.id, usage, path, thread, _source(spec), home, record.cwd, also))
         return found
+
+    @staticmethod
+    def _located(spec: RuntimeConfig, agent_id: str | None) -> str | None:
+        """Blocking. Where the agent's store keeps its conversation `agent_id`, as its archive finds it."""
+        kind = TRANSCRIPT_FORMATS.get(spec.transcript or "")
+        return kind.locate(agent_id) if kind is not None and kind.locate is not None and agent_id else None
+
+    def _now(self, session: Session, spec: RuntimeConfig, record: SessionRecord | None) -> str | None:
+        """The session's log now: its transcript, or its conversation in its agent's store."""
+        assert spec.usage is not None
+        if source_of(spec.usage.reader) == "store":
+            return self._located(spec, record.agent_id if record else None)
+        return self.sessions.transcript_of(session.id)
 
     def detail(self, session: Session, zone: str | None) -> SessionUsage:
         """Blocking. NotFound for a session whose runtime reads no usage; Invalid for an unknown zone."""
@@ -72,6 +102,6 @@ class LocalTokens:
             days_zone, zone_name = (ZoneInfo(zone), zone) if zone else (owner := self.owner_zone(), str(owner))
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise Invalid(f"no time zone {zone!r}") from exc
-        path = None if session.archived_at else self.sessions.transcript_of(session.id)
+        path = None if session.archived_at else self._now(session, runtime.config, self.sessions.repo.get(session.id))
         watched = Watched(session.id, runtime.config.usage, path, None, _source(runtime.config))
         return self.service.detail(watched, days_zone, zone_name)

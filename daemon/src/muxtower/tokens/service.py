@@ -4,7 +4,11 @@ knows each session's context now, for its card (`context`). The detail is worked
 One poll loop: each round reads what the logs gained since the last (from the offset kept, at most READ_BUDGET
 bytes a round, whole lines only); a log replaced at its path (another file) is read again from its start, which
 counts nothing twice. A session whose agent went on in another log (/clear, a resume) is read there; the logs it
-had before stay counted. Kept in SQLite, so a restart or a log the agent removed loses nothing counted."""
+had before stay counted. Kept in SQLite, so a restart or a log the agent removed loses nothing counted.
+
+A reader whose source is an agent's store (`readers.py`, "store") is read the same way, by a cursor in place of
+an offset: each of the agent's conversations a session showed is a "log" (its locator), up to STORE_BATCH parts a
+round each. A store missing or that cannot be read reads nothing (logged once per file) and stops no round."""
 
 import asyncio
 import logging
@@ -17,13 +21,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
+from muxtower.errors import Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.tokens.compact import compact_window
 from muxtower.tokens.detail import detail
 from muxtower.tokens.models import SessionContext, SessionUsage, ThresholdSource
-from muxtower.tokens.readers import USAGE_READERS, Reading, Response, UsageReader
+from muxtower.tokens.readers import USAGE_READERS, LineReader, Reading, Response, StoreReader, source_of
 from muxtower.tokens.spec import UsageConfig
 from muxtower.tokens.store import LogRead, TokenStore
 
@@ -36,6 +41,7 @@ SLOW_ROUND = 0.5  # seconds: a round that took longer halves the next one's budg
 MIN_BUDGET = 1024 * 1024
 NICER = 10  # the reading thread's priority, below the daemon's (Linux: per thread)
 WARN_EVERY = 3600.0
+STORE_BATCH = 500  # parts of one conversation read a round from an agent's store (its history: a few rounds)
 
 
 @dataclass(frozen=True)
@@ -49,6 +55,7 @@ class Watched:
     source: str  # what is read, as people read it
     home: Path | None = None  # the agent's home (its account's), for its settings
     cwd: str | None = None
+    also: tuple[str, ...] = ()  # read too: the agent's other conversations the session showed (a store's locators)
 
 
 def window_of(watched: Watched, reading: Reading | None) -> int | None:
@@ -222,6 +229,11 @@ class TokenUsage:
     def _read(self, watched: Watched, budget: int) -> int:
         """What the session's log gained, kept; the bytes read."""
         assert watched.path is not None
+        if source_of(watched.usage.reader) == "store":
+            spent = 0
+            for path in dict.fromkeys((watched.path, *watched.also)):
+                spent += self._read_store(watched, path, budget - spent)
+            return spent
         path, known = watched.path, self._known(watched.session_id)
         thread = watched.thread or path
         before = known.get(path)
@@ -251,7 +263,7 @@ class TokenUsage:
             return 0
         if budget <= 0:  # the round's bytes are spent: next round
             return 0
-        reader: UsageReader = USAGE_READERS[watched.usage.reader](state)
+        reader = cast(LineReader, USAGE_READERS[watched.usage.reader](state))
         responses: dict[str, Response] = {}
         try:
             with open(path, "rb") as f:
@@ -285,6 +297,53 @@ class TokenUsage:
                     if r.model:
                         peaks[r.model] = max(peaks.get(r.model, 0), r.request_input)
         return end
+
+    def _read_store(self, watched: Watched, path: str, budget: int) -> int:
+        """What one of the agent's conversations in its store gained since the cursor, kept; the bytes read."""
+        make = USAGE_READERS[watched.usage.reader]
+        kind = cast(StoreReader, make(None))
+        file, known = kind.file_of(path), self._known(watched.session_id)
+        before = known.get(path)
+        try:
+            stat = os.stat(file)
+        except OSError as exc:
+            self._warn(file, exc)
+            self._unreadable(watched.session_id, before)
+            return 0
+        fresh = before is None or before.file_id != _file_id(stat)  # another store at that path: from its start
+        state = {} if fresh or before is None else {k: v for k, v in before.state.items() if k != "unreadable"}
+        if budget <= 0 and not state.get("caught_up"):  # its history waits for the next round's bytes
+            return 0
+        reader = cast(StoreReader, make(state))
+        try:
+            batch = reader.fetch(path, STORE_BATCH, count="size" not in state)
+        except Unavailable:  # missing, locked, another schema: logged once per file by the store
+            self._unreadable(watched.session_id, before)
+            return 0
+        if not fresh and before is not None and not batch.rows and before.state == state and state.get("caught_up"):
+            return 0  # nothing new, and read to its end before: nothing written
+        responses: dict[str, Response] = {}
+        for part in batch.parts:
+            if (response := reader.feed_part(part)) is not None:
+                responses[response.id] = response
+        reader.passed(batch.last)
+        offset = (0 if fresh or before is None else before.offset) + batch.rows
+        size = batch.size if batch.size is not None else state.get("size")
+        size = max(size if isinstance(size, int) else 0, offset)
+        caught_up = batch.rows < STORE_BATCH
+        log = LogRead(path, kind.thread_of(path), _file_id(stat), offset,
+                      {**reader.state(), "caught_up": caught_up, "size": size}, datetime.now(UTC))  # fmt: skip
+        self.store.save(watched.session_id, log, list(responses.values()))
+        known[path] = log
+        return batch.read
+
+    def _unreadable(self, session_id: str, before: LogRead | None) -> None:
+        """A log (or store) that cannot be read now: marked so (its card says its numbers may be stale)."""
+        if before is not None and not before.state.get("unreadable"):
+            self._known(session_id)[before.path] = LogRead(
+                before.path, before.thread, before.file_id, before.offset, {**before.state, "unreadable": True},
+                before.read_at,
+            )  # fmt: skip
 
     def _reading(self, watched: Watched) -> tuple[Reading, dict[str, tuple[int, datetime]]] | None:
         """Its current log's reading, once that log is read to its end (before, it is history: a reading from
@@ -334,9 +393,12 @@ class TokenUsage:
         )  # fmt: skip
 
     def _peak(self, watched: Watched, model: str) -> int:
-        """Blocking (the first time: the store). The session's largest request on the model, every thread."""
-        if not USAGE_READERS[watched.usage.reader](None).contexts_in_responses:
-            return 0
+        """Blocking (the first time: the store). The session's largest context on the model, every thread: its
+        largest request, where a response's input is a context; else what its reader kept, by its own measure."""
+        make = USAGE_READERS[watched.usage.reader]
+        if not make(None).contexts_in_responses:
+            return max((make(log.state).peaks().get(model, 0) for log in self._known(watched.session_id).values()),
+                       default=0)  # fmt: skip
         with self._lock:
             peaks = self._peaks.get(watched.session_id)
         if peaks is None:

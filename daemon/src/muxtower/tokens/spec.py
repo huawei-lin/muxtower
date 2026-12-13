@@ -18,10 +18,12 @@ PLACES = ("{home}/", "{cwd}/")  # where a settings file may be: the agent's home
 
 
 class ModelUsage(BaseModel):
-    """One model, or a family (`match`: its id, or how its id starts). Prices are USD per million tokens, the
-    provider's list prices for its API: an estimate of what the tokens would cost there, never a bill."""
+    """One model, or a family (`match`: its id, or how its id starts; `exact`: its id only, so a model not listed is
+    never given a listed one's numbers). Prices are USD per million tokens, the provider's list prices for its API:
+    an estimate of what the tokens would cost there, never a bill."""
 
     match: str = Field(min_length=1)
+    exact: bool = False
     context_window: int | None = Field(default=None, ge=1000)
     # What the agent's "auto" auto-compact window comes to for this model, where it is known; else the window.
     auto_compact: int | None = Field(default=None, ge=1000)
@@ -73,7 +75,7 @@ class UsageConfig(BaseModel):
         """The entry for `model_id`: the longest `match` it equals or starts with."""
         if not model_id:
             return None
-        found = [m for m in self.models if model_id == m.match or model_id.startswith(m.match)]
+        found = [m for m in self.models if model_id == m.match or (not m.exact and model_id.startswith(m.match))]
         return max(found, key=lambda m: len(m.match), default=None)
 
 
