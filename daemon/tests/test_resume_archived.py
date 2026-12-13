@@ -4,7 +4,7 @@ cannot be, why not, said before it is tried."""
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -287,13 +287,18 @@ def test_a_resume_that_lasts_is_a_session_again_and_ends_as_one(
     client, auth = _client(app)
     sid = _archived(app, tmp_path)
     recovery = app.state.sessions.ended_early.__self__
-    now = [1000.0]
-    recovery.clock = lambda: now[0]
+    now = [datetime(2026, 12, 1, 9, 0, tzinfo=UTC)]
+    recovery.now = lambda: now[0]
     assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
     app.state.monitor.tick()
-    now[0] += PROVEN_SECONDS  # it started: a minute on
+    archive = app.state.archiver.archive_store
+    recovery.check()
+    assert sid in archive.repo.holds()  # not a minute yet: still held
+    now[0] += timedelta(seconds=PROVEN_SECONDS)  # it started: a minute on, seen running
+    recovery.check()
+    assert archive.repo.holds() == {}  # proven
     _pane_ends(app, tmux, sid)
-    assert app.state.sessions.repo.get(sid) is None and app.state.archiver.archive_store.record(sid) is None
+    assert app.state.sessions.repo.get(sid) is None and archive.record(sid) is None
 
 
 def test_archived_again_soon_after_a_resume_keeps_the_newer_archive(
@@ -307,17 +312,52 @@ def test_archived_again_soon_after_a_resume_keeps_the_newer_archive(
     archive = app.state.archiver.archive_store
     older = archive.record(sid)
     recovery = app.state.sessions.ended_early.__self__
-    now = [1000.0]
-    recovery.clock = lambda: now[0]
     assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
     seen = app.state.sessions.repo.get(sid)  # reconcile's look, before the owner archives it again
-    now[0] += 5
     app.state.archiver.archive(sid)
     newer = archive.record(sid)
     assert newer is not None and newer != older
     assert recovery.ended_early(seen) is False  # nothing put back, nothing interrupted
     assert archive.record(sid) == newer and app.state.sessions.repo.get(sid) is None
-    assert recovery._starting == {}  # archiving dropped the hold
+    assert archive.repo.holds() == {}  # archiving dropped the hold
     assert archive.put_back(older) is False and archive.record(sid) == newer  # never replaces
     assert archive.repo.add(older, replace=False) is False
     assert {r.session_id: r for r in archive.repo.list()}[sid] == newer
+
+
+def test_a_failed_start_is_put_back_after_the_daemon_restarted_meanwhile(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    """The hold is in the database: a daemon restart (however long) within the minute loses nothing."""
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    kept = app.state.archiver.archive_store.record(sid)
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    app.state.monitor.tick()
+    fresh = make_app()  # the daemon restarted; the agent exited meanwhile
+    later = fresh.state.sessions.ended_early.__self__
+    later.now = lambda: datetime.now(UTC) + timedelta(hours=1)  # away a long while: still not proven
+    record = fresh.state.sessions.repo.get(sid)
+    del tmux.panes[(record.pane.socket, record.pane.pane_id)]  # it exited while the daemon was away
+    later.check()  # an hour on, but its pane is not there: not proven
+    fresh.state.monitor.tick()
+    assert fresh.state.sessions.repo.get(sid) is None
+    assert fresh.state.archiver.archive_store.record(sid) == kept
+
+
+def test_a_held_start_whose_record_went_unasked_is_put_back(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    kept = app.state.archiver.archive_store.record(sid)
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    app.state.sessions.repo.delete(sid)  # its live record gone without reconcile asking
+    fresh = make_app()
+    fresh.state.sessions.ended_early.__self__.check()
+    assert fresh.state.archiver.archive_store.record(sid) == kept
+    assert fresh.state.archiver.archive_store.repo.holds() == {}

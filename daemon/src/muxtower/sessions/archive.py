@@ -219,11 +219,12 @@ class SessionArchive:
         if self.on_kept is not None:
             self.on_kept(session.id)  # archived since it was started again: no longer a start to put back
 
-    def take_out(self, session_id: str) -> ArchiveRecord | None:
-        """Out of Archived because it runs again (`recovery/`): what else muxtower kept of it stays with it."""
-        self.repo.delete(session_id)
+    def take_out(self, session_id: str, started_at: datetime) -> None:
+        """Out of Archived because it runs again (`recovery/`): held in `resuming` until proven; what else
+        muxtower kept of it stays with it."""
+        self.repo.take_out(session_id, started_at)
         with self._lock:
-            return self._records.pop(session_id, None)
+            self._records.pop(session_id, None)
 
     def put_back(self, record: ArchiveRecord) -> bool:
         """Archived again as it was (its start failed: `recovery/`), unless it was archived again meanwhile (a

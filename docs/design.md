@@ -189,8 +189,10 @@ retryable. Batch recovery can start other sessions and report failures by sessio
 A session started again whose agent exits within a minute (a conversation it no
 longer has, a bad option) is put back where it was, never forgotten: an archived
 one under Archived with its kept copy, an interrupted one interrupted again (and
-not restarted by itself in auto mode). The hold is in memory
-(`recovery/service.py`, `ended_early`).
+not restarted by itself in auto mode). The hold is a row in `resuming` (an
+archived one's row moved there as it starts, in one transaction), deleted once
+the session has run a minute with its pane there, so a daemon restart meanwhile
+loses nothing (`recovery/service.py`, `ended_early`, `settle`).
 
 Codex hooks on main already use `-c` for hooks and trust, with a per-session relay
 target in daemon state. The same launch arguments work with each `CODEX_HOME`.
