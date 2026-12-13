@@ -8,6 +8,8 @@ binary = "opencode"
 prompt_args = ["--prompt={prompt}"]
 # Its conversations, once a pane has ended: read from its own database (sessions/transcript_formats.py)
 transcript = "opencode-db"
+# Started again (an archived or interrupted session): its conversation, by the `ses_…` its link said it showed.
+resume = ["--session"]
 
 # Nothing on screen says idle for sure when no rule matches: the link (or a rule) says.
 default_state = "unknown"

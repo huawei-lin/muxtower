@@ -6,6 +6,7 @@ import base64
 import logging
 import sqlite3
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from muxtower.sources import linked as linked_registry
 from muxtower.sources.linked import LinkedProtocol
 from muxtower.sources.opencode import archive, store_db
 from muxtower.sources.opencode.actions import OpenCodeActions
+from muxtower.sources.opencode.link import LinkState
 from muxtower.sources.opencode.ports import Event
 from muxtower.sources.opencode.state import OpenCodeTracker
 from tests.fakes import FakeTmux
@@ -176,7 +178,9 @@ def test_the_locator_names_the_store_and_the_session(db: Path, tmp_path: Path) -
 @pytest.fixture
 def linked_app(make_app: Callable[..., FastAPI], tmp_path: Path) -> FastAPI:
     (tmp_path / "config" / "runtimes").mkdir(parents=True)
-    (tmp_path / "config" / "runtimes" / "linked.toml").write_text('transcript = "opencode-db"\n' + RUNTIME)
+    (tmp_path / "config" / "runtimes" / "linked.toml").write_text(
+        'transcript = "opencode-db"\nresume = ["--session"]\n' + RUNTIME
+    )
     return make_app()
 
 
@@ -241,3 +245,39 @@ def test_an_archive_outlives_its_session_in_the_store(
     assert [i.text for i in directory.conversation(session_id, 0, 50).items] == ["What the pane showed."]
     db.unlink()  # or the store is gone (a migration, another schema): the same
     assert [i.text for i in directory.conversation(session_id, 0, 50).items] == ["What the pane showed."]
+
+
+def test_an_archived_linked_pane_resumes_its_own_conversation_and_links_to_it(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    data = tmp_path / "data"
+    (data / "opencode").mkdir(parents=True)
+    make_db(data / "opencode" / "opencode.db")
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    session_id, _ = _up(linked_app, tmux, tmp_path, created("ses_a"))
+    sessions = linked_app.state.sessions
+    linker = sessions.linker
+    linked_app.state.archiver.archive(session_id)
+    launched: list[Any] = []
+    linker.launched = lambda record, password: launched.append(record)
+    _, token = linked_app.state.tokens.create("phone")
+    auth = {"Authorization": f"Bearer {token}"}
+    client = TestClient(linked_app)
+    listed = {s["id"]: s for s in client.get("/v1/sessions", headers=auth).json()}[session_id]
+    assert listed["capabilities"]["resume"] and listed["resume_blocked"] is None
+    assert client.post(f"/v1/sessions/{session_id}/resume", headers=auth).status_code == 200
+    pane = next(reversed(tmux.panes.values()))
+    argv = list(pane.argv)
+    pane.info = replace(pane.info, pid=100)  # the process the fake /proc says listens on 4096
+    assert argv[-2:] == ["--session", "ses_a"]  # its own conversation, by the id its link said
+    assert argv.count("--hostname") == 1 and argv.count("--session") == 1  # its server's options once, as at launch
+    assert [r.id for r in launched] == [session_id]  # linked as any launch
+    server.permissions, server.questions = [], []
+    server.sessions = [{"id": "ses_a", "time": {"updated": 1}}, {"id": "ses_b", "time": {"updated": 9}}]
+    linker._start(sessions.repo.get(session_id), 4096, "pw")
+    linker._links[session_id].link._set(LinkState.UP)  # it listens: linked, and read (as on connecting)
+    linker._read_again(session_id, linker._links[session_id])
+    assert linker.current(session_id) == "ses_a"  # at once, before any activity; not the newer ses_b
+    assert linked_app.state.directory.get(session_id).remote_id == "ses_a"
