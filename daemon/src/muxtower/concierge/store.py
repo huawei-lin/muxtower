@@ -5,6 +5,8 @@ from pathlib import Path
 from muxtower.concierge.ports import ConciergeState
 from muxtower.hooks.relay import write_private
 
+CONCIERGE_FILES = "concierge"  # its private files' folder, in the state directory
+
 
 class FileConciergeStore:
     """The concierge's session id and watch list (they survive restarts), and its private files."""

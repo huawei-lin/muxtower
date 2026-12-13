@@ -270,3 +270,16 @@ def test_a_daemon_start_sweeps_unfinished_hook_file_writes(tmp_path: Path, make_
     with TestClient(app):
         pass
     assert not left.exists()
+
+
+def test_unfinished_concierge_file_writes_are_swept_too(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app()  # the concierge off: what it left from when it was on goes all the same
+    folder = app.state.sessions.config.state_dir / "concierge"
+    folder.mkdir(parents=True)
+    left, own = folder / ".mcp.json.0a1b2c3d", folder / "mcp.json"
+    for path in (left, own):
+        path.write_text("{}")
+        past = path.stat().st_mtime - LAUNCH_FILE_MAX_AGE - 5
+        os.utime(path, (past, past))
+    app.state.sessions.sweep_leftovers()
+    assert not left.exists() and own.exists()

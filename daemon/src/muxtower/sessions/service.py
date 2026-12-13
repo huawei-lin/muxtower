@@ -18,6 +18,7 @@ from muxtower.agents.account_models import AccountBinding, AccountInfo
 from muxtower.agents.account_readers import AccountReaders
 from muxtower.agents.accounts import Accounts
 from muxtower.agents.home import AgentHome
+from muxtower.concierge.store import CONCIERGE_FILES
 from muxtower.continuing.login import check_login
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
 from muxtower.hooks.events import HookEvent, apply_event
@@ -407,10 +408,12 @@ class SessionService:
 
     def sweep_leftovers(self) -> None:
         """Secrets a launch left on disk: launch files no wrapper read, and the temporary files of a hook file
-        write that never finished (`hooks/relay.py` write_private). At the daemon's start and each launch."""
+        write that never finished (`hooks/relay.py` write_private), here and in the concierge's folder (its
+        `mcp.json` holds its token), whether or not the concierge is on now. At the daemon's start and each launch."""
         self.launch_files.sweep()
-        if removed := sweep_private(self.hook_files, LAUNCH_FILE_MAX_AGE):
-            logger.warning("removed %d unfinished hook file writes", removed)
+        for folder in (self.hook_files, self.config.state_dir / CONCIERGE_FILES):
+            if removed := sweep_private(folder, LAUNCH_FILE_MAX_AGE):
+                logger.warning("removed %d unfinished private file writes in %s", removed, folder.name)
 
     @property
     def launch_files(self) -> LaunchFiles:

@@ -38,7 +38,7 @@ from muxtower.chips.project_order import ProjectOrderStore
 from muxtower.chips.service import ChipGroupStore
 from muxtower.concierge.events_repository import SqliteConciergeEvents
 from muxtower.concierge.service import ConciergeService
-from muxtower.concierge.store import FileConciergeStore
+from muxtower.concierge.store import CONCIERGE_FILES, FileConciergeStore
 from muxtower.config import Settings
 from muxtower.continuing.carry import CarryOver
 from muxtower.continuing.place import RUNTIME, look
@@ -262,7 +262,7 @@ def create_app(
     directory.listed = lambda found: None if hub_store.load() else project_colours.see_sessions(found)
     concierge: ConciergeService | None = None
     if settings.concierge.enabled:
-        store = FileConciergeStore(settings.state_dir / "concierge.json", settings.state_dir / "concierge")
+        store = FileConciergeStore(settings.state_dir / "concierge.json", settings.state_dir / CONCIERGE_FILES)
         mcp_url = f"{settings.local_url}/v1/mcp"
         events = SqliteConciergeEvents(db)
         concierge = ConciergeService(settings.concierge, sessions, directory, tokens, store, events, mcp_url)
