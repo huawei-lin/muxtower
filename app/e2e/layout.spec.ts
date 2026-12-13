@@ -133,10 +133,11 @@ for (const [width, height] of [
     await expect(sidebarOver(page)).toHaveAttribute('inert', '')
     await expect(list).toHaveAttribute('aria-modal', 'true')
     await expect(list.getByRole('button', { name: /^Show the sidebar/ })).toBeFocused() // the focus back where it was
-    // A swipe right on the list pulls the sidebar; a swipe left on it puts it back. Each only once what it starts
-    // on is in place: shut, the sidebar slides the page it pushed back over 200 ms, and a swipe begun before that
-    // starts left of the list, on nothing that pulls (a probe: 5 swipes in 30 right after Back pulled nothing).
-    await expect.poll(() => leftOf(list)).toBe(0)
+    // A swipe right on the list pulls the sidebar; a swipe left on it puts it back. The swipe right comes at once,
+    // as a quick hand's does: shut, the sidebar slides the page it pushed back over 200 ms, so it may begin left
+    // of the list, on the page's shell, and pulls all the same (`startsPullBeside`, whose rules
+    // use-sidebar-pull.test.tsx checks: this run lands in the slide only now and then). The swipe left waits for
+    // the sidebar to be in place, as it begins on the sidebar.
     const box = (await list.boundingBox())!
     const y = box.y + box.height * 0.6
     await drag(page, { x: 60, y }, { x: width - 40, y: y + 8 })
