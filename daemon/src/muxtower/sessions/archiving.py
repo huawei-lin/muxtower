@@ -79,7 +79,10 @@ class Archiver:
             try:
                 directory.local.close(session.id)
             except BaseException:
-                self.archive_store.delete(session.id)
+                try:
+                    self.archive_store.delete(session.id)
+                except Exception:  # the close's error is the one to tell: this one only logged
+                    logger.exception("session %s: its pane did not close, and its archived entry stays", session.id)
                 raise
         if self.archived is not None:
             try:

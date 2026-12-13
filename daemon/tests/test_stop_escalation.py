@@ -162,3 +162,23 @@ def test_no_shipped_runtime_escalates_yet_and_a_bad_stop_turns_it_off(
     )
     loaded = load_runtimes(tmp_path)
     assert loaded["shell"].config.stop is None and "ignoring [stop] in runtime file shell.toml" in caplog.text
+
+
+def test_when_the_entry_cannot_be_taken_back_either_the_close_error_is_raised_and_logged(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = make_app()
+    sid = _start(app, tmux, tmp_path)
+
+    def refuse(socket: str, name: str) -> None:
+        raise OSError("tmux did not answer")
+
+    def broken(session_id: str) -> None:
+        raise RuntimeError("database is locked")
+
+    tmux.kill_session = refuse  # type: ignore[method-assign]
+    app.state.archiver.archive_store.delete = broken
+    with pytest.raises(OSError, match="tmux did not answer"):  # the close's error, not the delete's
+        app.state.archiver.archive(sid)
+    assert f"session {sid}: its pane did not close, and its archived entry stays" in caplog.text
+    assert app.state.sessions.repo.get(sid)  # still live

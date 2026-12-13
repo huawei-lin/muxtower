@@ -3,7 +3,10 @@ files and its memory. A runtime that says so (`[stop] escalate`) has the process
 before the pane closes, sent SIGTERM `grace_seconds` after it closed, and SIGKILL `grace_seconds` later,
 in the background. Only those processes, by pid, each checked to be the same one (its start time): a pid
 given since to another process is left alone. What a session keeps (archive = end + keep) is written before
-its pane closes: this changes how surely it ends, never what is kept."""
+its pane closes: this changes how surely it ends, never what is kept.
+
+The waits and signals run in a daemon thread each: a daemon stopped or restarted within the grace sends
+none of them (what it recorded is not kept), and the processes are left as the hangup left them."""
 
 import logging
 import signal
