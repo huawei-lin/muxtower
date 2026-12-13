@@ -24,6 +24,7 @@ auto_approve_states = ["needs_permission", "needs_trust"]
 resume = ["--resume"]
 lookup_continued_transcript = true
 # Continue in terminal resumes a Remote Control session's conversation with it (only one runtime may).
+# Remove this line in a copy under another name: two runtimes with it turn Continue in terminal off.
 continues_remote_control = true
 rename_command = "/rename"
 bang_commands = true

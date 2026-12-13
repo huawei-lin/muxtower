@@ -29,6 +29,14 @@ def test_none_or_two_turn_it_off_with_a_log(tmp_path: Path, caplog: pytest.LogCa
     assert "more than one runtime continues Remote Control (" in caplog.text
 
 
+def test_a_runtime_that_cannot_resume_does_not_continue(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    (tmp_path / "claude-code.toml").write_text('name = "claude-code"\nbinary = "claude"\nresume = []\n')
+    runtimes = load_runtimes(tmp_path)
+    assert not runtimes["claude-code"].config.continues_remote_control
+    assert "ignoring continues_remote_control in runtime file claude-code.toml" in caplog.text
+    assert continuing_runtime(runtimes) is None
+
+
 def test_off_it_is_offered_for_no_session(tmp_path: Path) -> None:
     app, _ = _app(tmp_path, _port())
     assert app.state.continuer.runtime == "claude-code"

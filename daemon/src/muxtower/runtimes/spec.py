@@ -990,9 +990,13 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
         transcript = None
     if plugin is not None and transcript is None:  # its panes are linked, but their transcripts read by a guess
         logger.warning("runtime file %s names processes but no transcript: its transcripts are told by name", file)
-    if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin, transcript) == (
+    continues = config.continues_remote_control
+    if continues and not config.resume:  # the conversation's id would be typed in as a first prompt
+        logger.error("ignoring continues_remote_control in runtime file %s: it has no resume arguments", file)
+        continues = False
+    if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin, transcript, continues) == (
         config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode, config.summarizer,
-        config.processes, config.transcript,
+        config.processes, config.transcript, config.continues_remote_control,
     ):  # fmt: skip
         return config
     return config.model_copy(
@@ -1004,6 +1008,7 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
             "summarizer": summarizer,
             "processes": plugin,
             "transcript": transcript,
+            "continues_remote_control": continues,
         }
     )
 
