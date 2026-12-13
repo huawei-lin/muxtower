@@ -23,7 +23,7 @@ import { DaemonsEntry } from '@/features/daemons/components/daemons-entry'
 import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
 import { useConfiguredDaemons } from '@/lib/runtime-config'
 import { useColorScheme } from '@/lib/use-color-scheme'
-import { Drawer } from '@/components/ui/drawer'
+import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
 import { useLayoutShortcut, usePanes } from '@/lib/layout-prefs'
 import { PanesSwitch } from './-panes'
@@ -158,13 +158,17 @@ function RootLayout() {
       ) : panes.sidebarAlone ? (
         <Drawer drawer open={open} onOpenChange={setOpen} onPull={setPull} label="Navigation" push={content}>
           <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
-            <Sidebar inDrawer />
+            <DrawerContent>
+              <Sidebar inDrawer />
+            </DrawerContent>
           </div>
         </Drawer>
       ) : sidebarOver ? (
         <Drawer drawer open={open && sidebarOpen} onOpenChange={setSidebarOpen} onPull={setSidebarPull} label="Navigation" push={content}>
           <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
-            <Sidebar inDrawer />
+            <DrawerContent>
+              <Sidebar inDrawer />
+            </DrawerContent>
           </div>
         </Drawer>
       ) : panes.listInDrawer && panes.split && slot ? (
