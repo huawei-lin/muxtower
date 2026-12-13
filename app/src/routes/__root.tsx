@@ -4,6 +4,8 @@ import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { navItemClass } from '@/components/ui/nav'
 import { QuickAddHost } from '@/features/inbox/components/quick-add'
+import type { InboxProject } from '@/features/inbox/model/item'
+import { useQuickAdd } from '@/features/inbox/store'
 import { useInboxDirectory } from './-inbox-directory'
 import { AppUpdateBanner } from '@/features/daemons/components/app-update-banner'
 import { WebUsageMark } from '@/features/daemons/components/web-usage-mark'
@@ -88,10 +90,17 @@ function SettledNotifications() {
   return null
 }
 
-/** The quick-add box (Alt+N), with the projects an item can be for. */
+/** The quick-add box (Alt+N), with the projects an item can be for: worked out (from every session) only
+ *  while it is open, not again with every change to any session while it is shut. */
 function QuickAdd() {
+  return useQuickAdd((s) => s.open) ? <QuickAddWithProjects /> : <QuickAddHost projects={NO_PROJECTS} />
+}
+
+function QuickAddWithProjects() {
   return <QuickAddHost projects={useInboxDirectory().projects} />
 }
+
+const NO_PROJECTS: InboxProject[] = []
 
 /**
  * The app shell: a sidebar (the layout switch; sessions by view, device and folder; daemons), docked where
