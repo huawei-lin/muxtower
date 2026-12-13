@@ -24,6 +24,7 @@ from muxtower.runtimes.models import PANEL, AgentState
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
 from muxtower.sessions.archive import SessionArchive
+from muxtower.sessions.archived_bridges import archived_owners, bridges_of
 from muxtower.sessions.decorate import decorate
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
 from muxtower.sessions.images import ImageFile, read_shown
@@ -167,6 +168,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
         self._listed: tuple[float, list[Session]] = (float("-inf"), [])  # the latest `list()`, and when it began
         self._listing = threading.RLock()  # one `list()` at a time: those that wait for it take its result
+        # The Remote Control sessions the latest `list()` left out as an archived session's (`archived_bridges.py`)
+        self.bridges_of_archived: list[Session] = []
 
     # --- reading ------------------------------------------------------------------------------
 
@@ -253,15 +256,19 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _list(self) -> builtins.list[Session]:
         listed = [(source, v) for source in self.sources for v in source.views()]
+        remote_ids = self.local.repo.remote_ids()
+        kept_ids = self.archive_store.ids() if self.archive_store else set()
+        linked = bridges_of(remote_ids, archived_owners(kept_ids, (v for _, v in listed)))
+        self.bridges_of_archived = [v for source, v in listed if v.id in linked and self.source_of(v.id) is source]
         if self.archive_store:
-            self.archive_store.revive(v for _, v in listed)
-        ended = self.archive_store.ended() if self.archive_store else set()
+            self.archive_store.revive(v for _, v in listed if v.id not in linked)
+        ended = (self.archive_store.ended() if self.archive_store else set()) | set(linked)
         locals_ = [s for s in self._locals() if s.id not in ended]
         remotes = [(source, v) for source, v in listed if v.id not in ended]
         # Remote Control sessions a live session's agent ran before (`note_remote_ids`) are folded into it,
         # here or on a node.
         owners = {s.id for s in locals_} | {v.id for _, v in remotes if v.node is not None}
-        formers = {r: sid for r, sid in self.local.repo.remote_ids().items() if sid in owners}
+        formers = {r: sid for r, sid in remote_ids.items() if sid in owners}
         merged_into = {s.remote_id for s in locals_ if s.remote_id} | {v.remote_id for _, v in remotes if v.remote_id}
         merged_into |= set(formers)
         kept = [v for source, v in remotes if v.id not in merged_into and self.source_of(v.id) is source]
@@ -269,7 +276,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             for v in kept:
                 if v.node is None and v.source in SOURCE_NAMES:
                     self.name_store.note(v.id, v.name, SOURCE_NAMES[v.source])
-        archived = self.archive_store.views() if self.archive_store else []
+        archived = [s for s in self.archive_store.views() if s.id not in linked] if self.archive_store else []
         listed_as = formers | {s.remote_id: s.id for s in locals_ if s.remote_id}
         decorated = [self._decorate(_as_listed(s, listed_as)) for s in locals_ + kept]
         archived = [_as_listed(self._continuable(s), listed_as) for s in archived]
@@ -317,6 +324,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return found
 
     def _get(self, session_id: str) -> Session:
+        if self.archive_store:
+            # The Remote Control session of a session archived here: that one (`archived_bridges.py`).
+            owner = self.local.repo.remote_ids().get(session_id)
+            if owner and owner != session_id and self.archive_store.record(owner):
+                return self._get(owner)
         if self.archive_store and (archived := self.archive_store.get(session_id)):
             return self._continuable(archived)
         source = self.source_of(session_id)

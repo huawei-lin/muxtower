@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 
 from muxtower.agents.home import AgentHome
+from muxtower.errors import Conflict, NotFound
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import ends_when_archived
@@ -54,9 +55,14 @@ class Archiver:
         """On Remote Control archived there first (if that fails, nothing has changed), then ended where
         it runs (its tmux pane closed, here or on its node), its conversation kept: the transcript it
         was read from, else the items it had. True; False for a session muxtower cannot end (Claude's
-        desktop app's, `endable.py`), which is only hidden here, and not archived on Remote Control."""
+        desktop app's, `endable.py`), which is only hidden here, and not archived on Remote Control.
+        The Remote Control session of a session archived already: see `_bridge`."""
         directory = self.directory
-        session = directory.require(session_id, "archive")
+        session = directory.get(session_id)
+        if session.archived_at and session.id != session_id:
+            return self._bridge(session_id)
+        if not session.capabilities.archive:
+            raise Conflict("archiving is not available for this session")
         if not ends_when_archived(session):
             directory.hide(session.id, True)
             return False
@@ -107,4 +113,21 @@ class Archiver:
                 self.archived(session.id)
             except Exception:  # archived all the same: what follows on it is logged, never undoes it
                 logger.exception("after archiving %s", session.id)
+        return True
+
+    def _bridge(self, bridge_id: str) -> bool:
+        """A Remote Control session of a muxtower session archived already (`archived_bridges.py`): ended with
+        it, its history kept there, so nothing more is kept. Archived on Remote Control while it is listed there
+        (True); one Remote Control says still runs somewhere muxtower cannot end is only hidden here (False)."""
+        remote = self.directory.source_of(bridge_id)
+        if remote is None:
+            return True  # Remote Control no longer lists it
+        try:
+            view = remote.get(bridge_id)
+        except NotFound:
+            return True
+        if not ends_when_archived(view):
+            self.directory.hide(bridge_id, True)
+            return False
+        remote.archive(bridge_id)
         return True

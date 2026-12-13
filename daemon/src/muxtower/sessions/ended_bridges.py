@@ -74,6 +74,7 @@ class EndedBridges:
     def tick(self) -> list[str]:
         """Blocking. Archives the bridges of ended sessions; returns their ids."""
         listed = self.directory.list()
+        listed = listed + self.directory.bridges_of_archived  # left out of the list, still on Remote Control
         owners = self.directory.local.repo.remote_ids()
         rc = SessionSource.REMOTE_CONTROL
         if not any(s.source == rc and (s.machine is None or s.offline) for s in listed):

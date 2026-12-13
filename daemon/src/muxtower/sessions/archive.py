@@ -109,10 +109,17 @@ class SessionArchive:
         with self._lock:
             return {i for r in self._records.values() for i in (r.session_id, r.remote_id) if i}
 
-    def revive(self, listed: Iterable[Session]) -> None:
-        """Out of the archive: each archived session a source lists again, used since it was archived."""
+    def ids(self) -> set[str]:
+        """Every archived session's id, listed or not (`hide_after_days`)."""
         with self._lock:
-            by_id = {i: r for r in self._records.values() for i in (r.session_id, r.remote_id) if i}
+            return set(self._records)
+
+    def revive(self, listed: Iterable[Session]) -> None:
+        """Out of the archive: each archived session a source lists again, used since it was archived. By its
+        own id only: a tmux pane's Remote Control session listed again (its log written to once the pane had
+        closed) brings back no pane, and the pane's archived entry is its history: it stays."""
+        with self._lock:
+            by_id = dict(self._records)
             used = {
                 record.session_id
                 for session in listed
