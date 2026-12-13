@@ -22,7 +22,7 @@ from muxtower.sessions.models import Conversation, ConversationNews, Session
 from muxtower.sources.codex.ports import AppServerPort, Message
 from muxtower.sources.codex.requests import QUESTIONS, answer, refusal
 from muxtower.sources.codex.store import FileThreadStore
-from muxtower.sources.codex.thread import KEYS, Applied, CodexThread, apply, to_session, waiting_flag
+from muxtower.sources.codex.thread import KEYS, RUNTIME, Applied, CodexThread, apply, to_session, waiting_flag
 from muxtower.terminal.models import ImageInput
 
 logger = logging.getLogger("muxtower.codex")
@@ -32,7 +32,7 @@ RETRY_SECONDS = 15.0
 
 
 class CodexSource:
-    runtime = "codex"  # the runtime it starts headless (`HeadlessStarter`)
+    runtime = RUNTIME  # the runtime it starts headless (`HeadlessStarter`)
     shared = False  # its threads are muxtower's own (`SharedCodexSource`: those of Codex's own app-server)
     headless = True  # it starts sessions without a terminal (`HeadlessStarter`); they say so (`Capabilities.headless`)
     loop_name = "codex-headless"  # its loop's task, as the logs name it

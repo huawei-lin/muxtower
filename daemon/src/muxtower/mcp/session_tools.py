@@ -15,6 +15,7 @@ from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.sender import caller_label, head
 from muxtower.mcp.tool import Tool
+from muxtower.runtimes.models import DEFAULT_RUNTIME
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import where_it_runs
@@ -43,7 +44,7 @@ class StartArgs(BaseModel):
     cwd: str | None = Field(default=None, description="folder on that machine; default: its default folder (my_team)")
     prompt: str | None = Field(default=None, description="its first message")
     name: str | None = None
-    runtime: str = Field(default="claude-code", description="claude-code, codex, …")
+    runtime: str = Field(default=DEFAULT_RUNTIME, description="claude-code, codex, …")
     account_id: str | None = Field(default=None, description="CLI account ID on the selected machine")
     machine: str | None = Field(default=None, description="a machine list_sessions shows (@name); default: yours")
     resume: str | None = Field(

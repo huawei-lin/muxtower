@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from muxtower.agents.home import AgentHome
+from muxtower.agents.home import within
 from muxtower.infra.procfs import Children, alive, family, started_at
 from muxtower.sessions.claude_files import ProcessFiles, TranscriptIndex
 from muxtower.sessions.models import GitPlace
@@ -187,7 +187,7 @@ class ClaudeProcesses:
         ):
             return None
         path = self.projects_dir / re.sub(r"[^A-Za-z0-9]", "-", str(info["cwd"])) / f"{session_id}.jsonl"
-        return path if AgentHome("claude-code", self.home).contains(path) else None
+        return path if within(self.home, path) else None
 
     def _moved_to(self, info: dict[str, object]) -> dict[str, object] | None:
         """The live process the pane's conversation was moved to (Claude Code's background), when its own

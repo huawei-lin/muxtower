@@ -22,7 +22,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from muxtower.agents.home import AgentHome
+from muxtower.agents.home import within
 from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
 from muxtower.sessions.claude_processes import ClaudeProcess
 
@@ -58,7 +58,6 @@ class CodexProcesses:
     def __init__(self, codex_home: Path, proc: Path = Path("/proc"), shared: bool = True, *, binary: str) -> None:
         self.binary = binary  # the runtime's executable (`RuntimeConfig.binary`): which processes are its clients
         self.home = codex_home  # the Codex runtime's home (`agents/home.py` runtime_home)
-        self.login_home = AgentHome("codex", self.home)
         self.sessions = str(self.home / "sessions") + os.sep
         self.proc = proc
         self.shared = shared  # the threads of the shared app-server can be driven from here (`SharedCodexSource`)
@@ -72,14 +71,14 @@ class CodexProcesses:
             (
                 f
                 for f in open_files(pids, self.proc)
-                if f.startswith(self.sessions) and THREAD_ID.search(f) and self.login_home.contains(f)
+                if f.startswith(self.sessions) and THREAD_ID.search(f) and within(self.home, f)
             ),
             None,
         )
 
     def _query(self, sql: str, args: tuple[object, ...]) -> list[tuple[object, ...]]:
         database = self.home / STATE_DB
-        if not self.login_home.contains(database):
+        if not within(self.home, database):
             return []
         try:
             # closed here: `with` on a connection only ends its transaction, and each one left to the garbage
@@ -130,7 +129,7 @@ class CodexProcesses:
             rows = self._query("SELECT id, rollout_path, '' FROM threads WHERE id = ? AND archived = 0", (named,))
             return (
                 (str(rows[0][0]), str(rows[0][1]))
-                if rows and os.path.isfile(str(rows[0][1])) and self.login_home.contains(str(rows[0][1]))
+                if rows and os.path.isfile(str(rows[0][1])) and within(self.home, str(rows[0][1]))
                 else None
             )
         started = started_at(pid, self.proc) or 0.0
@@ -153,7 +152,7 @@ class CodexProcesses:
         rows = shown or rows
         return (
             (str(rows[0][0]), str(rows[0][1]))
-            if rows and os.path.isfile(str(rows[0][1])) and self.login_home.contains(str(rows[0][1]))
+            if rows and os.path.isfile(str(rows[0][1])) and within(self.home, str(rows[0][1]))
             else None
         )
 

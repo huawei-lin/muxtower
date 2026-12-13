@@ -2,6 +2,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+DEFAULT_RUNTIME = "claude-code"  # what starts when nothing names a runtime (a trigger's, MCP start_session)
+
 
 class AgentState(StrEnum):
     NEEDS_PERMISSION = "needs_permission"  # a tool/command is waiting for approval

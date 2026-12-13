@@ -315,7 +315,7 @@ def test_a_connection_that_never_said_hello_is_not_gone_on_with(tmp_path: Path, 
         def close(self) -> None:
             self.closed = True
 
-    server = SharedAppServer(tmp_path / "app-server-control.sock")
+    server = SharedAppServer(tmp_path / "app-server-control.sock", "codex")
     opened = Socket()
     monkeypatch.setattr(server, "_start", lambda: setattr(server, "_ws", opened))
 

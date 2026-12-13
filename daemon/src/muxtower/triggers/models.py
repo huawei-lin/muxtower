@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from muxtower.runtimes.models import DEFAULT_RUNTIME
 from muxtower.teams.heads import TRIGGER_NAME
 
 NAME = rf"^{TRIGGER_NAME}$"
@@ -66,7 +67,7 @@ class StartAction(BaseModel):
     cwd: str | None = None
     role: str | None = Field(default=None, max_length=200)
     project: str | None = Field(default=None, max_length=200)
-    runtime: str = "claude-code"
+    runtime: str = DEFAULT_RUNTIME
     message: str = Field(min_length=1, max_length=4000)
 
 

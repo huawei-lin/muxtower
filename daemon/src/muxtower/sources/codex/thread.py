@@ -21,6 +21,7 @@ from muxtower.sources.codex.items import ThreadItems
 from muxtower.sources.codex.ports import Message
 from muxtower.sources.codex.requests import APPROVALS, QUESTIONS, pending_action
 
+RUNTIME = "codex"  # the runtime of the threads Codex's source lists and starts (`CodexSource.runtime`)
 KEYS = ["Escape"]  # interrupts the turn
 STALE_WAIT_SECONDS = 600  # a status that says "waiting" and was not touched for this long: its terminal went away
 
@@ -164,7 +165,7 @@ def to_session(thread: CodexThread, shared: bool = False) -> Session:
     return Session(
         id=thread.id,
         name=str(name)[:80],
-        runtime="codex",
+        runtime=RUNTIME,
         cwd=str(raw.get("cwd") or ""),
         source=SessionSource.CODEX_SHARED if shared else SessionSource.CODEX,
         origin=origin_of(raw) if shared else "codex_app_server",

@@ -189,8 +189,8 @@ class SharedAppServer(CodexAppServer):
     reached on its control socket as one more client. Never started here (that is Codex's own business:
     a TUI starts it when it needs one), only joined while it runs."""
 
-    def __init__(self, socket_path: Path) -> None:
-        super().__init__("codex", socket_path, socket_path)
+    def __init__(self, socket_path: Path, binary: str) -> None:
+        super().__init__(binary, socket_path, socket_path)  # never started here: the binary is only its name
         self._noisy = False  # Codex may simply not be running one
 
     def _alive(self) -> bool:

@@ -121,4 +121,4 @@ def build_codex_shared(settings: Settings, home: Path | None) -> SharedCodexSour
     cfg = settings.codex
     if not cfg.shared or home is None or shutil.which(cfg.binary) is None:
         return None
-    return SharedCodexSource(SharedAppServer(shared_socket(home)))
+    return SharedCodexSource(SharedAppServer(shared_socket(home), cfg.binary))

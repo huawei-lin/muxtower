@@ -18,10 +18,15 @@ class AgentHome:
     root: Path
 
     def contains(self, path: str | Path) -> bool:
-        try:
-            return Path(path).resolve().is_relative_to(self.root.resolve())
-        except (OSError, RuntimeError):
-            return False
+        return within(self.root, path)
+
+
+def within(root: Path, path: str | Path) -> bool:
+    """Whether `path`, its links followed, is inside `root` (a runtime's home): a file found there is its own."""
+    try:
+        return Path(path).resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError):
+        return False
 
 
 def runtime_home(spec: "RuntimeConfig", home: Path | None = None, env: Mapping[str, str] = os.environ) -> Path | None:
