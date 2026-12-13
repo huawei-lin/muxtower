@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { GitCompareArrows } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { DIALOG_KIND, dialogReason, runtimeLabel } from '@/lib/agent-state'
@@ -23,6 +23,9 @@ import { StatusIcon } from '@/components/ui/status-icon'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
 import { needsYou } from '@/lib/needs-you'
+import { isRingPress, RingMark } from '@/components/ui/meter'
+import { ringOf } from '../model/usage'
+import { UsageDialog } from './usage-dialog'
 
 export interface RowContext {
   /** In a drawer: a session opened replaces the page the drawer opened on (whose Back closed it). */
@@ -97,6 +100,9 @@ export function SessionRow({
   const line = lineOf(entry)
   const writing = alsoWritingText(session)
   const quieter = session.notify !== 'all' ? NOTIFY_LEVELS.find((l) => l.level === session.notify) : undefined
+  // Near where its agent compacts: a small ring, which opens the session's usage rather than the session.
+  const ring = ringOf(session.context)
+  const [usage, setUsage] = useState(false)
 
   return (
     <div className={listItem({ selected, dim: session.offline })}>
@@ -108,6 +114,11 @@ export function SessionRow({
         aria-current={selected ? 'page' : undefined}
         data-row-link
         className={listRow()}
+        onClick={(e) => {
+          if (!ring || !isRingPress(e.target)) return
+          e.preventDefault()
+          setUsage(true)
+        }}
       >
         <StatusIcon state={session.state} assistant={isAssistant(session)} unread={session.unread} className="mt-0.5" />
         <div className="min-w-0 flex-1">
@@ -134,6 +145,7 @@ export function SessionRow({
             {session.auto_read ? (
               <AUTO_READ.icon className={`${ink.quiet} size-3.5 shrink-0 self-center`} role="img" aria-label={AUTO_READ.label} />
             ) : null}
+            {ring ? <RingMark value={ring.percent} tone={ring.tone} label={ring.label} target /> : null}
             <time
               // Where the row's ⋯ shows (pointed at, focused, its menu open), it takes the time's place.
               className={cn(
@@ -158,6 +170,7 @@ export function SessionRow({
         </div>
       </Link>
       {children ? <div className={listRowBelow}>{children}</div> : null}
+      {usage ? <UsageDialog daemonId={daemon.id} session={session} onClose={() => setUsage(false)} /> : null}
     </div>
   )
 }

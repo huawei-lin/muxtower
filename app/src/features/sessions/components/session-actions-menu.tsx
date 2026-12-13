@@ -25,6 +25,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
   rename: () => 'Rename',
   place: () => 'Move…',
   team: () => 'Team…',
+  usage: () => 'Context & usage…',
   continue: () => 'Continue in terminal…',
   hide: (s) => (s.hidden ? 'Show in the list' : 'Hide from the list'),
   archive: () => 'Archive',

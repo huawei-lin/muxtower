@@ -198,3 +198,23 @@ for (const [width, height] of [
     for (const c of controls) expect(c.right, `${c.name}'s right edge`).toBeLessThanOrEqual(box.x + box.width + 0.5)
   })
 }
+
+// The context ring (22 px) sits in a row's name line without making it taller: its line is as tall as a row's
+// without one, in a real layout (vitest checks its rules and that it keeps to the line's box).
+test('phone 390: a row with the context ring is as tall as one without', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
+  await page.goto(DEMO)
+  const ring = page.getByRole('img', { name: /^Context \d+% of/ }).first()
+  await expect(ring).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
+  const lines = await page.locator('a[data-row-link]').evaluateAll((rows) =>
+    rows.map((row) => ({
+      ring: row.querySelector('[data-ring-target]') !== null,
+      line: row.querySelector('time')!.parentElement!.getBoundingClientRect().height,
+    })),
+  )
+  const withRing = lines.filter((l) => l.ring).map((l) => l.line)
+  const without = new Set(lines.filter((l) => !l.ring).map((l) => l.line))
+  expect(withRing.length).toBeGreaterThan(0)
+  expect(without.size, 'rows without a ring have one name-line height').toBe(1)
+  for (const height of withRing) expect(height).toBe([...without][0])
+})

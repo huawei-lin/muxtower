@@ -163,3 +163,66 @@ describe('a session a restart interrupted', () => {
     expect(screen.queryByRole('menuitem', { name: /Delete/ })).toBeNull()
   })
 })
+
+describe('the context ring', () => {
+  const near = (tokens: number, stale = false) =>
+    ({
+      ...session,
+      context: {
+        tokens,
+        threshold: 400_000,
+        threshold_source: 'model_default',
+        window: 1_000_000,
+        model: 'm',
+        read_at: '2026-10-25T10:00:00Z',
+        stale,
+      },
+    }) as Session
+
+  async function routed(shown: Session) {
+    const { createRoute } = await import('@tanstack/react-router')
+    const { http, HttpResponse } = await import('msw')
+    const { addDaemon } = await import('@/test/render')
+    const { DAEMON_URL, server } = await import('@/test/server')
+    const hub = addDaemon()
+    server.use(http.get(`${DAEMON_URL}/v1/sessions/s1/usage`, () => HttpResponse.json({ detail: 'none' }, { status: 404 })))
+    const root = createRootRoute({ component: () => <SessionListRow entry={{ key: `${hub.id}/s1`, daemon: hub, session: shown }} /> })
+    const page = createRoute({ getParentRoute: () => root, path: 'd/$daemonId/s/$sessionId' })
+    const router = createRouter({ routeTree: root.addChildren([page]), history: createMemoryHistory() })
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <RouterProvider router={router} />
+      </Wrapper>,
+    )
+    await screen.findByRole('link')
+    return router
+  }
+
+  it('shows only near the threshold, in the name line, without making the row taller', async () => {
+    await routed(near(200_000))
+    expect(screen.queryByRole('img', { name: /^Context/ })).toBeNull()
+  })
+
+  it('hides on a stale reading', async () => {
+    await routed(near(380_000, true))
+    expect(screen.queryByRole('img', { name: /^Context/ })).toBeNull()
+  })
+
+  it('a tap on it opens the usage, not the session; a tap elsewhere opens the session', async () => {
+    const router = await routed(near(344_000))
+    const ring = screen.getByRole('img', { name: 'Context 86% of 400k (approximate)' })
+    // In the name's line, before the time, at that line's height (h-5): the row keeps its height.
+    expect(ring.parentElement).toBe(screen.getByRole('link').querySelector('time')?.parentElement)
+    expect(ring.nextElementSibling?.tagName).toBe('TIME')
+    expect(ring).toHaveClass('h-5')
+    fireEvent.click(ring.querySelector('circle')!)
+    expect(await screen.findByRole('dialog', { name: 'Context & usage' })).toBeInTheDocument()
+    expect(await screen.findByText('No usage data for this session’s agent.')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByText('Round two'))
+    await vi.waitFor(() => expect(router.state.location.pathname).toMatch(/^\/d\/.+\/s\/s1$/))
+  })
+})

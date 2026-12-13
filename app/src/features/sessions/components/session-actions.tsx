@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   FolderInput,
+  Gauge,
   Mail,
   MailOpen,
   OctagonX,
@@ -33,9 +34,10 @@ import { RenameDialog } from './rename-dialog'
 import { ResumeDialog } from './resume-dialog'
 import { ArchiveDialog, DeleteDialog, HideInsteadDialog } from './session-dialogs'
 import { TeamDialog } from './team-dialog'
+import { UsageDialog } from './usage-dialog'
 
 export interface SessionAction {
-  id: 'read' | 'pin' | 'new' | 'rename' | 'place' | 'team' | 'continue' | 'hide' | 'archive' | 'interrupt' | 'delete' | 'resume'
+  id: 'read' | 'pin' | 'new' | 'rename' | 'place' | 'team' | 'usage' | 'continue' | 'hide' | 'archive' | 'interrupt' | 'delete' | 'resume'
   label: string
   icon: LucideIcon
   tone?: 'accent' | 'neutral' | 'danger'
@@ -79,11 +81,20 @@ export function SessionActions({
   const interrupt = useInterruptSession(daemonId, session.id)
   const startHere = useNewSessionRequest((s) => s.start)
   const here = presetForSession(daemonId, session, useNodeNames(daemonId)) // null: not where one can start
-  const [dialog, setDialog] = useState<'rename' | 'place' | 'team' | 'continue' | 'archive' | 'delete' | 'resume' | null>(null)
+  const [dialog, setDialog] = useState<'rename' | 'place' | 'team' | 'usage' | 'continue' | 'archive' | 'delete' | 'resume' | null>(null)
   const ids = { daemonId, sessionId: session.id }
   const leaving = (then: () => void) => (open ? () => void navigate({ to: '/', search: true }).then(then) : then)
 
   const remove: SessionAction = { id: 'delete', label: 'Delete', icon: Trash2, tone: 'danger', run: () => setDialog('delete') }
+  // Its context and token usage, read-only (its ⓘ and its ring open the same).
+  const usage: SessionAction = {
+    id: 'usage',
+    label: 'Context & usage',
+    icon: Gauge,
+    tone: 'neutral',
+    run: () => setDialog('usage'),
+    menuOnly: true,
+  }
   const archive: SessionAction = { id: 'archive', label: 'Archive', icon: Archive, tone: 'neutral', run: () => setDialog('archive') }
   // One a restart interrupted (its recovery failed): started again, or archived with its history.
   const actions: SessionAction[] = session.interrupted_at
@@ -143,6 +154,7 @@ export function SessionActions({
     if (session.capabilities.place)
       live.push({ id: 'place', label: 'Move', icon: FolderInput, tone: 'neutral', run: () => setDialog('place'), menuOnly: true })
     live.push({ id: 'team', label: 'Team', icon: Users, tone: 'neutral', run: () => setDialog('team'), menuOnly: true })
+    live.push(usage)
     live.push(...continued(true))
     live.push(
       session.hidden
@@ -171,6 +183,7 @@ export function SessionActions({
       {dialog === 'resume' ? <ResumeDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'rename' ? <RenameDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'place' ? <PlaceDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'usage' ? <UsageDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'team' ? <TeamDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'continue' ? <ContinueDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'archive' && session.capabilities.archive_ends === false ? (

@@ -54,6 +54,8 @@
   --color-accent-soft: color-mix(in oklab, var(--color-accent) 11%, var(--color-bg));
   /* A light tint of the accent: Live's wave while the microphone is open and nothing is said. */
   --color-accent-tint: color-mix(in oklab, var(--color-accent) 45%, transparent);
+  /* A chart's least costly series (cache reads): the accent just above the page, fainter on it than the accent. */
+  --color-chart-faint: color-mix(in oklab, var(--color-accent) 25%, var(--color-bg));
   --color-danger: oklch(0.58 0.2 27);
   --color-danger-hover: oklch(0.53 0.2 27);
   --color-danger-fg: oklch(0.99 0 0);
@@ -65,6 +67,8 @@
 
   /* Agent states */
   --color-state-permission: oklch(0.72 0.16 70);
+  /* The warning tone as a thin mark on the page (the context ring): 3:1 against it, as a non-text mark needs. */
+  --color-state-permission-mark: oklch(0.65 0.16 65);
   --color-state-question: oklch(0.6 0.16 300);
   --color-state-error: oklch(0.58 0.2 27);
   --color-state-busy: oklch(0.6 0.13 230);
@@ -147,10 +151,12 @@
     --color-accent-hover: oklch(0.73 0.14 255);
     --color-accent-fg: oklch(0.16 0.01 260);
     --color-accent-soft: color-mix(in oklab, var(--color-accent) 14%, var(--color-bg));
+    --color-chart-faint: color-mix(in oklab, var(--color-accent) 25%, var(--color-bg));
     --color-success: oklch(0.66 0.14 155);
     --color-success-hover: oklch(0.71 0.13 155);
     --color-success-fg: oklch(0.16 0.01 260);
     --color-state-permission: oklch(0.8 0.14 75);
+    --color-state-permission-mark: var(--color-state-permission);
     --color-state-question: oklch(0.75 0.13 300);
     --color-state-error: oklch(0.7 0.17 27);
     --color-state-busy: oklch(0.74 0.11 230);

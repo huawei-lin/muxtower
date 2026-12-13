@@ -33,7 +33,7 @@ export function demoUsage(session: Session): SessionUsage {
       cache_write: 180_000 * k,
       output: 30_000 * k,
       responses: 60 * k,
-      rewrites: (seed + i) % 3 === 0 ? 1 : 0,
+      rewrites: i === 6 || i === 5 || i === 3 ? 1 : 0,
     }
   })
   const sum = (key: 'input' | 'cache_read' | 'cache_write' | 'output') => days.reduce((n, d) => n + d[key], 0)
@@ -48,7 +48,11 @@ export function demoUsage(session: Session): SessionUsage {
     since: ago(60 * 24 * 6),
   }
   const context = session.context ?? demoContext(120_000 * scale)
-  const rewrite = { at: ago(45), model: 'claude-opus-5-5', input: 12, cache_read: 30_000, cache_write: 95_000, output: 800, share: 0.76 }
+  const recent = [
+    { at: ago(45), model: 'claude-opus-5-5', input: 14, cache_read: 30_000, cache_write: 312_000, output: 900, share: 0.91 },
+    { at: ago(60 * 13), model: 'claude-opus-5-5', input: 9, cache_read: 38_000, cache_write: 280_000, output: 1_200, share: 0.88 },
+    { at: ago(60 * 70), model: 'claude-opus-5-5', input: 20, cache_read: 54_000, cache_write: 96_000, output: 700, share: 0.64 },
+  ]
   return {
     session_id: session.id,
     context,
@@ -57,12 +61,21 @@ export function demoUsage(session: Session): SessionUsage {
     days,
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     lifetime,
-    thread: { ...lifetime, responses: Math.round(lifetime.responses / 3), since: ago(180) },
+    thread: {
+      input: Math.round(lifetime.input / 5),
+      cache_read: Math.round(lifetime.cache_read / 5),
+      cache_write: Math.round(lifetime.cache_write / 5),
+      output: Math.round(lifetime.output / 5),
+      responses: Math.round(lifetime.responses / 5),
+      cost_usd: Math.round(lifetime.cost_usd / 5),
+      unpriced: 0,
+      since: ago(180),
+    },
     rewrites: {
-      count: days.reduce((n, d) => n + d.rewrites, 0),
-      tokens: 95_000 * days.reduce((n, d) => n + d.rewrites, 0),
-      last_at: rewrite.at,
-      recent: [rewrite],
+      count: recent.length,
+      tokens: recent.reduce((n, r) => n + r.cache_write, 0),
+      last_at: recent[0]!.at,
+      recent,
       rule: { min_tokens: 50_000, min_share: 0.5, provisional: true },
     },
     coverage: { source: 'Claude Code logs (claude-transcript)', logs: 2, missing: 0, subagents_counted: false },

@@ -89,7 +89,7 @@ export function webApp(): Scene {
       id: 'web-app',
       name: 'web-app',
       agent_name: 'Usage chart on the billing page',
-      context: demoContext(152_000),
+      context: demoContext(298_000),
       cwd: `${HOME}/code/web-app`,
       team_role: 'worker — the billing page: its usage chart, the chart library, and the tests that go with it',
       project: 'acme/web-app',
