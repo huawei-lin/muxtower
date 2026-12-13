@@ -20,7 +20,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  E2E_SHARDS: 3
+  # One job is enough for the thin e2e layer (about 3 min serial on the dev machine, 2 workers on a runner); the
+  # shard plumbing stays, so a suite that grows can raise it again.
+  E2E_SHARDS: 1
 
 jobs:
   private:
@@ -56,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false # every shard's results, for the report
       matrix:
-        shard: [1, 2, 3] # 1..E2E_SHARDS: change both together
+        shard: [1] # 1..E2E_SHARDS: change both together
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
