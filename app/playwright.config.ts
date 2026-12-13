@@ -45,11 +45,14 @@ export default defineConfig({
   // in seconds, named, instead of waiting out the test's own timeout (a call that needs longer says so).
   use: { baseURL: `http://127.0.0.1:${base}`, actionTimeout: 10_000, trace: ci ? 'on-first-retry' : 'off' },
   // `speed` measures CPU time, which other work on the machine's cores raises: one test at a time, and
-  // `npm run e2e:glyphs` runs it by itself, after the others.
+  // `npm run e2e:glyphs` runs it by itself, after the others. `long` (e2e/long-session.spec.ts: a scripted
+  // session counting what grows) is opt-in: it exists only while MUXTOWER_LONG_SESSION is set (`npm run e2e:long`),
+  // so no CI run has it.
   projects: [
-    { name: 'app', testIgnore: /switch-speed/ },
+    { name: 'app', testIgnore: /switch-speed|long-session/ },
     // Its own output folder: its run (after the app's) cleans only that, so the app run's traces stay.
     { name: 'speed', testMatch: /switch-speed/, workers: 1, outputDir: 'test-results/speed', use: { trace: 'off' } },
+    ...(process.env.MUXTOWER_LONG_SESSION ? [{ name: 'long', testMatch: /long-session/, outputDir: 'test-results/long' }] : []),
   ],
   webServer: [
     {

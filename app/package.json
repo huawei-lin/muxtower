@@ -14,6 +14,7 @@
     "lint": "oxlint --react-plugin -D react/rules-of-hooks -D react/jsx-no-comment-textnodes src && prettier --check src scripts e2e && npm run check:tokens && node scripts/check-session-folders.mjs",
     "e2e:glyphs": "PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/app.json playwright test --project=app && PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/speed/speed.json playwright test --project=speed",
     "check:tokens": "node scripts/check-tokens.mjs && node scripts/check-styles.mjs",
+    "e2e:long": "MUXTOWER_LONG_SESSION=1 playwright test --project=long",
     "test": "vitest run",
     "gen:api": "openapi-typescript ../openapi.json -o src/lib/api/schema.d.ts",
     "routes": "tsr generate",

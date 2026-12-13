@@ -4,10 +4,11 @@
 // and chips (the wheel and [ ]), opens and closes the layout drawer, ⋯ menus, the header ⓘ popover and ⌘K,
 // switches layouts and views, folds and unfolds groups, plays read-aloud, and scrolls a terminal up.
 //
-// Repeat it for longer, printing the table: MUXTOWER_LONG_MINUTES=5 MUXTOWER_E2E_PORT=4767 npx playwright
-// test -g 'a long session'. Its own default (a few rounds) keeps the suite quick. Under CPU throttling (a
+// Opt-in only: never part of the suite, nor run on CI. Its project (`long`, playwright.config.ts) exists only
+// while MUXTOWER_LONG_SESSION is set: `npm run e2e:long` (a few rounds). Longer, printing the table:
+// MUXTOWER_LONG_SESSION=1 MUXTOWER_LONG_MINUTES=5 npx playwright test --project=long. Under CPU throttling (a
 // phone's speed): MUXTOWER_LONG_CPU=4. Another target (MUXTOWER_LONG_URL) counts a session of its own:
-// MUXTOWER_LONG_SESSION='#/d/<daemon>/s/<session>'.
+// MUXTOWER_LONG_START='#/d/<daemon>/s/<session>'.
 import { expect, test, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 
@@ -18,8 +19,8 @@ const MINUTES = Number(process.env.MUXTOWER_LONG_MINUTES || 0)
 const ROUNDS = MINUTES ? Infinity : 4
 const CPU = Number(process.env.MUXTOWER_LONG_CPU || 1)
 /** The session every round is counted on (see the test), as the app's route: the demo's web-app, else
- *  MUXTOWER_LONG_SESSION for another target (`#/d/<daemon>/s/<session>`). */
-const START = process.env.MUXTOWER_LONG_SESSION || '#/d/demo/s/web-app'
+ *  MUXTOWER_LONG_START for another target (`#/d/<daemon>/s/<session>`). */
+const START = process.env.MUXTOWER_LONG_START || '#/d/demo/s/web-app'
 
 /** Every element of the page counted by the area it is in (the first marker it is inside). */
 function countAreas(): Record<string, number> {
