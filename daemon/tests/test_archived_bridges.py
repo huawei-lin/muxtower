@@ -219,7 +219,7 @@ def test_a_bridge_with_an_entry_of_its_own_is_read_by_its_id(tmp_path: Path) -> 
 
 def test_a_bridge_that_still_runs_elsewhere_is_hidden_by_its_own_id_and_tried_once(tmp_path: Path) -> None:
     """Remote Control says it still runs somewhere muxtower cannot end: hidden, not its archived pane, and the
-    background pass leaves it alone from then on (no "archived" logged each minute)."""
+    background pass, finding it so, leaves it alone from then on (not tried, nor logged, each minute)."""
     app, source, port, pane = _pane_on_remote_control(tmp_path)
     TestClient(app).post(f"/v1/sessions/{pane}/archive", headers=_auth(app))
     port.sessions = [session("cse_before", title="Plan the launch", environment_id=None, last_event_at=LATER)]
@@ -234,10 +234,45 @@ def test_a_bridge_that_still_runs_elsewhere_is_hidden_by_its_own_id_and_tried_on
     assert directory.marks.get("cse_before").hidden and not directory.marks.get(pane).hidden
     assert ("archive", "cse_before") not in port.calls
 
-    tried: list[str] = []
-    counting = SimpleNamespace(archive=lambda sid: tried.append(sid) or False)
-    assert EndedBridges(directory, counting, dict).tick() == []  # type: ignore[arg-type]
-    assert tried == []
+    directory.marks.hide("cse_before", False)  # the background pass finds it the same way
+    passes = EndedBridges(directory, app.state.mcp.session_tools.archiver, dict)
+    assert passes.tick() == ["cse_before"]  # tried, only hidden
+    assert directory.marks.get("cse_before").hidden and passes.tick() == []  # not again each minute
+    assert ("archive", "cse_before") not in port.calls
+
+
+def _passes(listed: list[Any], owners: dict[str, str], archived: list[str]) -> EndedBridges:
+    directory = SimpleNamespace(
+        list=lambda: listed, bridges_of_archived=[],
+        local=SimpleNamespace(repo=SimpleNamespace(remote_ids=lambda: owners)),
+    )  # fmt: skip
+    archiver = SimpleNamespace(archive=lambda sid: archived.append(sid) or True)
+    return EndedBridges(directory, archiver, dict)  # type: ignore[arg-type]
+
+
+def test_a_hidden_live_panes_bridges_are_never_archived(caplog: Any) -> None:
+    """Hiding ends nothing: a pane the owner hid runs, and so do its bridges, listed on their own or not."""
+    import logging
+
+    rc = SessionSource.REMOTE_CONTROL
+    listed = [
+        view(id="abcd1234ef56", hidden=True),
+        view(id="cse_offline", source=rc, machine="build-box", offline=True),
+        view(id="cse_nowhere", source=rc, machine=None),
+    ]
+    archived: list[str] = []
+    owners = {"cse_offline": "abcd1234ef56", "cse_nowhere": "abcd1234ef56"}
+    with caplog.at_level(logging.INFO, logger="muxtower.sessions"):
+        assert _passes(listed, owners, archived).tick() == []
+    assert archived == [] and caplog.text == ""
+
+
+def test_a_bridge_the_owner_hid_is_archived_once_its_pane_has_ended() -> None:
+    rc = SessionSource.REMOTE_CONTROL
+    archived: list[str] = []
+    listed = [view(id="cse_hid", source=rc, machine=None, hidden=True)]
+    assert _passes(listed, {"cse_hid": "abcd1234ef56"}, archived).tick() == ["cse_hid"]
+    assert archived == ["cse_hid"]
 
 
 def test_the_background_pass_says_hidden_when_the_archiver_only_hid_it(caplog: Any) -> None:

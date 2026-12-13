@@ -70,20 +70,26 @@ class EndedBridges:
         nodes: Callable[[], dict[str, dict[str, str]]] = dict, online: Callable[[], set[str]] = set,
     ) -> None:  # fmt: skip
         self.directory, self.archiver, self.here, self.nodes, self.online = directory, archiver, here, nodes, online
+        # The bridges the archiver only hid (Remote Control says they still run where muxtower cannot end them):
+        # not tried again each minute. Kept in memory only: after a restart each is tried once more, and hidden
+        # again. One the owner hid is not among them: hiding ends nothing, so its bridge is archived as before.
+        self.only_hidden: set[str] = set()
 
     def tick(self) -> list[str]:
-        """Blocking. Archives the bridges of ended sessions; returns their ids."""
-        listed = [s for s in self.directory.list() if not s.hidden]  # one only hidden is not tried each minute
-        listed = listed + self.directory.bridges_of_archived  # left out of the list, still on Remote Control
+        """Blocking. Archives the bridges of ended sessions; returns their ids. Every session counts as live
+        here, hidden or not: a hidden pane runs, and its bridge with it."""
+        listed = self.directory.list() + self.directory.bridges_of_archived  # those left out, still on Remote Control
         owners = self.directory.local.repo.remote_ids()
         rc = SessionSource.REMOTE_CONTROL
         if not any(s.source == rc and (s.machine is None or s.offline) for s in listed):
             return []
-        gone = ended(listed, owners, self.here(), self.nodes(), self.online())
+        gone = [r for r in ended(listed, owners, self.here(), self.nodes(), self.online()) if r not in self.only_hidden]
         for remote_id in gone:
             try:
                 ended_here = self.archiver.archive(remote_id)
                 owner = owners.get(remote_id, "a muxtower session")
+                if not ended_here:
+                    self.only_hidden.add(remote_id)
                 done = "archived" if ended_here else "hidden (it still runs where muxtower cannot end it)"
                 logger.info("%s %s: the Remote Control session of %s, which has ended", done, remote_id, owner)
             except Exception as exc:  # noqa: BLE001 - tried again on the next tick

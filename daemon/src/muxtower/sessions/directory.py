@@ -259,10 +259,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         remote_ids = self.local.repo.remote_ids()
         kept_ids = self.archive_store.ids() if self.archive_store else set()
         linked = bridges_of(remote_ids, archived_owners(kept_ids, (v for _, v in listed)))
-        hidden = {v.id for _, v in listed if self.marks and self.marks.get(v.id).hidden}
-        self.bridges_of_archived = [
-            v for source, v in listed if v.id in linked and v.id not in hidden and self.source_of(v.id) is source
-        ]
+        self.bridges_of_archived = [v for source, v in listed if v.id in linked and self.source_of(v.id) is source]
         if self.archive_store:
             self.archive_store.revive(v for _, v in listed if v.id not in linked)
         ended = (self.archive_store.ended() if self.archive_store else set()) | set(linked)
