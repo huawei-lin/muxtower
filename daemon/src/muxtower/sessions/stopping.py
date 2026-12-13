@@ -71,8 +71,15 @@ class StopEscalation:
         there runs as its `binary`."""
         if stop is None or not stop.escalate or pane_pid <= 1:
             return None
-        agent = agent_of(self.reaper.family(pane_pid), binary)
-        return Closing(session_id, runtime, stop.grace_seconds, agent) if agent else None
+        family = self.reaper.family(pane_pid)
+        agent = agent_of(family, binary)
+        if not agent:  # never its command lines: they may hold a prompt or a secret
+            logger.info(
+                "session %s: no process runs as %s (%d in its pane); hangup only", session_id,
+                os.path.basename(binary) or runtime, len(family),
+            )  # fmt: skip
+            return None
+        return Closing(session_id, runtime, stop.grace_seconds, agent)
 
     def after_close(self, closing: Closing) -> None:
         """Returns at once; the signals, if any are needed, follow in the background."""

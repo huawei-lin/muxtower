@@ -210,13 +210,17 @@ def test_only_the_agent_is_ended_never_what_it_started_to_outlive_it(
 
 
 def test_a_pane_where_nothing_runs_as_its_binary_gets_the_hangup_only(
-    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     app = make_app()
     reaper = FakeReaper({PANE_PID: "ignores", CHILD_PID: "ignores"}, names={PANE_PID: ("bash",), CHILD_PID: ("vim",)})
     _escalating(app, reaper)
-    app.state.sessions.terminate(_start(app, tmux, tmp_path))
+    sid = _start(app, tmux, tmp_path)
+    with caplog.at_level(logging.INFO, logger="muxtower.sessions"):
+        app.state.sessions.terminate(sid)
     assert reaper.sent == [] and reaper.sleeps == 0
+    said = [r.getMessage() for r in caplog.records if "no process runs as" in r.getMessage()]
+    assert said == [f"session {sid}: no process runs as claude (2 in its pane); hangup only"]  # no argv
 
 
 def test_the_agent_is_found_by_its_executable_or_its_argv0() -> None:
