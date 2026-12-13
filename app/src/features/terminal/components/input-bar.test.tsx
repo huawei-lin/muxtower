@@ -249,6 +249,21 @@ describe('InputBar', () => {
     expect(composer.getAttribute('data-rows')).toBe('two')
   })
 
+  it('sizes every control and the one-row text by the pointer: 40 px for a finger, 34 px with a mouse', () => {
+    for (const [phone, size] of [
+      [true, '10'],
+      [false, '[2.125rem]'],
+    ] as const) {
+      device(phone)
+      const { unmount } = render(<InputBar daemonId="nas" sessionId="s1" images />)
+      const controls = [...document.querySelectorAll<HTMLElement>('[data-component="composer"] [data-toolbar-control]')]
+      expect(controls.map((c) => c.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Show keys/), 'Add photos', 'Send'])
+      for (const c of controls) expect(c.className.split(' '), c.getAttribute('aria-label')!).toContain(`size-${size}`)
+      expect(box().className.split(' ')).toContain(`min-h-${size}`) // one row: the text's row is the controls'
+      unmount()
+    }
+  })
+
   it('is one row while the words take a line and no chip shows; two once they need more, back to one when cleared', async () => {
     device(false)
     render(<InputBar daemonId="nas" sessionId="s1" />)
@@ -321,6 +336,7 @@ describe('InputBar', () => {
     const photos = screen.getByRole('button', { name: 'Add photos' })
     const library = document.querySelector<HTMLInputElement>('input[data-picker="photos"]')!
     expect(library.accept).toBe('image/*')
+    expect(library.hasAttribute('capture')).toBe(false) // the library, not the camera
     const opened = vi.spyOn(library, 'click')
     fireEvent.click(photos)
     expect(opened).toHaveBeenCalledTimes(1) // no menu: the picker itself

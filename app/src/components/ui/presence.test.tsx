@@ -257,6 +257,25 @@ it('a chip follows what it holds without redoing its presence on every render', 
   }
 })
 
+it('a chip is as wide as its unrounded content, rounded up: never a part of a pixel short ("Li…")', () => {
+  motion(false)
+  const real = window.getComputedStyle
+  // Its content's laid-out width a fraction past a whole pixel (offsetWidth would round it down to 149).
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+    const style = real(el, pseudo)
+    if (!(el as Element).parentElement?.hasAttribute('data-toolbar-control')) return style
+    return new Proxy(style, {
+      get: (target, prop) => (prop === 'width' ? '149.08px' : (Reflect.get(target, prop) as unknown)),
+    })
+  })
+  try {
+    render(<ToolbarChip>Live</ToolbarChip>)
+    expect(chip().style.width).toBe('150px')
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
+
 it('a chip measured in the fallback font is measured again once the web font has loaded', async () => {
   motion(false)
   let perLetter = 10 // the fallback: narrower than the web font
