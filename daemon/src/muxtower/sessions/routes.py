@@ -27,6 +27,7 @@ from muxtower.sessions.models import (
     SessionNotify,
     UpdateSession,
 )
+from muxtower.sessions.names import source_label
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.service import SessionService
 from muxtower.slash import routes as slash_routes
@@ -361,11 +362,20 @@ def deny(session_id: str, device: CurrentDevice, directory: Directory, audit: Au
 
 class SessionName(BaseModel):
     name: str
-    source: str = Field(description="muxtower | claude (its own title) | set in claude | remote control | codex")
+    source: str = Field(
+        description="where it came from: muxtower | agent (its agent's own title) | set in agent (the owner, in "
+        "the agent) | remote control; an older node's may say claude, set in claude or codex"
+    )
+    source_label: str = Field(default="", description="what to show for `source`, its agent named by its runtime label")
     last_seen: datetime
 
 
 @router.get("/sessions/{session_id}/names")
 def session_names(session_id: str, _: CurrentDevice, directory: Directory) -> list[SessionName]:
     """Other names it went by, latest first (at most 10, not the one it has): offered when renaming it."""
-    return [SessionName(name=n.name, source=n.source, last_seen=n.last_seen) for n in directory.names(session_id)]
+    names = directory.names(session_id)
+    label = directory.get(session_id).runtime_label
+    return [
+        SessionName(name=n.name, source=n.source, source_label=source_label(n.source, label), last_seen=n.last_seen)
+        for n in names
+    ]

@@ -188,9 +188,9 @@ def test_a_codex_rollouts_inline_image(tmp_path: Path) -> None:
     path = tmp_path / "rollout-2026-01-05T09-00-00-made-up.jsonl"
     path.write_text("".join(json.dumps(line) + "\n" for line in lines))
     transcripts = Transcripts()
-    (tool,) = transcripts.conversation("s", str(path), 0, 10).items
+    (tool,) = transcripts.conversation("s", str(path), 0, 10, "codex-rollout").items
     assert [(m.source, m.index) for m in tool.media if m.source == "inline"] == [("inline", 0)]
-    assert base64.b64decode(transcripts.inline(str(path), tool.seq, 0)) == PNG
+    assert base64.b64decode(transcripts.inline(str(path), tool.seq, 0, "codex-rollout")) == PNG
 
 
 def test_content_decides_the_type() -> None:

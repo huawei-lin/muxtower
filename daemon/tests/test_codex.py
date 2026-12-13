@@ -101,11 +101,14 @@ def test_a_codex_0_164_rollout_reads_the_same_way() -> None:
     assert builder.last_reply == "Done."
 
 
-def test_transcripts_read_a_rollout_by_its_name(tmp_path: Path) -> None:
-    path = tmp_path / f"rollout-2026-10-26T15-34-31-{THREAD}.jsonl"
-    path.write_text(ROLLOUT)
-    items = Transcripts().conversation("s1", str(path), 0, 100).items
-    assert [i.kind.value for i in items][:2] == ["prompt", "reply"]
+def test_transcripts_read_a_rollout_as_its_runtime_says_else_by_its_name(tmp_path: Path) -> None:
+    named = tmp_path / f"rollout-2026-10-26T15-34-31-{THREAD}.jsonl"
+    named.write_text(ROLLOUT)
+    unnamed = tmp_path / "thread.jsonl"  # not named as a rollout: its runtime's format says what it is
+    unnamed.write_text(ROLLOUT)
+    for path, key in ((unnamed, "codex-rollout"), (named, None)):
+        items = Transcripts().conversation("s1", str(path), 0, 100, key).items
+        assert [i.kind.value for i in items][:2] == ["prompt", "reply"]
 
 
 def test_a_pane_finds_its_codex_session_through_the_rollout_it_holds_open(tmp_path: Path) -> None:

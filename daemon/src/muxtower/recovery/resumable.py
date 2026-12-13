@@ -13,10 +13,10 @@ from typing import Any
 from muxtower.agents.account_models import AccountBinding
 from muxtower.agents.home import AgentHome
 from muxtower.errors import Invalid
-from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.models import ResumeBlock, Session
 from muxtower.sessions.ports import ArchiveRecord, ConversationLookup, SessionSource
 from muxtower.sessions.service import SessionService
+from muxtower.sessions.transcript_formats import agent_id_of
 
 # How long whether an archived session's conversation is found holds while nothing says it changed: a
 # transcript rewritten in place (a `continued-in` added) changes no folder.
@@ -25,11 +25,14 @@ RAN_HERE = (SessionSource.LAUNCHED, SessionSource.ADOPTED)  # in tmux: what muxt
 NOT_OURS = "muxtower never ran it: it ran in Claude's app or on Remote Control only, so start it there"
 
 
-def archived_accounts(records: list[ArchiveRecord], runtime: str, agent: str) -> list[AccountBinding | None]:
+def archived_accounts(
+    records: list[ArchiveRecord], runtime: str, agent: str, transcript_key: str | None = None
+) -> list[AccountBinding | None]:
+    """`transcript_key`: the runtime's transcript format, which reads the agent's id off a transcript."""
     matches = []
     for record in records:
         kept = relaunch_of(record)
-        if (kept.get("agent_id") or agent_id_of(record.transcript)) != agent:
+        if (kept.get("agent_id") or agent_id_of(record.transcript, transcript_key)) != agent:
             continue
         if Session.model_validate_json(record.session).runtime != runtime:
             continue
@@ -73,7 +76,8 @@ class Resumability:
     def agent_of(self, record: ArchiveRecord, view: Session, formers: dict[str, str] | None = None) -> str | None:
         """The agent's own id of an archived session's conversation: as kept, else its transcript's name,
         else from what a Remote Control session of it left; then where it went on (`continued-in`)."""
-        agent = relaunch_of(record).get("agent_id") or agent_id_of(record.transcript)
+        key = self.sessions.transcript_key(view.runtime)
+        agent = relaunch_of(record).get("agent_id") or agent_id_of(record.transcript, key)
         if agent is None and self.processes is not None and view.account_id is None:
             formers = self.sessions.repo.remote_ids() if formers is None else formers
             remote_ids = [r for r, s in formers.items() if s == view.id]
@@ -82,7 +86,7 @@ class Resumability:
                     break
         if agent and self._looks_up_continuations(view) and self.processes is not None:
             latest = self._transcript(record, agent)
-            agent = agent_id_of(latest) or agent if latest else agent
+            agent = agent_id_of(latest, key) or agent if latest else agent
         return agent
 
     def _transcript_gone(self, record: ArchiveRecord, view: Session, agent: str) -> bool:

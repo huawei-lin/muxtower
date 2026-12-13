@@ -46,7 +46,11 @@ def calls_a_tool() -> Line:
 def prompts(tmp_path: Path, *lines: Line) -> Prompts:
     path = tmp_path / "s.jsonl"
     path.write_text("".join(json.dumps(line) + "\n" for line in lines))
-    return [(i.text, i.status) for i in Transcripts().conversation("s1", str(path), 0, 100).items if i.kind == K.PROMPT]
+    return [
+        (i.text, i.status)
+        for i in Transcripts().conversation("s1", str(path), 0, 100, "claude-jsonl").items
+        if i.kind == K.PROMPT
+    ]
 
 
 BUSY = [typed("Run the tests", "u1"), calls_a_tool()]

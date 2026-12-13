@@ -7,15 +7,10 @@ keeps the session. What starts
 one again is kept from its start: the options it was started with (never its first prompt, never a
 token) and the agent's own id for its conversation, resumed (`claude --resume <id>`, `codex resume <id>`)."""
 
-import os
-import re
-
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.models import Capabilities, Session, StateSource
 from muxtower.sessions.ports import SessionRecord
-
-UUID_AT_END = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 # Nothing runs: it can only be resumed (`/v1/recovery`) or removed (terminate).
 # Nothing runs: it can be started again, or archived (its history kept: a recovery that failed is no reason
@@ -64,13 +59,6 @@ def gone(record: SessionRecord, server: str | None, seen: str | None) -> str:
         return "ended" if server == record.server_id else "interrupted"  # closed, or a new server
     # No server: the last pane of its server closed (the server went with it), or the machine restarted.
     return "ended" if seen == record.server_id else "interrupted"
-
-
-def agent_id_of(transcript: str | None) -> str | None:
-    """The agent's own id for a session, from its transcript's name (Claude Code: `<id>.jsonl`; Codex:
-    `rollout-<time>-<thread id>.jsonl`)."""
-    found = UUID_AT_END.search(os.path.basename(transcript or "").removesuffix(".jsonl"))
-    return found.group(0) if found else None
 
 
 def interrupted_view(record: SessionRecord) -> Session:

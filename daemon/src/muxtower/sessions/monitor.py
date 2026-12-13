@@ -18,7 +18,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.live import ScreenState
-from muxtower.sessions.names import CLAUDE, SET_IN_CLAUDE
+from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
 from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, SessionSource
 from muxtower.sessions.reconcile import Reconciler
@@ -192,7 +192,7 @@ class Monitor(Reconciler):
                 live.title_origin = origin
                 result.sessions_changed = True
             if title and svc.names and title != live.title:
-                svc.names.note(record.id, title, SET_IN_CLAUDE if origin and origin.source == "user" else CLAUDE)
+                svc.names.note(record.id, title, SET_IN_AGENT if origin and origin.source == "user" else AGENT)
             if seen_name(record, title, origin, datetime.now(UTC)):  # a new name set there, not a restored one
                 svc.repo.upsert(record)
                 result.sessions_changed = True

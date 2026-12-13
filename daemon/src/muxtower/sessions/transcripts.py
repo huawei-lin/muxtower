@@ -4,7 +4,8 @@ Claude Code writes every event of a session to `~/.claude/projects/<folder>/<ses
 object per line, in the same shape as Remote Control's event log, so the same builder turns it into
 conversation items. This is where the history of a full-screen Claude Code lives: it draws on the
 terminal's alternate screen, so tmux keeps no scrollback. Codex writes rollout files
-(`agents/codex/rollout.py`); which format a file is in, its name says (`builder_for`).
+(`agents/codex/rollout.py`); which format a file is in, its session's runtime says (`transcript_formats.py`:
+each method takes that format's key; none, from an old record, and the file's name says).
 
 A transcript is read once when its conversation is first asked for (its last part, enough for
 FIRST_ITEMS items), then followed: `poll` reads what was appended and returns the new items. Subagent
@@ -21,11 +22,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from muxtower.agents.codex.rollout import RolloutBuilder
 from muxtower.claude_conversation import SLOTS, ConversationBuilder, RawEvent
 from muxtower.errors import NotFound
 from muxtower.infra.bus import EventBus
+from muxtower.sessions.inline import Inline
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, MediaSource
+from muxtower.sessions.transcript_formats import kind_of
 
 logger = logging.getLogger("muxtower.transcripts")
 WARN_EVERY = 3600.0  # seconds: a transcript that stays unreadable is told of once an hour, not each read
@@ -47,6 +49,9 @@ class TranscriptFormat(Protocol):
     """Lines of one kind of transcript → conversation items."""
 
     items: dict[int, ConversationItem]
+    _seq: int  # the last line read: set before feeding lines from the middle of a file
+    inline_for: int | None  # the item whose result's images are kept (`sessions/inline.py`)
+    inline_found: list[Inline] | None
 
     def feed_lines(self, lines: list[bytes]) -> list[ConversationItem]: ...
     def after(self, seq: int, limit: int) -> list[ConversationItem]: ...
@@ -57,21 +62,22 @@ def thread_of(path: str) -> str:
     return os.path.splitext(os.path.basename(path))[0]
 
 
-def builder_for(path: str) -> TranscriptFormat:
-    """Codex's rollout files by their name, Claude Code's transcripts otherwise."""
-    return RolloutBuilder() if os.path.basename(path).startswith("rollout-") else ClaudeTranscript()
+def builder_for(path: str, key: str | None) -> TranscriptFormat:
+    """A builder for the transcript's format: the one `key` names (its runtime's), else its file's name."""
+    return kind_of(key, path).builder()
 
 
 @dataclass
 class _Followed:
     path: str
+    key: str | None  # its format (`transcript_formats.py`), as its session's runtime names it
     offset: int = 0
     partial: bytes = b""
     warned: float = -WARN_EVERY  # monotonic: when it was last told it could not be read
     builder: TranscriptFormat = field(init=False)
 
     def __post_init__(self) -> None:
-        self.builder = builder_for(self.path)
+        self.builder = builder_for(self.path, self.key)
 
 
 def _queued(payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -132,7 +138,7 @@ class Transcripts:
         try:
             size = os.path.getsize(followed.path)
             if size < followed.offset:  # rewritten: start over
-                followed.offset, followed.partial, followed.builder = 0, b"", builder_for(followed.path)
+                followed.offset, followed.partial, followed.builder = 0, b"", builder_for(followed.path, followed.key)
             if size == followed.offset:
                 return []
             if followed.offset == 0:
@@ -151,7 +157,7 @@ class Transcripts:
 
     def _first(self, followed: _Followed, size: int) -> list[ConversationItem]:
         for tail in (*TAILS, size):
-            followed.builder = builder_for(followed.path)
+            followed.builder = builder_for(followed.path, followed.key)
             with open(followed.path, "rb") as f:
                 if size > tail:
                     f.seek(size - tail)
@@ -167,22 +173,24 @@ class Transcripts:
         *lines, followed.partial = chunk.split(b"\n")
         return followed.builder.feed_lines(lines)
 
-    def conversation(self, session_id: str, path: str, after: int, limit: int) -> Conversation:
+    def conversation(self, session_id: str, path: str, after: int, limit: int, key: str | None) -> Conversation:
+        """`key`: the transcript's format, as its session's runtime names it (`transcript_formats.py`)."""
         with self._lock:
             followed = self._followed.get(session_id)
             if followed is None or followed.path != path:  # a new Claude Code session (/clear, resume)
-                followed = self._followed[session_id] = _Followed(path)
+                followed = self._followed[session_id] = _Followed(path, key)
             self._read(followed)
             items = followed.builder.after(after, limit)
             latest = max(followed.builder.items, default=0)
         return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path))
 
-    def window(self, session_id: str, path: str, seq: int, limit: int) -> Conversation:
+    def window(self, session_id: str, path: str, seq: int, limit: int, key: str | None) -> Conversation:
         """The items from `seq` on, read from the transcript where they are (a search led there, further
-        back than the latest kept): Claude Code's seq says its line, so only a few lines before it and
-        `limit` after are read; another kind of transcript is read on from its start."""
-        if os.path.basename(path).startswith("rollout-"):
-            builder = builder_for(path)
+        back than the latest kept): where its format's seq says its line (`by_line`), only a few lines before
+        it and `limit` after are read; another is read on from its start."""
+        kind = kind_of(key, path)
+        if not kind.by_line:
+            builder = kind.builder()
             with open(path, "rb") as f:
                 builder.feed_lines(f.read().splitlines())
             return Conversation(session_id=session_id, items=builder.after(seq - 1, limit), latest_seq=0)
@@ -195,12 +203,12 @@ class Transcripts:
                     lines.append(raw)
                 if n >= line + limit * 2:
                     break
-        builder = ClaudeTranscript()
+        builder = kind.builder()
         builder._seq = start - 1
         builder.feed_lines(lines)
         return Conversation(session_id=session_id, items=builder.after(seq - 1, limit), latest_seq=0)
 
-    def shows(self, path: str, written: str) -> bool:
+    def shows(self, path: str, written: str, key: str | None) -> bool:
         """Blocking: whether an item of the whole transcript shows the file `written` (`ConversationItem.media`), by
         the same rules as the items kept: each line naming it is read as the conversation reads it. For a path named
         further back than the items kept in memory (MAX_ITEMS)."""
@@ -210,8 +218,8 @@ class Transcripts:
                 for n, raw in enumerate(f, 1):
                     if not any(needle in raw for needle in needles):
                         continue
-                    builder = builder_for(path)
-                    builder._seq = n - 1  # type: ignore[attr-defined]
+                    builder = builder_for(path, key)
+                    builder._seq = n - 1
                     items = builder.feed_lines([raw])
                     if any(m.source == MediaSource.FILE and m.path == written for i in items for m in i.media):
                         return True
@@ -219,12 +227,12 @@ class Transcripts:
             return False
         return False
 
-    def inline(self, path: str, seq: int, index: int) -> str:
+    def inline(self, path: str, seq: int, index: int, key: str | None) -> str:
         """Blocking: the base64 of the `index`th image in the result of the tool call `seq` (`sessions/inline.py`),
         read again from the transcript: from that call's line on, until its result. NotFound when there is none."""
-        rollout = os.path.basename(path).startswith("rollout-")
-        line = seq if rollout else seq // SLOTS
-        builder = RolloutBuilder() if rollout else ClaudeTranscript()
+        kind = kind_of(key, path)
+        line = seq // SLOTS if kind.by_line else seq
+        builder = kind.builder()
         builder._seq, builder.inline_for = line - 1, seq
         batch: list[bytes] = []
         try:
@@ -260,7 +268,7 @@ class Transcripts:
                     continue
                 moved = path != followed.path
                 if moved:
-                    followed = self._followed[session_id] = _Followed(path)
+                    followed = self._followed[session_id] = _Followed(path, followed.key)
                 if items := self._read(followed):  # the first read of another: its latest, as a first read is
                     news[session_id] = items[-FIRST_ITEMS:] if moved else items
         return news

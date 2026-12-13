@@ -21,6 +21,7 @@ from muxtower.agents.plugins import PROCESS_PLUGINS
 from muxtower.matching import TIMED_OUT, Unfinished
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.summaries.cli import SUMMARIZERS
 
 logger = logging.getLogger("muxtower.runtimes")
@@ -320,6 +321,9 @@ class RuntimeConfig(BaseModel):
     # What links its panes to its own files (session, transcript, name): an adapter of `agents/plugins.py`
     # PROCESS_PLUGINS ("claude", "codex"); another is dropped at load, logged. None: no such plugin.
     processes: Annotated[str | None, SHIPPED] = None
+    # How its transcript files are read: a format of `sessions/transcript_formats.py` TRANSCRIPT_FORMATS
+    # ("claude-jsonl", "codex-rollout"); another is dropped at load, logged. None: told by a file's name.
+    transcript: Annotated[str | None, SHIPPED] = None
 
     @property
     def display_label(self) -> str:
@@ -331,6 +335,7 @@ class RuntimeConfig(BaseModel):
         "trigger_start_mode",
         "summarizer",
         "processes",
+        "transcript",
         "rename_command",
         "login_command",
         "login_check",
@@ -975,9 +980,13 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     if plugin is not None and plugin not in PROCESS_PLUGINS:
         logger.error("ignoring processes in runtime file %s: no such plugin (%s)", file, ", ".join(PROCESS_PLUGINS))
         plugin = None
-    if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin) == (
+    transcript = config.transcript
+    if transcript is not None and transcript not in TRANSCRIPT_FORMATS:
+        logger.error("ignoring transcript in runtime file %s: no such format (%s)", file, ", ".join(TRANSCRIPT_FORMATS))
+        transcript = None
+    if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin, transcript) == (
         config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode, config.summarizer,
-        config.processes,
+        config.processes, config.transcript,
     ):  # fmt: skip
         return config
     return config.model_copy(
@@ -988,6 +997,7 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
             "trigger_start_mode": trigger_mode,
             "summarizer": summarizer,
             "processes": plugin,
+            "transcript": transcript,
         }
     )
 

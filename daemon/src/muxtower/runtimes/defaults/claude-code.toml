@@ -9,6 +9,8 @@ trigger_start_mode = "auto"
 summarizer = "claude-print"
 # Links its panes to its process files, transcripts and Remote Control ids (agents/plugins.py)
 processes = "claude"
+# Its transcripts: ~/.claude/projects/<folder>/<id>.jsonl (sessions/transcript_formats.py)
+transcript = "claude-jsonl"
 binary = "claude"
 hooks = "claude-code"
 account_home_env = "CLAUDE_CONFIG_DIR"

@@ -28,7 +28,7 @@ from muxtower.hooks.relay import sweep_private
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
-from muxtower.sessions.interrupted import agent_id_of, launch_options
+from muxtower.sessions.interrupted import launch_options
 from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge
@@ -36,6 +36,7 @@ from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
 from muxtower.sessions.stopping import Closing, StopEscalation
+from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.sessions.views import session_view
 from muxtower.terminal.ports import TmuxPort
 
@@ -157,6 +158,11 @@ class SessionService:
 
     def account_infos(self) -> AccountInfos:
         return self.accounts.infos({name: rt.config for name, rt in self.runtimes.items()}) if self.accounts else []
+
+    def transcript_key(self, runtime: str) -> str | None:
+        """The format of a runtime's transcripts (its TOML's `transcript`); None: a runtime not known here."""
+        found = self.runtimes.get(runtime)
+        return found.config.transcript if found else None
 
     def resolve_runtime(self, name_or_binary: str) -> Runtime:
         for runtime in self.runtimes.values():
@@ -401,7 +407,7 @@ class SessionService:
 
     def know_agent(self, record: SessionRecord, transcript: str | None) -> None:
         """The agent's own id for its conversation, from its transcript's name: what resumes it."""
-        if (agent := agent_id_of(transcript)) and agent != record.agent_id:
+        if (agent := agent_id_of(transcript, self.transcript_key(record.runtime))) and agent != record.agent_id:
             record.agent_id = agent
             self.repo.upsert(record)
 

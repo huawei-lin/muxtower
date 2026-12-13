@@ -209,7 +209,10 @@ def create_app(
     marks = SessionMarks(SqliteMarksRepository(db))
     transcripts = Transcripts()
     archive = SessionArchive(SqliteArchiveRepository(db), transcripts, lambda: settings.archive.hide_after_days)
-    sessions.archived_accounts = lambda runtime, agent: archived_accounts(archive.repo.list(), runtime, agent)
+    archive.transcript_key = sessions.transcript_key
+    sessions.archived_accounts = lambda runtime, agent: archived_accounts(
+        archive.repo.list(), runtime, agent, sessions.transcript_key(runtime)
+    )
     dictionary_store = DictionaryStore(db)  # the voice dictionary: kept on this daemon (the hub)
     asr = build_asr(settings)
     asr.dictionary = dictionary_store.load  # read at each transcription: an edit applies at once
@@ -464,6 +467,7 @@ def create_app(
             look(
                 processes, remote_id, agent_id, sessions.continuation_accounts(RUNTIME), cwd,
                 lambda folder, agent: sessions.preflight_resume(RUNTIME, folder, agent),
+                sessions.transcript_key(RUNTIME),
             ) if node is None
             else node_sessions.claude_conversation(node, remote_id, agent_id, cwd)
         ),

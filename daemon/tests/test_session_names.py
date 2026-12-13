@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.infra.db import Database
 from muxtower.sessions.models import CreateSession, UpdateSession
-from muxtower.sessions.names import CLAUDE, MUXTOWER, REMOTE_CONTROL, SET_IN_CLAUDE, SessionNames, from_transcript
+from muxtower.sessions.names import AGENT, MUXTOWER, REMOTE_CONTROL, SET_IN_AGENT, SessionNames, from_claude_transcript
 
 T0 = datetime(2026, 11, 4, 9, 0, tzinfo=UTC)
 
@@ -25,14 +25,14 @@ def _names(tmp_path: Path) -> SessionNames:
 
 def test_each_name_is_kept_once_latest_first_never_the_current_one_ten_at_most(tmp_path: Path) -> None:
     names = _names(tmp_path)
-    names.note("s1", "Fix the build", CLAUDE, T0)
+    names.note("s1", "Fix the build", AGENT, T0)
     names.note("s1", "Release notes", REMOTE_CONTROL, T0 + timedelta(hours=1))
-    names.note("s1", "Fix the build", CLAUDE, T0 + timedelta(hours=2))  # seen again: only later
+    names.note("s1", "Fix the build", AGENT, T0 + timedelta(hours=2))  # seen again: only later
     names.note("s1", "worker", MUXTOWER, T0 + timedelta(hours=3))
     offered = names.offered("s1", "worker")
-    assert [(n.name, n.source) for n in offered] == [("Fix the build", CLAUDE), ("Release notes", REMOTE_CONTROL)]
+    assert [(n.name, n.source) for n in offered] == [("Fix the build", AGENT), ("Release notes", REMOTE_CONTROL)]
     for i in range(15):
-        names.note("s1", f"name {i}", CLAUDE, T0 + timedelta(days=1, minutes=i))
+        names.note("s1", f"name {i}", AGENT, T0 + timedelta(days=1, minutes=i))
     assert len(names.offered("s1", "worker")) == 10 and names.offered("s1", "worker")[0].name == "name 14"
 
 
@@ -45,9 +45,9 @@ def test_its_past_names_are_read_from_its_transcript_once(tmp_path: Path) -> Non
         {"type": "custom-title", "customTitle": "DB migration", "sessionId": "x"},
     ]
     transcript.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
-    found = from_transcript(str(transcript))
+    found = from_claude_transcript(str(transcript))
     assert [(n, s, at.hour if at else None) for n, s, at in found] == [
-        ("Plan the migration", CLAUDE, 8), ("DB migration", SET_IN_CLAUDE, 9),
+        ("Plan the migration", AGENT, 8), ("DB migration", SET_IN_AGENT, 9),
     ]  # fmt: skip
     names = _names(tmp_path)
     names.backfill("s1", str(transcript))
@@ -58,7 +58,7 @@ def test_its_past_names_are_read_from_its_transcript_once(tmp_path: Path) -> Non
 
 def test_a_session_that_resumes_another_takes_over_its_names(tmp_path: Path) -> None:
     names = _names(tmp_path)
-    names.note("old", "Plan the migration", CLAUDE, T0)
+    names.note("old", "Plan the migration", AGENT, T0)
     names.inherit("old", "new")
     assert [n.name for n in names.offered("new", "x")] == ["Plan the migration"]
 
@@ -72,6 +72,7 @@ def test_the_route_offers_a_renamed_sessions_earlier_names(make_app: Callable[..
     client.patch(f"/v1/sessions/{made.id}", json={"name": "second"}, headers=auth)
     offered = client.get(f"/v1/sessions/{made.id}/names", headers=auth).json()
     assert [(n["name"], n["source"]) for n in offered] == [("first", MUXTOWER)]  # not "second", its name now
+    assert offered[0]["source_label"] == "earlier name"
 
 
 def test_a_nodes_session_names_come_through_its_hub(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:

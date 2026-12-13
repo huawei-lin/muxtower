@@ -4485,9 +4485,15 @@ export interface components {
             name: string;
             /**
              * Source
-             * @description muxtower | claude (its own title) | set in claude | remote control | codex
+             * @description where it came from: muxtower | agent (its agent's own title) | set in agent (the owner, in the agent) | remote control; an older node's may say claude, set in claude or codex
              */
             source: string;
+            /**
+             * Source Label
+             * @description what to show for `source`, its agent named by its runtime label
+             * @default
+             */
+            source_label: string;
         };
         /** SessionNotify */
         SessionNotify: {

@@ -38,7 +38,7 @@ from muxtower.sessions.models import (
     TriggerAsk,
     UpdateSession,
 )
-from muxtower.sessions.names import CODEX, REMOTE_CONTROL, NameSeen, SessionNames
+from muxtower.sessions.names import AGENT, REMOTE_CONTROL, NameSeen, SessionNames
 from muxtower.sessions.naming import AgentName, as_seen, chosen
 from muxtower.sessions.owner_marks import OwnerMarks
 from muxtower.sessions.ports import (
@@ -83,8 +83,8 @@ def _as_listed(session: Session, listed_as: dict[str, str]) -> Session:
 # The names a source gives its sessions, for the rename dialog (`names.py`).
 SOURCE_NAMES = {
     SessionSource.REMOTE_CONTROL: REMOTE_CONTROL,
-    SessionSource.CODEX: CODEX,
-    SessionSource.CODEX_SHARED: CODEX,
+    SessionSource.CODEX: AGENT,  # a Codex thread's name is its agent's own
+    SessionSource.CODEX_SHARED: AGENT,
 }
 
 
@@ -356,7 +356,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         session = self.get(session_id)
         if self.name_store is None:
             return []
-        self.name_store.backfill(session.id, self.local.transcript_of(session.id))
+        transcript, key = self.local.transcript_of(session.id), self.local.transcript_key(session.runtime)
+        self.name_store.backfill(session.id, transcript, key)
         return self.name_store.offered(session.id, session.name)
 
     def conversation(self, session_id: str, after: int, limit: int, around: int | None = None) -> Conversation:
@@ -367,13 +368,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if session.archived_at and self.archive_store:
             record = self.archive_store.record(session_id)
             if around is not None and record and record.transcript and self.transcripts:
-                return self.transcripts.window(session_id, record.transcript, around, limit)
+                key = self.local.transcript_key(session.runtime)
+                return self.transcripts.window(session_id, record.transcript, around, limit, key)
             return self.archive_store.conversation(session_id, around - 1 if around else after, limit)
         path = self.local.transcript_of(session_id) if self.source_of(session_id) is None else None
         if path and self.transcripts:
+            key = self.local.transcript_key(session.runtime)
             if around is not None:
-                return self.transcripts.window(session_id, path, around, limit)
-            return self.transcripts.conversation(session_id, path, after, limit)
+                return self.transcripts.window(session_id, path, around, limit, key)
+            return self.transcripts.conversation(session_id, path, after, limit, key)
         if around is not None:
             after = around - 1
         remote_id = session.remote_id or session_id
@@ -393,8 +396,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return self.local.transcript_of(session.id) if self.source_of(session.id) is None else None
 
     def _shown_earlier(self, session_id: str, written: str) -> bool:
-        path = self._transcript_of(self.get(session_id))
-        return bool(path and self.transcripts and self.transcripts.shows(path, written))
+        session = self.get(session_id)
+        path = self._transcript_of(session)
+        key = self.local.transcript_key(session.runtime)
+        return bool(path and self.transcripts and self.transcripts.shows(path, written, key))
 
     def _inline_data(self, session_id: str, seq: int, index: int) -> str:
         """The base64 of an image inside a tool's result, read again where the conversation is: its transcript (a
@@ -402,7 +407,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         session = self.require(session_id, "conversation")
         path = self._transcript_of(session)
         if path and self.transcripts:
-            return self.transcripts.inline(path, seq, index)
+            return self.transcripts.inline(path, seq, index, self.local.transcript_key(session.runtime))
         remote_id = session.remote_id or session_id
         source = self.source_of(remote_id)
         if isinstance(source, InlineMediaSource):

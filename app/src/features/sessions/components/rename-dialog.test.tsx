@@ -52,3 +52,11 @@ it('leaves out what is typed, and shows an unknown source as it is', () => {
   expect(suggestions(session, names, 'a').map((s) => [s.name, s.from])).toEqual([['b', 'something new']])
   expect(suggestions(session, [], 'x')).toEqual([]) // the daemon keeps names and has none: none
 })
+
+it('says where a name came from as the daemon labels it, else, from an older daemon, by its own provenance', () => {
+  const names = [
+    { name: 'a', source: 'agent', source_label: "OpenCode's title", last_seen: '2026-11-04T09:00:00Z' },
+    { name: 'b', source: 'claude', last_seen: '2026-11-04T08:00:00Z' },
+  ]
+  expect(suggestions(session, names, '').map((s) => s.from)).toEqual(["OpenCode's title", "Claude's title"])
+})

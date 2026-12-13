@@ -12,8 +12,8 @@ from dataclasses import dataclass, replace
 
 from muxtower.errors import Invalid, NotFound
 from muxtower.sessions.directory import SessionDirectory
-from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.models import Session
+from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.teams.checkout import CheckoutCache, checkout, project_of
 from muxtower.teams.ports import Checkout, TeamRecord, TeamRepository
 from muxtower.teams.renaming import ProjectRenames
@@ -97,7 +97,10 @@ class TeamService:
     def _known_as(self, session: Session, record: TeamRecord | None) -> TeamRecord | None:
         """Its record with the agent's own id, once that is known: a session nobody gave a role or a project
         yet that resumes one muxtower knew (by that id) takes over that one's role and project."""
-        agent = agent_id_of(self.transcript_of(session.id)) if self.directory.owns_folder(session) else None
+        agent = None
+        if self.directory.owns_folder(session):
+            key = self.directory.local.transcript_key(session.runtime)
+            agent = agent_id_of(self.transcript_of(session.id), key)
         if agent and session.account_id:
             agent = self._scoped_agent(session, agent)
         if agent is None or (record is not None and record.agent_id == agent):

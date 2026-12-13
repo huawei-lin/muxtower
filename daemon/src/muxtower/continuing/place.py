@@ -8,8 +8,8 @@ from collections.abc import Callable
 
 from muxtower.agents.accounts import Accounts
 from muxtower.continuing.ports import Place
-from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
+from muxtower.sessions.transcript_formats import agent_id_of
 
 RUNTIME = "claude-code"  # what a Remote Control session's conversation is resumed with
 
@@ -19,11 +19,12 @@ Preflight = Callable[[str, str], str | None]
 
 def look(
     processes: ClaudeProcessPort, remote_id: str | None, agent_id: str | None, accounts: Accounts | None = None,
-    cwd: str | None = None, preflight: Preflight | None = None,
+    cwd: str | None = None, preflight: Preflight | None = None, transcript_key: str | None = None,
 ) -> Place:  # fmt: skip
     """Blocking (files). By its Remote Control id while a process file names it, else by the conversation's
     own id (once known: a Retry after the Claude app let go of it). `cwd`: the folder it is to start in, when
-    known already (else its process file's); with `preflight`, the start is checked there."""
+    known already (else its process file's); with `preflight`, the start is checked there. `transcript_key`: the
+    RUNTIME's transcript format, which reads the conversation's id off where it went on."""
     lookup = processes if isinstance(processes, ConversationLookup) else None
     found = lookup.conversation_of(remote_id) if remote_id and lookup else None
     agent = agent_id or (found[0] if found else None)
@@ -31,7 +32,7 @@ def look(
         return Place(None, None, False, False)
     transcript = lookup.transcript_for(agent) if lookup else None
     # Where it went on, if it did (a move to the background): that is the conversation now.
-    resumed = agent_id_of(transcript) or agent
+    resumed = agent_id_of(transcript, transcript_key) or agent
     holders = [h for a in dict.fromkeys((agent, resumed)) if lookup and (h := lookup.holder(a)) is not None]
     holder = holders[0] if holders else None
     folder = (found[1] if found else None) or cwd or None

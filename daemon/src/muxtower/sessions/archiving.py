@@ -9,22 +9,22 @@ from muxtower.agents.home import AgentHome
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import ends_when_archived
-from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.ports import ConversationLookup, SessionRecord
+from muxtower.sessions.transcript_formats import agent_id_of
 
 logger = logging.getLogger(__name__)
 
 ARCHIVED_ITEMS = 400  # of a conversation that has no transcript, kept when it is archived
 
 
-def relaunch_of(record: SessionRecord | None, transcript: str | None) -> str | None:
+def relaunch_of(record: SessionRecord | None, transcript: str | None, transcript_key: str | None = None) -> str | None:
     """What starts an archived session again: its options, the agent's own id (else from its transcript's
     name), how it was named, when it started. None for a session muxtower does not run here."""
     if record is None:
         return None
     return json.dumps({
         "launch_args": record.launch_args,
-        "agent_id": record.agent_id or agent_id_of(transcript),
+        "agent_id": record.agent_id or agent_id_of(transcript, transcript_key),
         "account": record.account.model_dump(mode="json") if record.account else None,
         "launch_home": record.launch_home,
         "named": record.named,
@@ -71,7 +71,10 @@ class Archiver:
         for remote_id in dict.fromkeys(filter(None, (session.remote_id, None if own is None else session.id))):
             if remote := directory.source_of(remote_id):
                 remote.archive(remote_id)
-        relaunch = relaunch_of(directory.local.repo.get(session.id), transcript) if own is None else None
+        relaunch = None
+        if own is None:
+            key = directory.local.transcript_key(session.runtime)
+            relaunch = relaunch_of(directory.local.repo.get(session.id), transcript, key)
         # Kept first, then ended (archive = end + keep: nothing ends without its history); a pane that will
         # not close leaves it as it was, not archived.
         self.archive_store.keep(session, transcript, items, relaunch)

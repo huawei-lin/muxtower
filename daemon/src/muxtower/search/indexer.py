@@ -23,7 +23,7 @@ from typing import Any
 from muxtower.runtimes.models import AgentState
 from muxtower.search.index import SearchIndex, Source
 from muxtower.search.text import Row, claude_rows, item_rows, items_from_json
-from muxtower.sessions.transcripts import builder_for
+from muxtower.sessions.transcript_formats import kind_of
 
 logger = logging.getLogger("muxtower.search")
 
@@ -41,6 +41,7 @@ class Target:
     key: str
     session: str
     path: str | None = None  # a transcript file
+    transcript_format: str | None = None  # its format, as its session's runtime names it (`transcript_formats.py`)
     stamp: str | None = None  # an items source's: what changes when it does
     items: Callable[[], list[Any]] | None = None
 
@@ -90,7 +91,10 @@ class Indexer:
                 if record is None:
                     continue
                 if record.transcript:
-                    found.append(Target(f"file:{record.transcript}", s.id, path=record.transcript))
+                    key = d.local.transcript_key(s.runtime)
+                    found.append(
+                        Target(f"file:{record.transcript}", s.id, path=record.transcript, transcript_format=key)
+                    )
                 elif record.items:
                     found.append(Target(f"items:{s.id}", s.id, stamp=record.archived_at.isoformat(),
                                         items=partial(items_from_json, record.items)))  # fmt: skip
@@ -102,7 +106,9 @@ class Indexer:
                 except Exception:  # noqa: BLE001 - not known yet: next time
                     path = None
             if path:
-                found.append(Target(f"file:{path}", s.id, path=path))
+                found.append(
+                    Target(f"file:{path}", s.id, path=path, transcript_format=d.local.transcript_key(s.runtime))
+                )
             elif s.capabilities.conversation:
                 found.append(Target(f"items:{s.id}", s.id, stamp=s.updated_at.isoformat() if s.updated_at else None,
                                     items=partial(_conversation, d, s.id)))  # fmt: skip
@@ -154,7 +160,7 @@ class Indexer:
         stamp = f"{st.st_size}:{st.st_mtime_ns}"
         if was and was.stamp == stamp and was.session == t.session:
             return 0, 0
-        if os.path.basename(t.path).startswith("rollout-"):
+        if not kind_of(t.transcript_format, t.path).by_line:  # read whole: its lines are not Claude Code's
             return self._rollout(t, stamp, st.st_size), st.st_size
         offset, line = (was.offset, was.line) if was and was.offset <= st.st_size else (0, 0)
         replace = was is not None and (was.offset > st.st_size)  # rewritten: from the start
@@ -182,7 +188,7 @@ class Indexer:
             return 0
         try:
             with open(t.path or "", "rb") as f:
-                builder = builder_for(t.path or "")
+                builder = kind_of(t.transcript_format, t.path or "").builder()
                 items = builder.feed_lines(f.read().splitlines())
         except OSError:
             return 0

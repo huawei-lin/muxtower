@@ -28,7 +28,7 @@ def test_reads_the_conversation_and_follows_what_is_appended(tmp_path: Path) -> 
         + line("assistant", "## Fixed\\n\\nAll green.")
     )  # fmt: skip
     transcripts = Transcripts()
-    conversation = transcripts.conversation("s1", str(path), 0, 100)
+    conversation = transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl")
     assert [(i.kind, i.text) for i in conversation.items] == [
         ("prompt", "fix the build"),
         ("reply", "## Fixed\\n\\nAll green."),
@@ -52,7 +52,7 @@ def test_a_large_transcript_is_read_from_its_end_far_enough_back(tmp_path: Path)
         f.write(line("user", "the first prompt"))
         f.write(line("assistant", "y" * (TAILS[0] + 1000)))  # one huge event: the first tail is not enough
         f.write(line("assistant", "the latest"))
-    items = Transcripts().conversation("s1", str(path), 0, 400).items
+    items = Transcripts().conversation("s1", str(path), 0, 400, "claude-jsonl").items
     assert [i.text for i in items][0] == "the first prompt" and items[-1].text == "the latest"
 
 
@@ -144,7 +144,7 @@ def test_an_unreadable_transcript_is_told_of_once_an_hour_not_each_read(tmp_path
     from muxtower.sessions import transcripts as module
 
     path = tmp_path / "gone.jsonl"
-    followed = module._Followed(str(path))
+    followed = module._Followed(str(path), "claude-jsonl")
     reader = Transcripts.__new__(Transcripts)
     for _ in range(5):
         assert reader._read(followed) == []
@@ -180,7 +180,7 @@ def test_a_message_taken_in_mid_turn_and_pasted_text_read_as_typed(tmp_path: Pat
         + json.dumps(other) + "\n"
         + line("assistant", "Docs checked too")
     )  # fmt: skip
-    items = Transcripts().conversation("s1", str(path), 0, 100).items
+    items = Transcripts().conversation("s1", str(path), 0, 100, "claude-jsonl").items
     assert [(i.kind, i.text) for i in items] == [
         ("prompt", "Before\n\nline one\n\nline two"),
         ("reply", "Working on it"),
@@ -205,7 +205,7 @@ def test_a_compaction_and_a_clear_show_as_typed_and_ask_for_no_reply(tmp_path: P
         + line("user", "<local-command-stdout>Compacted</local-command-stdout>")
     )  # fmt: skip
     transcripts = Transcripts()
-    shown = transcripts.conversation("s1", str(old), 0, 100)
+    shown = transcripts.conversation("s1", str(old), 0, 100, "claude-jsonl")
     assert [i.text for i in shown.items] == ["Plan the launch", "Here is the plan.", "/compact"]
     builder = transcripts._followed["s1"].builder
     assert isinstance(builder, ClaudeTranscript) and builder._local == {shown.items[-1].seq}
@@ -219,7 +219,7 @@ def test_a_compaction_and_a_clear_show_as_typed_and_ask_for_no_reply(tmp_path: P
     )  # fmt: skip
     (items,) = transcripts.poll({"s1": str(new)}).values()
     assert [i.text for i in items] == ["/clear"] and items[0].seq < shown.latest_seq  # the app reads it again
-    after = transcripts.conversation("s1", str(new), 0, 100)
+    after = transcripts.conversation("s1", str(new), 0, 100, "claude-jsonl")
     assert [i.text for i in after.items] == ["/clear"] and after.latest_seq < shown.latest_seq
     assert (shown.thread, after.thread) == ("old", "new")  # another conversation: the app shows it in place of all
     builder = transcripts._followed["s1"].builder
@@ -236,7 +236,7 @@ def test_a_burst_of_items_in_one_poll_is_passed_on_whole(tmp_path: Path) -> None
     path = tmp_path / "s.jsonl"
     path.write_text(line("user", "go"))
     transcripts = Transcripts()
-    transcripts.conversation("s1", str(path), 0, 100)
+    transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl")
     with path.open("a") as f:
         f.write("".join(line("assistant", f"step {n}") for n in range(FIRST_ITEMS + 50)))
     assert len(transcripts.poll({"s1": str(path)})["s1"]) == FIRST_ITEMS + 50

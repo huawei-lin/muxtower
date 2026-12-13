@@ -75,6 +75,7 @@ class SessionArchive:
         self.repo = repo
         self.hide_after_days = hide_after_days
         self.transcripts = transcripts
+        self.transcript_key: Callable[[str], str | None] = lambda _: None  # a runtime's transcript format (app)
         self._lock = threading.Lock()
         self._records = {r.session_id: r for r in repo.list()}
         self.judge: Judge | None = None  # set by the recovery service, which starts them again
@@ -168,7 +169,8 @@ class SessionArchive:
         if record is None:
             raise Conflict("this session is not archived")
         if record.transcript and self.transcripts:
-            return self.transcripts.conversation(session_id, record.transcript, after, limit)
+            key = self.transcript_key(Session.model_validate_json(record.session).runtime)
+            return self.transcripts.conversation(session_id, record.transcript, after, limit, key)
         items = [ConversationItem.model_validate(i) for i in json.loads(record.items or "[]")]
         newer = [i for i in items if i.seq > after]
         page = newer[-limit:] if after == 0 else newer[:limit]
