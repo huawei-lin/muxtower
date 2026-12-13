@@ -192,7 +192,11 @@ one under Archived with its kept copy, an interrupted one interrupted again (and
 not restarted by itself in auto mode). The hold is a row in `resuming` (an
 archived one's row moved there as it starts, in one transaction), deleted once
 the session has run a minute with its pane there, so a daemon restart meanwhile
-loses nothing (`recovery/service.py`, `ended_early`, `settle`).
+loses nothing (`recovery/service.py`, `ended_early`, `settle`). The edge of
+that: resumed, then the daemon down within the minute, the session may run on for
+days and end while the daemon is still down; with no one to see it run, its
+start was never proven, so it goes back to Archived with its pre-resume copy. The
+agent's own transcript (or store) still holds those days, read from there.
 
 Codex hooks on main already use `-c` for hooks and trust, with a per-session relay
 target in daemon state. The same launch arguments work with each `CODEX_HOME`.

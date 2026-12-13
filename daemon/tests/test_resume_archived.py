@@ -361,3 +361,17 @@ def test_a_held_start_whose_record_went_unasked_is_put_back(
     fresh.state.sessions.ended_early.__self__.check()
     assert fresh.state.archiver.archive_store.record(sid) == kept
     assert fresh.state.archiver.archive_store.repo.holds() == {}
+
+
+def test_a_session_held_while_it_starts_keeps_what_was_counted(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    """The token sweep keeps what muxtower keeps: one only in `resuming` (its live record gone) is kept too."""
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    app.state.sessions.repo.delete(sid)  # its live record gone, its row still in `resuming`
+    assert app.state.archiver.archive_store.record(sid) is None
+    assert sid in app.state.token_usage.kept()

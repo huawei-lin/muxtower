@@ -42,8 +42,10 @@ class LocalTokens:
             self.service.forget(session_id)
 
     def kept(self) -> set[str]:
-        """Every session muxtower keeps here: live (or interrupted) and archived."""
-        return {r.id for r in self.sessions.repo.list()} | {r.session_id for r in self.archive.repo.list()}
+        """Every session muxtower keeps here: live (or interrupted), archived, and held while started again
+        (`resuming`: one there only, its start failed, is put back with what was counted)."""
+        live = {r.id for r in self.sessions.repo.list()}
+        return live | {r.session_id for r in self.archive.repo.list()} | set(self.archive.repo.holds())
 
     def watched(self) -> list[Watched]:
         """Every live session here whose runtime reads usage, with its transcript now."""

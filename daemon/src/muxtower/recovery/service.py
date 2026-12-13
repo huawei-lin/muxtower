@@ -226,6 +226,8 @@ class RecoveryService:
                            record.id, record.name)  # fmt: skip
             self.sessions.interrupt(record)
             self._told.add(record.id)  # handled: not started again by itself (auto) in a loop
+            if self.archive.record(record.id) is not None:  # archived meanwhile (after the look above): that wins
+                self.sessions.forget(record.id)
         return True
 
     def check(self) -> int:

@@ -262,3 +262,30 @@ def test_a_recovery_archived_soon_after_is_not_interrupted_again(
     assert recovery.ended_early(seen) is False
     assert fresh.state.sessions.repo.get(session_id) is None  # no interrupted record beside its archive
     assert fresh.state.archiver.archive_store.record(session_id) is not None
+
+
+def test_a_failed_recovery_archived_between_the_look_and_the_interrupt_is_not_left_live(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    """The archive lands after ended_early looked (archived: no) but before it interrupts: the archive wins."""
+    app = make_app()
+    session_id, _ = _start(app, tmux, tmp_path, "worker")
+    sessions = app.state.sessions
+    sessions.know_agent(sessions.repo.get(session_id), f"/home/dev/.claude/projects/x/{AGENT}.jsonl")
+    fresh = make_app()
+    _restart(tmux)
+    fresh.state.monitor.tick()
+    tmux.servers[SOCKET] = "5:55"
+    recovery = fresh.state.sessions.ended_early.__self__
+    recovery.recover([session_id])
+    seen = fresh.state.sessions.repo.get(session_id)
+    interrupt = fresh.state.sessions.interrupt
+
+    def archived_first(record: SessionRecord) -> None:
+        fresh.state.archiver.archive(session_id)  # the owner archives it right then
+        interrupt(record)
+
+    fresh.state.sessions.interrupt = archived_first
+    assert recovery.ended_early(seen) is True
+    assert fresh.state.sessions.repo.get(session_id) is None  # no interrupted record beside its archive
+    assert fresh.state.archiver.archive_store.record(session_id) is not None
