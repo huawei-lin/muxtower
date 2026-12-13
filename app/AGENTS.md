@@ -16,7 +16,10 @@
   painted (`e2e/long-session.spec.ts`: the pager's `data-current` page holding a line or a message).
 - E2E on CI: a failed test is retried once (`CI` set: `playwright.config.ts`; local runs and land never retry), with a
   trace of the retry; more than one flaky test fails the run (`scripts/e2e-flaky.mjs` names each), and the results
-  are uploaded then. A flaky test is still a bug to fix.
+  are uploaded then. A flaky test is still a bug to fix. A hang fails fast with its evidence: each Playwright run
+  has a 12-minute `globalTimeout` on CI, under the workflow step's `timeout-minutes: 30`, so Playwright stops itself,
+  writes its report (`e2e-flaky.mjs` fails on its run error) and the upload runs; a release job once hung 40 minutes
+  in `make glyphs` and its force-cancel left no log.
 - Lint/typecheck: `npm run lint && npm run typecheck` (includes `npm run check:tokens`)
 - Regenerate API types: `npm run gen:api` (reads `../openapi.json`)
 - Route tree: `npm run routes` (also run by build/typecheck; `src/routeTree.gen.ts` is committed)

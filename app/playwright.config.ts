@@ -16,10 +16,15 @@ process.env.MUXTOWER_E2E_DEMO = `http://127.0.0.1:${base + 1}/`
 // each run's JSON report (PLAYWRIGHT_JSON_OUTPUT_FILE, set by `npm run e2e:glyphs`) is read by
 // `scripts/e2e-flaky.mjs`, which fails the job on more than one flaky test. Local runs never retry.
 const ci = !!process.env.CI
+// A hang on CI ends the run, its report written (a test's own timeout does not cover a stuck worker or teardown):
+// each of `e2e:glyphs`' two runs (app, then speed) has 12 minutes, both together under the CI step's 30 (a whole
+// normal run takes a few). The report's top-level error then fails `scripts/e2e-flaky.mjs`, and the results upload.
+const globalTimeout = ci ? 12 * 60_000 : 0
 
 export default defineConfig({
   testDir: 'e2e',
   timeout: 30_000,
+  globalTimeout,
   fullyParallel: true,
   retries: ci ? 1 : 0,
   reporter: ci && process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [['list'], ['json']] : [['list']],
