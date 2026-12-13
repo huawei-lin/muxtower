@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
-from muxtower.runtimes.models import AgentState, Option, PendingQuestion, Queue
+from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
 from muxtower.sessions.ports import SessionSource
 from muxtower.shared.models import SharedFile
@@ -62,6 +62,16 @@ class PendingAction(BaseModel):
     sender: str | None = Field(default=None, description="peer_message: who sent it, as the dialog says")
     takes_text: bool | None = Field(default=None, description="the dialog has a focused text field")
     login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")
+
+    @model_validator(mode="after")
+    def _options_only_when_asked(self) -> "PendingAction":
+        """Choices only while something asks (a permission, a question, trust, a plan): an error or any other state
+        has none, whatever built it (a screen rule, a hook, a node, a source), so nothing can type a stray line
+        (an echoed prompt read as a menu) back into the agent."""
+        if self.options and self.state not in APPROVABLE_STATES:
+            self.options = []
+            self.recommended = None
+        return self
 
 
 class Listing(StrEnum):

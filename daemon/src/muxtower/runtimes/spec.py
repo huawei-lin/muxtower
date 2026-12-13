@@ -593,7 +593,8 @@ class Runtime:
             if slowest is None or took > slowest[1]:
                 slowest = (rule.name, took)
             if found:
-                reads_menu = rule.state != AgentState.BUSY and not rule.takes_text and rule.kind != PANEL
+                # Choices only for a rule that asks something: an error, idle or busy screen carries none.
+                reads_menu = rule.state in APPROVABLE_STATES and not rule.takes_text and rule.kind != PANEL
                 menu = self.parse_menu(screen, rule.menu_notes) if reads_menu else None
                 if rule.state in APPROVABLE_STATES and dialog is not None:
                     if rule.takes_text or rule.login:
@@ -729,7 +730,7 @@ class Runtime:
     def parse_menu(self, screen: str, notes: bool = False) -> Menu | None:
         """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input. With
         `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice."""
-        lines = left_of_preview(screen.splitlines()[-self.config.menu.search_last_lines :])
+        lines = left_of_preview(self.menu_lines(screen)[-self.config.menu.search_last_lines :])
         for cursor in (self.config.menu.cursor, *self.config.menu.other_cursors):
             for at in range(len(lines) - 1, -1, -1):
                 if lines[at].lstrip().startswith(cursor):
@@ -737,6 +738,19 @@ class Runtime:
                     if menu is not None and len(menu.options) >= 2:
                         return menu
         return None
+
+    def menu_lines(self, screen: str) -> list[str]:
+        """Where a menu can be: where a dialog can be (`dialog_lines`), with the rule that frames a panel above
+        the input box (its width tells a split word in a wrapped label). Never the conversation above the box: a
+        past prompt echoed there ("❯ " and its wrapped lines, indented) lines up like a list of choices."""
+        lines = screen.rstrip().splitlines()
+        box = self.box_at(lines)
+        if box is None:
+            return lines
+        if box is TIMED_OUT:
+            return []
+        top = self._panel_top(lines, box)
+        return lines[top:box] if top is not None and isinstance(box, int) else []
 
     def _menu_at(self, lines: list[str], at: int, cursor: str, notes: bool = False) -> Menu | None:
         cursor_line = lines[at]
