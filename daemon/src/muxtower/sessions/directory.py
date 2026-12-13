@@ -533,12 +533,19 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         linker = self._linker(session_id) if source is None and body.text is not None else None
         if linker is not None and body.text is not None and self._slash_via_terminal(session.runtime, body.text):
             # Its TUI runs its own commands (`slash_via_terminal`): typed in. Not awaited as a turn (/model,
-            # /sessions start none); a message after one that does (/compact) is queued by the agent meanwhile.
+            # /sessions start none). Messages after it are typed too until its server shows activity: it may
+            # have switched session (/new, /sessions) without a word to the server.
             self.terminal.send(session_id, body)
-        elif linker is not None and body.text is not None and not linker.has_conversation(session_id):
+            linker.typed_slash(session_id)
+        elif (
+            linker is not None
+            and body.text is not None
+            and (not linker.has_conversation(session_id) or linker.via_terminal(session_id))
+        ):
             # A fresh TUI shows no session of its agent's yet: the first message is typed in, as into any pane,
             # and the TUI starts the session it shows (its link then hears of it). Not made over the API: that
             # session would not be the one the TUI shows, and showing it would mean driving the TUI's controls.
+            # So too after a slash command, until its server says which session works (`via_terminal`).
             self.terminal.send(session_id, body)
             linker.typed(session_id)
         elif linker is not None and body.text is not None:

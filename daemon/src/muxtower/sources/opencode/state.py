@@ -57,6 +57,7 @@ class OpenCodeTracker:
     pending: dict[str, Asked] = field(default_factory=dict)  # request id → what it asks, in asked order
     replies: dict[str, str] = field(default_factory=dict)  # root session → the latest text it wrote
     current: str | None = None
+    activity: int = 0  # signs of a session at work or started (`_activity`): the linker sees one came
     mine: set[str] = field(default_factory=set)  # root sessions this server said something of: current is one
     raised: set[str] = field(default_factory=set)  # request ids already pushed
     assistant: set[str] = field(default_factory=set)  # ids of the agent's own messages (not the owner's)
@@ -82,6 +83,7 @@ class OpenCodeTracker:
         """`session_id` was active: its root is the current session from now on. A switch says the new one's
         state at once (what it asks, else whether it works)."""
         root = self.root_of(session_id)
+        self.activity += 1
         self.mine.add(root)
         if root == self.current:
             return []

@@ -44,6 +44,7 @@ class Tracker(Protocol):
     from its link's thread."""
 
     current: str | None  # the agent's own session the pane shows, as far as the server says
+    activity: int  # counts the server's signs of a session at work or started (each may set `current`)
 
     def event(self, event: Event) -> "list[LinkedEvent]":
         """What `event` says of the pane's session; Resync when the server's state was reset."""

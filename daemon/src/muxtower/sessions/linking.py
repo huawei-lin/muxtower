@@ -66,6 +66,9 @@ class Linker:
         self._links: dict[str, _Linked] = {}
         # Sessions sent a message whose turn has not started yet, and since when: the next waits for it.
         self._sent: dict[str, float] = {}
+        # Panes whose TUI was sent a slash command: it may have switched session (/new, /sessions) without a
+        # word to the server, so messages are typed there too until the server shows activity again.
+        self._via_terminal: set[str] = set()
         self.clock = time.monotonic
         self._lock = threading.Lock()
         own = urlsplit(sessions.config.local_url).port
@@ -132,7 +135,11 @@ class Linker:
 
     def _event(self, session_id: str, tracker: Tracker, guard: threading.Lock, event: Event) -> None:
         with guard:
+            before = tracker.activity
             said = tracker.event(event)
+            active = tracker.activity != before
+        if active:
+            self._via_terminal.discard(session_id)  # it says which session works now: over the link again
         for linked in said:
             self._apply(session_id, tracker, guard, linked)
         if tracker.want_load:  # switched to another session: its conversation is read (this link's thread)
@@ -313,6 +320,14 @@ class Linker:
         waits for that turn as for one sent over the link (`takes_message`)."""
         self._sent[session_id] = self.clock()
 
+    def typed_slash(self, session_id: str) -> None:
+        """A slash command went into its TUI (`slash_via_terminal`): until its server shows activity, messages
+        go there too, not to the session the link knew (/new, /sessions switch it unseen)."""
+        self._via_terminal.add(session_id)
+
+    def via_terminal(self, session_id: str) -> bool:
+        return session_id in self._via_terminal
+
     def takes_message(self, session_id: str) -> bool:
         """Whether a message may go now: no message sent before it still waits for its turn to start (or has
         waited `TURN_START_SECONDS`, when the server never started one)."""
@@ -353,6 +368,7 @@ class Linker:
 
     def close(self, session_id: str) -> None:
         self._sent.pop(session_id, None)
+        self._via_terminal.discard(session_id)
         _, waiting = self._streamed.pop(session_id, (0.0, None))
         if waiting is not None:
             waiting.cancel()

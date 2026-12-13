@@ -441,6 +441,8 @@ def test_a_slash_command_goes_through_the_tui_where_its_runtime_says(
     link.on_event(status("ses_a", "idle"))
     directory.deliver_held()
     assert ("text", "/model gpt-5") in pane.sent and server.posts() == []
+    link.on_event(status("ses_a", "busy"))  # the server shows activity again: messages go over the link
+    link.on_event(status("ses_a", "idle"))
     # A path is no command (the app's rule: one word after the slash): it goes to the model.
     directory.send_or_hold(session_id, SendInput(text="/etc/hosts: why is localhost listed twice?"))
     assert server.posts() == [
@@ -459,3 +461,43 @@ def test_the_slash_rule_is_the_app_s() -> None:
     for text in ("/etc/hosts: why?", "/usr/bin/env", "//compact", "/", "hello /compact", "compact"):
         assert parse(text) is None, text
     assert parse("/etc: why") is not None  # one word, then a space: a command, in the app too
+
+
+def _slash_app(make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path) -> tuple[FastAPI, str, Any]:
+    (tmp_path / "config" / "runtimes").mkdir(parents=True)
+    (tmp_path / "config" / "runtimes" / "linked.toml").write_text("slash_via_terminal = true\n" + RUNTIME)
+    app = make_app()
+    session_id, link = _up(app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"), status("ses_a", "idle"))
+    return app, session_id, link
+
+
+def test_after_a_slash_new_the_next_message_goes_to_the_tui_not_the_old_session(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    """/new switches the TUI's session without a word to the server: muxtower must not send on to the old one."""
+    app, session_id, link = _slash_app(make_app, tmux, tmp_path)
+    directory, pane = app.state.directory, _pane(tmux, session_id)
+    assert directory.send_or_hold(session_id, SendInput(text="/new")) is False
+    assert directory.send_or_hold(session_id, SendInput(text="hello")) is False  # typed: into the new one
+    assert ("text", "/new") in pane.sent and ("text", "hello") in pane.sent and server.posts() == []
+    link.on_event(created("ses_new"))  # the TUI started the session "hello" made
+    link.on_event(status("ses_new", "busy"))
+    assert app.state.directory.get(session_id).remote_id == "ses_new"
+    link.on_event(status("ses_new", "idle"))
+    assert directory.send_or_hold(session_id, SendInput(text="and then")) is False
+    assert server.posts() == [("/session/ses_new/prompt_async", {"parts": [{"type": "text", "text": "and then"}]})]
+
+
+def test_after_a_slash_model_the_next_message_is_typed_then_the_link_follows(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    app, session_id, link = _slash_app(make_app, tmux, tmp_path)
+    directory, pane = app.state.directory, _pane(tmux, session_id)
+    directory.send_or_hold(session_id, SendInput(text="/model gpt-5"))
+    assert directory.send_or_hold(session_id, SendInput(text="go on")) is False
+    assert ("text", "go on") in pane.sent and server.posts() == []
+    assert directory.send_or_hold(session_id, SendInput(text="then this")) is True  # waits for that turn
+    link.on_event(status("ses_a", "busy"))  # its turn: the same session works
+    link.on_event(status("ses_a", "idle"))
+    directory.deliver_held()
+    assert server.posts() == [("/session/ses_a/prompt_async", {"parts": [{"type": "text", "text": "then this"}]})]
