@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 from urllib.parse import urlsplit
 
-from muxtower.errors import Conflict, NotFound, Unavailable
+from muxtower.errors import Conflict, NotFound, NotSent, Unavailable
 from muxtower.hooks.linked import LinkedEvent, LinkedKind
 from muxtower.infra.listeners import owns, wait_for_listener
 from muxtower.sessions.ports import SessionRecord
@@ -35,6 +35,10 @@ if TYPE_CHECKING:  # the service holds the linker
 logger = logging.getLogger("muxtower.linked")
 T = TypeVar("T")
 TURN_START_SECONDS = 30.0  # a message sent, the next waits this long at most for the turn it starts
+
+
+class NoConversation(Conflict):
+    """A message for a linked pane whose agent has no conversation open yet: nothing was sent."""
 
 
 @dataclass
@@ -228,11 +232,11 @@ class Linker:
         """Blocking. A message to the session its pane shows (a new one when it has none yet: OpenCode starts it)."""
         linked = self._up(session_id)
         if linked is None:
-            raise Unavailable(NOT_LINKED)
+            raise NotSent(NOT_LINKED)
         with linked.lock:
             current = linked.tracker.current
         if current is None:
-            raise Conflict("its agent has no conversation open yet: type the first message in its terminal")
+            raise NoConversation("its agent has no conversation open yet: type the first message in its terminal")
         linked.link.call(lambda client: linked.actions.prompt(client, current, text, images))
         self._sent[session_id] = self.clock()
 

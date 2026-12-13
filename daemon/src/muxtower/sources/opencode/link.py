@@ -16,7 +16,7 @@ from collections.abc import Callable
 from enum import StrEnum
 from typing import TypeVar
 
-from muxtower.errors import Conflict, NotFound, Unavailable
+from muxtower.errors import Conflict, NotFound, NotSent, Unavailable
 from muxtower.sources.linked import LinkedProtocol
 from muxtower.sources.opencode.ports import Event, Resync, ServerPort
 
@@ -70,12 +70,13 @@ class ServerLink:
 
     def call(self, action: Callable[[ServerPort], T]) -> T:
         """Blocking. `action` on a client of its own, made only after the port is checked to be the pane's own
-        listener again, as before every connect; Unavailable when the link is not up or the check fails."""
+        listener again, as before every connect; NotSent (nothing was sent) when the link is not up or the check
+        fails."""
         if self.state != LinkState.UP:
-            raise Unavailable(NOT_LINKED)
+            raise NotSent(NOT_LINKED)
         if not self.owner(self.port):
             logger.warning("session %s: port %d is not its pane's listener: nothing sent", self.session_id, self.port)
-            raise Unavailable(NOT_LINKED)
+            raise NotSent(NOT_LINKED)
         client = self.protocol.client(self.port, self._username, self._password)
         try:
             return action(client)

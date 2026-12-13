@@ -47,6 +47,7 @@ class Server:
         self.questions: list[dict[str, Any]] = [QUESTION]
         self.sent: list[tuple[str, str, object]] = []
         self.missing: set[str] = set()  # paths answered 404
+        self.failing: str | None = None  # a path whose request goes out and gets no answer
         self.clients = 0
 
     def client(self, port: int, username: str, password: str) -> "Server":
@@ -57,6 +58,8 @@ class Server:
         self.sent.append((method, path, body))
         if path in self.missing:
             raise NotFound("not found on the agent's server")
+        if path == self.failing:
+            raise Unavailable("the agent's server did not answer in time")
         answers: dict[str, Any] = {
             "/permission": self.permissions, "/question": self.questions,
             "/session?roots=true&limit=20": [{"id": "ses_a", "time": {"updated": 1}}], "/session/status": {},
@@ -286,3 +289,59 @@ def test_a_message_whose_turn_never_starts_holds_the_next_only_so_long(
     now[0] += TURN_START_SECONDS + 1  # the server never started one
     directory.deliver_held()
     assert server.posts()[-1][1] == {"parts": [{"type": "text", "text": "second"}]}
+
+
+def _held_two(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> tuple[str, Any]:
+    """A linked session at work with "second" and "third" held, then idle."""
+    session_id, link = _up(app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"))
+    directory = app.state.directory
+    directory.send_or_hold(session_id, SendInput(text="second"))
+    directory.send_or_hold(session_id, SendInput(text="third"))
+    link.on_event(status("ses_a", "idle"))
+    return session_id, link
+
+
+def _texts(app: FastAPI, session_id: str) -> list[str | None]:
+    directory = app.state.directory
+    with directory._held_lock:
+        return [item.body.text for item in directory._held.get(session_id, {}).values()]
+
+
+def test_a_held_message_nothing_was_sent_of_goes_back_at_the_head(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    session_id, link = _held_two(linked_app, tmux, tmp_path)
+    link.owner = lambda port: False  # the check fails before any request: nothing sent
+    linked_app.state.directory.deliver_held()
+    assert server.posts() == []
+    assert _texts(linked_app, session_id) == ["second", "third"]  # in its place, first
+    assert linked_app.state.directory.get(session_id).unsent is None
+    link.owner = lambda port: True
+    linked_app.state.directory.deliver_held()
+    assert server.posts()[-1][1] == {"parts": [{"type": "text", "text": "second"}]}
+
+
+def test_a_held_message_whose_send_failed_is_said_unsent_and_sent_again_by_the_owner(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server, caplog: pytest.LogCaptureFixture
+) -> None:
+    session_id, _ = _held_two(linked_app, tmux, tmp_path)
+    directory = linked_app.state.directory
+    server.failing = "/session/ses_a/prompt_async"  # the request went out; no answer came back
+    directory.deliver_held()
+    assert _texts(linked_app, session_id) == ["third"]  # not tried again by itself: it may have arrived
+    unsent = directory.get(session_id).unsent
+    assert unsent is not None
+    assert "second" not in caplog.text
+    server.failing = None
+    directory.resolve_unsent(session_id, unsent.id, send=True)
+    assert server.posts()[-1][1] == {"parts": [{"type": "text", "text": "second"}]}
+    assert directory.get(session_id).unsent is None
+    server.failing = "/session/ses_a/prompt_async"
+    directory._takes_message = lambda sid: True  # as if its turn had begun and ended
+    directory.deliver_held()
+    dropped = directory.get(session_id).unsent
+    assert dropped is not None
+    directory.resolve_unsent(session_id, dropped.id, send=False)  # let go
+    assert directory.get(session_id).unsent is None
+    with pytest.raises(NotFound):
+        directory.resolve_unsent(session_id, dropped.id, send=True)

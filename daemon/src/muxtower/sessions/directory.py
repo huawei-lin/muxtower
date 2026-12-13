@@ -11,14 +11,15 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from datetime import UTC, datetime
+from typing import Literal
 from uuid import uuid4
 
 from muxtower.approval.models import Answers, ApprovalResult
 from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
-from muxtower.errors import Conflict, NotFound
+from muxtower.errors import Conflict, NotFound, NotSent
 from muxtower.runtimes.models import PANEL, AgentState
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
@@ -26,6 +27,7 @@ from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.decorate import decorate
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
 from muxtower.sessions.images import ImageFile, read_shown
+from muxtower.sessions.linking import Linker, NoConversation
 from muxtower.sessions.marks import SessionMarks
 from muxtower.sessions.media_reading import MediaReading
 from muxtower.sessions.merged import merged
@@ -36,6 +38,7 @@ from muxtower.sessions.models import (
     HeldInputView,
     Session,
     TriggerAsk,
+    UnsentInput,
     UpdateSession,
 )
 from muxtower.sessions.names import AGENT, REMOTE_CONTROL, NameSeen, SessionNames
@@ -88,9 +91,6 @@ SOURCE_NAMES = {
     SessionSource.CODEX_SHARED: AGENT,
 }
 
-
-if TYPE_CHECKING:
-    from muxtower.sessions.linking import Linker
 
 logger = logging.getLogger("muxtower.sessions")
 
@@ -160,6 +160,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self._login_dropped: dict[str, str] = {}
         self._input_locks = [threading.Lock() for _ in range(32)]  # serialize sends and edits for a pane
         self._held_lock = threading.Lock()
+        # A linked pane's held message whose send was tried and failed: said as `Session.unsent` (its Send sends
+        # it again, as it was), under `_held_lock`.
+        self._linked_unsent: dict[str, tuple[UnsentInput, SendInput]] = {}
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
         self._listed: tuple[float, list[Session]] = (float("-inf"), [])  # the latest `list()`, and when it began
         self._listing = threading.RLock()  # one `list()` at a time: those that wait for it take its result
@@ -187,6 +190,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             ]
             notice = self._login_dropped.get(session.id)
         unsent = self.terminal.submits.unsent(session.id)
+        if unsent is None:
+            with self._held_lock:
+                failed = self._linked_unsent.get(session.id)
+            unsent = failed[0] if failed else None
         return (
             session.model_copy(update={"held_inputs": held, "login_input_notice_id": notice, "unsent": unsent})
             if held or notice or unsent
@@ -592,6 +599,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 raise NotFound(GONE)
             source.resolve_unsent(session_id, unsent_id, send=send)
             return
+        with self._held_lock:
+            failed = self._linked_unsent.get(session_id)
+            if failed is not None and failed[0].id == unsent_id:
+                del self._linked_unsent[session_id]
+        if failed is not None and failed[0].id == unsent_id:  # a linked pane's: sent again (it may have gone)
+            self.terminal.monitor.sessions_changed()
+            if send:
+                self.send_or_hold(session_id, failed[1])
+            return
         with self._input_lock(session_id):
             self.terminal.submits.resolve(session_id, unsent_id, send=send)
         self.terminal.monitor.wake()
@@ -671,8 +687,27 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.send_input(session_id, body)
         return False
 
+    def _deliver_linked(self, session_id: str, key: str) -> None:
+        """One held message to a linked pane. Nothing sent (the link went down, no conversation yet): it goes back
+        at the head of the queue. Its send tried and failed (it may have reached the server): not tried again by
+        itself, but said as unsent, for the owner to send again or let go."""
+        body = self._take_held(session_id, key)
+        try:
+            self.send_input(session_id, body)
+        except (NotSent, NoConversation):
+            with self._held_lock:
+                waiting = self._held.get(session_id, {})
+                self._held[session_id] = {key: HeldInput(body, True), **waiting}
+            self.terminal.monitor.sessions_changed()
+        except Exception:  # noqa: BLE001 - its text is not logged
+            logger.warning("a held message to %s could not be sent: said as unsent", session_id)
+            with self._held_lock:
+                self._linked_unsent[session_id] = (UnsentInput(id=uuid4().hex, at=datetime.now(UTC)), body)
+            self.terminal.monitor.sessions_changed()
+
     def forget_input(self, session_id: str) -> None:
         with self._held_lock:
+            self._linked_unsent.pop(session_id, None)
             self._held.pop(session_id, None)
             self._held_login.discard(session_id)
             self._login_dropped.pop(session_id, None)
@@ -757,10 +792,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 with self._held_lock:
                     first = next(iter(self._held.get(session_id, {})), None)
                 if first is not None:
-                    try:
-                        self.send_input(session_id, self._take_held(session_id, first))
-                    except Exception:  # noqa: BLE001 - its text is not logged; the owner sends it again
-                        logger.warning("a held message to %s could not be sent", session_id)
+                    self._deliver_linked(session_id, first)
             return
         if session.pending and session.pending.login:
             self._mark_login(session_id)
@@ -800,7 +832,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         with self._held_lock:
             return len(self._held.get(session_id, {}))
 
-    def _linker(self, session_id: str) -> "Linker | None":
+    def _linker(self, session_id: str) -> Linker | None:
         """Its pane's link to its agent's own server, when it is up (`sessions/linking.py`)."""
         linker = self.local.linker
         return linker if linker is not None and linker.linked(session_id) else None
