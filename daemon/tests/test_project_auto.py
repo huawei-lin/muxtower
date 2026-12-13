@@ -2,7 +2,6 @@
 name its folder works out by itself stays automatic, the owner or an agent can put a set project back to
 automatic."""
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -14,7 +13,7 @@ from muxtower.sessions.models import CreateSession
 from muxtower.teams.checkout import checkout, project_of
 from muxtower.teams.placing import place_new
 from muxtower.teams.ports import Checkout
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_bearer
 
 
 def _tool(client: TestClient, token: str, tool: str, /, **arguments: Any) -> str:
@@ -27,8 +26,7 @@ def _tool(client: TestClient, token: str, tool: str, /, **arguments: Any) -> str
 def _token_of(app: FastAPI, tmux: FakeTmux, session_id: str) -> str:
     session = app.state.directory.get(session_id)
     pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
-    config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-    return str(config["headers"]["Authorization"].removeprefix("Bearer "))
+    return mcp_bearer(pane)
 
 
 def _started(app: FastAPI, text: str) -> Any:

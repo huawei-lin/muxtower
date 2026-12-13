@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from muxtower.nodes import asked
 from muxtower.playbook.service import INLINE
 from muxtower.sessions.models import CreateSession
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_bearer
 
 
 def _device(app: FastAPI) -> tuple[TestClient, dict[str, str]]:
@@ -70,8 +70,7 @@ def test_sessions_read_it_at_the_top_of_my_team_and_in_full(
     work.mkdir()
     made = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(work), name="worker"))
     pane = next(p for p in tmux.panes.values() if p.info.session_name == made.tmux_session)
-    config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-    token = config["headers"]["Authorization"].removeprefix("Bearer ")
+    token = mcp_bearer(pane)
 
     def tool(name: str, **arguments: Any) -> str:
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}

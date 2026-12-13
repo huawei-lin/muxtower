@@ -11,11 +11,16 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
+from unittest import mock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.hooks.claude_code import ClaudeCodeHooks
+from muxtower.hooks.codex import CodexHooks
+from muxtower.hooks.ports import HookLaunch, session_token
 from muxtower.infra import secret_env
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.models import CreateSession
@@ -171,3 +176,56 @@ def test_the_wrapper_refuses_a_bad_file_without_running_the_agent(tmp_path: Path
     assert done.returncode == 127 and not ran.exists()
     assert "tok-123" not in done.stderr and "launch file" in done.stderr
     assert not file.exists()  # whatever was wrong with it, it does not stay
+
+
+# --- the harnesses' own files
+
+
+def _harness_files(launch_args: Callable[[HookLaunch], list[str]], folder: Path) -> dict[str, Path]:
+    launch_args(
+        HookLaunch("s1", "tok-hook-5e1d", "http://127.0.0.1:8731/v1/hooks/x", folder, "http://127.0.0.1:8731/v1/mcp")
+    )
+    return {path.name: path for path in folder.iterdir()}
+
+
+@pytest.mark.parametrize("harness", [ClaudeCodeHooks, CodexHooks])
+def test_a_harness_file_is_0600_from_the_start_under_any_umask(harness: type, tmp_path: Path) -> None:
+    created: list[int] = []
+    real_open = os.open
+
+    def watched(path: Any, flags: int, mode: int = 0o777, *args: Any, **kwargs: Any) -> int:
+        if flags & os.O_CREAT:  # what it is made with: never looser, never chmod-ed tighter afterwards
+            created.append(mode)
+            assert flags & os.O_EXCL, "made fresh, never into a file someone else made first"
+        return real_open(path, flags, mode, *args, **kwargs)
+
+    old = os.umask(0)  # the loosest umask: the mode it is made with is all that keeps it private
+    try:
+        with mock.patch("os.open", watched), mock.patch.object(Path, "chmod", side_effect=AssertionError("chmod")):
+            files = _harness_files(harness().launch_args, tmp_path / "hooks")
+    finally:
+        os.umask(old)
+    assert created and all(mode == 0o600 for mode in created)
+    for path in files.values():
+        if "tok-hook-5e1d" in path.read_text():
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_a_harness_file_written_again_replaces_a_looser_one(tmp_path: Path) -> None:
+    folder = tmp_path / "hooks"
+    folder.mkdir()
+    old = folder / "s1.relay.json"
+    old.write_text("{}")
+    old.chmod(0o644)  # left by an older version, or by someone else
+    _harness_files(ClaudeCodeHooks().launch_args, folder)
+    assert stat.S_IMODE(old.stat().st_mode) == 0o600 and "tok-hook-5e1d" in old.read_text()
+    assert not [p for p in folder.iterdir() if p.name.startswith(".")]  # no temporary file left
+
+
+def test_claude_codes_mcp_config_holds_no_token_only_the_variable(tmp_path: Path) -> None:
+    files = _harness_files(ClaudeCodeHooks().launch_args, tmp_path / "hooks")
+    config = json.loads(files["s1.mcp.json"].read_text())
+    headers = next(iter(config["mcpServers"].values()))["headers"]
+    # Claude Code expands it in --mcp-config headers (checked against 2.1.346); the value is in its environment
+    assert headers == {"Authorization": "Bearer ${MUXTOWER_MCP_TOKEN}"}
+    assert session_token("s1", "tok-hook-5e1d") not in files["s1.mcp.json"].read_text()

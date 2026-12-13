@@ -15,11 +15,6 @@ class HookLaunch:
     files: Path  # where a harness keeps the files it writes for the session (named after its id)
     mcp_url: str | None = None  # this daemon's MCP endpoint, for the session to reach as itself
 
-    @property
-    def mcp_token(self) -> str:
-        """What the session presents to the MCP endpoint: its id and hook token (`mcp/caller.py`)."""
-        return session_token(self.session_id, self.token)
-
 
 SESSION_TOKEN_PREFIX = "session."  # noqa: S105 - a prefix, not a secret
 MCP_SERVER = "muxtower"
@@ -43,7 +38,8 @@ class HookHarness(Protocol):
 
     def launch_args(self, launch: HookLaunch) -> list[str]:
         """Arguments for the agent's command line; may write files into `launch.files`. With
-        `launch.mcp_url`, they also give it muxtower's MCP server, reached with `launch.mcp_token`."""
+        `launch.mcp_url`, they also give it muxtower's MCP server, reached with the token in its environment
+        (`MCP_TOKEN_ENV`: never in a file or an argv)."""
         ...
 
     def event(self, body: bytes) -> HookEvent:

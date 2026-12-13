@@ -9,8 +9,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from muxtower.hooks.events import AskingTools, HookEvent
-from muxtower.hooks.ports import MCP_SERVER, HookLaunch
-from muxtower.hooks.relay import relay_command, write_target
+from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch
+from muxtower.hooks.relay import relay_command, write_private, write_target
 
 EVENTS = [
     "SessionStart",
@@ -45,11 +45,13 @@ class ClaudeCodeHooks:
         settings.write_text(json.dumps(hook_settings(relay_command(target))))
         args = ["--settings", str(settings)]
         if launch.mcp_url:
-            server = {"type": "http", "url": launch.mcp_url, "headers": {"Authorization": f"Bearer {launch.mcp_token}"}}
-            config = launch.files / f"{launch.session_id}.mcp.json"
-            config.touch(mode=0o600)
-            config.chmod(0o600)
-            config.write_text(json.dumps({"mcpServers": {MCP_SERVER: server}}))
+            # No token in the file: Claude Code expands `${VAR}` in an --mcp-config server's headers, and the
+            # token is in the environment muxtower starts it with (its launch file, `sessions/launch_files.py`).
+            bearer = {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"}
+            server = {"type": "http", "url": launch.mcp_url, "headers": bearer}
+            config = write_private(
+                launch.files / f"{launch.session_id}.mcp.json", json.dumps({"mcpServers": {MCP_SERVER: server}})
+            )
             args += ["--mcp-config", str(config)]
         return args
 

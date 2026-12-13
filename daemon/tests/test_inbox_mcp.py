@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.sessions.models import CreateSession
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_bearer
 
 INBOX_TOOLS = {"read_inbox", "add_inbox_item", "update_inbox_item", "close_inbox_item", "hand_inbox_item"}
 
@@ -34,8 +34,7 @@ def _token_of(tmux: FakeTmux, tmux_session: str | None = None) -> str:
         p for p in tmux.panes.values()
         if (p.info.session_name == tmux_session if tmux_session else "--mcp-config" in p.argv)
     )  # fmt: skip
-    config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-    return str(config["headers"]["Authorization"].removeprefix("Bearer "))
+    return mcp_bearer(pane)
 
 
 def _hub(make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux) -> tuple[FastAPI, str, str, str]:

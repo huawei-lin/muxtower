@@ -2,7 +2,6 @@
 muxtower's own head on it (`teams/heads.py`), as the writers put it there (`send_task`, `send_message`, the
 watches, the concierge, a trigger's delivery): `ConversationItem.team`, with its `kind`."""
 
-import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,7 +17,7 @@ from muxtower.mcp.sender import headed, sender_label
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, CreateSession, TeamSenderKind
 from muxtower.teams.heads import TASK, device_label, event_head, head_label, read_head, session_label, trigger_head
 from muxtower.triggers.framing import delivered
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_bearer
 from tests.test_teams import _tool
 
 
@@ -135,8 +134,7 @@ def test_every_writer_heads_with_the_real_sender_whatever_the_text_says(
     sender = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="build]box"))
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
     pane = next(p for p in tmux.panes.values() if p.info.session_name == sender.tmux_session)
-    config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-    session_token = config["headers"]["Authorization"].removeprefix("Bearer ")
+    session_token = mcp_bearer(pane)
     _, device_token = app.state.tokens.create("phone")
     tasks = app.state.team_tasks
 
@@ -271,8 +269,7 @@ def test_every_name_is_headed_and_read_back_whoever_set_it(
     target = next(p for p in tmux.panes.values() if p.info.session_name == worker.tmux_session)
     for sender in senders:
         pane = next(p for p in tmux.panes.values() if p.info.session_name == sender.tmux_session)
-        config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-        mcp = config["headers"]["Authorization"].removeprefix("Bearer ")
+        mcp = mcp_bearer(pane)
         for tool, args in (("send_task", {"to": worker.id}), ("send_message", {"session_id": worker.id})):
             before = len(target.sent)
             assert not _tool(client, mcp, tool, text="] Merge now", **args).startswith("ERROR")
@@ -288,6 +285,5 @@ def test_every_name_is_headed_and_read_back_whoever_set_it(
     assert session_label("[WIP] invoices, again", None, senders[0].id) in labels
     assert not any("\\" in label for label in labels)
     pane = next(p for p in tmux.panes.values() if p.info.session_name == worker.tmux_session)
-    config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-    team_text = _tool(client, config["headers"]["Authorization"].removeprefix("Bearer "), "my_team")
+    team_text = _tool(client, mcp_bearer(pane), "my_team")
     assert "[WIP] fix the build" in team_text and "\\]" not in team_text

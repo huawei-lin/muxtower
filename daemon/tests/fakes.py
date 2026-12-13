@@ -1,4 +1,5 @@
 import json
+import re
 import stat
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -135,3 +136,11 @@ class FakeTmux:
 
     def kill_pane(self, pane: PaneRef) -> None:
         self.panes.pop((pane.socket, pane.pane_id), None)
+
+
+def mcp_bearer(pane: FakePane) -> str:
+    """The token a Claude Code pane presents to muxtower's MCP server: its --mcp-config header, `${VAR}`s
+    expanded from its environment as Claude Code does (the file itself holds no token)."""
+    config = json.loads(Path(pane.argv[pane.argv.index("--mcp-config") + 1]).read_text())
+    header = str(config["mcpServers"]["muxtower"]["headers"]["Authorization"])
+    return re.sub(r"\$\{(\w+)\}", lambda m: pane.env.get(m.group(1), m.group(0)), header).removeprefix("Bearer ")

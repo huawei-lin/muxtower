@@ -30,14 +30,27 @@ def relay_command(target: Path) -> str:
     return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
 
 
+def write_private(path: Path, text: str) -> Path:
+    """`text` in a file only this user can read from the moment it exists: made fresh at 0600 (O_EXCL, never
+    a chmod after, which a loose umask would leave a moment to read it in) beside `path`, then moved over it,
+    so a file already there, however loose, is replaced, never reused."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{os.urandom(4).hex()}")
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    return path
+
+
 def write_target(path: Path, url: str, session: str, token: str) -> Path:
     """The relay's file for one session (0600: it holds the session's token)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.touch(mode=0o600)
-    path.chmod(0o600)
     log = str(path.parent / "relay.log")
-    path.write_text(json.dumps({"url": url, "session": session, "token": token, "log": log}))
-    return path
+    return write_private(path, json.dumps({"url": url, "session": session, "token": token, "log": log}))
 
 
 def request(target: dict[str, str], body: bytes) -> bytes:

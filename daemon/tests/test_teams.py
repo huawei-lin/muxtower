@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from muxtower.sessions.folder_paths import FolderPaths
 from muxtower.sessions.models import CreateSession
 from muxtower.teams.checkout import checkout, remote_name
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_bearer
 
 
 @contextmanager
@@ -151,7 +151,7 @@ def test_sessions_muxtower_starts_reach_it_as_themselves(
         config["url"].endswith("/v1/mcp")
         and oct(os.stat(pane.argv[pane.argv.index("--mcp-config") + 1]).st_mode)[-3:] == "600"
     )
-    token = config["headers"]["Authorization"].removeprefix("Bearer ")
+    token = mcp_bearer(pane)
     assert token.startswith(f"session.{research.id}.")
 
     init = _rpc(client, token, "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]
@@ -658,8 +658,7 @@ def test_a_session_starts_a_teammate_in_its_own_project_unless_told_another(
     def token_of(session_id: str) -> str:
         session = app.state.directory.get(session_id)
         pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
-        config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-        return str(config["headers"]["Authorization"].removeprefix("Bearer "))
+        return mcp_bearer(pane)
 
     def started(text: str) -> Any:
         return app.state.teams.find(text.split("(", 1)[1].split(")", 1)[0])
