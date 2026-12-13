@@ -5,8 +5,9 @@
 import os
 from pathlib import Path
 
+from muxtower.errors import Unavailable
 from muxtower.sources.opencode.items import OpenCodeItems
-from muxtower.sources.opencode.store_db import read_session
+from muxtower.sources.opencode.store_db import has_session, read_session
 
 SEPARATOR = "#"
 STORE = Path("opencode") / "opencode.db"  # under the data home ($XDG_DATA_HOME, else ~/.local/share)
@@ -30,6 +31,18 @@ def session_of(locator: str) -> str | None:
     """The OpenCode session a locator names."""
     _, sep, session = locator.rpartition(SEPARATOR)
     return session if sep and session else None
+
+
+def kept(locator: str) -> bool:
+    """Blocking. Whether OpenCode still keeps the conversation a locator names: False when it was deleted there,
+    or its store is gone or cannot be read."""
+    db, _, session = locator.rpartition(SEPARATOR)
+    if not session or not db:
+        return False
+    try:
+        return has_session(Path(db), session)
+    except Unavailable:
+        return False
 
 
 def stored(locator: str) -> OpenCodeItems:

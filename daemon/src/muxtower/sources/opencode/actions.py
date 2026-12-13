@@ -20,6 +20,7 @@ PERMISSION_OPTIONS = [
     Option(key=REJECT, label="Reject"),
 ]
 ANSWERED_ELSEWHERE = "already answered where it runs"
+SESSION_GONE = "its conversation is no longer on the agent's server (deleted there?)"
 
 
 class OpenCodeActions:
@@ -62,7 +63,7 @@ class OpenCodeActions:
             self._post(client, f"/question/{request_id}/reject", None)
 
     def abort(self, client: ServerPort, session: str) -> None:
-        self._post(client, f"/session/{session}/abort", None)
+        self._post(client, f"/session/{session}/abort", None, gone=SESSION_GONE)
 
     def prompt(self, client: ServerPort, session: str, text: str, images: list[ImageInput] | None) -> None:
         parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
@@ -72,13 +73,15 @@ class OpenCodeActions:
                 "type": "file", "mime": image.media_type, "filename": f"image-{n}.{extension}",
                 "url": f"data:{image.media_type};base64,{image.data}",
             })  # fmt: skip
-        self._post(client, f"/session/{session}/prompt_async", {"parts": parts})
+        self._post(client, f"/session/{session}/prompt_async", {"parts": parts}, gone=SESSION_GONE)
 
-    def _post(self, client: ServerPort, path: str, body: object) -> None:
+    def _post(self, client: ServerPort, path: str, body: object, gone: str = ANSWERED_ELSEWHERE) -> None:
+        """A 404 is Conflict(`gone`): a request answered (or ended) between the look and the answer; for a
+        session's own calls, the session deleted."""
         try:
             client.request("POST", path, body)
-        except NotFound:  # answered (or ended) between the look and the answer
-            raise Conflict(ANSWERED_ELSEWHERE) from None
+        except NotFound:
+            raise Conflict(gone) from None
 
 
 def _checked_answers(request: dict[str, Any], answers: list[list[str]]) -> list[list[str]]:

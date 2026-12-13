@@ -16,7 +16,7 @@ from muxtower.errors import Invalid
 from muxtower.sessions.models import ResumeBlock, Session
 from muxtower.sessions.ports import ArchiveRecord, ConversationLookup, SessionSource
 from muxtower.sessions.service import SessionService
-from muxtower.sessions.transcript_formats import agent_id_of, file_of
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, TranscriptKind, agent_id_of, file_of
 
 # How long whether an archived session's conversation is found holds while nothing says it changed: a
 # transcript rewritten in place (a `continued-in` added) changes no folder.
@@ -89,7 +89,19 @@ class Resumability:
             agent = agent_id_of(latest, key) or agent if latest else agent
         return agent
 
+    def _stored_kind(self, view: Session) -> TranscriptKind | None:
+        """Its format, when its conversations are kept in its agent's own store (not a file of its own)."""
+        kind = TRANSCRIPT_FORMATS.get(self.sessions.transcript_key(view.runtime) or "")
+        return kind if kind is not None and kind.store is not None else None
+
     def _transcript_gone(self, record: ArchiveRecord, view: Session, agent: str) -> bool:
+        if (kind := self._stored_kind(view)) is not None:
+            # One store for all its conversations: the file outlives one deleted there. Kept only with a locator.
+            if not record.transcript:
+                return True
+            if kind.exists is not None:
+                return not kind.exists(record.transcript)
+            return not os.path.exists(file_of(record.transcript, kind.key))
         if view.account_id is not None or (self._looks_up_continuations(view) and self.processes is not None):
             return self._transcript(record, agent) is None
         key = self.sessions.transcript_key(view.runtime)
@@ -168,5 +180,8 @@ class Resumability:
         if agent is None:
             return ResumeBlock(code="transcript", reason="its conversation's id was not kept, so it cannot be found")
         if self._transcript_gone(record, view, agent):
+            if self._stored_kind(view) is not None:
+                label = view.runtime_label or view.runtime
+                return ResumeBlock(code="transcript", reason=f"its conversation is gone from {label}'s history")
             return ResumeBlock(code="transcript", reason="its conversation's transcript is gone from this machine")
         return None

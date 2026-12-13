@@ -281,3 +281,44 @@ def test_an_archived_linked_pane_resumes_its_own_conversation_and_links_to_it(
     linker._read_again(session_id, linker._links[session_id])
     assert linker.current(session_id) == "ses_a"  # at once, before any activity; not the newer ses_b
     assert linked_app.state.directory.get(session_id).remote_id == "ses_a"
+
+
+def test_the_store_says_whether_it_still_keeps_a_session(db: Path, tmp_path: Path) -> None:
+    assert store_db.has_session(db, "ses_a") and not store_db.has_session(db, "ses_gone")
+    assert archive.kept(f"{db}#ses_a") and not archive.kept(f"{db}#ses_gone")
+    assert not archive.kept(f"{tmp_path / 'no.db'}#ses_a")  # no store: not kept (Unavailable, logged once)
+    assert not archive.kept("no-locator")
+
+
+@pytest.mark.parametrize("gone", ["deleted", "store", "items-only"])
+def test_an_archived_linked_pane_whose_conversation_is_gone_is_not_resumed(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server, monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    """Its store is OpenCode's one database: the file outlives a session deleted there."""
+    from fastapi.testclient import TestClient
+
+    data = tmp_path / "data"
+    (data / "opencode").mkdir(parents=True)
+    path = make_db(data / "opencode" / "opencode.db")
+    monkeypatch.setenv("XDG_DATA_HOME", str(data if gone != "items-only" else tmp_path / "elsewhere"))
+    session_id, _ = _up(linked_app, tmux, tmp_path, created("ses_a"))
+    linked_app.state.archiver.archive(session_id)
+    record = linked_app.state.archiver.archive_store.record(session_id)
+    assert (record.transcript is None) == (gone == "items-only")  # archived with its items only
+    if gone == "deleted":
+        with sqlite3.connect(path) as db:
+            db.execute("DELETE FROM session WHERE id = 'ses_a'")
+    elif gone == "store":
+        for file in (data / "opencode").iterdir():
+            file.unlink()
+    _, token = linked_app.state.tokens.create("phone")
+    auth = {"Authorization": f"Bearer {token}"}
+    client = TestClient(linked_app)
+    listed = {s["id"]: s for s in client.get("/v1/sessions", headers=auth).json()}[session_id]
+    assert listed["resume_blocked"] == {
+        "code": "transcript",
+        "reason": "its conversation is gone from linked's history",
+    }
+    res = client.post(f"/v1/sessions/{session_id}/resume", headers=auth)
+    assert res.status_code == 409 and "gone from linked's history" in res.text
+    assert not any("--session" in p.argv for p in tmux.panes.values())  # never started on a missing one

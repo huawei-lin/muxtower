@@ -47,6 +47,9 @@ class TranscriptKind:
     store: Callable[[str], StoredConversation] | None = None
     locate: Callable[[str], str | None] | None = None  # the agent's id of an ended session → its locator, if kept
     file_of: Callable[[str], str] | None = None  # a locator → the file its store is (whether it is still there)
+    # Blocking. Whether its agent still keeps a locator's conversation (its store is shared: the file outlives
+    # one conversation deleted in it). None: the file's being there says.
+    exists: Callable[[str], bool] | None = None
 
 
 def uuid_at_end(path: str) -> str | None:
@@ -89,6 +92,12 @@ def _opencode_locate(agent_id: str) -> str | None:
     return locate(agent_id)
 
 
+def _opencode_kept(locator: str) -> bool:
+    from muxtower.sources.opencode.archive import kept
+
+    return kept(locator)
+
+
 def _opencode_file(locator: str) -> str:
     from muxtower.sources.opencode.archive import SEPARATOR
 
@@ -112,6 +121,7 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
         store=_opencode_store,
         locate=_opencode_locate,
         file_of=_opencode_file,
+        exists=_opencode_kept,
     ),
 }
 SNIFFED_KEPT = 1000  # files told by name, remembered so each is logged once (a bound: then logged again)

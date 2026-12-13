@@ -37,6 +37,7 @@ FUNCTIONS: frozenset[str] = frozenset()
 SESSION = "SELECT title, directory, time_updated FROM session WHERE id = ?"
 MESSAGES = "SELECT id, data, time_created FROM message WHERE session_id = ? ORDER BY time_created, id"
 PARTS = "SELECT id, message_id, data FROM part WHERE session_id = ? ORDER BY message_id, id"
+KEPT = "SELECT id FROM session WHERE id = ?"
 
 _warned: set[str] = set()
 _warned_lock = threading.Lock()
@@ -64,15 +65,33 @@ def authorize(action: int, first: str | None, second: str | None, _db: str | Non
     return sqlite3.SQLITE_DENY
 
 
-def read_session(db: Path, session_id: str) -> StoredSession:
-    """Blocking. The session's messages and parts, in one snapshot. Unavailable when the file cannot be opened or
-    read (missing, another schema, a read denied), logged once per file."""
+def _open(db: Path) -> sqlite3.Connection:
+    """Read-only, the authorizer installed before its first statement. Unavailable when it cannot be opened."""
     try:
         connection = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, isolation_level=None)
     except (sqlite3.Error, OSError, ValueError) as exc:
         raise _unreadable(db, exc) from None
+    connection.set_authorizer(authorize)
+    return connection
+
+
+def has_session(db: Path, session_id: str) -> bool:
+    """Blocking. Whether OpenCode still keeps the session (not deleted there). Unavailable when the file cannot be
+    opened or read, logged once per file."""
+    connection = _open(db)
     try:
-        connection.set_authorizer(authorize)  # before the first statement
+        return connection.execute(KEPT, (session_id,)).fetchone() is not None
+    except sqlite3.Error as exc:
+        raise _unreadable(db, exc) from None
+    finally:
+        connection.close()
+
+
+def read_session(db: Path, session_id: str) -> StoredSession:
+    """Blocking. The session's messages and parts, in one snapshot. Unavailable when the file cannot be opened or
+    read (missing, another schema, a read denied), logged once per file."""
+    connection = _open(db)
+    try:
         connection.execute("BEGIN")
         try:
             found = connection.execute(SESSION, (session_id,)).fetchone()

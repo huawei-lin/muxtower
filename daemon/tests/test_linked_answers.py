@@ -16,7 +16,7 @@ from muxtower.sessions.linking import TURN_START_SECONDS
 from muxtower.sessions.models import HeldInputDelivery
 from muxtower.sources import linked as linked_registry
 from muxtower.sources.linked import LinkedProtocol
-from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE, OpenCodeActions
+from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE, SESSION_GONE, OpenCodeActions
 from muxtower.sources.opencode.link import LinkState
 from muxtower.sources.opencode.state import OpenCodeTracker
 from muxtower.terminal.models import ImageInput, SendInput
@@ -115,6 +115,16 @@ def test_a_request_gone_is_answered_elsewhere_and_nothing_is_sent() -> None:
     server.missing = {"/permission/per_1/reply"}  # answered between the look and the answer
     with pytest.raises(Conflict, match=ANSWERED_ELSEWHERE):
         actions.approve(server, "per_1", None, None)
+
+
+def test_a_session_gone_from_its_server_says_so_not_answered_elsewhere() -> None:
+    server, actions = Server(), OpenCodeActions()
+    server.missing = {"/session/ses_gone/prompt_async", "/session/ses_gone/abort"}  # deleted in OpenCode
+    with pytest.raises(Conflict, match=r"no longer on the agent's server") as prompted:
+        actions.prompt(server, "ses_gone", "hello", None)
+    with pytest.raises(Conflict, match=r"no longer on the agent's server"):
+        actions.abort(server, "ses_gone")
+    assert str(prompted.value.args[0]) == SESSION_GONE and ANSWERED_ELSEWHERE not in SESSION_GONE
 
 
 def test_abort_and_a_message_with_an_image() -> None:
