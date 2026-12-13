@@ -313,9 +313,16 @@ def test_prompt_args_without_the_prompt_are_turned_off(tmp_path: Path, caplog: L
 
 def test_opencode_s_fallback_screens_are_classified() -> None:
     rt = load_runtimes(None)["opencode"]
-    assert rt.classify(screens.OPENCODE_IDLE).state == AgentState.IDLE
-    assert rt.classify(screens.OPENCODE_WORKING).state == AgentState.BUSY
-    assert rt.classify(screens.OPENCODE_PERMISSION).state == AgentState.NEEDS_PERMISSION
+    assert rt.classify(screens.OPENCODE_START).state == AgentState.IDLE  # its box mid-screen
+    assert rt.classify(screens.OPENCODE_IDLE).state == AgentState.IDLE  # an empty box, no placeholder
+    assert rt.classify(screens.OPENCODE_WORKING).state == AgentState.BUSY  # "ctrl+p commands" there too
+    permission = rt.classify(screens.OPENCODE_PERMISSION)
+    assert permission.state == AgentState.NEEDS_PERMISSION
+    assert permission.detail == "$ ls -la"  # what it would run; no options: they show only in colour
+    assert not permission.options
+    for screen in (screens.OPENCODE_START, screens.OPENCODE_IDLE, screens.OPENCODE_WORKING):
+        assert not rt.classify(screen).box_missing
+    assert rt.classify(screens.OPENCODE_PERMISSION).box_missing  # its box replaces the input box
     assert rt.classify("a shell, not OpenCode\n$ ").state == AgentState.UNKNOWN  # default_state
     # The words far up, in what the agent says while it works (a 403 explained): not its prompt.
     quoted = "  The API answered 403: Permission required for this bucket.\n" + "\n" * 14 + screens.OPENCODE_WORKING

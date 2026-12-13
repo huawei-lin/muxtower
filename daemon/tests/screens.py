@@ -1008,37 +1008,156 @@ PANEL_USAGE = """\
                                                                                                                        ↓
 """
 
-# OpenCode's TUI, hand-written after its layout (never a real capture): the fallback rules' samples.
+# OpenCode's TUI (1.18, 34 rows), hand-written after real screens' layout, never a capture: the fallback
+# rules' samples.
+# Its start screen: the logo, its input box mid-screen, a tip, the folder.
+OPENCODE_START = """\
+
+
+
+
+
+
+
+
+
+
+                                                       ▄
+                          █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█
+                          █  █ █  █ █▀▀▀ █  █ █    █  █
+                          ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+
+
+                  ┃
+                  ┃  Ask anything… "How is the launch planned?"
+                  ┃
+                  ┃  Build · some-model         Some Provider
+                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                                                            tab agents  ctrl+p commands
+
+
+
+                         ● Tip Press f2 to switch between recent models
+
+
+
+
+
+
+  ~/projects/launch:main                                                           1.18.30
+
+"""
+
+# Idle after a turn: an empty box at the bottom (no placeholder), the status line.
 OPENCODE_IDLE = """\
-  Plan the launch
 
-┃
-┃  Ask anything... "Fix a TODO in the codebase"
-┃
-┃  Build  Big Pickle OpenCode Zen
+  ┃
+  ┃  Say hello in one word.
+  ┃
 
-                                                     tab agents  ctrl+p commands
+     Hello
+
+     ▣  Build · some-model         · 1.9s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · some-model         Some Provider
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ~/projects/launch                                         12.0K (1%) · $0.02  ctrl+p commands
+
 """
 
+# At work: "esc interrupt" and "ctrl+p commands" both in the status line.
 OPENCODE_WORKING = """\
-  Plan the launch
+  ┃
 
-  Reading the build files.
+     Hello
 
-┃
-┃
-┃  Build  Big Pickle OpenCode Zen
+     ▣  Build · some-model         · 1.9s
 
-  ⬝⬝⬝■■■  esc interrupt                              tab agents  ctrl+p commands
+  ┃
+  ┃  Plan the launch in five steps.
+  ┃
+
+     Thought · 4ms
+
+     Launch plan
+
+     1. Freeze the release branch and tag a candidate build.
+     2. Run the full check and the smoke tests on the candidate.
+     3. Write the release notes from the merged changes, grouped by
+     the part of the product they touch, with the fixes first.
+
+     4. Publish the build to the stable channel during the morning
+     window, when the team is around to watch the error rates.
+
+     5. Announce it, then watch the support queue and the dashboards
+     for a da
+
+     ▣  Build · some-model
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · some-model         Some Provider
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝  esc interrupt                                     12.0K (1%) · $0.02  ctrl+p commands
+
 """
 
+# Its permission box at the bottom, with no status line under it.
 OPENCODE_PERMISSION = """\
-  Plan the launch
+     1. Freeze the release branch and tag a candidate build.
+     2. Run the full check and the smoke tests on the candidate.
+     3. Write the release notes from the merged changes.
 
-┃  △ Permission required
-┃  → Bash  Run the tests
-┃
-┃  $ npm test
-┃
-┃  Allow once   Allow always   Reject                    ⇆ select  enter confirm
+     4. Publish the build to the stable channel during the morning
+     window, when the team is around to watch the error rates.
+
+     5. Announce it and keep an eye on the support queue for a da
+
+     ▣  Build · some-model         · interrupted
+
+  ┃
+  ┃  List the files here.
+  ┃
+
+     $ ls -la
+
+     ▣  Build · some-model
+
+
+
+
+
+
+  ┃
+  ┃  △ Permission required
+  ┃    # Shell command
+  ┃
+  ┃  $ ls -la
+  ┃
+  ┃
+  ┃   Allow once   Allow always   Reject                       ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃
+
 """

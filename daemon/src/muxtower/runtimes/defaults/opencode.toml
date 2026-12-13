@@ -11,9 +11,10 @@ transcript = "opencode-db"
 
 # Nothing on screen says idle for sure when no rule matches: the link (or a rule) says.
 default_state = "unknown"
-# Its input box: while it shows, no dialog is up.
-prompt = '┃\s*(?:Ask anything|>)'
-prompt_last_lines = 12
+# Its input box: its bottom edge ("╹▀▀▀…"), under the agent and model line. While it shows, no dialog is up. On
+# the start screen it sits mid-screen (with the logo above it), after a turn at the bottom.
+prompt = '╹▀{20,}'
+prompt_last_lines = 16
 
 # The API its TUI serves: port 0 is 4096, or a free one when that is taken; found through /proc, never guessed.
 [server]
@@ -28,27 +29,40 @@ username = "opencode"
 grace_seconds = 5
 escalate = true
 
+# The fallback rules (while the link is down, and for panes muxtower did not start), after OpenCode 1.18's
+# screens. Tried in order, first match wins.
+
 [[rules]]
-# Its permission prompt: a tool waits for the owner (answered through the link while it is up). Only in the
-# bottom lines its box takes: the conversation may say the words (an agent explaining a 403).
+# Its permission box at the bottom ("△ Permission required", what it would run, then "Allow once   Allow
+# always   Reject"). Only in the lines that box takes: the conversation may say the words (a 403 explained).
+# Its choices are one row whose selection shows only in colour, so none are read off the screen: approving it
+# away from the terminal goes through the link.
 name = "permission"
 state = "needs_permission"
 pattern = 'Permission\s+required'
 last_lines = 12
 
 [[rules]]
-# "esc interrupt" in its status line while a turn runs. Only near the bottom: the conversation may quote it.
+# "esc interrupt" in its status line, the last line, while a turn runs (beside "ctrl+p commands").
 name = "working"
 state = "busy"
 pattern = 'esc\s+interrupt'
-last_lines = 6
+last_lines = 3
 
 [[rules]]
-# Its input box, with nothing at work: waiting for the owner.
-name = "input"
+# "ctrl+p commands" ends its status line: with nothing at work (the rule above did not match), it waits for the
+# owner. On the start screen that line sits under the box mid-screen, with a tip and the folder below it.
+name = "idle"
 state = "idle"
-pattern = '┃\s*(?:Ask anything|>)'
-last_lines = 12
+pattern = 'ctrl\+p\s+commands'
+last_lines = 16
+
+[context]
+# What its permission box asks about: the command ("$ ls"), else its heading ("# Shell command").
+detail = [
+  '(?m)^[ \t]*┃[ \t]+(\$[ \t][^\n]+)',
+  '(?m)^[ \t]*┃[ \t]+#[ \t]+([^\n]+)',
+]
 
 [mcp_env]
 OPENCODE_CONFIG_CONTENT = """
