@@ -137,10 +137,11 @@ function useRecoverEntries() {
 }
 
 /** An interrupted session's page: what happened, and a way to start it again here. */
-export function InterruptedState({ daemonId, session }: { daemonId: string; session: Session }) {
+/** `compact`: its conversation shows below (read from where it is kept), so this does not take the page. */
+export function InterruptedState({ daemonId, session, compact = false }: { daemonId: string; session: Session; compact?: boolean }) {
   const recover = useRecoverSessions(daemonId)
   return (
-    <div className="flex-1 p-4">
+    <div className={compact ? 'p-4' : 'flex-1 p-4'}>
       <EmptyState icon={<RotateCcw />} title="Interrupted by a restart">
         <p>
           Its machine restarted under it. Started again, it resumes its conversation in {folderOf(session) ?? 'its folder'}, with the

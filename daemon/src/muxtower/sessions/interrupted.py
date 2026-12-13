@@ -66,7 +66,9 @@ def interrupted_view(record: SessionRecord) -> Session:
         id=record.id, name=record.name, runtime=record.runtime, cwd=record.cwd, source=record.source,
         account_id=record.account.id if record.account else None,
         account=record.account.label if record.account else None,
-        tmux_socket=record.pane.socket, capabilities=STOPPED, state=AgentState.UNKNOWN,
+        tmux_socket=record.pane.socket,
+        # Its conversation, read from where it is kept (its transcript, its agent's store) by its own id.
+        capabilities=STOPPED.model_copy(update={"conversation": record.agent_id is not None}), state=AgentState.UNKNOWN,
         state_source=StateSource.DEFAULT, matched_rule=None, needs_attention=False, pending=None, last_message=None,
         auto_approve=record.auto_approve, can_auto_approve=False, created_at=record.created_at,
         updated_at=record.interrupted_at or record.created_at, interrupted_at=record.interrupted_at,

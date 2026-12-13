@@ -5,13 +5,12 @@ import json
 import logging
 from collections.abc import Callable
 
-from muxtower.agents.home import AgentHome
 from muxtower.errors import Conflict, NotFound
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import ends_when_archived
-from muxtower.sessions.ports import ConversationLookup, SessionRecord
-from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
+from muxtower.sessions.ports import SessionRecord
+from muxtower.sessions.transcript_formats import agent_id_of
 
 logger = logging.getLogger(__name__)
 
@@ -33,16 +32,6 @@ def relaunch_of(record: SessionRecord | None, transcript: str | None, transcript
         "auto_approve": record.auto_approve,
         "created_at": record.created_at.isoformat(),
     })  # fmt: skip
-
-
-def _stored(directory: SessionDirectory, session_id: str, runtime: str) -> str | None:
-    """Where an agent that keeps its conversations in its own store (OpenCode's database) keeps this one: by the
-    agent's id of it (`SessionRecord.agent_id`, which its link set). None: not such an agent, or not there."""
-    kind = TRANSCRIPT_FORMATS.get(directory.local.transcript_key(runtime) or "")
-    record = directory.local.repo.get(session_id)
-    if kind is None or kind.locate is None or record is None or not record.agent_id:
-        return None
-    return kind.locate(record.agent_id)
 
 
 class Archiver:
@@ -69,18 +58,10 @@ class Archiver:
         own = directory.source_of(session.id)
         transcript = directory.local.transcript_of(session.id) if own is None else None
         if transcript is None and own is None and session.interrupted_at:
-            # Its agent is not running: its transcript found by the conversation's own id, if it is here.
-            record = directory.local.repo.get(session.id)
-            if isinstance(directory.processes, ConversationLookup) and record and record.agent_id:
-                if record.account is not None:
-                    readers = directory.local.account_readers
-                    home = AgentHome(record.account.runtime, record.account.root)
-                    transcript = readers.transcript(home, record.agent_id) if readers else None
-                else:
-                    transcript = directory.processes.transcript_for(record.agent_id)
+            transcript = directory.interrupted_transcript(session.id)  # its agent not running: by its own id
         stored = None
         if transcript is None and own is None:
-            transcript = stored = _stored(directory, session.id, session.runtime)
+            transcript = stored = directory.stored_locator(session.id, session.runtime)
         items = None
         # Kept too beside a store's locator (archive = end + keep): the agent's store may lose it later (the
         # owner deletes it there, a migration), and the archive then reads these.

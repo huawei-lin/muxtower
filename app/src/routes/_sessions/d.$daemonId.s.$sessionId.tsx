@@ -127,6 +127,8 @@ function SessionPage() {
  *  conversation only; one whose node is offline says so, read only. */
 function SessionView({ daemonId, session }: { daemonId: string; session: Session }) {
   const { screen, conversation: hasConversation } = session.capabilities
+  // An interrupted session shows its conversation read-only when its daemon can read it from where it is kept.
+  const hidden = Boolean(session.offline || (session.interrupted_at && !hasConversation))
   // `@` in the message box: the sessions to mention, from the same list the page already has.
   const mention = useMentionSource(daemonId, session, useDaemonSessions(daemonId).data)
   const commands = useSlashSource(session?.runtime)
@@ -321,7 +323,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </HeaderStrip>
       ) : null}
 
-      {session.interrupted_at ? <InterruptedState daemonId={daemonId} session={session} /> : null}
+      {session.interrupted_at ? <InterruptedState daemonId={daemonId} session={session} compact={hasConversation} /> : null}
 
       {session.offline ? (
         <div className="flex-1 p-4">
@@ -335,7 +337,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         <CodeActionContext.Provider value={runAsCommand}>
           {viewsReady ? (
             <Pager
-              className={session.offline || session.interrupted_at ? 'hidden' : 'flex-1'}
+              className={hidden ? 'hidden' : 'flex-1'}
               label="Session views"
               index={both && view === 'conversation' ? 1 : 0}
               onIndexChange={(page) => both && setView(page === 1 ? 'conversation' : 'terminal')}
@@ -383,7 +385,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               ) : null}
             </Pager>
           ) : (
-            <div className={session.offline || session.interrupted_at ? 'hidden' : 'flex-1'} />
+            <div className={hidden ? 'hidden' : 'flex-1'} />
           )}
         </CodeActionContext.Provider>
       </div>

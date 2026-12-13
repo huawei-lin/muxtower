@@ -15,11 +15,12 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
+from muxtower.agents.home import AgentHome
 from muxtower.approval.models import Answers, ApprovalResult
 from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
-from muxtower.errors import Conflict, NotFound, NotSent
+from muxtower.errors import Conflict, NotFound, NotSent, Unavailable
 from muxtower.runtimes.models import PANEL, AgentState
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
@@ -47,6 +48,7 @@ from muxtower.sessions.naming import AgentName, as_seen, chosen
 from muxtower.sessions.owner_marks import OwnerMarks
 from muxtower.sessions.ports import (
     ClaudeProcessPort,
+    ConversationLookup,
     InlineMediaSource,
     Interruptible,
     PaneInputSource,
@@ -56,6 +58,7 @@ from muxtower.sessions.ports import (
 )
 from muxtower.sessions.queued import NO_QUEUE, send_queued
 from muxtower.sessions.service import SessionService
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turn_end import after_turn_end
 from muxtower.shared.directory import Sharing
@@ -427,6 +430,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 key = self.local.transcript_key(session.runtime)
                 return self.transcripts.window(session_id, record.transcript, around, limit, key)
             return self.archive_store.conversation(session_id, around - 1 if around else after, limit)
+        if session.interrupted_at and self.source_of(session_id) is None:
+            # Its agent not running: read from where its conversation is kept, as an archived one's.
+            kept = self.interrupted_transcript(session_id) or self.stored_locator(session_id, session.runtime)
+            if kept is None or self.transcripts is None:
+                raise Unavailable("its conversation cannot be found here (its transcript or history is gone)")
+            key = self.local.transcript_key(session.runtime)
+            if around is not None:
+                return self.transcripts.window(session_id, kept, around, limit, key)
+            return self.transcripts.conversation(session_id, kept, after, limit, key)
         path = self.local.transcript_of(session_id) if self.source_of(session_id) is None else None
         linker = self.local.linker if self.source_of(session_id) is None else None
         if not path and linker is not None and (said := linker.conversation(session_id, after, limit)) is not None:
@@ -571,6 +583,28 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def _slash_via_terminal(self, runtime: str, text: str) -> bool:
         found = self.local.runtimes.get(runtime)
         return bool(found and found.config.slash_via_terminal) and parse_slash(text) is not None
+
+    def interrupted_transcript(self, session_id: str) -> str | None:
+        """An agent not running (its session interrupted): its transcript file, found by the conversation's own id
+        (its account's home, else the daemon's), if it is here."""
+        record = self.local.repo.get(session_id)
+        if not isinstance(self.processes, ConversationLookup) or record is None or not record.agent_id:
+            return None
+        if record.account is not None:
+            readers = self.local.account_readers
+            home = AgentHome(record.account.runtime, record.account.root)
+            return readers.transcript(home, record.agent_id) if readers else None
+        found: str | None = self.processes.transcript_for(record.agent_id)
+        return found
+
+    def stored_locator(self, session_id: str, runtime: str) -> str | None:
+        """Where an agent that keeps its conversations in its own store (OpenCode's database) keeps this one: by the
+        agent's id of it (`SessionRecord.agent_id`, which its link set). None: not such an agent, or not there."""
+        kind = TRANSCRIPT_FORMATS.get(self.local.transcript_key(runtime) or "")
+        record = self.local.repo.get(session_id)
+        if kind is None or kind.locate is None or record is None or not record.agent_id:
+            return None
+        return kind.locate(record.agent_id)
 
     def upload(self, session_id: str, name: str, media_type: str) -> Upload:
         """A file for a message to this session, saved here (`attachments/`): only for one in a pane here."""

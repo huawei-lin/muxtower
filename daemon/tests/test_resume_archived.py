@@ -375,3 +375,43 @@ def test_a_session_held_while_it_starts_keeps_what_was_counted(
     app.state.sessions.repo.delete(sid)  # its live record gone, its row still in `resuming`
     assert app.state.archiver.archive_store.record(sid) is None
     assert sid in app.state.token_usage.kept()
+
+
+def _interrupted(app: FastAPI, tmux: FakeTmux, tmp_path: Path, agent: str | None) -> str:
+    """A Claude Code session muxtower started, its machine restarted under it."""
+    sessions = app.state.sessions
+    made = sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
+    record = sessions.repo.get(made.id)
+    record.agent_id = agent
+    sessions.repo.upsert(record)
+    sessions.interrupt(record)
+    return str(made.id)
+
+
+def test_an_interrupted_session_reads_its_conversation_from_its_transcript(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _interrupted(app, tmux, tmp_path, AGENT)
+    listed = _listed(client, auth, sid)
+    assert listed["interrupted_at"] and listed["capabilities"]["conversation"]
+    assert not listed["capabilities"]["screen"]  # nothing else changes: read-only
+    said = client.get(f"/v1/sessions/{sid}/conversation", headers=auth)
+    assert said.status_code == 200
+    assert [i["text"] for i in said.json()["items"]] == ["hi"]
+    window = client.get(f"/v1/sessions/{sid}/conversation", params={"around": 1}, headers=auth)
+    assert window.status_code == 200 and window.json()["items"]
+
+
+def test_an_interrupted_session_whose_transcript_is_gone_says_so(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    app = make_app()
+    client, auth = _client(app)
+    sid = _interrupted(app, tmux, tmp_path, AGENT)  # no transcript of it on this machine
+    said = client.get(f"/v1/sessions/{sid}/conversation", headers=auth)
+    assert said.status_code == 503 and "cannot be found here" in said.text
+    unknown = _interrupted(app, tmux, tmp_path, None)  # its conversation's id never known: nothing to read
+    assert not _listed(client, auth, unknown)["capabilities"]["conversation"]

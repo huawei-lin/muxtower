@@ -322,3 +322,23 @@ def test_an_archived_linked_pane_whose_conversation_is_gone_is_not_resumed(
     res = client.post(f"/v1/sessions/{session_id}/resume", headers=auth)
     assert res.status_code == 409 and "gone from linked's history" in res.text
     assert not any("--session" in p.argv for p in tmux.panes.values())  # never started on a missing one
+
+
+def test_an_interrupted_linked_pane_reads_its_conversation_from_the_store(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    (data / "opencode").mkdir(parents=True)
+    make_db(data / "opencode" / "opencode.db")
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    session_id, _ = _up(linked_app, tmux, tmp_path, created("ses_a"))
+    sessions, directory = linked_app.state.sessions, linked_app.state.directory
+    sessions.interrupt(sessions.repo.get(session_id))  # its machine restarted under it
+    view = directory.get(session_id)
+    assert view.interrupted_at and view.capabilities.conversation
+    said = directory.conversation(session_id, 0, 50)
+    assert [i.text for i in said.items if i.kind == Kind.REPLY] == ["Here is the plan."]
+    for file in (data / "opencode").iterdir():
+        file.unlink()  # its store gone
+    with pytest.raises(Unavailable):
+        directory.conversation(session_id, 0, 50)
