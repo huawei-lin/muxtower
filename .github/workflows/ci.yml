@@ -1,12 +1,23 @@
 name: ci
+# Pull requests, and pushes to main. A push to main that the land script made has already passed the
+# release-candidate workflow for that exact commit (AGENTS.md › Release): the same tree, so its heavy job is skipped
+# here, and only the private-term check runs. Any other push to main, and every pull request, runs everything.
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  check:
+  private:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the release-candidate runs of this commit
+    outputs:
+      rc-green: ${{ steps.rc.outputs.green }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,22 +29,23 @@ jobs:
           PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
           RANGE: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && format('{0}..{1}', github.event.before, github.sha) || 'origin/main..HEAD' }}
         run: python3 scripts/check-private.py "$RANGE"
-      - uses: actions/setup-python@v5
+      - name: Did the release-candidate workflow pass for this commit?
+        id: rc
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: if scripts/ci/rc-green.sh "$GITHUB_SHA"; then echo "green=true" >> "$GITHUB_OUTPUT"; fi
+
+  check:
+    needs: private
+    if: needs.private.outputs.rc-green != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: |
-            app/package-lock.json
-            glasses/package-lock.json
-            site/package-lock.json
-      - run: pipx install poetry
-      - run: cd daemon && poetry install
-      - run: cd app && npm ci
-      - run: cd glasses && npm ci
-      - run: cd site && npm ci
+          daemon: "true"
+          packages: app glasses site # make check lints the site too
       - run: make check
       - run: make glyphs  # the terminal glyph suite: seams and drift in real screenshots (app/e2e)
         # A hang fails here, not after GitHub's 6 hours: Playwright's own globalTimeout (18 min a run, playwright.config.ts)
