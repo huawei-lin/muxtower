@@ -88,11 +88,13 @@ class SettingsService:
         modes: Callable[[], dict[str, list[str]]] = dict,
         labels: Callable[[], dict[str, str]] = dict,
         defaults: dict[str, Callable[[], Any]] | None = None,
+        choices: dict[str, Callable[[], dict[str, str]]] | None = None,
     ) -> None:  # fmt: skip
         self.settings = settings
         self.modes = modes  # each runtime's permission mode ids, least to most permissive: a per_runtime's choices
         self.labels = labels  # each runtime's label, by name
         self.from_runtimes = defaults or {}  # a default the runtimes give (`triggers.start_mode`), by key
+        self.choices_of = choices or {}  # a choice's choices the runtimes give (value → label), by key
         self.db = db
         self.audit = audit or AuditLog(db)
         self.defaults = Settings()
@@ -225,6 +227,8 @@ class SettingsService:
             if sub[0] not in result:  # dropped as no list of words (`LaunchSettings`)
                 raise Invalid(f"{key}: not a list of words")
             return result[sub[0]]
+        if key in self.choices_of and result not in (given_choices := self.choices_of[key]()):
+            raise Invalid(f"{key}: no {result!r} here (there are: {', '.join(given_choices)})")
         if per_runtime and strict and len(result) != len(value):  # an entry dropped as no mode name (`LaunchSettings`)
             raise Invalid(f"{key}: a mode name for each runtime")
         if per_runtime and strict:
@@ -271,9 +275,10 @@ class SettingsService:
         else:
             source, value = "default", default
         per_runtime = field.kind == "per_runtime"
+        given = self.choices_of[key]() if key in self.choices_of else None
         return SettingView(
             key=key, section=field.section, label=field.label, help=field.help, kind=field.kind,
-            choices=list(field.choices), choice_labels=list(field.labels),
+            choices=list(given or field.choices), choice_labels=list(given.values() if given else field.labels),
             runtime_choices=self.modes() if per_runtime else {}, runtime_labels=self.labels() if per_runtime else {},
             value=value, default=default, source=source, applies=field.applies,
             pending=field.applies == "restart" and value != self.running.get(key), hub_only=field.hub_only,

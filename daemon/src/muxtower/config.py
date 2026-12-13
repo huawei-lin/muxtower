@@ -78,9 +78,11 @@ class CodexSettings(BaseModel):
 
 class SummarySettings(BaseModel):
     """Short versions of long replies (for the glasses), made by a coding agent CLI already logged in on
-    this machine: "claude-code" (`claude -p`, default model haiku) or "codex" (`codex exec`)."""
+    this machine. `provider`: "off", or the name of a runtime whose TOML declares a `summarizer` (Claude
+    Code's `claude -p`, default model haiku; Codex's `codex exec`); another is off, logged (`builders.py`).
+    `binary`: empty, the runtime's own."""
 
-    provider: Literal["off", "claude-code", "codex"] = "off"
+    provider: str = "off"
     model: str | None = None
     binary: str | None = None
     min_chars: int = 400  # replies up to this long are shown as they are

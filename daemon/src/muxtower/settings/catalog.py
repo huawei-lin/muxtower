@@ -19,7 +19,9 @@ class Field:
     kind: Kind
     applies: Literal["now", "restart"]
     help: str = ""
-    choices: tuple[str, ...] = ()  # per_runtime: each runtime's own (its permission modes), not listed here
+    # per_runtime: each runtime's own (its permission modes), not listed here; nor those the daemon gives
+    # (`SettingsService.choices`: summaries.provider, the runtimes that summarize)
+    choices: tuple[str, ...] = ()
     labels: tuple[str, ...] = ()  # what the app shows for each choice, in order; none: the choices themselves
 
     @property
@@ -87,7 +89,7 @@ FIELDS: tuple[Field, ...] = (
     Field("concierge.name", "Concierge", "Name", "text", "restart"),
     Field("concierge.model", "Concierge", "Model", "text", "restart", "e.g. sonnet or opus"),
     Field("summaries.provider", "Summaries", "Summarize replies with", "choice", "restart",
-          "a long reply is shortened by this agent's CLI", ("off", "claude-code", "codex")),
+          "a long reply is shortened by this agent's CLI"),  # its choices: the runtimes that summarize
     Field("summaries.model", "Summaries", "Model", "text", "restart", "empty: the CLI's default"),
     Field("summaries.min_chars", "Summaries", "Summarize replies longer than (characters)", "number", "restart"),
     Field("summaries.eager", "Summaries", "Also when a session starts needing you", "bool", "restart"),

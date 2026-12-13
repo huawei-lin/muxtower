@@ -24,7 +24,7 @@
 | `codex.shared` | — | `false` | also list, answer and message the threads of the Codex app-server this machine's Codex clients share |
 | `codex.headless` | — | `false` | run Codex threads in an app-server of muxtower's own, started from the New session dialog |
 | `codex.sandbox` / `.approval_policy` / `.model` | — | `workspace-write` / `on-request` / Codex's | how a headless thread runs (`danger-full-access` where Codex's sandbox cannot start, e.g. a container without user namespaces) |
-| `summaries.provider` | `MUXTOWER_SUMMARIES_PROVIDER` | `off` | `claude-code` (`claude -p`) or `codex` (`codex exec`), using that CLI's login on this machine, makes short versions of long replies |
+| `summaries.provider` | `MUXTOWER_SUMMARIES_PROVIDER` | `off` | a runtime whose TOML declares a `summarizer`: `claude-code` (`claude -p`) or `codex` (`codex exec`), using that CLI's login on this machine, makes short versions of long replies; any other name is off (logged) |
 | `summaries.min_chars` / `summaries.eager` | — | `400` / `true` | replies longer than this get a summary; eager: as soon as a session needs you |
 | `asr.provider` | `MUXTOWER_ASR_PROVIDER` | `off` | `groq` or `openai`: speech to text for voice replies (the glasses, and the app's microphone button) |
 | `asr.api_key_file` / `asr.api_key` | `MUXTOWER_ASR_API_KEY` | — | the provider's key (keep it in a 0600 file) |

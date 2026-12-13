@@ -32,6 +32,7 @@ from muxtower.builders import (
     build_remote_control,
     build_summaries,
     build_token_service,
+    summarizing_runtimes,
 )
 from muxtower.chips.project_colours import ProjectColourStore
 from muxtower.chips.project_order import ProjectOrderStore
@@ -170,9 +171,10 @@ def create_app(
     # The app's changes, before anything reads them.
     labels = {name: rt.config.display_label for name, rt in runtimes.items()}
     shipped_triggers = shipped_start_modes({name: rt.config for name, rt in runtimes.items()})
+    summarizers = {"off": "Off", **summarizing_runtimes(runtimes)}  # what summaries.provider may name
     feature_settings = SettingsService(
         settings, db, modes=lambda: modes, labels=lambda: labels,
-        defaults={"triggers.start_mode": lambda: shipped_triggers},
+        defaults={"triggers.start_mode": lambda: shipped_triggers}, choices={"summaries.provider": lambda: summarizers},
     )  # fmt: skip
     daemon_name = settings.name or socket.gethostname()
     bus = EventBus()
@@ -204,7 +206,7 @@ def create_app(
     approvals = ApprovalService(sessions)
     attachments = AttachmentStore(settings.state_dir / "attachments", lambda: settings.attachments.max_mb * 1024 * 1024)
     terminal = TerminalService(sessions, monitor, ImageDrop(settings.state_dir / "images"), attachments)
-    summaries = build_summaries(settings, db)
+    summaries = build_summaries(settings, db, runtimes)
     summaries.language = lambda: settings.listen.language  # glasses and Read aloud speak the same language
     marks = SessionMarks(SqliteMarksRepository(db))
     transcripts = Transcripts()

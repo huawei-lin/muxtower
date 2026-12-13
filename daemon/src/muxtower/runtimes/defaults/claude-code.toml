@@ -5,6 +5,8 @@ name = "claude-code"
 label = "Claude Code"
 # A trigger's session starts in auto: it acts, a classifier holding back what is risky (one of permission_modes)
 trigger_start_mode = "auto"
+# Summarizes long replies with `claude -p` when summaries.provider names this runtime
+summarizer = "claude-print"
 binary = "claude"
 hooks = "claude-code"
 account_home_env = "CLAUDE_CONFIG_DIR"

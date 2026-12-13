@@ -20,6 +20,7 @@ from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.matching import TIMED_OUT, Unfinished
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
+from muxtower.summaries.cli import SUMMARIZERS
 
 logger = logging.getLogger("muxtower.runtimes")
 
@@ -312,6 +313,9 @@ class RuntimeConfig(BaseModel):
     # The permission mode a trigger's session starts in unless `triggers.start_mode` says (one of
     # `permission_modes`; another is dropped at load, logged). None: the launch default.
     trigger_start_mode: Annotated[str | None, SHIPPED] = None
+    # How this runtime's CLI summarizes long replies, when `summaries.provider` names it: an adapter of
+    # `summaries/cli.py` SUMMARIZERS ("claude-print", "codex-exec"); another is dropped at load, logged.
+    summarizer: Annotated[str | None, SHIPPED] = None
 
     @property
     def display_label(self) -> str:
@@ -321,6 +325,7 @@ class RuntimeConfig(BaseModel):
     @field_validator(
         "label",
         "trigger_start_mode",
+        "summarizer",
         "rename_command",
         "login_command",
         "login_check",
@@ -957,8 +962,12 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     if trigger_mode is not None and trigger_mode not in (m.id for m in config.permission_modes):
         logger.error("ignoring trigger_start_mode in runtime file %s: not one of its permission_modes", file)
         trigger_mode = None
-    if (mcp_env, merge, prompt_args, trigger_mode) == (
-        config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode,
+    summarizer = config.summarizer
+    if summarizer is not None and summarizer not in SUMMARIZERS:
+        logger.error("ignoring summarizer in runtime file %s: no such adapter (%s)", file, ", ".join(SUMMARIZERS))
+        summarizer = None
+    if (mcp_env, merge, prompt_args, trigger_mode, summarizer) == (
+        config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode, config.summarizer,
     ):  # fmt: skip
         return config
     return config.model_copy(
@@ -967,6 +976,7 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
             "mcp_env_merge": merge,
             "prompt_args": prompt_args,
             "trigger_start_mode": trigger_mode,
+            "summarizer": summarizer,
         }
     )
 

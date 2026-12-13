@@ -10,12 +10,13 @@ from muxtower.auth.repository import SqliteTokenRepository
 from muxtower.auth.service import TokenService
 from muxtower.config import Settings
 from muxtower.infra.db import Database
+from muxtower.runtimes.spec import Runtime
 from muxtower.sources.codex.adapter import CodexAppServer, SharedAppServer, default_socket, shared_socket
 from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.codex.shared import SharedCodexSource
 from muxtower.sources.codex.store import FileThreadStore
 from muxtower.sources.remote_control.service import RemoteControlSource
-from muxtower.summaries.cli import ClaudeCodeSummarizer, CodexSummarizer
+from muxtower.summaries.cli import SUMMARIZERS
 from muxtower.summaries.ports import Summarizer
 from muxtower.summaries.repository import SqliteSummaryRepository
 from muxtower.summaries.service import SummaryService
@@ -53,14 +54,26 @@ def build_remote_control(settings: Settings) -> RemoteControlSource | None:
     return RemoteControlSource(AnthropicRemoteControl(rc.credentials_path, rc.config_path), rc.environments)
 
 
-def build_summaries(settings: Settings, db: Database) -> SummaryService:
+def summarizing_runtimes(runtimes: dict[str, Runtime]) -> dict[str, str]:
+    """Each runtime that can summarize (its TOML declares a `summarizer`): name → label."""
+    return {name: rt.config.display_label for name, rt in runtimes.items() if rt.config.summarizer}
+
+
+def build_summaries(settings: Settings, db: Database, runtimes: dict[str, Runtime]) -> SummaryService:
+    """`summaries.provider` names a runtime; its TOML's `summarizer` says how its CLI is run. One that names
+    no runtime with a summarizer is off, logged."""
     cfg = settings.summaries
     workdir = settings.state_dir / "summarizer"  # empty: no project instructions for the summarizer
     summarizer: Summarizer | None = None
-    if cfg.provider == "claude-code":
-        summarizer = ClaudeCodeSummarizer(workdir, cfg.binary or "claude", cfg.model or "haiku", cfg.timeout_seconds)
-    elif cfg.provider == "codex":
-        summarizer = CodexSummarizer(workdir, cfg.binary or "codex", cfg.model, cfg.timeout_seconds)
+    if cfg.provider != "off":
+        runtime = runtimes.get(cfg.provider)
+        adapter = runtime.config.summarizer if runtime else None
+        if runtime is None or adapter is None:
+            can = ", ".join(summarizing_runtimes(runtimes)) or "none"
+            logger.error("summaries off: provider %r is no runtime that summarizes (these do: %s)", cfg.provider, can)
+        else:
+            binary = cfg.binary or runtime.config.binary
+            summarizer = SUMMARIZERS[adapter](workdir, binary, cfg.model, cfg.timeout_seconds)
     return SummaryService(summarizer, SqliteSummaryRepository(db), cfg.min_chars)
 
 

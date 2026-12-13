@@ -21,6 +21,7 @@ const ROWS: Row[] = [
   row('concierge.model', 'Concierge', 'Model', 'text', 'restart', 'sonnet', { help: 'e.g. sonnet or opus' }),
   row('summaries.provider', 'Summaries', 'Summarize replies with', 'choice', 'restart', 'off', {
     choices: ['off', 'claude-code', 'codex'],
+    choice_labels: ['Off', 'Claude Code', 'Codex'],
     value: 'claude-code',
     file: true,
   }),

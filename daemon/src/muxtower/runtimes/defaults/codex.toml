@@ -6,6 +6,8 @@ name = "codex"
 label = "Codex"
 # A trigger's session: no auto here; on-request is the nearest, sandboxed to the folder, asking when it wants out
 trigger_start_mode = "on-request"
+# Summarizes long replies with `codex exec` when summaries.provider names this runtime
+summarizer = "codex-exec"
 hold_dialog_input = false # the composer sends to Codex as usual
 linked_thread = true # a pane also in its shared app-server: messages go to that thread
 binary = "codex"
