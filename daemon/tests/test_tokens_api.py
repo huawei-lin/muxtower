@@ -52,6 +52,9 @@ def test_a_panes_card_shows_its_context_and_the_detail_its_usage(
     usage = answer.json()
     assert usage["headroom"] == 400_000 - 360_010 and usage["model"] == MODEL and usage["zone"] == "UTC"
     assert usage["lifetime"]["responses"] == 1 and usage["lifetime"]["cost_usd"] is not None
+    # Claude Code records no cost of its own: the estimate alone, for every response.
+    assert usage["recorded_by"] is None and usage["lifetime"]["recorded_cost_usd"] is None
+    assert usage["lifetime"]["estimated_cost_usd"] == usage["lifetime"]["cost_usd"]
     assert usage["rewrites"]["count"] == 0  # 60k written, but under half of its 360k input
     assert usage["rewrites"]["rule"] == {"min_tokens": 50_000, "min_share": 0.5, "provisional": True}
     assert usage["coverage"]["logs"] == 1 and usage["coverage"]["subagents_counted"] is False

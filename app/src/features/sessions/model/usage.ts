@@ -70,15 +70,37 @@ export function readAgo(at: string, now: number = Date.now()): string {
 export const sumOf = (t: Pick<UsageTotals, 'input' | 'cache_read' | 'cache_write' | 'output'>) =>
   t.input + t.cache_read + t.cache_write + t.output
 
+const dollars = (usd: number) => (usd < 10 ? usd.toFixed(2) : Math.round(usd).toLocaleString('en-US'))
+
 /** An API-price estimate in words: never a figure without a price behind it. */
 export function costOf(totals: UsageTotals): string {
   if (totals.cost_usd === null || totals.cost_usd === undefined) return 'no price data'
-  const figure = totals.cost_usd < 10 ? totals.cost_usd.toFixed(2) : Math.round(totals.cost_usd).toLocaleString('en-US')
-  return `≈ $${figure} (estimate)`
+  return `≈ $${dollars(totals.cost_usd)} (estimate)`
+}
+
+/** The agent's own recorded cost of the totals, when they show it (`recordedBy`: whose it is), else null. */
+function recordedOf(totals: UsageTotals, recordedBy: string | null | undefined): number | null {
+  if (!recordedBy || !totals.recorded) return null
+  return totals.recorded_cost_usd ?? null
+}
+
+/** The totals' cost: what the agent itself recorded where it did ("Cost (OpenCode)"), with the API-price
+ * estimate of the responses it recorded none for; else the estimate alone, as before ("API price"). */
+export function costLine(totals: UsageTotals, recordedBy?: string | null): { label: string; value: string } {
+  const recorded = recordedOf(totals, recordedBy)
+  if (recorded === null) return { label: 'API price', value: costOf(totals) }
+  const others = totals.responses - totals.recorded - (totals.unestimated ?? 0)
+  const rest = totals.estimated_cost_usd
+  const more = rest === null || rest === undefined || others <= 0 ? '' : ` + ≈ $${dollars(rest)} estimated for ${others} more`
+  return { label: `Cost (${recordedBy})`, value: `$${dollars(recorded)}${more}` }
 }
 
 /** What a priced total leaves out, or null. */
-export function unpricedOf(totals: UsageTotals): string | null {
+export function unpricedOf(totals: UsageTotals, recordedBy?: string | null): string | null {
+  if (recordedOf(totals, recordedBy) !== null) {
+    const left = totals.unestimated ?? 0
+    return left ? `${left} ${left === 1 ? 'response' : 'responses'} without a cost left out` : null
+  }
   if (!totals.unpriced || totals.cost_usd === null || totals.cost_usd === undefined) return null
   return `${totals.unpriced} ${totals.unpriced === 1 ? 'response' : 'responses'} without a price left out`
 }

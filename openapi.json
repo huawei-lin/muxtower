@@ -5732,6 +5732,18 @@
             "title": "Plan Note",
             "type": "string"
           },
+          "recorded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the agent whose own recorded cost the totals' `recorded_cost_usd` is (its runtime's label), where its usage reader records one; null: an estimate only",
+            "title": "Recorded By"
+          },
           "rewrites": {
             "$ref": "#/components/schemas/CacheRewrites"
           },
@@ -7904,6 +7916,18 @@
             "description": "an estimate at the runtime's listed API prices, never a bill; null: none priced",
             "title": "Cost Usd"
           },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the estimate at listed API prices for the responses with no recorded cost, beside `recorded_cost_usd`; null: none of them priced",
+            "title": "Estimated Cost Usd"
+          },
           "input": {
             "default": 0,
             "description": "uncached input",
@@ -7914,6 +7938,24 @@
             "default": 0,
             "title": "Output",
             "type": "integer"
+          },
+          "recorded": {
+            "default": 0,
+            "description": "responses whose cost the agent recorded",
+            "title": "Recorded",
+            "type": "integer"
+          },
+          "recorded_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the agent itself recorded these responses cost (`SessionUsage.recorded_by`), summed over the `recorded` ones; null: none recorded (then `cost_usd` alone)",
+            "title": "Recorded Cost Usd"
           },
           "responses": {
             "default": 0,
@@ -7932,6 +7974,12 @@
             ],
             "description": "its first response counted",
             "title": "Since"
+          },
+          "unestimated": {
+            "default": 0,
+            "description": "responses with neither a recorded cost nor a listed price: in neither figure",
+            "title": "Unestimated",
+            "type": "integer"
           },
           "unpriced": {
             "default": 0,

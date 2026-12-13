@@ -1,7 +1,9 @@
 """A session's usage in detail (`GET /v1/sessions/{id}/usage`), worked out from what the store kept: each response
 once for the lifetime, the current conversation's log alone for the thread, the last DAYS days in the owner's
 zone, and the large cache rewrites by the provisional rule (`models.py`). Prices from the runtime's TOML: an
-estimate."""
+estimate (`cost_usd`, of every response priced, as before). Where the agent recorded a response's cost itself
+(its reader `records_cost`), that figure is kept apart (`recorded_cost_usd`), and the estimate covers only the
+responses it recorded none for (`estimated_cost_usd`)."""
 
 import os
 from collections.abc import Iterable
@@ -35,6 +37,7 @@ def is_rewrite(row: Row) -> bool:
 def totals(rows: Iterable[Row], usage: UsageConfig) -> UsageTotals:
     found = UsageTotals()
     cost, priced = 0.0, 0
+    recorded, rest, rest_priced = 0.0, 0.0, 0
     for row in rows:
         found.input += row.input
         found.cache_read += row.cache_read
@@ -42,17 +45,34 @@ def totals(rows: Iterable[Row], usage: UsageConfig) -> UsageTotals:
         found.output += row.output
         found.responses += 1
         found.since = min(found.since or row.at, row.at)
-        entry = usage.model(row.model)
-        if entry is None or not entry.priced:
+        if row.cost is not None:
+            recorded += row.cost
+            found.recorded += 1
+        estimate = _estimate(row, usage)
+        if estimate is None:
             found.unpriced += 1
+            found.unestimated += row.cost is None
             continue
-        assert entry.input is not None and entry.cache_read is not None
-        assert entry.cache_write is not None and entry.output is not None
-        cost += (row.input * entry.input + row.cache_read * entry.cache_read + row.cache_write * entry.cache_write
-                 + row.output * entry.output) / MILLION  # fmt: skip
+        cost += estimate
         priced += 1
+        if row.cost is None:
+            rest += estimate
+            rest_priced += 1
     found.cost_usd = round(cost, 4) if priced else None
+    found.recorded_cost_usd = round(recorded, 4) if found.recorded else None
+    found.estimated_cost_usd = round(rest, 4) if rest_priced else None
     return found
+
+
+def _estimate(row: Row, usage: UsageConfig) -> float | None:
+    """What a response would cost at its model's listed API prices; None: no price listed."""
+    entry = usage.model(row.model)
+    if entry is None or not entry.priced:
+        return None
+    assert entry.input is not None and entry.cache_read is not None
+    assert entry.cache_write is not None and entry.output is not None
+    return (row.input * entry.input + row.cache_read * entry.cache_read + row.cache_write * entry.cache_write
+            + row.output * entry.output) / MILLION  # fmt: skip
 
 
 def days(rows: Iterable[Row], zone: tzinfo, today: date) -> list[UsageDay]:

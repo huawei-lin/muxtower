@@ -64,6 +64,7 @@ class Response:
     cache_read: int
     cache_write: int
     output: int
+    cost: float | None = None  # what the agent itself recorded for it (USD), where its reader `records_cost`
 
     @property
     def request_input(self) -> int:
@@ -82,6 +83,7 @@ class Reading:
 
 class UsageReader(Protocol):
     source: str  # "lines": an append-only log, read by offset; "store": an agent's database, by a cursor
+    records_cost: bool  # its responses carry the agent's own cost (`Response.cost`), shown before the estimate
     subagents_counted: bool
     # A response's request input is a context of the session's (its largest is the session's peak, read from the
     # store); else the reader keeps its own peaks (`peaks`), by its own measure.
@@ -151,6 +153,7 @@ def _json(line: bytes) -> dict[str, Any] | None:
 
 class ClaudeTranscriptReader:
     source = "lines"
+    records_cost = False  # none: its cost is the estimate at the TOML's prices
     subagents_counted = False
     contexts_in_responses = True  # a response's input is its request's context: the largest is the session's
     # A line that names neither is not parsed: most of a transcript is tool results, never read for usage.
@@ -237,6 +240,7 @@ TOTALS = ("input_tokens", "cached_input_tokens", "output_tokens")
 
 class CodexRolloutReader:
     source = "lines"
+    records_cost = False
     contexts_in_responses = False  # a response is a step between running totals, maybe of several requests
     subagents_counted = False
     WANTED = (b"token_count", b"turn_context")  # the only lines read: the rest is not parsed
@@ -298,6 +302,15 @@ class CodexRolloutReader:
         return found
 
 
+def _cost(value: object) -> float | None:
+    """A cost OpenCode recorded: a positive finite number, else none. Its 0 is not a price: it writes 0 for a model
+    it has no price for (a router, an unlisted model) and for one used through a subscription (its plugins zero the
+    prices of a ChatGPT login's models, 1.18.30), as well as for a free one; a figure there is the estimate's."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 < value < 1e9:
+        return None
+    return float(value)
+
+
 def _count(value: object) -> int:
     """A token count as OpenCode writes it (a JSON number, maybe written as a float): 0 when not one."""
     if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0 or value != value:
@@ -307,6 +320,7 @@ def _count(value: object) -> int:
 
 class OpenCodeStoreReader:
     source = "store"
+    records_cost = True  # each step's `cost`: OpenCode's own figure, at its catalogue's prices
     subagents_counted = False
     contexts_in_responses = False  # its contexts include the output, and a summary call is none: its own peaks
 
@@ -368,7 +382,7 @@ class OpenCodeStoreReader:
         response = Response(
             id=part.id, at=at, model=model, input=_count(tokens.get("input")), cache_read=_count(cache.get("read")),
             cache_write=_count(cache.get("write")),
-            output=_count(tokens.get("output")) + _count(tokens.get("reasoning")),
+            output=_count(tokens.get("output")) + _count(tokens.get("reasoning")), cost=_cost(data.get("cost")),
         )  # fmt: skip
         if part.message.get("summary") is True:
             return response  # a compaction's summary call: usage, but it read the context it compacts

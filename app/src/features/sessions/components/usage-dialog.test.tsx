@@ -43,6 +43,8 @@ const usage: SessionUsage = {
     responses: 900,
     cost_usd: 51.2,
     unpriced: 0,
+    recorded: 0,
+    unestimated: 0,
     since: '2026-12-01T08:00:00Z',
   },
   thread: {
@@ -53,6 +55,8 @@ const usage: SessionUsage = {
     responses: 9,
     cost_usd: null,
     unpriced: 9,
+    recorded: 0,
+    unestimated: 0,
     since: '2026-12-11T08:00:00Z',
   },
   rewrites: {
@@ -69,12 +73,12 @@ const usage: SessionUsage = {
 }
 
 const zones: string[] = []
-function answer(status = 200) {
+function answer(status = 200, body: SessionUsage = usage) {
   zones.length = 0
   server.use(
     http.get(`${DAEMON_URL}/v1/sessions/s1/usage`, ({ request }) => {
       zones.push(new URL(request.url).searchParams.get('tz') ?? '')
-      return status === 200 ? HttpResponse.json(usage) : HttpResponse.json({ detail: 'nope' }, { status })
+      return status === 200 ? HttpResponse.json(body) : HttpResponse.json({ detail: 'nope' }, { status })
     }),
   )
 }
@@ -129,6 +133,18 @@ describe('UsageBody', () => {
     expect(totals).toHaveTextContent('API price no price data') // the thread: no price behind it, never $0
     expect(totals).toHaveTextContent('cannot be split per session')
     expect(screen.getByText(/Subagents are not counted/)).toHaveTextContent('2 logs read, 1 missing')
+  })
+
+  it('shows the cost the agent recorded as its own, beside the estimate of the rest', async () => {
+    answer(200, {
+      ...usage,
+      recorded_by: 'OpenCode',
+      lifetime: { ...usage.lifetime, recorded: 890, recorded_cost_usd: 18.75, estimated_cost_usd: 1.2, unestimated: 0 },
+    })
+    show()
+    const totals = await screen.findByRole('region', { name: 'Totals' })
+    expect(totals).toHaveTextContent('Cost (OpenCode) $19 + ≈ $1.20 estimated for 10 more')
+    expect(totals).toHaveTextContent('API price no price data') // the thread: none recorded, no price behind it
   })
 
   it.each([

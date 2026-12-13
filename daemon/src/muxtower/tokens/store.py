@@ -12,7 +12,8 @@ from muxtower.tokens.readers import Response
 
 DISTINCT = (  # each response of the session once, however many of its logs hold it: its first sight
     "SELECT response_id, MIN(at) AS at, MAX(model) AS model, MAX(input) AS input, MAX(cache_read) AS cache_read, "
-    "MAX(cache_write) AS cache_write, MAX(output) AS output FROM token_responses WHERE session_id = ? "
+    "MAX(cache_write) AS cache_write, MAX(output) AS output, MAX(cost) AS cost FROM token_responses "
+    "WHERE session_id = ? "
 )
 
 
@@ -37,10 +38,12 @@ class Row:
     cache_read: int
     cache_write: int
     output: int
+    cost: float | None = None  # what the agent recorded for it, if it did
 
 
 def _row(r: Any) -> Row:
-    return Row(datetime.fromisoformat(r["at"]), r["model"], r["input"], r["cache_read"], r["cache_write"], r["output"])
+    return Row(datetime.fromisoformat(r["at"]), r["model"], r["input"], r["cache_read"], r["cache_write"], r["output"],
+               r["cost"])  # fmt: skip
 
 
 class TokenStore:
@@ -66,7 +69,7 @@ class TokenStore:
         again keeps its largest numbers, so nothing counts twice."""
         rows = [
             (session_id, log.thread, r.id, r.at.astimezone(UTC).isoformat(), r.model, r.input, r.cache_read,
-             r.cache_write, r.output)
+             r.cache_write, r.output, r.cost)
             for r in responses
         ]  # fmt: skip
         for start in range(0, max(len(rows), 1), CHUNK):
@@ -76,10 +79,11 @@ class TokenStore:
         with self.db.connect() as conn:
             conn.executemany(
                 "INSERT INTO token_responses (session_id, thread, response_id, at, model, input, cache_read, "
-                "cache_write, output) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "cache_write, output, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (session_id, thread, response_id) DO UPDATE SET model = COALESCE(excluded.model, model), "
                 "input = MAX(input, excluded.input), cache_read = MAX(cache_read, excluded.cache_read), "
-                "cache_write = MAX(cache_write, excluded.cache_write), output = MAX(output, excluded.output)",
+                "cache_write = MAX(cache_write, excluded.cache_write), output = MAX(output, excluded.output), "
+                "cost = COALESCE(excluded.cost, cost)",
                 rows,
             )
             if not last:
@@ -100,7 +104,7 @@ class TokenStore:
                 rows = conn.execute(DISTINCT + "GROUP BY response_id ORDER BY at", (session_id,)).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT at, model, input, cache_read, cache_write, output FROM token_responses "
+                    "SELECT at, model, input, cache_read, cache_write, output, cost FROM token_responses "
                     "WHERE session_id = ? AND thread = ? ORDER BY at",
                     (session_id, thread),
                 ).fetchall()

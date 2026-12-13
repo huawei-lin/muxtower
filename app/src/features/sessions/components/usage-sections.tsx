@@ -3,7 +3,19 @@ import { ink, look } from '@/components/ui/intents'
 import { Meter } from '@/components/ui/meter'
 import { BarLegend, StackedBars, type BarSeries } from '@/components/ui/stacked-bars'
 import type { SessionUsage, UsageTotals } from '@/lib/api/types'
-import { SOURCE_SENTENCES, WARN_AT, costOf, dayLabel, percentOf, readAgo, sumOf, todayIn, tokens, unpricedOf, whenIn } from '../model/usage'
+import {
+  SOURCE_SENTENCES,
+  WARN_AT,
+  costLine,
+  dayLabel,
+  percentOf,
+  readAgo,
+  sumOf,
+  todayIn,
+  tokens,
+  unpricedOf,
+  whenIn,
+} from '../model/usage'
 
 /** One part of the view: its heading, a quiet aside on the right, then what it holds. */
 function Part({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
@@ -140,8 +152,11 @@ export function CacheRewrites({ usage, now }: { usage: SessionUsage; now: number
   )
 }
 
-function Totals({ title, totals, now, zone }: { title: string; totals: UsageTotals; now: number; zone: string }) {
-  const unpriced = unpricedOf(totals)
+type TotalsProps = { title: string; totals: UsageTotals; now: number; zone: string; recordedBy?: string | null }
+
+function Totals({ title, totals, now, zone, recordedBy }: TotalsProps) {
+  const unpriced = unpricedOf(totals, recordedBy)
+  const cost = costLine(totals, recordedBy)
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-baseline justify-between gap-2">
@@ -153,7 +168,9 @@ function Totals({ title, totals, now, zone }: { title: string; totals: UsageTota
           {totals.since ? `since ${whenIn(totals.since, zone, now)}` : 'nothing counted yet'} · {totals.responses.toLocaleString('en-US')}{' '}
           {totals.responses === 1 ? 'response' : 'responses'}
         </span>
-        <span className={ink.meta}>API price {costOf(totals)}</span>
+        <span className={ink.meta}>
+          {cost.label} {cost.value}
+        </span>
       </div>
       {unpriced ? <span className={ink.meta}>{unpriced}</span> : null}
     </div>
@@ -164,8 +181,8 @@ function Totals({ title, totals, now, zone }: { title: string; totals: UsageTota
 export function Lifetime({ usage, now }: { usage: SessionUsage; now: number }) {
   return (
     <section aria-label="Totals" className={`${look.panel} flex flex-col gap-3 p-3`}>
-      <Totals title="This session" totals={usage.lifetime} now={now} zone={usage.zone} />
-      <Totals title="This thread" totals={usage.thread} now={now} zone={usage.zone} />
+      <Totals title="This session" totals={usage.lifetime} now={now} zone={usage.zone} recordedBy={usage.recorded_by} />
+      <Totals title="This thread" totals={usage.thread} now={now} zone={usage.zone} recordedBy={usage.recorded_by} />
       <p className={ink.meta}>{usage.plan_note}</p>
     </section>
   )

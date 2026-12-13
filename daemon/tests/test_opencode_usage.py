@@ -11,6 +11,7 @@ import sqlite3
 import time
 import tomllib
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -23,10 +24,10 @@ from muxtower.infra.db import Database
 from muxtower.sources.opencode import store_db
 from muxtower.tokens import service as token_service
 from muxtower.tokens.models import ThresholdSource
-from muxtower.tokens.readers import OpenCodeStoreReader
+from muxtower.tokens.readers import OpenCodeStoreReader, Response
 from muxtower.tokens.service import TokenUsage, Watched
 from muxtower.tokens.spec import UsageConfig, checked_usage
-from muxtower.tokens.store import TokenStore
+from muxtower.tokens.store import LogRead, TokenStore
 from tests.fakes import FakeTmux
 from tests.test_linked_answers import Server, _up, status
 from tests.test_linked_archive import SCHEMA
@@ -71,9 +72,9 @@ class Store:
         return mid
 
     def step(self, part: str, mid: str, session: str, at: int, inp: int, read: int = 0, write: int = 0,
-             out: int = 0, reasoning: int = 0) -> None:  # fmt: skip
+             out: int = 0, reasoning: int = 0, cost: Any = 0.5) -> None:  # fmt: skip
         tokens = {"input": inp, "output": out, "reasoning": reasoning, "cache": {"read": read, "write": write}}
-        self.part(part, mid, session, at, {"type": "step-finish", "reason": "stop", "cost": 0.5, "tokens": tokens})
+        self.part(part, mid, session, at, {"type": "step-finish", "reason": "stop", "cost": cost, "tokens": tokens})
 
     def part(self, part: str, mid: str, session: str, at: int, data: dict[str, Any]) -> None:
         self._run("INSERT INTO part VALUES (?, ?, ?, ?, ?)", (part, mid, session, at, json.dumps(data)))
@@ -310,14 +311,16 @@ def test_a_linked_pane_reads_the_conversation_it_shows_and_those_it_showed(
 # --- follow-ups: the agent's ids apart from Remote Control's, an idle pane asks nothing, the measure ------------
 
 
-def _linked_app(make_app: Callable[..., FastAPI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+def _linked_app(
+    make_app: Callable[..., FastAPI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, label: str = ""
+) -> FastAPI:
     data = tmp_path / "data"
     (data / "opencode").mkdir(parents=True)
     Store(data / "opencode" / "opencode.db")
     monkeypatch.setenv("XDG_DATA_HOME", str(data))
     (tmp_path / "config" / "runtimes").mkdir(parents=True)
     (tmp_path / "config" / "runtimes" / "linked.toml").write_text(
-        'transcript = "opencode-db"\n' + RUNTIME + '\n[usage]\nreader = "opencode-store"\n'
+        label + 'transcript = "opencode-db"\n' + RUNTIME + '\n[usage]\nreader = "opencode-store"\n' + USAGE_TOML
     )
     return make_app()
 
@@ -485,3 +488,95 @@ def test_the_context_is_the_sum_of_a_step_shaped_as_anthropics() -> None:
     reader.feed_part(store_db.UsagePart(pid(T0 + 1), T0 + 1, other, message))
     again = reader.reading()
     assert again is not None and again.tokens == 43_312
+
+
+# --- its own cost: OpenCode's figure first, the estimate for the rest ----------------------------------------------
+
+USAGE_TOML = """[[usage.models]]
+match = "acme/model-1"
+exact = true
+context_window = 200000
+input = 3.0
+output = 15.0
+cache_read = 0.3
+cache_write = 3.75
+"""
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [(0.0213, 0.0213), (2, 2.0), (0, None), (0.0, None), (-1.5, None), (None, None), ("0.4", None), (True, None),
+     (float("nan"), None), (float("inf"), None)],
+)  # fmt: skip
+def test_a_steps_own_cost_is_kept_and_its_zero_is_none(said: Any, kept: float | None) -> None:
+    step = {"type": "step-finish", "cost": said, "tokens": {"input": 10, "output": 1, "cache": {}}}
+    if said is None:
+        del step["cost"]
+    message = {"role": "assistant", "providerID": "acme", "modelID": "model-1"}
+    response = OpenCodeStoreReader().feed_part(store_db.UsagePart(pid(T0), T0, step, message))
+    assert response is not None and response.cost == kept
+
+
+def test_the_totals_show_what_opencode_recorded_and_estimate_only_the_rest(opencode: Store, tokens: TokenStore) -> None:
+    m = opencode.message("msg_1", "ses_a")
+    opencode.step(pid(T0), m, "ses_a", T0, inp=1_000_000, cost=1.25)  # recorded: its own figure, not the estimate's 1.0
+    opencode.step(pid(T0 + 1), m, "ses_a", T0 + 1, inp=1_000_000, cost=0)  # a subscription's 0: the estimate
+    free = opencode.message("msg_2", "ses_a", model="acme/model-2")  # no price listed
+    opencode.step(pid(T0 + 2), free, "ses_a", T0 + 2, inp=1_000_000, cost=0.75)  # recorded all the same
+    opencode.step(pid(T0 + 3), free, "ses_a", T0 + 3, inp=1_000_000, cost=0)  # in neither figure
+    watched = watch(opencode)
+    usage = usage_of(tokens, watched)
+    usage.poll()
+    usage_of(tokens, watched).poll()  # read again: each response, its cost, once
+    lifetime = usage.detail(watched, ZoneInfo("UTC"), "UTC").lifetime
+    assert (lifetime.responses, lifetime.recorded, lifetime.recorded_cost_usd) == (4, 2, 2.0)
+    assert (lifetime.estimated_cost_usd, lifetime.unestimated) == (1.0, 1)  # at $1 per million input
+    assert (lifetime.cost_usd, lifetime.unpriced) == (2.0, 2)  # the estimate of every priced one, as before
+
+
+def test_a_response_counted_before_its_cost_was_kept_gets_it_on_the_read_again(tmp_path: Path) -> None:
+    db = Database(tmp_path / "state.db")
+    db.migrate()
+    with db.connect() as conn:  # as it was before 057: a store read to its end, a transcript beside it
+        conn.execute("DELETE FROM schema_migrations WHERE version = '057_token_cost'")
+        conn.execute("ALTER TABLE token_responses DROP COLUMN cost")
+        conn.executemany(
+            "INSERT INTO token_logs (session_id, path, thread, file_id, offset, state, read_at) "
+            "VALUES ('s1', ?, ?, '1:2', 1, ?, '2026-01-01T00:00:00+00:00')",
+            [("db#ses_a", "ses_a", json.dumps({"after": [T0, pid(T0)], "caught_up": True})),
+             ("a.jsonl", "a", json.dumps({"tokens": 5}))],
+        )  # fmt: skip
+        conn.execute(
+            "INSERT INTO token_responses (session_id, thread, response_id, at, model, input, cache_read, "
+            "cache_write, output) VALUES ('s1', 'ses_a', ?, '2026-01-01T00:00:00+00:00', 'acme/model-1', 7, 0, 0, 1)",
+            (pid(T0),),
+        )
+    db.migrate()
+    store = TokenStore(db)
+    assert [log.path for log in store.logs("s1")] == ["a.jsonl"]  # the store's is read again, from its start
+    [row] = store.responses("s1")
+    assert row.cost is None
+    store.save("s1", LogRead("db#ses_a", "ses_a", "1:2", 1, {}, datetime.now(UTC)), [
+        Response(pid(T0), row.at, "acme/model-1", 7, 0, 0, 1, cost=0.02),
+    ])  # fmt: skip
+    store.save("s1", LogRead("db#ses_a", "ses_a", "1:2", 1, {}, datetime.now(UTC)), [
+        Response(pid(T0), row.at, "acme/model-1", 7, 0, 0, 1),  # read once more without one: kept
+    ])  # fmt: skip
+    assert [(r.input, r.cost) for r in store.responses("s1")] == [(7, 0.02)]
+    assert [r.cost for r in store.responses("s1", "ses_a")] == [0.02]
+
+
+def test_an_opencode_sessions_usage_names_whose_figure_it_is(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, server: Server,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    app = _linked_app(make_app, tmp_path, monkeypatch, label='label = "OpenCode"\n')
+    session_id, _ = _up(app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"))
+    store = Store.__new__(Store)
+    store.path = tmp_path / "data" / "opencode" / "opencode.db"
+    store.step(pid(T0), store.message("msg_1", "ses_a"), "ses_a", T0, inp=1_000_000, cost=1.25)
+    app.state.token_usage.service.poll()
+    found = app.state.directory.token_usage(session_id, "UTC")
+    assert (found.recorded_by, found.lifetime.recorded_cost_usd, found.lifetime.estimated_cost_usd) == (
+        "OpenCode", 1.25, None,
+    )  # fmt: skip

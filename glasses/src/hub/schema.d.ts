@@ -4761,6 +4761,11 @@ export interface components {
              * @default Plan usage is per account: it cannot be split per session.
              */
             plan_note: string;
+            /**
+             * Recorded By
+             * @description the agent whose own recorded cost the totals' `recorded_cost_usd` is (its runtime's label), where its usage reader records one; null: an estimate only
+             */
+            recorded_by?: string | null;
             rewrites: components["schemas"]["CacheRewrites"];
             /** Session Id */
             session_id: string;
@@ -5777,6 +5782,11 @@ export interface components {
              */
             cost_usd?: number | null;
             /**
+             * Estimated Cost Usd
+             * @description the estimate at listed API prices for the responses with no recorded cost, beside `recorded_cost_usd`; null: none of them priced
+             */
+            estimated_cost_usd?: number | null;
+            /**
              * Input
              * @description uncached input
              * @default 0
@@ -5788,6 +5798,17 @@ export interface components {
              */
             output: number;
             /**
+             * Recorded
+             * @description responses whose cost the agent recorded
+             * @default 0
+             */
+            recorded: number;
+            /**
+             * Recorded Cost Usd
+             * @description what the agent itself recorded these responses cost (`SessionUsage.recorded_by`), summed over the `recorded` ones; null: none recorded (then `cost_usd` alone)
+             */
+            recorded_cost_usd?: number | null;
+            /**
              * Responses
              * @default 0
              */
@@ -5797,6 +5818,12 @@ export interface components {
              * @description its first response counted
              */
             since?: string | null;
+            /**
+             * Unestimated
+             * @description responses with neither a recorded cost nor a listed price: in neither figure
+             * @default 0
+             */
+            unestimated: number;
             /**
              * Unpriced
              * @description responses of a model with no price listed: not in cost_usd

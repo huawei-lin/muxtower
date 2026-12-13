@@ -45,6 +45,8 @@ export function demoUsage(session: Session): SessionUsage {
     responses: days.reduce((n, d) => n + d.responses, 0),
     cost_usd: 42.5 * scale,
     unpriced: 0,
+    recorded: 0,
+    unestimated: 0,
     since: ago(60 * 24 * 6),
   }
   const context = session.context ?? demoContext(120_000 * scale)
@@ -69,6 +71,8 @@ export function demoUsage(session: Session): SessionUsage {
       responses: Math.round(lifetime.responses / 5),
       cost_usd: Math.round(lifetime.cost_usd / 5),
       unpriced: 0,
+      recorded: 0,
+      unestimated: 0,
       since: ago(180),
     },
     rewrites: {

@@ -65,6 +65,20 @@ class UsageTotals(TokenCounts):
         default=None, description="an estimate at the runtime's listed API prices, never a bill; null: none priced"
     )
     unpriced: int = Field(default=0, description="responses of a model with no price listed: not in cost_usd")
+    recorded_cost_usd: float | None = Field(
+        default=None,
+        description="what the agent itself recorded these responses cost (`SessionUsage.recorded_by`), summed over "
+        "the `recorded` ones; null: none recorded (then `cost_usd` alone)",
+    )
+    recorded: int = Field(default=0, description="responses whose cost the agent recorded")
+    estimated_cost_usd: float | None = Field(
+        default=None,
+        description="the estimate at listed API prices for the responses with no recorded cost, beside "
+        "`recorded_cost_usd`; null: none of them priced",
+    )
+    unestimated: int = Field(
+        default=0, description="responses with neither a recorded cost nor a listed price: in neither figure"
+    )
     since: datetime | None = Field(default=None, description="its first response counted")
 
 
@@ -114,3 +128,8 @@ class SessionUsage(BaseModel):
     rewrites: CacheRewrites
     coverage: UsageCoverage
     plan_note: str = "Plan usage is per account: it cannot be split per session."
+    recorded_by: str | None = Field(
+        default=None,
+        description="the agent whose own recorded cost the totals' `recorded_cost_usd` is (its runtime's label), "
+        "where its usage reader records one; null: an estimate only",
+    )

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionContext, SessionUsage, UsageTotals } from '@/lib/api/types'
-import { askText, costOf, dayLabel, readAgo, ringOf, todayIn, tokens, unpricedOf, whenIn } from './usage'
+import { askText, costLine, costOf, dayLabel, readAgo, ringOf, todayIn, tokens, unpricedOf, whenIn } from './usage'
 
 const NOW = Date.parse('2026-12-11T10:00:00Z')
 const at = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
@@ -24,6 +24,8 @@ const totals = (more: Partial<UsageTotals> = {}): UsageTotals => ({
   responses: 12,
   cost_usd: 3.456,
   unpriced: 0,
+  recorded: 0,
+  unestimated: 0,
   since: at(600),
   ...more,
 })
@@ -89,6 +91,24 @@ describe('the detail’s figures', () => {
     expect(costOf(totals({ cost_usd: null, unpriced: 12 }))).toBe('no price data')
     expect(unpricedOf(totals({ cost_usd: null, unpriced: 12 }))).toBeNull()
     expect(unpricedOf(totals({ unpriced: 2 }))).toBe('2 responses without a price left out')
+  })
+
+  it('shows the agent’s own recorded cost, with the estimate only of what it recorded none for', () => {
+    // An estimate alone (Claude Code, Codex, or an older daemon): as before, whoever the daemon names.
+    expect(costLine(totals())).toEqual({ label: 'API price', value: '≈ $3.46 (estimate)' })
+    expect(costLine(totals(), 'OpenCode')).toEqual({ label: 'API price', value: '≈ $3.46 (estimate)' })
+    // Every response recorded: its own figure, not called an estimate.
+    const all = totals({ recorded: 12, recorded_cost_usd: 1.5, estimated_cost_usd: null })
+    expect(costLine(all, 'OpenCode')).toEqual({ label: 'Cost (OpenCode)', value: '$1.50' })
+    // Some recorded none (a subscription's 0): the estimate of those beside it; one in neither is left out.
+    const some = totals({ recorded: 8, recorded_cost_usd: 12.345, estimated_cost_usd: 0.4, unestimated: 1, unpriced: 3 })
+    expect(costLine(some, 'OpenCode')).toEqual({ label: 'Cost (OpenCode)', value: '$12 + ≈ $0.40 estimated for 3 more' })
+    expect(unpricedOf(some, 'OpenCode')).toBe('1 response without a cost left out')
+    expect(unpricedOf(all, 'OpenCode')).toBeNull()
+    // Fields an older daemon does not send: the estimate.
+    const older = { ...totals() } as Partial<ReturnType<typeof totals>>
+    delete older.recorded
+    expect(costLine(older as ReturnType<typeof totals>, 'OpenCode').label).toBe('API price')
   })
 
   it('names days and times in the zone the daemon counted in', () => {

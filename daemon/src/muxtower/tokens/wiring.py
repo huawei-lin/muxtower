@@ -21,7 +21,7 @@ from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.sessions.transcripts import thread_of
 from muxtower.tokens.models import SessionUsage
-from muxtower.tokens.readers import source_of
+from muxtower.tokens.readers import USAGE_READERS, source_of
 from muxtower.tokens.service import TokenUsage, Watched
 from muxtower.tokens.store import TokenStore
 
@@ -99,4 +99,7 @@ class LocalTokens:
             raise Invalid(f"no time zone {zone!r}") from exc
         path = None if session.archived_at else self._now(session, runtime.config, self.sessions.repo.get(session.id))
         watched = Watched(session.id, runtime.config.usage, path, None, _source(runtime.config))
-        return self.service.detail(watched, days_zone, zone_name)
+        found = self.service.detail(watched, days_zone, zone_name)
+        if USAGE_READERS[runtime.config.usage.reader](None).records_cost:
+            found.recorded_by = runtime.config.label or session.runtime  # whose own figure it is, in its words
+        return found
