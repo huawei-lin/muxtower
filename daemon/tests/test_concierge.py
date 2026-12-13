@@ -172,3 +172,15 @@ def test_a_long_backlog_is_sent_as_its_latest_events(
     assert first == "[muxtower events] 3 earlier: list_events(after=0) up to #3"
     assert len(rest) == SEND_AT_MOST and rest[0].startswith("[muxtower event #4 ")
     assert concierge.events.undelivered() == []
+
+
+def test_a_concierge_file_left_looser_is_replaced_at_0600(tmp_path: Path) -> None:
+    from muxtower.concierge.store import FileConciergeStore
+
+    store = FileConciergeStore(tmp_path / "concierge.json", tmp_path / "concierge")
+    (tmp_path / "concierge").mkdir()
+    old = tmp_path / "concierge" / "mcp.json"
+    old.write_text("{}")
+    old.chmod(0o644)  # left by an older version, or by someone else
+    assert store.write_private("mcp.json", '{"a": 1}') == old
+    assert oct(old.stat().st_mode)[-3:] == "600" and old.read_text() == '{"a": 1}'
