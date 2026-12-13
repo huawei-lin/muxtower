@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 
 from muxtower.agents.account_launch import ACCOUNT_MARK
 from muxtower.agents.account_models import AccountBinding
-from muxtower.hooks.ports import MCP_TOKEN_ENV
+from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_TOKEN_ENV
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.interrupted import gone
 from muxtower.sessions.launch_files import unwrapped
@@ -29,7 +29,7 @@ logger = logging.getLogger("muxtower.monitor")
 
 ASK_AGAIN_SECONDS = 600.0  # an mxt- pane found not to carry a session of ours is asked again after this
 LAUNCHED_PREFIX = "mxt-"  # muxtower's tmux sessions: mxt-<the session id's first 8> (`SessionService.launch`)
-SESSION_ENV, TOKEN_ENV = "MUXTOWER_SESSION_ID", "MUXTOWER_HOOK_TOKEN"  # noqa: S105 - names
+SESSION_ENV = "MUXTOWER_SESSION_ID"
 
 
 def ours(marks: LaunchMarks) -> str | None:
@@ -212,7 +212,7 @@ class Reconciler:
             session_id, record.name, pane.pane_id,
         )  # fmt: skip
         # The token its process holds; a pane an older muxtower started also has it in tmux's environment.
-        held = svc.tmux.agent_env(PaneRef(pane.socket, pane.pane_id), (TOKEN_ENV, MCP_TOKEN_ENV))
-        token = held.get(TOKEN_ENV) or marks.env.get(TOKEN_ENV)
+        held = svc.tmux.agent_env(PaneRef(pane.socket, pane.pane_id), (HOOK_TOKEN_ENV, MCP_TOKEN_ENV))
+        token = held.get(HOOK_TOKEN_ENV) or marks.env.get(HOOK_TOKEN_ENV)
         svc.restore(record, runtime, token, MCP_TOKEN_ENV in held or MCP_TOKEN_ENV in marks.env)
         return True
