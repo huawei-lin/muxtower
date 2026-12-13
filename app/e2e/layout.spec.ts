@@ -152,3 +152,39 @@ async function openList(page: Page) {
     expect(page.url()).toContain('/s/web-app')
   })
 }
+
+// Nothing overflows sideways with a session open on a phone, or a touch screen wide enough for the list beside it
+// (jsdom sees no overflow): the page no wider than the window, the session's header and composer inside it, and
+// every control of the header, ⋯ included, inside its pane (the title and the meta line give way first).
+for (const [width, height] of [
+  [360, 800],
+  [880, 800],
+] as const) {
+  test(`touch ${width}: a session open, nothing overflows; the header's controls, ⋯ included, in their pane`, async ({ browser }) => {
+    const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true })).newPage()
+    await page.goto(`${DEMO}#/d/demo/s/web-app`)
+    await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
+    const pane = page.locator(LEFTMOST['Session only']!).first()
+    const header = pane.locator('header').first()
+    await expect(header.getByRole('button', { name: 'More actions' })).toBeVisible()
+    await expect
+      .poll(() => page.evaluate(() => document.scrollingElement!.scrollWidth - innerWidth), {
+        message: 'the page is wider than the window by (px)',
+      })
+      .toBeLessThanOrEqual(0)
+    const box = (await pane.boundingBox())!
+    for (const part of [header, page.locator('[data-component="composer"]')]) {
+      const at = (await part.boundingBox())!
+      expect(at.x + at.width).toBeLessThanOrEqual(width + 0.5)
+    }
+    const controls = await header
+      .getByRole('button')
+      .evaluateAll((els) =>
+        els
+          .filter((el) => el.getClientRects().length > 0)
+          .map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent, right: el.getBoundingClientRect().right })),
+      )
+    expect(controls.map((c) => c.name)).toContain('More actions')
+    for (const c of controls) expect(c.right, `${c.name}'s right edge`).toBeLessThanOrEqual(box.x + box.width + 0.5)
+  })
+}
