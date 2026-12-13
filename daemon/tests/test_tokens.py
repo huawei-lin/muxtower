@@ -433,12 +433,14 @@ def test_a_log_still_read_from_its_start_shows_no_context_until_its_end(
         rounds += 1
         if tokens.logs("s1")[-1].offset < log.stat().st_size:
             assert tokens.context("s1") is None  # weeks-old readings, not the context now
+            assert tokens.behind  # the next round comes sooner
             read = tokens.detail(watch(log), UTC, "UTC")
             assert read.context is None and 0 < (read.history_read or 0) < 100
     assert rounds >= 4
     context = tokens.context("s1")
     assert context is not None and context.tokens == 100_040  # the last line's, once at the end
     assert tokens.detail(watch(log), UTC, "UTC").history_read is None
+    assert not tokens.behind
     write(log, assistant("msg_x", "2026-12-11T10:00:00Z", 1, 150_000, 0, 1), append=True)
     tokens.poll()
     context = tokens.context("s1")

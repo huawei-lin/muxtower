@@ -89,6 +89,8 @@ def _json(line: bytes) -> dict[str, Any] | None:
 
 class ClaudeTranscriptReader:
     subagents_counted = False
+    # A line that names neither is not parsed: most of a transcript is tool results, never read for usage.
+    WANTED = (b'"usage"', b"compact_boundary")
 
     def __init__(self, state: dict[str, Any] | None = None) -> None:
         said = state or {}
@@ -98,6 +100,8 @@ class ClaudeTranscriptReader:
         self._observed = _observed(said.get("observed"))
 
     def feed(self, line: bytes) -> Response | None:
+        if not any(word in line for word in self.WANTED):
+            return None
         payload = _json(line)
         if payload is None or payload.get("isSidechain"):
             return None
@@ -143,6 +147,7 @@ TOTALS = ("input_tokens", "cached_input_tokens", "output_tokens")
 
 class CodexRolloutReader:
     subagents_counted = False
+    WANTED = (b"token_count", b"turn_context")  # the only lines read: the rest is not parsed
 
     def __init__(self, state: dict[str, Any] | None = None) -> None:
         said = state or {}
@@ -154,6 +159,8 @@ class CodexRolloutReader:
             self._reading = Reading(said.get("tokens"), _when(said.get("at")), self._model, said.get("window"))
 
     def feed(self, line: bytes) -> Response | None:
+        if not any(word in line for word in self.WANTED):
+            return None
         payload = _json(line)
         body = payload.get("payload") if payload else None
         if payload is None or not isinstance(body, dict):

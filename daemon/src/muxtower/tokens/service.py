@@ -12,6 +12,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
@@ -28,7 +29,9 @@ from muxtower.tokens.store import LogRead, TokenStore
 logger = logging.getLogger("muxtower.tokens")
 
 POLL_SECONDS = 10.0
+CATCH_UP_SECONDS = 2.0  # between rounds while a log's history is still being read (a round costs ~0.1 s of CPU)
 READ_BUDGET = 16 * 1024 * 1024  # bytes read a round, over every log: a first read of a long log takes a few rounds
+NICER = 10  # the reading thread's priority, below the daemon's (Linux: per thread)
 WARN_EVERY = 3600.0
 
 
@@ -102,6 +105,16 @@ def _line_end(f: BinaryIO) -> int:
     return skipped
 
 
+def _lower_priority() -> None:
+    """The reading thread yields to the rest of the daemon (its event loop above all): on Linux a thread's nice
+    value is its own, set by its id; elsewhere, or where it cannot be, as it is."""
+    try:
+        tid = threading.get_native_id()
+        os.setpriority(os.PRIO_PROCESS, tid, min(19, os.getpriority(os.PRIO_PROCESS, tid) + NICER))
+    except (AttributeError, OSError):
+        pass
+
+
 def _file_id(stat: os.stat_result) -> str:
     return f"{stat.st_dev}:{stat.st_ino}"
 
@@ -114,6 +127,7 @@ class TokenUsage:
         self._logs: dict[str, dict[str, LogRead]] = {}  # session → path → how far read (loaded once from the store)
         self._contexts: dict[str, SessionContext] = {}
         self._warned: dict[str, float] = {}
+        self.behind = False  # a log's history was still being read at the last round
 
     # --- what the card shows ------------------------------------------------------------------------
 
@@ -142,6 +156,7 @@ class TokenUsage:
                 budget -= self._read(watched, budget)
             except Exception:  # one session's log must not stop the others
                 logger.exception("token usage of session %s not read", watched.session_id)
+        self.behind = not all(self._caught_up(w) for w in live.values())
         readings = {sid: self._reading(w) for sid, w in live.items()}
         beyond: dict[str, int] = {}  # each model's largest current context: what a guess of it must not be below
         for found in readings.values():
@@ -314,15 +329,21 @@ class TokenUsage:
     async def run_loop(
         self, bus: EventBus, kept: Callable[[], set[str]] | None = None, seconds: float = POLL_SECONDS
     ) -> None:
-        if kept is not None:
-            try:
-                await asyncio.to_thread(lambda: self.sweep(kept()))
-            except Exception:
-                logger.exception("token usage: the sweep at start failed")
-        while True:
-            try:
-                if await asyncio.to_thread(self.poll):
-                    bus.publish("sessions", None)
-            except Exception:
-                logger.exception("token usage poll failed")
-            await asyncio.sleep(seconds)
+        # Its own thread, at a lower priority: a first read of long logs is mostly JSON parsing.
+        reading = ThreadPoolExecutor(1, thread_name_prefix="token-usage", initializer=_lower_priority)
+        loop = asyncio.get_running_loop()
+        try:
+            if kept is not None:
+                try:
+                    await loop.run_in_executor(reading, lambda: self.sweep(kept()))
+                except Exception:
+                    logger.exception("token usage: the sweep at start failed")
+            while True:
+                try:
+                    if await loop.run_in_executor(reading, self.poll):
+                        bus.publish("sessions", None)
+                except Exception:
+                    logger.exception("token usage poll failed")
+                await asyncio.sleep(min(seconds, CATCH_UP_SECONDS) if self.behind else seconds)
+        finally:
+            reading.shutdown(wait=False, cancel_futures=True)
