@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
+import { letGoOfDrag } from '@/test/drag'
 import { DAEMON_URL, server } from '@/test/server'
 import { useProjectOrder, useSaveProjectOrder } from '../api/use-project-order'
 import type { SessionEntry } from '../model/facets'
@@ -115,6 +116,7 @@ it('a project dragged by its handle with the mouse lands where it is let go, and
   await waitFor(() => expect(puts).toEqual([['acme/shop', 'acme/web', 'acme/api']]), { timeout: 5000 })
   expect(useListPrefs.getState().collapsed).toEqual([])
   rect.mockRestore()
+  await letGoOfDrag()
 })
 
 it('a click on the handle without moving is no drag, and a header still folds on a click', async () => {
@@ -189,9 +191,7 @@ it('a finger held still on a header picks the project up', async () => {
     fireEvent.touchEnd(header, { touches: [], changedTouches: [{ clientX: 50, clientY: 50 }] })
   } finally {
     rect.mockRestore()
-    // The sensor lets go of its click guard on the document in a timer: run it, or the tests after this one
-    // lose their clicks (a fake timer is dropped, never run, when the real ones come back).
-    vi.runOnlyPendingTimers()
+    await letGoOfDrag()
     vi.useRealTimers()
   }
 })

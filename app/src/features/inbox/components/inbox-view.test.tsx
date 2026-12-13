@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { letGoOfDrag } from '@/test/drag'
 import { wrapper } from '@/test/render'
 import { fakeHub, iso, item } from '../test/hub'
 import type { InboxDirectory } from '../model/item'
@@ -207,6 +208,7 @@ it('reorders with the mouse on a handle, and keeps the order on the hub', async 
   await waitFor(() => expect(hub.sent).toEqual([{ method: 'PUT', path: '/v1/inbox/order', body: { ids: [2, 3, 1] } }]))
   await waitFor(() => expect(listed()).toEqual(['Bravo', 'Charlie', 'Alpha']))
   rect.mockRestore()
+  await letGoOfDrag()
 })
 
 it('reorders by keyboard: Space lifts (announced), an arrow moves, Space puts it down', async () => {
@@ -245,6 +247,7 @@ it('on a touch screen, a finger held still on a row picks it up; one that moves 
     expect(hub.sent).toEqual([])
   } finally {
     rect.mockRestore()
+    await letGoOfDrag()
     vi.useRealTimers()
   }
 })
