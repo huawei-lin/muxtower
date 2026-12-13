@@ -28,6 +28,14 @@ import { callTree, interactions, load, startTrace, type Interaction, type Load }
  *  (cores shared with other work), so the margin is not tighter. */
 const BUDGET_MS = 65
 
+/** A cold open's budgets (ms of main-thread CPU, a phone's screen, CPU ×4, median of the opens): the page
+ *  loaded at a conversation to the paint showing its header and its last item, every task counted; and its
+ *  longest task, what holds a phone's page still. Measured on the 4-core machine it was made on (2026-12):
+ *  1320-1420 ms and 270 ms (its longest is then the app's script evaluated, not a render), against 2000-2040
+ *  ms and 730 ms while the shut drawers' list and sidebar were drawn with the session, in one task. */
+const COLD_BUDGET_MS = 1750
+const COLD_TASK_BUDGET_MS = 450
+
 const REPORT = !!process.env.MUXTOWER_SWITCH_REPORT
 const PROFILE = !!process.env.MUXTOWER_SWITCH_PROFILE
 const SIZES = (process.env.MUXTOWER_SWITCH_SESSIONS ?? (REPORT ? '0,80' : '80')).split(',').map(Number)
@@ -696,6 +704,15 @@ if (REPORT) {
       for (const page of pages) await page.context().close()
     })
 } else {
+  test('a cold open paints within its budget (main-thread CPU, a phone, CPU ×4)', async ({ browser }) => {
+    test.setTimeout(180_000)
+    const [r] = await measureCold(browser, 4, 0, COLD_RUNS, true)
+    printCold('', 4, 0, r!, true)
+    expect(r!.filter((x) => !x.missing).length).toBe(r!.length)
+    expect(median(r!.map((x) => x.toPaint))).toBeLessThan(COLD_BUDGET_MS)
+    expect(median(r!.map((x) => x.longest[0]))).toBeLessThan(COLD_TASK_BUDGET_MS)
+  })
+
   test('a session switch paints within its budget (main-thread CPU, 80 sessions)', async ({ browser }) => {
     test.setTimeout(180_000)
     const pages = await pagesFor(browser, 80, 1)
