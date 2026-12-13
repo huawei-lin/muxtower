@@ -4656,11 +4656,22 @@ export interface components {
              */
             model?: string | null;
             /**
+             * Over
+             * @description the context is past the threshold (one the owner set, kept)
+             * @default false
+             */
+            over: boolean;
+            /**
              * Read At
              * Format: date-time
              * @description when that response was written: the reading holds until the next one
              */
             read_at: string;
+            /**
+             * Share
+             * @description tokens over threshold, 0 to 1: never past 1 (`over` says the context passed it)
+             */
+            share?: number | null;
             /**
              * Stale
              * @description its agent went on in a log not read yet, or its log cannot be read: the reading may be past
@@ -4730,9 +4741,14 @@ export interface components {
             days?: components["schemas"]["UsageDay"][];
             /**
              * Headroom
-             * @description threshold minus tokens, when both are known
+             * @description threshold minus tokens, when both are known: never below 0 (`context.over`)
              */
             headroom?: number | null;
+            /**
+             * History Read
+             * @description its current log's history is still being read: how much of it, in percent. Meanwhile there is no current `context` (what was read is weeks old); null once read to its end
+             */
+            history_read?: number | null;
             /** @description everything counted for this muxtower session, each response once */
             lifetime: components["schemas"]["UsageTotals"];
             /**

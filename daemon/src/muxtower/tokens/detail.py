@@ -87,13 +87,16 @@ def rewrites(rows: Iterable[Row]) -> CacheRewrites:
 def detail(
     session_id: str, usage: UsageConfig, rows: list[Row], thread_rows: list[Row], logs: list[LogRead],
     context: SessionContext | None, source: str, zone: tzinfo, zone_name: str, now: datetime,
+    history_read: int | None = None,
 ) -> SessionUsage:  # fmt: skip
-    """`thread_rows`: the current conversation's; `logs`: every log read, the current one last."""
+    """`thread_rows`: the current conversation's; `logs`: every log read, the current one last; `history_read`:
+    how much of the current log is read while it is still being caught up with."""
     last = USAGE_READERS[usage.reader](logs[-1].state).reading() if logs else None
-    headroom = context.threshold - context.tokens if context and context.threshold is not None else None
+    headroom = max(0, context.threshold - context.tokens) if context and context.threshold is not None else None
     reader = USAGE_READERS[usage.reader](None)
     return SessionUsage(
         session_id=session_id, context=context, headroom=headroom, model=last.model if last else None,
+        history_read=history_read,
         days=days(rows, zone, now.astimezone(zone).date()), zone=zone_name,
         lifetime=totals(rows, usage), thread=totals(thread_rows, usage), rewrites=rewrites(rows),
         coverage=UsageCoverage(

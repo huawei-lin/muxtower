@@ -33,6 +33,10 @@ class SessionContext(BaseModel):
         default=None, description="where its agent compacts, as muxtower knows it (`threshold_source`); null: unknown"
     )
     threshold_source: ThresholdSource | None = None
+    share: float | None = Field(
+        default=None, description="tokens over threshold, 0 to 1: never past 1 (`over` says the context passed it)"
+    )
+    over: bool = Field(default=False, description="the context is past the threshold (one the owner set, kept)")
     window: int | None = Field(default=None, description="the model's whole context window, where known")
     model: str | None = Field(default=None, description="the model of that response")
     read_at: datetime = Field(description="when that response was written: the reading holds until the next one")
@@ -94,7 +98,14 @@ class UsageCoverage(BaseModel):
 class SessionUsage(BaseModel):
     session_id: str
     context: SessionContext | None = None
-    headroom: int | None = Field(default=None, description="threshold minus tokens, when both are known")
+    headroom: int | None = Field(
+        default=None, description="threshold minus tokens, when both are known: never below 0 (`context.over`)"
+    )
+    history_read: int | None = Field(
+        default=None,
+        description="its current log's history is still being read: how much of it, in percent. Meanwhile there is "
+        "no current `context` (what was read is weeks old); null once read to its end",
+    )
     model: str | None = Field(default=None, description="the model of its last response")
     days: list[UsageDay] = Field(default_factory=list, description=f"the last {DAYS} days, oldest first")
     zone: str = Field(description="the time zone the days are in")

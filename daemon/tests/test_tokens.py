@@ -338,11 +338,12 @@ def test_the_threshold_precedence_setting_observed_model_default_model(tmp_path:
     two = type(one)(one.tokens, one.at, "claude-test-2")  # a model whose "auto" the TOML guesses
     watched = watch(tmp_path / "t.jsonl", home=home)
     assert threshold_of(watched, two) == (400_000, ThresholdSource.MODEL_DEFAULT)
-    assert threshold_of(watched, two, observed=380_000) == (380_000, ThresholdSource.OBSERVED)
+    before = datetime(2026, 12, 9, tzinfo=UTC)
+    assert threshold_of(watched, two, observed=(380_000, before)) == (380_000, ThresholdSource.OBSERVED)
     assert threshold_of(watched, one) == (1_000_000, ThresholdSource.MODEL)
-    assert threshold_of(watched, one, observed=2_000_000) == (1_000_000, ThresholdSource.OBSERVED)  # capped
+    assert threshold_of(watched, one, observed=(2_000_000, before)) == (1_000_000, ThresholdSource.OBSERVED)  # capped
     (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 300_000}))
-    assert threshold_of(watched, two, observed=380_000) == (300_000, ThresholdSource.SETTING)
+    assert threshold_of(watched, two, observed=(380_000, before)) == (300_000, ThresholdSource.SETTING)
 
 
 def test_a_model_without_a_price_costs_null_never_zero() -> None:
@@ -360,3 +361,100 @@ def test_what_was_counted_goes_with_a_session_no_longer_kept(tmp_path: Path, sto
     tokens.poll()
     assert tokens.sweep({"s1"}) == 1
     assert store.sessions() == {"s1"} and tokens.context("s2") is None
+
+
+# --- a guess a context went past, and a log still being caught up with ---------------------------------------
+
+
+def test_a_guess_the_context_went_past_is_passed_over_and_a_setting_is_kept_but_said_over(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    reader = ClaudeTranscriptReader(None)
+    reader.feed(assistant("msg_a", "2026-12-10T10:00:00Z", 8, 487_000, 250, 1).encode())
+    past = reader.reading()
+    assert past is not None and past.tokens == 487_258
+    past = type(past)(past.tokens, past.at, "claude-test-2")  # the TOML guesses 400k for it, the window is 1M
+    watched = watch(tmp_path / "t.jsonl", home=home)
+    assert threshold_of(watched, past) == (1_000_000, ThresholdSource.MODEL)
+    # Another session's context past it proves the guess wrong for this model's sessions too.
+    small = type(past)(120_000, past.at, "claude-test-2")
+    assert threshold_of(watched, small) == (400_000, ThresholdSource.MODEL_DEFAULT)
+    assert threshold_of(watched, small, beyond=487_258) == (1_000_000, ThresholdSource.MODEL)
+    # An observed compaction a later, larger context went past is wrong too; one after it still holds.
+    compacted = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+    assert threshold_of(watched, past, observed=(450_000, compacted)) == (1_000_000, ThresholdSource.MODEL)
+    later = datetime(2026, 12, 10, 11, 0, tzinfo=UTC)
+    assert threshold_of(watched, past, observed=(450_000, later)) == (450_000, ThresholdSource.OBSERVED)
+    # The owner's setting is kept: the card is told the context is over it, its share never past 1.
+    (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 300_000}))
+    assert threshold_of(watched, past) == (300_000, ThresholdSource.SETTING)
+
+
+def test_the_card_says_over_a_setting_with_its_share_held_at_one(tmp_path: Path, store: TokenStore) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "settings.json").write_text(json.dumps({"autoCompactWindow": 300_000}))
+    log = write(tmp_path / "t1.jsonl", assistant("msg_a", "2026-12-10T10:00:00Z", 8, 487_000, 250, 1))
+    tokens = usage_of(store, [watch(log, home=home)])
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and (context.threshold, context.threshold_source) == (300_000, ThresholdSource.SETTING)
+    assert context.over and context.share == 1.0
+    assert tokens.detail(watch(log, home=home), UTC, "UTC").headroom == 0
+
+
+def test_the_exact_case_a_context_past_the_guess_gives_the_window(tmp_path: Path, store: TokenStore) -> None:
+    log = write(
+        tmp_path / "t1.jsonl",
+        assistant("msg_a", "2026-12-10T10:00:00Z", 8, 487_000, 250, 1).replace("claude-test-1", "claude-test-2"),
+    )
+    tokens = usage_of(store, [watch(log)])
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.tokens == 487_258
+    assert (context.threshold, context.threshold_source, context.window) == (
+        1_000_000,
+        ThresholdSource.MODEL,
+        1_000_000,
+    )
+    assert context.share == 0.4873 and not context.over
+
+
+def test_a_log_still_read_from_its_start_shows_no_context_until_its_end(
+    tmp_path: Path, store: TokenStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [assistant(f"msg_{i}", f"2026-11-{16 + i % 9:02d}T10:00:00Z", 1, 100_000 + i, 0, 1) for i in range(40)]
+    log = write(tmp_path / "t1.jsonl", *lines)
+    monkeypatch.setattr("muxtower.tokens.service.READ_BUDGET", log.stat().st_size // 4)  # a few rounds to read it
+    tokens = usage_of(store, [watch(log)])
+    rounds = 0
+    while not tokens.logs("s1") or tokens.logs("s1")[-1].offset < log.stat().st_size:
+        tokens.poll()
+        rounds += 1
+        if tokens.logs("s1")[-1].offset < log.stat().st_size:
+            assert tokens.context("s1") is None  # weeks-old readings, not the context now
+            read = tokens.detail(watch(log), UTC, "UTC")
+            assert read.context is None and 0 < (read.history_read or 0) < 100
+    assert rounds >= 4
+    context = tokens.context("s1")
+    assert context is not None and context.tokens == 100_040  # the last line's, once at the end
+    assert tokens.detail(watch(log), UTC, "UTC").history_read is None
+    write(log, assistant("msg_x", "2026-12-11T10:00:00Z", 1, 150_000, 0, 1), append=True)
+    tokens.poll()
+    context = tokens.context("s1")
+    assert context is not None and context.tokens == 150_001  # a later line is current at once
+
+
+def test_a_log_read_before_caught_up_was_kept_is_current_once_seen_at_its_end(
+    tmp_path: Path, store: TokenStore
+) -> None:
+    log = write(tmp_path / "t1.jsonl", assistant("msg_a", "2026-12-10T10:00:00Z", 1, 100_000, 0, 1))
+    tokens = usage_of(store, [watch(log)])
+    tokens.poll()
+    saved = tokens.logs("s1")[-1]
+    older = {k: v for k, v in saved.state.items() if k not in ("caught_up", "size")}
+    store.save("s1", type(saved)(saved.path, saved.thread, saved.file_id, saved.offset, older, saved.read_at), [])
+    again = usage_of(store, [watch(log)])  # a daemon whose store says nothing of it (0.1.293's)
+    again.poll()
+    context = again.context("s1")
+    assert context is not None and context.tokens == 100_001

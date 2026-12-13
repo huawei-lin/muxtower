@@ -5526,11 +5526,29 @@
             "description": "the model of that response",
             "title": "Model"
           },
+          "over": {
+            "default": false,
+            "description": "the context is past the threshold (one the owner set, kept)",
+            "title": "Over",
+            "type": "boolean"
+          },
           "read_at": {
             "description": "when that response was written: the reading holds until the next one",
             "format": "date-time",
             "title": "Read At",
             "type": "string"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "tokens over threshold, 0 to 1: never past 1 (`over` says the context passed it)",
+            "title": "Share"
           },
           "stale": {
             "default": false,
@@ -5678,8 +5696,20 @@
                 "type": "null"
               }
             ],
-            "description": "threshold minus tokens, when both are known",
+            "description": "threshold minus tokens, when both are known: never below 0 (`context.over`)",
             "title": "Headroom"
+          },
+          "history_read": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its current log's history is still being read: how much of it, in percent. Meanwhile there is no current `context` (what was read is weeks old); null once read to its end",
+            "title": "History Read"
           },
           "lifetime": {
             "$ref": "#/components/schemas/UsageTotals",

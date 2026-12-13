@@ -7,6 +7,8 @@ export function demoContext(tokens: number, threshold = 400_000): SessionContext
     tokens,
     threshold,
     threshold_source: 'model_default',
+    share: Math.min(1, tokens / threshold),
+    over: tokens > threshold,
     window: 1_000_000,
     model: 'claude-opus-5-5',
     read_at: ago(3),
