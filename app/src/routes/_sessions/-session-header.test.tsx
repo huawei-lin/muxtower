@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
@@ -121,7 +121,8 @@ it('on a phone: a back chevron in the zone, read aloud in the ⋯ menu, not the 
   const more = within(header).getByRole('button', { name: 'More actions' })
   expect(more.className).toMatch(/\bsize-10\b/)
   const segments = within(within(header).getByRole('radiogroup', { name: 'Show' })).getAllByRole('radio')
-  expect(segments).toHaveLength(2)
+  // the conversation first, as the pages are laid out
+  expect(segments.map((s) => s.querySelector('[aria-label]')?.getAttribute('aria-label'))).toEqual(['Conversation', 'Terminal'])
   for (const s of segments) expect(s.className).toMatch(/\bh-10\b/)
   fireEvent.keyDown(more, { key: 'Enter' })
   expect(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Read the last reply aloud/ })).toBeInTheDocument()
@@ -153,4 +154,17 @@ it('a full-screen app: a strip under the header says the earlier output is in th
   expect(within(header).getByRole('radio', { name: 'Terminal' })).toHaveAttribute('aria-checked', 'true')
   fireEvent.click(strip)
   expect(within(header).getByRole('radio', { name: 'Conversation' })).toHaveAttribute('aria-checked', 'true')
+})
+
+it('the conversation is the first page and the terminal the second, as the switch lists them', async () => {
+  screenIs(...DESKTOP)
+  const header = await open('session')
+  const pages = await screen.findByRole('region', { name: 'Session views' })
+  const first = () => pages.querySelector('[data-current]')
+  fireEvent.click(within(header).getByRole('radio', { name: 'Terminal' }))
+  await waitFor(() => expect(first()?.querySelector('[data-component="conversation"]')).toBeNull()) // the second page
+  expect(first()?.previousElementSibling?.querySelector('[data-component="conversation"]')).not.toBeNull()
+  fireEvent.click(within(header).getByRole('radio', { name: 'Conversation' }))
+  await waitFor(() => expect(first()?.querySelector('[data-component="conversation"]')).not.toBeNull())
+  expect(first()?.previousElementSibling).toBeNull()
 })

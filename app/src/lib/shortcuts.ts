@@ -87,7 +87,7 @@ export const SHORTCUTS = {
   // Alt: it works in the message box too, where a bare N would be typed.
   quickAdd: { area: 'global', label: 'Add to the Inbox', keys: [{ code: 'KeyN', alt: true }] },
   interrupt: { area: 'session', label: 'Interrupt the agent, while it works', keys: [{ code: 'KeyI', alt: true }] },
-  view: { area: 'session', label: 'Terminal or conversation', keys: [{ code: 'KeyV', alt: true }] },
+  view: { area: 'session', label: 'Conversation or terminal', keys: [{ code: 'KeyV', alt: true }] },
   read: { area: 'session', label: 'Mark unread (back to the list) or read', keys: [{ code: 'KeyR', alt: true }] },
   send: { area: 'composer', label: 'Send', keys: [{ code: 'Enter' }] },
   newLine: { area: 'composer', label: 'New line', keys: [{ code: 'Enter', shift: true }] },

@@ -124,7 +124,8 @@ function SessionPage() {
 }
 
 /** Header; what the agent is waiting for, if anything; the terminal or the conversation (a session with
- *  both offers a switch, and a swipe between them, and opens on the one it was left on); the input bar.
+ *  both offers a switch, conversation first, and a swipe between them, and opens on the one it was left on); the
+ *  input bar.
  *  Swiping right past the first view pulls the list open (a drawer on phones). An archived session is its
  *  conversation only; one whose node is offline says so, read only. */
 function SessionView({ daemonId, session }: { daemonId: string; session: Session }) {
@@ -273,14 +274,14 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                 onChange={setView}
                 options={[
                   {
-                    value: 'terminal',
-                    label: <SquareTerminal aria-label="Terminal" className="size-4" />,
-                    title: withKeys('Terminal', 'view'),
-                  },
-                  {
                     value: 'conversation',
                     label: <MessagesSquare aria-label="Conversation" className="size-4" />,
                     title: withKeys('Conversation', 'view'),
+                  },
+                  {
+                    value: 'terminal',
+                    label: <SquareTerminal aria-label="Terminal" className="size-4" />,
+                    title: withKeys('Terminal', 'view'),
                   },
                 ]}
               />
@@ -354,30 +355,10 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
             <Pager
               className={hidden ? 'hidden' : 'flex-1'}
               label="Session views"
-              index={both && view === 'conversation' ? 1 : 0}
-              onIndexChange={(page) => both && setView(page === 1 ? 'conversation' : 'terminal')}
+              index={both && view === 'terminal' ? 1 : 0}
+              onIndexChange={(page) => both && setView(page === 1 ? 'terminal' : 'conversation')}
               pastStart={pullDrawer ?? undefined}
             >
-              {screen ? (
-                <>
-                  {terminal.error ? <Banner tone="error">{terminal.error.message}</Banner> : null}
-                  {session.alt_screen && hasConversation ? (
-                    // A full-screen agent (Claude Code's fullscreen TUI) leaves tmux no scrollback to scroll.
-                    <HeaderStrip icon={<History />} action="Show" onClick={() => setView('conversation')}>
-                      Full-screen app: earlier output is in the conversation
-                    </HeaderStrip>
-                  ) : null}
-                  <TerminalView
-                    ansi={terminal.ansi}
-                    stale={terminal.stale}
-                    fontSize={terminal.fontSize}
-                    onNeedMore={terminal.loadMore}
-                    loadingMore={terminal.loadingMore}
-                    onFit={terminal.fit ? terminal.onFit : undefined}
-                    onFitRequest={() => setFit(session.id, true)}
-                  />
-                </>
-              ) : null}
               {hasConversation ? (
                 <>
                   {conversation.error && !keptGone ? <Banner tone="error">{conversation.error.message}</Banner> : null}
@@ -396,6 +377,26 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     source={{ daemonId, sessionId: session.id }}
                     working={session.state === 'busy'}
                     loaded={conversation.data !== undefined || conversation.error !== null}
+                  />
+                </>
+              ) : null}
+              {screen ? (
+                <>
+                  {terminal.error ? <Banner tone="error">{terminal.error.message}</Banner> : null}
+                  {session.alt_screen && hasConversation ? (
+                    // A full-screen agent (Claude Code's fullscreen TUI) leaves tmux no scrollback to scroll.
+                    <HeaderStrip icon={<History />} action="Show" onClick={() => setView('conversation')}>
+                      Full-screen app: earlier output is in the conversation
+                    </HeaderStrip>
+                  ) : null}
+                  <TerminalView
+                    ansi={terminal.ansi}
+                    stale={terminal.stale}
+                    fontSize={terminal.fontSize}
+                    onNeedMore={terminal.loadMore}
+                    loadingMore={terminal.loadingMore}
+                    onFit={terminal.fit ? terminal.onFit : undefined}
+                    onFitRequest={() => setFit(session.id, true)}
                   />
                 </>
               ) : null}
