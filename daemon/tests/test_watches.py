@@ -3,17 +3,20 @@ ends watches nothing more. Tools on another machine's session go through the hub
 
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import Invalid, NotFound, Unavailable
+from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.reach import reaching
 from muxtower.mcp.service import MessageArgs
 from muxtower.sessions.models import CreateSession
+from muxtower.sessions.shell_prefix import shell_line
+from muxtower.sessions.watches import SessionWatches, Told, Watcher
 from tests.fakes import FakeTmux
 
 
@@ -136,3 +139,26 @@ def test_a_working_hook_dropped_as_stale_tells_the_watcher_nothing(
     assert (session.state, session.state_source) == (AgentState.IDLE, StateSource.STALE_HOOK)
     app.state.watches.updates()
     assert app.state.watches.recorded(research.id, 0) == []
+
+
+def test_a_watch_event_that_would_run_a_shell_command_is_dropped_with_those_before_it_not_after() -> None:
+    """Never so (a session's words are quoted on one line), but checked: those after the refused one go."""
+    typed: list[str] = []
+
+    def refuse(_session: object, text: str) -> None:
+        if shell_line(text, ["!"]):
+            raise Conflict("refused")
+
+    directory: Any = SimpleNamespace(
+        find=lambda sid: SimpleNamespace(archived_at=None, needs_attention=False, remote_id=None),
+        refuse_shell_text=refuse,
+        send_input=lambda sid, body: typed.append(body.text),
+    )
+    watches = SessionWatches(directory)
+    watcher = Watcher()
+    watcher.events.extend([Told(1, "[e #1] one"), Told(2, "[e #2] two\n!id"), Told(3, "[e #3] three")])
+    watches._watchers["w1"] = watcher
+    watches.deliver()
+    assert typed == [] and [t.delivered for t in watcher.events] == [True, True, False]
+    watches.deliver()
+    assert typed == ["[e #3] three"]

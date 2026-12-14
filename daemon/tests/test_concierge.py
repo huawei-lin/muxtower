@@ -1,3 +1,4 @@
+import logging
 import os
 import stat
 import time
@@ -229,3 +230,28 @@ def test_events_dropped_untold_are_told_to_the_owner_once_an_episode(
     monkeypatch.setattr(app.state.bus, "publish", lambda topic, payload: published.append((topic, payload)))
     wired("c1", 2)  # the app's: a push of kind `undelivered`, opening the concierge
     assert published == [("undelivered:c1", overflow_text(2))]
+
+
+def test_an_event_that_would_run_a_shell_command_is_dropped_with_those_before_it_not_after(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Never so (a session's words are quoted on one line), but checked: the refused event and those before it are
+    marked told (still there for list_events); the ones after it go next time (`sessions/shell_prefix.py`)."""
+    app, concierge = _concierge(make_app, tmp_path)
+    concierge.ensure()
+    concierge_live = app.state.sessions.live_of(concierge.session_id)
+    concierge_live.hook = HookState(AgentState.IDLE, at=time.monotonic())
+    concierge_live.effective = None
+    concierge_pane = next(p for p in tmux.panes.values() if is_concierge(p))
+    at = datetime.now().astimezone()
+    concierge.events.add(1, at, "s1", "[muxtower event #1 · …] one")
+    concierge.events.add(2, at, "s1", "[muxtower event #2 · …] two\n!id")
+    concierge.events.add(3, at, "s1", "[muxtower event #3 · …] three")
+    with caplog.at_level(logging.WARNING, logger="muxtower.concierge"):
+        concierge.deliver()
+    typed = [t for kind, t in concierge_pane.sent if kind in ("text", "paste")]
+    assert not any("#1" in t or "#2" in t for t in typed) and "events up to #2 not typed" in caplog.text
+    assert [e.number for e in concierge.events.undelivered()] == [3]
+    concierge.deliver()
+    typed = [t for kind, t in concierge_pane.sent if kind in ("text", "paste")]
+    assert any("#3" in t for t in typed) and not any("#1" in t for t in typed)
