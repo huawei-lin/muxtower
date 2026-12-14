@@ -346,3 +346,22 @@ def test_a_pane_waiting_for_its_server_offers_it_and_one_that_never_listened_doe
     assert not directory.get(made.id).capabilities.conversation  # its screen only, as before
     res = TestClient(linked_app).get(f"/v1/sessions/{made.id}/conversation", headers=_auth(linked_app))
     assert res.status_code == 409 and res.json()["detail"] == "No conversation yet"
+
+
+def test_read_session_shows_the_screen_of_a_pane_with_no_conversation_yet(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    """Its conversation is offered from launch, empty: an agent stuck on its start screen (a sign-in error, a model
+    picker) is read off its screen, not as an empty conversation."""
+    from muxtower.mcp.service import McpTools, ReadArgs
+
+    session_id, link = _up(linked_app, tmux, tmp_path)
+    _linked_pane(tmux, session_id).screen = "Provider sign-in failed: check your key\n"
+    tools = McpTools(linked_app.state.directory, None, None, "hub")  # type: ignore[arg-type]
+    said = tools.read_session(ReadArgs(session_id=session_id))
+    assert "Screen:" in said and "Provider sign-in failed" in said and "Recent conversation:" not in said
+    link.on_event(created("ses_a"))
+    link.on_event(Event("message.updated", {"info": user("m1")}))
+    link.on_event(Event("message.part.updated", {"part": part("p1", "m1", "text", text="Plan the launch")}))
+    said = tools.read_session(ReadArgs(session_id=session_id))
+    assert "Recent conversation:" in said and "Plan the launch" in said

@@ -179,6 +179,7 @@ class McpTools:
                 out.append("Answer every question at once: approve with answers=[[labels of 1], [labels of 2], …]")
         if s.summary and (s.summary.needs or s.summary.recent):
             out.append(f"Turn summary: {s.summary.needs or ''} {s.summary.recent or ''}".strip())
+        said = False  # a conversation with something in it (one offered from launch may have nothing yet)
         if s.capabilities.conversation:
             if args.after == 0:  # from the start: the conversation API answers after=0 with the latest items
                 page = self.directory.conversation(s.id, 0, ALL_ITEMS)
@@ -186,6 +187,8 @@ class McpTools:
             else:
                 page = self.directory.conversation(s.id, args.after or 0, args.items)
             items = page.items
+            said = page.latest_seq > 0 or bool(items)
+        if said:
             step = next((i for i in reversed(items) if i.kind == ConversationItemKind.NEXT_STEP), None)
             if step and step.status == ItemStatus.PENDING and step.actions:
                 replies = "; ".join(f"{a.label} = send_message {a.message!r}" for a in step.actions)
@@ -201,10 +204,12 @@ class McpTools:
                     for i in items]  # fmt: skip
             if args.after is not None and items and page.latest_seq > items[-1].seq:
                 out.append(f'More: read_session(session_id="{s.id}", after={items[-1].seq})')
-        elif s.capabilities.screen:
+        elif s.capabilities.screen:  # none yet (a fresh OpenCode pane: its start screen, an error there) or none
             lines = self.directory.screen(s.id, 0).text.rstrip().splitlines()
             out.append("Screen (no conversation items to page through):" if args.after is not None else "Screen:")
             out += lines[-SCREEN_LINES:]
+        elif s.capabilities.conversation:
+            out.append("No conversation yet.")
         if s.last_message:
             out.append(f"Latest reply: {_clip(s.last_message, REPLY_CHARS)}")
         return "\n".join(out)
