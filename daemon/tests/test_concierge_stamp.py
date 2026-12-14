@@ -83,6 +83,10 @@ def test_a_changed_runtime_confinement_changes_the_stamp(make_app: Callable[...,
         runtime.config, kept = changed, runtime.config
         assert stamp.launch_stamp(LAUNCH, runtime, None) != before, key
         runtime.config = kept
+    for key, value in (("name_args", ["--title", "{name}"]), ("prompt_args", ["-p", "{prompt}"]), ("binary", "c2")):
+        runtime.config, kept = runtime.config.model_copy(update={key: value}), runtime.config
+        assert stamp.launch_stamp(LAUNCH, runtime, None) != before, key  # what else goes on its command line
+        runtime.config = kept
     assert stamp.launch_stamp(LAUNCH + 1, runtime, None) != before
 
 

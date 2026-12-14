@@ -26,12 +26,13 @@ def warn_guards(
     base: dict[str, Any],
     disabled: set[str],
 ) -> None:
-    """M1: a WARNING for each user rule above a guard rule, and each guard rule changed or disabled."""
+    """M1: a WARNING for each rule above a guard rule it was not above as shipped (any new rule above one, a shipped
+    rule the file moved above one), and each guard rule changed or disabled."""
     guards = guard_rules(shipped)
+    shipped_at = {r.name: i for i, r in enumerate(shipped)}
     for i, name in enumerate(order):
-        if name in base:
-            continue
-        below = next((g for g in order[i + 1 :] if g in guards), None)
+        was = shipped_at.get(name) if name in base else None
+        below = next((g for g in order[i + 1 :] if g in guards and (was is None or was > shipped_at[g])), None)
         if below is not None:
             logger.warning("%s: rule %s is above guard rule %s and can answer its dialog first", file, name, below)
     for name in sorted(guards):

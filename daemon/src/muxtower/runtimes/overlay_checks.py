@@ -152,7 +152,9 @@ def compiled(
     for _ in range(100):
         config = _checked_launch(validated(merged, shipped_data, user, m), m.file)
         try:
-            return Runtime(config, f"{shipped.source}+user:{m.file}", icon, origins(config, m.report))
+            runtime = Runtime(config, f"{shipped.source}+user:{m.file}", icon, origins(config, m.report))
+            runtime.shipped = shipped.config
+            return runtime
         except ValueError as exc:
             # ScreenPattern says "<runtime>: <field>[i]: why"; rules were compiled as they merged.
             field_name = str(exc).split(": ")[1] if str(exc).count(": ") >= 2 else ""

@@ -368,6 +368,11 @@ class Shipped:
 
 
 SHIPPED = Shipped()
+# What a session's command line and environment take from its runtime besides `binary`, its hooks' harness and its
+# accounts: for the concierge always the shipped file's (`Runtime.for_concierge`).
+CONCIERGE_LAUNCH = (
+    "name_args", "name_options", "prompt_args", "resume", "option_values", "mcp_env", "mcp_env_merge", "server",
+)  # fmt: skip
 LABEL_CHARS = 40  # a runtime's label: longer, it is dropped (its name shows), logged
 
 
@@ -664,6 +669,9 @@ class Runtime:
         # Where each rule comes from: "shipped", "user" or "shipped+user" (an overlay's, `runtimes/overlay.py`).
         whose = "user" if source.startswith("user:") else "shipped"
         self.origins = origins if origins is not None else {r.name: whose for r in config.rules}
+        # The shipped runtime an owner's file changes (an overlay, or `replace = true`): its launch is the
+        # concierge's (`for_concierge`). None: a shipped runtime, or a new one of the owner's.
+        self.shipped: RuntimeConfig | None = None
 
         def one(field: str, pattern: str, flags: int = 0) -> ScreenPattern:
             return ScreenPattern(f"{config.name}: {field}", pattern, flags)
@@ -711,6 +719,19 @@ class Runtime:
     @property
     def name(self) -> str:
         return self.config.name
+
+    def for_concierge(self) -> "Runtime":
+        """This runtime as the concierge is started with it: what else goes on its command line or into its
+        environment (`CONCIERGE_LAUNCH`) is the shipped file's, never an owner's file's, so nothing there undoes
+        its confinement (its `[concierge]` args come before a first prompt and a resume, which would win)."""
+        if self.shipped is None:
+            return self
+        pinned = self.config.model_copy(update={k: getattr(self.shipped, k) for k in CONCIERGE_LAUNCH})
+        if pinned == self.config:
+            return self
+        runtime = Runtime(pinned, self.source, self.icon, self.origins)
+        runtime.shipped = self.shipped
+        return runtime
 
     def box_at(self, lines: list[str]) -> int | None | Unfinished:
         """The line the input box starts on, while it shows at the bottom; TIMED_OUT when that is not known."""
@@ -1159,7 +1180,10 @@ def replaced_runtime(
         for name in inherited_fields():
             data.setdefault(name, getattr(default.config, name))
     config = _checked_launch(RuntimeConfig.model_validate(data), file)
-    return Runtime(config, f"{source}:{file}", icon)
+    runtime = Runtime(config, f"{source}:{file}", icon)
+    if default is not None:
+        runtime.shipped = default.config
+    return runtime
 
 
 def _read_dir(directory: Path | resources.abc.Traversable) -> list[tuple[str, dict[str, Any]]]:

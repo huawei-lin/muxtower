@@ -248,6 +248,12 @@ class SessionService:
             resume=request.resume,
         )
 
+    @staticmethod
+    def concierge_runtime(runtime: Runtime, concierge: bool) -> Runtime:
+        """The runtime a session is started with: for the concierge its launch fields are the shipped file's
+        (`Runtime.for_concierge`), whatever an owner's runtime file says."""
+        return runtime.for_concierge() if concierge else runtime
+
     def start_concierge(self, runtime: str, cwd: str, name: str, args: Sequence[str], prompt: str | None) -> Session:
         """The concierge's session (`concierge/lifecycle.py`): `args` as given, none of New sessions' defaults
         (`launch.mode`, `launch.args`: one there would reach it too), with its runtime's harness and its own
@@ -329,8 +335,10 @@ class SessionService:
         (its name, marks and team stay with it). The first prompt comes last, with the
         runtime's `prompt_args` or after `--` so an option taking several values cannot consume it.
         Conflict, with what the agent said, when it exits at once."""
-        binding, home = self._launchable(runtime, hooks, again, account_id, resume)
         session_id = again.id if again else uuid.uuid4().hex[:12]
+        concierge = concierge or self.is_concierge(session_id)
+        runtime = self.concierge_runtime(runtime, concierge)
+        binding, home = self._launchable(runtime, hooks, again, account_id, resume)
         hook_token = secrets.token_urlsafe(24)
         argv = [runtime.config.binary]
         # What marks the pane as muxtower's goes on tmux's command line; its secrets only into the launch file.
@@ -339,9 +347,7 @@ class SessionService:
         if hooks:
             harnessed = harness(runtime.config.hooks)
             mcp = None if brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
-            allowed = guarded_tools(
-                runtime, concierge or self.is_concierge(session_id), self.muxtower_tools
-            )  # before anything starts
+            allowed = guarded_tools(runtime, concierge, self.muxtower_tools)  # before anything starts
             if harnessed:
                 url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
                 argv += harnessed.launch_args(HookLaunch(session_id, hook_token, url, self.hook_files, mcp, allowed))

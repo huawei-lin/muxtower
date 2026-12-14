@@ -347,3 +347,19 @@ def test_a_replaced_key_of_a_table_the_runtime_lacks_leaves_it_off(tmp_path: Pat
     runtime = load(tmp_path, "codex", 'replace = ["suggestion.style", "submit.placeholder"]\nname = "codex"\n')
     assert runtime.config.suggestion is None  # nothing made where nothing was
     assert runtime.config.submit is not None and runtime.config.submit.placeholder is None
+
+
+def test_a_shipped_rule_the_file_moves_above_a_guard_is_warned_about(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    text = 'name = "claude-code"\n[[rules]]\nname = "dialog-menu"\nbefore = "workspace-trust"\n'
+    runtime = load(tmp_path, "claude-code", text, caplog)
+    names = rule_names(runtime)
+    assert names.index("dialog-menu") + 1 == names.index("workspace-trust")
+    assert "claude-code.toml: rule dialog-menu is above guard rule workspace-trust and can answer its dialog first" in (
+        logged(caplog)
+    )
+    # Shipped above a guard, left there: nothing to warn about (a verbatim copy logs no guard warning either).
+    caplog.clear()
+    load(tmp_path, "claude-code", 'name = "claude-code"\n[[rules]]\nname = "question"\nlast_lines = 30\n', caplog)
+    assert not [m for m in logged(caplog) if "guard rule" in m]
