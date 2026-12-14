@@ -12,9 +12,10 @@ from muxtower.runtimes.icons import RuntimeIcons
 router = APIRouter(prefix="/v1", tags=["runtimes"])
 
 SVG = "image/svg+xml"
-# Never run, never sniffed: an SVG can carry script. The app draws it as a mask, which runs nothing either.
+# Never run, never sniffed: an SVG can carry script (refused at load too). As the shared and media files are.
+# The app draws it as a mask, which runs nothing either.
 HEADERS = {
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, max-age=31536000, immutable",
 }
@@ -33,7 +34,7 @@ def _icons(request: Request) -> RuntimeIcons:
 )
 def get_runtime_icon(icon_id: str, _: CurrentDevice, icons: Annotated[RuntimeIcons, Depends(_icons)]) -> Response:
     """A runtime's mark: a single-colour SVG (`RuntimeInfo.icon`, `Session.runtime_icon`), as `image/svg+xml`
-    with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and `nosniff`; immutable."""
+    with `Content-Security-Policy: sandbox; default-src 'none'` and `nosniff`; immutable."""
     svg = icons.get(icon_id)
     if svg is None:
         raise NotFound("no such mark")

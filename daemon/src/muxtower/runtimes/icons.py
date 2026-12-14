@@ -26,7 +26,8 @@ class Icon:
 
 def checked_icon(svg: bytes, where: str) -> Icon | None:
     """`svg` as a mark, or None (logged with `where`) when it is not one: too large, not UTF-8, a DOCTYPE (no
-    entities to expand), or not an SVG document."""
+    entities to expand), not an SVG document, or with active content (`_ACTIVE`): a node's come from another
+    machine, and a mark is a shape, nothing more."""
     if len(svg) > MAX_BYTES:
         logger.error("ignoring icon %s: larger than %d bytes", where, MAX_BYTES)
         return None
@@ -40,6 +41,9 @@ def checked_icon(svg: bytes, where: str) -> Icon | None:
         return None
     try:
         root = _root(text)
+    except Active as exc:
+        logger.error("ignoring icon %s: %s", where, exc)
+        return None
     except (expat.ExpatError, ValueError):
         logger.error("ignoring icon %s: not XML without a DOCTYPE", where)
         return None
@@ -49,15 +53,42 @@ def checked_icon(svg: bytes, where: str) -> Icon | None:
     return Icon(hashlib.sha256(svg).hexdigest()[:ID_CHARS], svg)
 
 
+class Active(ValueError):
+    """Content a mark must not have: what it is."""
+
+
+# Elements that run or embed something, by local name (any namespace).
+_ACTIVE_ELEMENTS = frozenset({"script", "foreignObject"})
+
+
+def _local(name: str) -> str:
+    """ "namespace local" (as expat names with a separator) → "local"."""
+    return name.rpartition(" ")[2]
+
+
+def _refuse_active(name: str, attributes: dict[str, str]) -> None:
+    """Active content (`Active`): a script or foreignObject element, an event handler (`on*`), or a link
+    (`href`, `xlink:href`) to anything but a fragment of the mark itself ("#…")."""
+    if _local(name) in _ACTIVE_ELEMENTS:
+        raise Active(f"a <{_local(name)}> element")
+    for attribute, value in attributes.items():
+        local = _local(attribute)
+        if local.lower().startswith("on"):
+            raise Active(f"an event handler ({local})")
+        if local == "href" and not value.strip().startswith("#"):
+            raise Active("a link outside the mark")
+
+
 def _root(text: str) -> str | None:
-    """The name of a document's root element ("namespace name"); a DOCTYPE is refused (ValueError), so no
-    entity is ever declared, let alone expanded."""
+    """The name of a document's root element ("namespace name"), every element checked for active content
+    (`Active`); a DOCTYPE is refused (ValueError), so no entity is ever declared, let alone expanded."""
     roots: list[str] = []
 
     def doctype(*_: object) -> None:
         raise ValueError("a DOCTYPE")
 
-    def start(name: str, _: object) -> None:
+    def start(name: str, attributes: dict[str, str]) -> None:
+        _refuse_active(name, attributes)
         if not roots:
             roots.append(name)
 
@@ -88,19 +119,31 @@ def read_icon(directory: Path | Traversable, name: object, runtime_file: str) ->
     return checked_icon(svg, where)
 
 
+NODE_ICONS = 32  # the most marks a hub keeps of one node (a node has a handful: one per runtime)
+
+
 class RuntimeIcons:
-    """The marks this daemon can serve, by id: its own runtimes', and, on a hub, its nodes'."""
+    """The marks this daemon can serve, by id: its own runtimes', and, on a hub, each node's as its last hello
+    gave them (replaced by the next, forgotten with the node)."""
 
     def __init__(self, icons: list[Icon] | None = None) -> None:
         self._lock = threading.Lock()
-        self._icons: dict[str, bytes] = {}
-        for icon in icons or []:
-            self.add(icon)
+        self._own = {icon.id: icon.svg for icon in icons or []}
+        self._nodes: dict[str, dict[str, bytes]] = {}
 
-    def add(self, icon: Icon) -> None:
+    def replace(self, node: str, icons: list[Icon]) -> None:
+        """A node's marks are these now, the first NODE_ICONS of them (more are dropped, logged)."""
+        if len(icons) > NODE_ICONS:
+            logger.warning("node %s sent %d marks: keeping the first %d", node, len(icons), NODE_ICONS)
         with self._lock:
-            self._icons[icon.id] = icon.svg
+            self._nodes[node] = {icon.id: icon.svg for icon in icons[:NODE_ICONS]}
+
+    def forget(self, node: str) -> None:
+        with self._lock:
+            self._nodes.pop(node, None)
 
     def get(self, icon_id: str) -> bytes | None:
         with self._lock:
-            return self._icons.get(icon_id)
+            if (svg := self._own.get(icon_id)) is not None:
+                return svg
+            return next((icons[icon_id] for icons in self._nodes.values() if icon_id in icons), None)

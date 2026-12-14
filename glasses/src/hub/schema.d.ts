@@ -880,7 +880,7 @@ export interface paths {
         /**
          * Get Runtime Icon
          * @description A runtime's mark: a single-colour SVG (`RuntimeInfo.icon`, `Session.runtime_icon`), as `image/svg+xml`
-         *     with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and `nosniff`; immutable.
+         *     with `Content-Security-Policy: sandbox; default-src 'none'` and `nosniff`; immutable.
          */
         get: operations["get_runtime_icon_v1_runtimes_icons__icon_id__get"];
         put?: never;

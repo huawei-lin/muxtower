@@ -45,7 +45,8 @@ Such a file replaces the shipped `claude-code.toml`, so give it the screen rules
 - end in `.svg`, with no folder in its name;
 - be at most 32 KB, UTF-8;
 - have an `<svg>` root in the SVG namespace (`xmlns="http://www.w3.org/2000/svg"`);
-- have no DOCTYPE.
+- have no DOCTYPE;
+- have nothing active: no `<script>` or `<foreignObject>`, no `on…` attribute, no link (`href`) but to a part of itself (`#…`).
 
 Only its shape counts. The app draws it as a mask in the text colour, so it follows the light and dark themes, and its own colours are ignored. A file that cannot be used means no mark (a generic robot), named in the log; the runtime itself still loads. The mark is read when the daemon starts, so restart it after a change. A node's marks reach its hub when it connects, so its sessions show the node's marks.
 

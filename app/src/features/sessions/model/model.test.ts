@@ -59,10 +59,10 @@ describe('facets', () => {
     expect(sourceOf(entry('a', { source: 'remote_control', origin: 'claude_code_cli' }).session)).toBe('CLI')
     expect(sourceOf(entry('a', { source: 'remote_control', origin: 'desktop_app' }).session)).toBe('Desktop app')
     expect(sourceOf(entry('a', { source: 'launched' }).session)).toBe('muxtower')
-    // headless as its source says, and an older daemon's headless source, which sends no such flag
+    // headless as its source says (the hub says so for an older node's headless threads), whatever the source
     const caps = { headless: true } as Session['capabilities']
     expect(sourceOf(entry('a', { source: 'some_server', capabilities: caps } as unknown as Partial<Session>).session)).toBe('Headless')
-    expect(sourceOf(entry('a', { source: 'codex', origin: 'codex_app_server' }).session)).toBe('Headless')
+    expect(sourceOf(entry('a', { source: 'codex', origin: 'codex_app_server', capabilities: caps }).session)).toBe('Headless')
     // a tmux pane that also runs Remote Control is found in tmux
     expect(sourceOf(entry('a', { source: 'adopted', origin: 'claude_code_cli' }).session)).toBe('tmux')
     expect(sourceOf(entry('a', { source: 'remote_control', origin: 'claude_desktop' }).session)).toBe('Desktop app')
@@ -73,7 +73,7 @@ describe('facets', () => {
     expect(sourceOf(entry('a', { source: 'codex_shared', origin: 'codex_cli' }).session)).toBe('CLI')
     expect(sourceOf(entry('a', { source: 'codex_shared', origin: 'codex_desktop' }).session)).toBe('Desktop app')
     expect(sourceOf(entry('a', { source: 'codex_shared', origin: 'codex_vscode' }).session)).toBe('IDE')
-    expect(sourceOf(entry('a', { source: 'codex' }).session)).toBe('Headless')
+    expect(sourceOf(entry('a', { source: 'codex', capabilities: caps }).session)).toBe('Headless')
   })
 
   it('names the device: the daemon machine, else the kind of machine the folder is on', () => {

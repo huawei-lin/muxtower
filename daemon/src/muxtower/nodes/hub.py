@@ -160,6 +160,8 @@ class Nodes:
         self.repo.delete(name)
         if node.link is not None and self.loop is not None:
             self.loop.call_soon_threadsafe(node.link.close, CLOSE_REVOKED)
+        if self.icons is not None:
+            self.icons.forget(name)
         for listener in self.removed:
             listener(name)
         self.bus.publish("sessions", None)
@@ -252,9 +254,9 @@ class Nodes:
             node.home_folder = hello.home_folder
             link.accounts = hello.accounts
             link.protocol_version = agree(hello.protocol, hello.oldest) or OLDEST
-            for frame in hello.icons:
-                if self.icons is not None and (icon := checked_icon(frame.svg.encode(), f"from node {name}")):
-                    self.icons.add(icon)
+            if self.icons is not None:  # checked here, few and small: on the loop with the rest of the hello
+                checked = [checked_icon(frame.svg.encode(), f"from node {name}") for frame in hello.icons]
+                self.icons.replace(name, [icon for icon in checked if icon])
             node.record.last_seen = datetime.now(UTC)
             watched = {sid: list(h) for sid, h in node.screens.items()}
         if old is not None:

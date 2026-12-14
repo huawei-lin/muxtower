@@ -1,5 +1,4 @@
 # Repository-relative path, stripped source line, reason (tab-separated).
-app/src/features/sessions/model/facets.ts	if (session.capabilities?.headless || session.source === 'codex') return 'Headless'	Older-daemon fallback: the session source enum (whose headless wire value shares a runtime name) for a daemon that sends no capabilities.headless; goes with OLDEST.
 daemon/src/muxtower/agents/logins/registry.py	"claude-code": LoginAdapter(	Registry key: the login check a runtime TOML names in `login_check` (LOGIN_ADAPTERS, keyed by check, not runtime).
 daemon/src/muxtower/agents/logins/registry.py	"codex": LoginAdapter(codex.check, codex.processes, codex.label),	Registry key: the login check a runtime TOML names in `login_check` (LOGIN_ADAPTERS, keyed by check, not runtime).
 daemon/src/muxtower/agents/plugins.py	PROCESS_PLUGINS: dict[str, Callable[[PluginContext], ClaudeProcessPort]] = {"claude": _claude, "codex": _codex}	Registry key: the process plugin a runtime TOML names in `processes` (PROCESS_PLUGINS, keyed by plugin, not runtime).

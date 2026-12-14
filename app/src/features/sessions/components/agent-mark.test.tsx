@@ -53,6 +53,6 @@ it('shows the generic mark when its mark cannot be had', async () => {
   const daemon = addDaemon()
   server.use(http.get(`${DAEMON_URL}/v1/runtimes/icons/:id`, () => HttpResponse.json({ detail: 'no' }, { status: 404 })))
   const { container } = render(<AgentMark agent="Codex" mark={{ daemonId: daemon.id, id: 'gone' }} />, { wrapper: wrapper() })
-  await waitFor(() => expect(container.querySelector('svg')).not.toBeNull())
+  await waitFor(() => expect(container.querySelector('svg')).not.toBeNull(), { timeout: 5_000 }) // after its one retry
   expect(container.querySelector('[data-mask-icon]')).toBeNull()
 })

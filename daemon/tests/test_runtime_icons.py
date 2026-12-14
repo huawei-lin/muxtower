@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import PROTOCOL, Hello, IconFrame
-from muxtower.runtimes.icons import MAX_BYTES, checked_icon
+from muxtower.runtimes.icons import MAX_BYTES, NODE_ICONS, checked_icon
 from muxtower.runtimes.spec import load_runtimes
 from tests.fakes import FakeTmux
 
@@ -60,10 +60,23 @@ def test_an_owner_copy_without_icon_keeps_the_shipped_mark(tmp_path: Path) -> No
         ("../mark.svg", {}, "a file name ending in .svg"),
         ("mark.png", {"mark.png": SVG}, "a file name ending in .svg"),
         ("big.svg", {"big.svg": SVG[:-7] + b" " * MAX_BYTES + b"</svg>"}, "larger than"),
-        ("html.svg", {"html.svg": b"<html><script>alert(1)</script></html>"}, "not an <svg>"),
+        ("html.svg", {"html.svg": b"<html><body/></html>"}, "not an <svg>"),
         ("plain.svg", {"plain.svg": b"<svg><path/></svg>"}, "not an <svg>"),  # no SVG namespace
         ("broken.svg", {"broken.svg": b"<svg xmlns='http://www.w3.org/2000/svg'>"}, "not XML"),
         ("lol.svg", {"lol.svg": b'<!DOCTYPE svg [<!ENTITY a "a">]><svg/>'}, "DOCTYPE"),
+        ("script.svg", {"script.svg": SVG.replace(b"<path", b"<script>alert(1)</script><path")}, "a <script> element"),
+        ("fo.svg", {"fo.svg": SVG.replace(b"<path", b"<foreignObject/><path")}, "a <foreignObject> element"),
+        ("on.svg", {"on.svg": SVG.replace(b"<path", b'<path onLoad="alert(1)"')}, "an event handler (onLoad)"),
+        ("href.svg", {"href.svg": SVG.replace(b"<path", b'<a href="https://example.com/"/><path')}, "a link outside"),
+        (
+            "xlink.svg",
+            {
+                "xlink.svg": SVG.replace(b"<svg ", b'<svg xmlns:xlink="http://www.w3.org/1999/xlink" ').replace(
+                    b"<path", b'<use xlink:href="data:image/svg+xml,x"/><path'
+                )
+            },
+            "a link outside",
+        ),
     ],
 )
 def test_a_bad_mark_is_no_mark_logged_and_the_runtime_stays(
@@ -80,6 +93,11 @@ def test_a_mark_that_is_not_text_is_no_mark(tmp_path: Path, caplog: pytest.LogCa
     folder = _owner_dir(tmp_path, 'name = "claude-code"\nbinary = "claude"\nicon = 3\n')
     assert load_runtimes(folder)["claude-code"].icon is None
     assert "a file name ending in .svg" in caplog.text
+
+
+def test_a_link_to_a_part_of_the_mark_itself_is_kept() -> None:
+    inner = SVG.replace(b"<path", b'<defs><path id="d" d="M0 0h1"/></defs><use href="#d"/><path')
+    assert checked_icon(inner, "inner") is not None
 
 
 def test_a_mark_is_named_by_its_content() -> None:
@@ -112,7 +130,7 @@ def test_the_runtimes_and_their_sessions_name_the_mark_served_safely_and_for_goo
     served = client.get(f"/v1/runtimes/icons/{claude['icon']}", headers=auth)
     assert served.status_code == 200 and served.content == SVG
     assert served.headers["content-type"] == "image/svg+xml"
-    assert served.headers["content-security-policy"] == "default-src 'none'; style-src 'unsafe-inline'"
+    assert served.headers["content-security-policy"] == "sandbox; default-src 'none'"
     assert served.headers["x-content-type-options"] == "nosniff"
     assert "immutable" in served.headers["cache-control"]
     assert client.get(f"/v1/runtimes/icons/{claude['icon']}").status_code == 401
@@ -145,3 +163,34 @@ def test_a_nodes_marks_reach_its_hub_with_its_hello_each_checked_there(
     client = TestClient(hub)
     served = client.get(f"/v1/runtimes/icons/{icon}", headers={"Authorization": f"Bearer {token}"})
     assert served.status_code == 200 and served.content == SVG
+
+
+def test_a_hub_keeps_each_nodes_marks_from_its_last_hello_at_most_a_few_and_forgets_a_removed_node(
+    make_app: Callable[..., FastAPI], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    hub = make_app(state_dir=tmp_path / "hub")
+    nodes, icons = hub.state.nodes, hub.state.runtime_icons
+    name, _ = nodes.claim("build-box")
+    marks = [SVG.replace(b"M12 2", f"M{i} 2".encode()) for i in range(NODE_ICONS + 3)]
+    ids = [checked_icon(m, "").id for m in marks]  # type: ignore[union-attr]
+
+    async def send(_: str) -> None:
+        pass
+
+    async def hangup(_: int) -> None:
+        pass
+
+    def hello(svgs: list[bytes]) -> None:
+        frames = [IconFrame(svg=s.decode()) for s in svgs]
+        nodes.take(name, NodeLink(name, send, hangup), Hello(protocol=PROTOCOL, name=name, version="1", icons=frames))
+
+    async def run() -> None:  # on a running loop, as links are
+        hello(marks)
+        assert all(icons.get(i) for i in ids[:NODE_ICONS]) and not any(icons.get(i) for i in ids[NODE_ICONS:])
+        assert "keeping the first" in caplog.text
+        hello(marks[:1])  # its next hello replaces them
+        assert icons.get(ids[0]) and not icons.get(ids[1])
+        nodes.revoke(name)
+        assert icons.get(ids[0]) is None
+
+    asyncio.run(run())
