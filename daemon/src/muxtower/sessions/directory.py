@@ -568,6 +568,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         session = self.get(session_id)
         if session.archived_at:
             raise Conflict("this session is archived")
+        if session.offline:  # its agent is not running (a Remote Control CLI ended): nobody would read it
+            where = f" on {session.machine}" if session.machine else ""
+            raise Conflict(f"its agent is not running{where}: it takes nothing until it runs again")
         keys = session.capabilities.keys
         if body.key is not None and keys and body.key not in keys:
             raise Conflict(f"this session takes only these keys: {', '.join(keys)}")
