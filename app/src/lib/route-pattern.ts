@@ -1,4 +1,4 @@
-import { CATEGORIES, MACHINE_CATEGORY, SUB_PAGES } from '../features/settings/model/words'
+import { CATEGORIES, MACHINE_CATEGORY, MOVED_PAGES, SUB_PAGES } from '../features/settings/model/words'
 
 /** Route patterns of the app's addresses, for anything that leaves the device (no daemon or session ids).
  *  No DOM: the service worker uses it too. */
@@ -7,7 +7,7 @@ import { CATEGORIES, MACHINE_CATEGORY, SUB_PAGES } from '../features/settings/mo
  *  the push registrations' scopes); any other segment is an id. */
 export const WORDS = new Set(['d', 's', 'daemons', 'settings', 'pair', 'g2', 'push'])
 // The settings' categories and sub-pages, as this app knows them (a newer hub's new category: `:id`).
-for (const word of [...CATEGORIES.map(([id]) => id), MACHINE_CATEGORY, ...SUB_PAGES]) WORDS.add(word)
+for (const word of [...CATEGORIES.map(([id]) => id), MACHINE_CATEGORY, ...SUB_PAGES, ...Object.keys(MOVED_PAGES)]) WORDS.add(word)
 // After `machines`, a daemon's id; then a machine's name (`:id`).
 const NAMED: Record<string, string> = { d: ':daemon', s: ':session', daemons: ':daemon', machines: ':daemon' }
 

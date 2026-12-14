@@ -200,7 +200,7 @@ it("a plan's limit is one notification per daemon, the newest replacing the last
   expect(limited).not.toBe(pushTag('d1', { kind: 'login' }))
   expect(pushTag('d2', { kind: 'plan_usage' })).not.toBe(limited)
   expect(alertsAgain('plan_usage')).toBe(true) // a new limit alerts, even replacing the last one's notification
-  expect(pushUrl('/app/', 'd1', { kind: 'plan_usage' })).toBe('/app/settings/notifications/plan-accounts')
+  expect(pushUrl('/app/', 'd1', { kind: 'plan_usage' })).toBe('/app/settings/notifications?focus=notifications.plan_usage')
 })
 
 it("each plan account's limit is its own notification, apart from the others and from an older daemon's one", () => {
@@ -210,7 +210,9 @@ it("each plan account's limit is its own notification, apart from the others and
   expect(work).not.toBe(pushTag('d1', { kind: 'plan_usage', plan_account: 'claude:k1' }))
   expect(work).not.toBe(pushTag('d1', { kind: 'plan_usage' })) // an older daemon's: every account under one tag
   expect(isSessionTag(work)).toBe(false)
-  expect(pushUrl('/', 'd1', { kind: 'plan_usage', plan_account: 'claude:k2' })).toBe('/settings/notifications/plan-accounts')
+  expect(pushUrl('/', 'd1', { kind: 'plan_usage', plan_account: 'claude:k2' })).toBe(
+    '/settings/notifications?focus=notifications.plan_usage',
+  )
 })
 
 it("tells a session's tag from the daemon's own notices, which every push kind names", () => {

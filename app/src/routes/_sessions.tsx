@@ -154,9 +154,6 @@ function SessionsLayout() {
                 </h1>
               }
               subtitle={loading ? <Skeleton className="w-20" /> : within ? `${within} · ${counted}` : counted}
-              // Without the docked sidebar, the plan-usage chip is here: the account nearest a limit, saying less
-              // as the header narrows, never moving the controls.
-              reading={panes.sidebarDocked ? null : <PlanUsageChip density="compact" />}
               actions={
                 <>
                   {/* Where the sidebar is not docked, its Inbox and Daemons one tap away (each with its own mark). */}
@@ -173,7 +170,18 @@ function SessionsLayout() {
                 </>
               }
             >
-              <SearchField search={search} />
+              {/* Wherever the sidebar is not docked (`panes.sidebarDocked`, which also decides whether its block shows),
+                  the plan-usage chip is beside the search: the title row has no room to spare for it at every width. */}
+              {panes.sidebarDocked ? (
+                <SearchField search={search} />
+              ) : (
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <SearchField search={search} />
+                  </div>
+                  <PlanUsageChip density="compact" />
+                </div>
+              )}
               <ListChips query={query} search={search} facets={facets} className="lg:hidden" />
               <ProjectChips
                 query={query}

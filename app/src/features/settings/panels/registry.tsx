@@ -19,7 +19,7 @@ import { Car } from './car'
 import { DaemonsHere } from './daemons-here'
 import { JoinPanel, MachinesPanel } from './machines'
 import { DevicesPanel, LockedPanel, UsagePanel } from './misc'
-import { PlanAccounts, usePlanAccountsSummary } from './plan-accounts'
+import { PlanAccounts } from './plan-accounts'
 import { usePlanUsage } from '@/features/plan-usage/api/use-plan-usage'
 import { VoiceCommands, useVoiceCommandsSummary } from './voice-commands'
 
@@ -100,7 +100,6 @@ const DRAWN: Omit<Panel, 'page'>[] = [
     Component: PlanAccounts,
     // A hub that reports no plan usage (older): no accounts to list.
     useShown: () => usePlanUsage().data !== undefined,
-    Summary: Summary(usePlanAccountsSummary),
   },
   {
     id: 'search-status',

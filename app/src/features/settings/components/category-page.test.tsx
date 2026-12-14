@@ -71,6 +71,14 @@ it('plan usage turned off for every machine: the hub is sent false', async () =>
   await waitFor(() => expect(hub.settings).toEqual([{ 'plan_usage.enabled': false }]))
 })
 
+it('plan usage lists every account in its group, open: no row or More to open first', async () => {
+  hubWith()
+  await open('notifications')
+  const account = await screen.findByRole('region', { name: 'Claude' })
+  expect(within(account).getByRole('meter', { name: '5-hour session' })).toHaveAttribute('aria-valuenow', '44')
+  expect(screen.queryByRole('link', { name: 'Accounts' })).toBeNull()
+})
+
 it("this device's threshold: beside the hub's switch, tagged; kept here", async () => {
   hubWith()
   await open('notifications')

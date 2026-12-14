@@ -292,3 +292,64 @@ test('phone 390: every settings row keeps its control whole, inside the row', as
     }
   }
 })
+
+// Plan usage at a glance at every width: exactly one of the docked sidebar's block or the chip beside the list's
+// search shows, never both and never neither (both follow `usePanes().sidebarDocked`), on the list alone and with a
+// session beside it; the chip never cuts the search's placeholder. At a medium width a resting mouse opens every
+// account's windows, live, with the way to its settings.
+const usageChips = (page: Page) => page.getByRole('button', { name: 'Plan usage' })
+const visibleChips = (page: Page) =>
+  usageChips(page).evaluateAll((all) =>
+    all
+      .filter((e) => e.checkVisibility() && e.getBoundingClientRect().width > 0)
+      .map((e) =>
+        e.closest('aside[aria-label="Navigation"]') ? 'sidebar' : e.closest('section[aria-label="Sessions"]') ? 'list' : 'elsewhere',
+      ),
+  )
+const WIDTHS = [320, 360, 390, 412, 600, 767, 768, 800, 900, 1023, 1024, 1100, 1279, 1280, 1440, 1920]
+
+for (const [where, hash] of [
+  ['the list', '#/'],
+  ['a session open', '#/d/demo/s/web-app'],
+] as const) {
+  for (const touch of [false, true]) {
+    test(`plan usage: exactly one chip at every width, ${where}${touch ? ', a finger' : ''}`, async ({ browser }) => {
+      test.setTimeout(60_000)
+      const page = await (await browser.newContext({ viewport: { width: 1440, height: 800 }, hasTouch: touch, isMobile: touch })).newPage()
+      await page.goto(`${DEMO}${hash}`)
+      await expect(usageChips(page).first()).toBeAttached({ timeout: 20_000 }) // a cold dev server's first page
+      for (const width of WIDTHS) {
+        // A phone with a session open shows the session alone: the list (and the chip) are a drawer away.
+        if (hash !== '#/' && width < 768) continue
+        await page.setViewportSize({ width, height: 800 })
+        const docked = width >= 1024
+        await expect.poll(() => visibleChips(page), { message: `${width} px` }).toEqual([docked ? 'sidebar' : 'list'])
+        if (docked) continue
+        // Beside the search, the search keeps its placeholder whole.
+        const search = page.getByRole('searchbox', { name: 'Search sessions' })
+        const fits = await search.evaluate((e: HTMLInputElement) => {
+          const style = getComputedStyle(e)
+          const context = document.createElement('canvas').getContext('2d')!
+          context.font = style.font
+          const room = e.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+          return context.measureText(e.placeholder).width <= room
+        })
+        expect(fits, `${width} px: the search's placeholder whole`).toBe(true)
+      }
+    })
+  }
+}
+
+test('plan usage, 900: a resting mouse opens every account with the way to its settings; leaving closes it', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 900, height: 800 } })).newPage()
+  await page.goto(`${DEMO}#/`)
+  const chip = page.locator('section[aria-label="Sessions"]').getByRole('button', { name: 'Plan usage' })
+  await expect(chip).toBeVisible({ timeout: 20_000 })
+  await chip.hover()
+  const details = page.getByRole('dialog', { name: 'Plan usage' })
+  await expect(details).toBeVisible()
+  await expect(details.getByRole('region')).not.toHaveCount(0)
+  await expect(details.getByRole('link', { name: 'Plan usage settings' })).toBeVisible()
+  await page.mouse.move(890, 790)
+  await expect(details).toBeHidden()
+})

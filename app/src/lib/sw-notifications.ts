@@ -1,4 +1,5 @@
 /** How the service worker takes notifications away (`sw.ts`), apart from it so it can be tested. */
+import { PLAN_USAGE_GROUP } from '../features/settings/model/words'
 
 /** What the service worker sees of a notification it shows. */
 export interface ShownNotification {
@@ -77,14 +78,14 @@ export function pushTag(ref: string, data: PushRef): string {
 }
 
 /** Where a tap on it goes, under the app's base path: the session (for a trigger waiting for approval, the session
- *  that made it, where its card is); the Inbox, with that item shown; a plan's limit, Settings › Notifications › Plan usage › Accounts; else
+ *  that made it, where its card is); the Inbox, with that item shown; a plan's limit, Settings › Notifications › Plan usage; else
  *  the app (a session that ended on its own is no longer there to open). */
 export function pushUrl(base: string, ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
   if (data.kind === 'ended') return base
   if (data.session_id) return `${base}d/${encodeURIComponent(ref)}/s/${encodeURIComponent(data.session_id)}`
   if (item !== null) return `${base}inbox?item=${item}`
-  if (data.kind === 'plan_usage') return `${base}settings/notifications/plan-accounts`
+  if (data.kind === 'plan_usage') return `${base}settings/notifications?focus=${PLAN_USAGE_GROUP}`
   return base
 }
 

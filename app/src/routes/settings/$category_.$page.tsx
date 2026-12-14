@@ -1,5 +1,6 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { SubPage } from '@/features/settings/components/sub-page'
+import { MOVED_PAGES } from '@/features/settings/model/words'
 
 export const Route = createFileRoute('/settings/$category_/$page')({
   // A project's playbook, opened from its Team dialog. `for`, not `project`: that is the session list's filter,
@@ -8,6 +9,11 @@ export const Route = createFileRoute('/settings/$category_/$page')({
     ...(typeof search.for === 'string' && search.for ? { for: search.for } : {}),
     ...(typeof search.hub === 'string' && search.hub ? { hub: search.hub } : {}),
   }),
+  // A former sub-page (plan usage's accounts), now drawn in its group: landed on there.
+  beforeLoad: ({ params }) => {
+    const group = MOVED_PAGES[params.page]
+    if (group) throw redirect({ to: '/settings/$category', params: { category: params.category }, search: { focus: group }, replace: true })
+  },
   component: Page,
 })
 

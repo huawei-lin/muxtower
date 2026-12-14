@@ -16,4 +16,11 @@ export const CATEGORIES: [string, string, string][] = [
 export const MACHINE_CATEGORY = 'machine'
 
 /** The panels that are pages of their own (`/settings/$category/$page`), behind a row of their group. */
-export const SUB_PAGES: readonly string[] = ['plan-accounts', 'dictionary', 'voice-commands', 'car', 'playbook', 'triggers', 'join']
+export const SUB_PAGES: readonly string[] = ['dictionary', 'voice-commands', 'car', 'playbook', 'triggers', 'join']
+
+/** Former sub-pages, now drawn in their group, by the group their old address (in an older notification, a
+ *  bookmark) lands on: `/settings/<category>/<page>` → `/settings/<category>?focus=<group>`. */
+export const MOVED_PAGES: Readonly<Record<string, string>> = { 'plan-accounts': 'notifications.plan_usage' }
+
+/** Where plan usage's accounts are: Settings › Notifications › Plan usage (the chip's link, its push). */
+export const PLAN_USAGE_GROUP = MOVED_PAGES['plan-accounts']

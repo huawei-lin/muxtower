@@ -6,7 +6,7 @@ import { accountsOf, loginsOf, otherAccountsOf } from '@/features/plan-usage/mod
 import { usePlanUsagePrefs } from '@/features/plan-usage/store'
 import { useNow } from '@/lib/use-now'
 
-/** Settings › Notifications › Plan usage › Accounts: every account the machines' CLIs are signed into, a row each,
+/** Settings › Notifications › Plan usage, drawn in the group (never behind a row or More): every account the machines' CLIs are signed into, a row each,
  *  with its windows, its per-model limits and its machines; those only configured accounts read under "Other
  *  accounts". The switch and this device's threshold are rows of the group. */
 export function PlanAccounts() {
@@ -36,12 +36,4 @@ export function PlanAccounts() {
       <OtherAccounts id="plan-usage-others" accounts={others} logins={logins} now={now} threshold={threshold} full />
     </div>
   )
-}
-
-/** The Accounts row's summary: how many. */
-export function usePlanAccountsSummary(): string | undefined {
-  const data = usePlanUsage().data
-  if (!data?.enabled) return undefined
-  const n = accountsOf(data).length
-  return n === 1 ? '1 account' : `${n} accounts`
 }

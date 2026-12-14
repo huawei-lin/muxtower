@@ -16,9 +16,13 @@ beforeEach(() => useDaemonsStore.setState({ daemons: [] }))
 
 it('the Daemons page and its anchors', async () => {
   expect(await landing('/daemons')).toBe('/settings/machines')
-  expect(await landing('/daemons#plan-usage')).toBe('/settings/notifications/plan-accounts')
+  expect(await landing('/daemons#plan-usage')).toBe('/settings/notifications?focus=notifications.plan_usage')
   expect(await landing('/daemons#diagnostics')).toBe('/settings/advanced#diagnostics')
   expect(await landing('/daemons#push-log')).toBe('/settings/advanced#push-log')
+})
+
+it("the plan accounts' old sub-page: its group, drawn on the category page", async () => {
+  expect(await landing('/settings/notifications/plan-accounts')).toBe('/settings/notifications?focus=notifications.plan_usage')
 })
 
 it("a daemon's settings: its hub's page, a node's, a project's playbook", async () => {
