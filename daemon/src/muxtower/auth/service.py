@@ -7,9 +7,6 @@ from datetime import UTC, datetime
 from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken, TokenRepository
 
 TOUCH_EVERY_SECONDS = 60
-# The `muxtower` CLI's own token (`<state>/cli-token`, 0600) is known by this name. Anything that treats it
-# apart (the hub's update from the app refuses it) imports this, so a rename cannot quietly open a door.
-CLI_TOKEN_NAME = "local-cli"  # noqa: S105 - a device name, not a secret
 
 
 class TokenNameTaken(Exception):

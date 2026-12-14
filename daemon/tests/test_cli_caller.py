@@ -89,6 +89,7 @@ def test_over_the_api_it_reads_anything_and_writes_only_what_the_command_writes(
         ("PATCH", "/v1/settings", {}),
         ("POST", "/v1/triggers/t1/approve", {"content": "x"}),
         ("PUT", "/v1/projects/acme/team-trust", {"enabled": False}),
+        ("POST", "/v1/update/install", {}),  # the hub's update: a device's write
     ]
     for method, path, body in refused:
         answer = client.request(method, path, headers=cli, json=body)

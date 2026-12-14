@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from muxtower import __version__
-from muxtower.auth.service import CLI_TOKEN_NAME
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, Forbidden
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.update import newer

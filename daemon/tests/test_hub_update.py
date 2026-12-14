@@ -20,7 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import muxtower
-from muxtower.auth.service import CLI_TOKEN_NAME
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, Forbidden, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
