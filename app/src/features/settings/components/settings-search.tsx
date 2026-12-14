@@ -44,6 +44,10 @@ export function SettingsSearch({ categories, children }: { categories: PageCateg
           if (e.key === 'Escape') setQuery('')
         }}
       />
+      {/* Said to a screen reader as the results change. */}
+      <p aria-live="polite" className="sr-only">
+        {query.trim() ? (found.length ? `${found.length} ${found.length === 1 ? 'setting' : 'settings'} found` : 'No setting matches') : ''}
+      </p>
       {query.trim() ? (
         found.length ? (
           <ul aria-label="Settings found" className={`${look.list} flex flex-col`}>

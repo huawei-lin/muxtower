@@ -25,7 +25,7 @@ const settingsOf = (machine: string, mode: string, pending = false): MachineSett
   settings: [
     view('recovery.mode', {
       label: 'Interrupted sessions',
-      help: 'ask: listed to start again',
+      help: 'Listed to start again',
       choices: ['ask', 'auto', 'off'],
       value: mode,
       pending,
@@ -58,11 +58,10 @@ beforeEach(() => navigate.mockClear())
 const draw = (props: { focus?: string; on?: string } = {}) =>
   render(<CategoryPage category="sessions" {...props} />, { wrapper: wrapper() })
 
-it('no picker with one machine; help reads as a sentence', async () => {
+it('no picker with one machine', async () => {
   hub([])
   draw()
   expect(await screen.findByRole('radiogroup', { name: 'Interrupted sessions' })).toBeInTheDocument()
-  expect(screen.getByText('Ask: listed to start again')).toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'Machine' })).toBeNull()
 })
 
@@ -100,7 +99,7 @@ it("on a node: its own rows and changes, the hub-only ones the hub's; the restar
   )
 })
 
-it('a search landing on a row under More: More opened, the row ringed', async () => {
+it('a search landing on a row under More: More opened, the row ringed, its control focused; the address drops it', async () => {
   hub([])
   draw({ focus: 'archive.days' })
   const row = await waitFor(() => {
@@ -110,4 +109,6 @@ it('a search landing on a row under More: More opened, the row ringed', async ()
   })
   expect(screen.getByRole('button', { name: /More: Keep archived for/ })).toHaveAttribute('aria-expanded', 'true')
   await waitFor(() => expect(row).toHaveAttribute('data-focused'))
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Keep archived for' }))
+  expect(navigate).toHaveBeenCalledWith({ to: '/settings/$category', params: { category: 'sessions' }, search: {}, replace: true })
 })

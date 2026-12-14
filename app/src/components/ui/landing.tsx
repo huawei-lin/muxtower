@@ -9,22 +9,27 @@ export const LANDING_MS = 1500
 export const landingRing =
   'transition-shadow duration-300 data-[focused]:ring-2 data-[focused]:ring-accent data-[focused]:ring-inset motion-reduce:transition-none'
 
+const FOCUSABLE =
+  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+
 /**
  * Lands on the element whose `data-setting` is `target`: scrolled into the middle of the view (at once under
- * reduced motion) and ringed (`data-focused`) for `LANDING_MS`. False when there is no such element (yet).
- * Returns a cleanup that takes the ring off early.
+ * reduced motion), ringed (`data-focused`) for `LANDING_MS`, and the keyboard's focus moved to its first control
+ * (none: to the element itself), without scrolling again. False when there is no such element (yet).
  */
-export function land(target: string): (() => void) | false {
+export function land(target: string): boolean {
   const element = document.querySelector<HTMLElement>(`[data-setting="${CSS.escape(target)}"]`)
   if (!element) return false
   element.scrollIntoView?.({ block: 'center', behavior: prefersStill() ? 'auto' : 'smooth' })
   element.setAttribute('data-focused', '')
-  const done = () => element.removeAttribute('data-focused')
-  const timer = setTimeout(done, LANDING_MS)
-  return () => {
-    clearTimeout(timer)
-    done()
+  setTimeout(() => element.removeAttribute('data-focused'), LANDING_MS)
+  const control = element.querySelector<HTMLElement>(FOCUSABLE)
+  if (control) control.focus({ preventScroll: true })
+  else {
+    element.tabIndex = -1
+    element.focus({ preventScroll: true })
   }
+  return true
 }
 
 /** A block a search lands on (`land`) that is not a row or a group: named by `id`, ringed as they are. */

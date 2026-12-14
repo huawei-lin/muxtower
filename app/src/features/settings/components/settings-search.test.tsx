@@ -32,6 +32,7 @@ it('shows the categories until there is a query, then what it finds and where; E
   expect(screen.queryByText('the categories')).toBeNull()
   const found = screen.getByRole('list', { name: 'Settings found' })
   expect(found).toHaveTextContent('MicrophoneVoice › Live mode')
+  expect(screen.getByText('1 setting found')).toHaveAttribute('aria-live', 'polite')
   fireEvent.keyDown(box, { key: 'Enter' })
   expect(navigate).toHaveBeenCalledWith({
     to: '/settings/$category',
@@ -42,6 +43,7 @@ it('shows the categories until there is a query, then what it finds and where; E
   expect(box).toHaveValue('')
   fireEvent.change(box, { target: { value: 'zzz' } })
   expect(screen.getByText('No setting matches “zzz”.')).toBeInTheDocument()
+  expect(screen.getByText('No setting matches')).toHaveAttribute('aria-live', 'polite')
   fireEvent.keyDown(box, { key: 'Escape' })
   expect(screen.getByText('the categories')).toBeInTheDocument()
 })

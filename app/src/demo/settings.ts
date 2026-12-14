@@ -29,24 +29,24 @@ const ROWS: Row[] = [
     choices: ['needs', 'all', 'off'],
     choice_labels: ['When it needs me', 'Like any session', 'Silent'],
     help:
-      'set as each one starts (its menu changes it later). When it needs me: an approval, a question, a plan, an error; ' +
+      'Set as each one starts (its menu changes it later). When it needs me: an approval, a question, a plan, an error; ' +
       'its finished turns are marked read. Silent: no notification, turns marked read',
   }),
   row('recovery.mode', 'After a restart', 'Interrupted sessions', 'choice', 'now', 'ask', {
     choices: ['ask', 'auto', 'off'],
     help: 'ask: listed to start again; auto: started again at once; off: let go',
   }),
-  row('concierge.enabled', 'Concierge', 'Concierge', 'bool', 'restart', false, { help: 'a session that watches the others for you' }),
+  row('concierge.enabled', 'Concierge', 'Concierge', 'bool', 'restart', false, { help: 'A session that watches the others for you' }),
   row('concierge.runtime', 'Concierge', 'Runs on', 'choice', 'now', '', {
     choices: ['', 'claude-code'],
     choice_labels: ['Automatic', 'Claude Code'],
     help:
-      'automatic: the first agent here that can host it. Fixed while its model is set in the config file. ' +
+      'Automatic: the first agent here that can host it. Fixed while its model is set in the config file. ' +
       'Applies at once: the concierge starts again.',
     hidden: true,
   }),
   row('concierge.model', 'Concierge', 'Model', 'text', 'now', '', {
-    help: "e.g. sonnet or opus; empty: its agent's usual one. Applies at once: the concierge starts again.",
+    help: "E.g. sonnet or opus; empty: its agent's usual one. Applies at once: the concierge starts again.",
   }),
   row('concierge.remote_control', 'Concierge', 'Also reachable from the Claude apps', 'bool', 'now', true, {
     help: 'Applies at once: the concierge starts again.',
@@ -65,13 +65,13 @@ const ROWS: Row[] = [
     choices: ['off', 'groq', 'openai'],
     value: 'groq',
     file: true,
-    help: 'its API key is set in the config file',
+    help: 'Its API key is set in the config file',
   }),
-  row('asr.language', 'Voice input', 'Language', 'text', 'restart', '', { help: 'e.g. zh; empty: detected per recording', more: true }),
+  row('asr.language', 'Voice input', 'Language', 'text', 'restart', '', { help: 'E.g. zh; empty: detected per recording', more: true }),
   row('usage.cpu_percent', 'Usage alerts', 'CPU above (% of one core, 1 min)', 'number', 'now', 20),
   row('usage.rss_mb', 'Usage alerts', 'Memory above (MB)', 'number', 'now', 500),
   row('plan_usage.enabled', 'Plan usage', 'Read Claude and Codex plan usage', 'bool', 'now', true, {
-    help: 'every machine reads the plans its own CLIs are signed into, every 5 minutes; off: no machine reads them',
+    help: 'Every machine reads the plans its own CLIs are signed into, every 5 minutes; off: no machine reads them',
   }),
   row(
     'triggers.start_mode',
@@ -81,7 +81,7 @@ const ROWS: Row[] = [
     'now',
     { 'claude-code': 'auto', codex: 'on-request' },
     {
-      help: 'per agent; never above its New sessions default unless agents may start sessions above it',
+      help: 'Per agent; never above its New sessions default unless agents may start sessions above it',
       runtime_choices: {
         'claude-code': ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'],
         codex: ['untrusted', 'on-request', 'full-auto', 'full-access'],

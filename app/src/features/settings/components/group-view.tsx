@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Landable } from '@/components/ui/landing'
 import { SettingGroup, SettingMore } from '@/components/ui/setting-group'
 import { SettingLink } from '@/components/ui/setting-link'
@@ -18,10 +18,6 @@ export interface Changer {
   busy: boolean
 }
 
-/** A help line as a sentence: the catalog's start lowercase, as fragments ("every machine reads…"); a row's help
- *  begins with a capital, as this device's rows' do. */
-export const sentence = (help: string) => help.charAt(0).toUpperCase() + help.slice(1)
-
 /** A hub's setting as a row: its control, Back to the default where it was set here, locked where the config file
  *  sets it. */
 export function ServerRow({ view: s, change, scope }: { view: SettingView; change: Changer; scope?: SettingScope }) {
@@ -30,7 +26,7 @@ export function ServerRow({ view: s, change, scope }: { view: SettingView; chang
     <SettingRow
       id={s.key}
       label={s.label}
-      help={sentence(s.help)}
+      help={s.help}
       wide={isWide(s)}
       changed={s.source === 'app' ? { onReset: () => change.set(s.key, null) } : undefined}
       locked={s.source === 'config_file' ? { configKey: s.key } : undefined}
@@ -100,7 +96,9 @@ export function GroupView({
   const panels = g.panels.map(panel).filter((p) => p !== undefined)
   const pages = panels.filter((p) => p.page)
   const drawn = panels.filter((p) => !p.page)
-  const inMore = landing !== undefined && g.more.some((r) => rowKey(r) === landing)
+  // The last landing in its More: open for it, and kept open once the address drops it.
+  const [opened, setOpened] = useState<string>()
+  if (landing !== undefined && landing !== opened && g.more.some((r) => rowKey(r) === landing)) setOpened(landing)
   // A group of one block that titles itself (Diagnostics, its fold's own heading): that block alone.
   if (!all.length && !pages.length && drawn.length === 1 && drawn[0].titled) {
     const { Component } = drawn[0]
@@ -119,7 +117,7 @@ export function GroupView({
       more={
         g.more.length ? (
           // Open, and opened again, for a landing on a row in it.
-          <SettingMore key={inMore ? landing : 'more'} labels={g.more.map(rowLabel)} defaultOpen={inMore}>
+          <SettingMore key={opened ?? 'more'} labels={g.more.map(rowLabel)} defaultOpen={opened !== undefined}>
             {g.more.map((r) => (
               <Row key={rowKey(r)} row={r} change={change} mixed={mixed} />
             ))}

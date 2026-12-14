@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { ink } from '@/components/ui/intents'
 import { land } from '@/components/ui/landing'
@@ -13,21 +13,20 @@ import { RestartBanner } from './restart-banner'
 /** A group with rows that are each machine's own (not the hub's for all): the picker applies. */
 const perMachine = (g: PageGroup) => [...g.rows, ...g.more].some((r) => r.kind === 'server' && !r.view.hub_only)
 
-/** Lands on `target` once it is drawn (a More opening, a sub-tree loading): tried for a moment, then given up. */
-function useLanding(target: string | undefined, ready: boolean) {
+/** Lands on `target` once it is drawn (a More opening, a sub-tree loading): tried for a moment, then given up.
+ *  Either way `done` follows (the address drops the target, so Back or a reload does not land again). */
+function useLanding(target: string | undefined, ready: boolean, done: () => void) {
+  const doneRef = useRef(done)
+  doneRef.current = done
   useEffect(() => {
     if (!target || !ready) return
-    let undo: (() => void) | false = false
     let tries = 0
     const tick = () => {
-      undo = land(target)
-      if (!undo && ++tries < 20) frame = requestAnimationFrame(tick)
+      if (land(target) || ++tries >= 20) doneRef.current()
+      else frame = requestAnimationFrame(tick)
     }
     let frame = requestAnimationFrame(tick)
-    return () => {
-      cancelAnimationFrame(frame)
-      if (undo) undo()
-    }
+    return () => cancelAnimationFrame(frame)
   }, [target, ready])
 }
 
@@ -41,7 +40,14 @@ export function CategoryPage({ category: id, focus, on, hub: hubId }: { category
   const navigate = useNavigate()
   const choice = useHasChoice(hubs)
   const pending = Boolean(hub && (listed.isPending || nodeListed?.isPending))
-  useLanding(focus, !pending)
+  const landed = () =>
+    void navigate({
+      to: '/settings/$category',
+      params: { category: id },
+      search: { ...(hubId ? { hub: hubId } : {}), ...(on ? { on } : {}) },
+      replace: true,
+    })
+  useLanding(focus, !pending, landed)
   if (unknown) return <p className={ink.hint}>Unknown daemon: this device is not paired with it.</p>
   if (pending) return <Loading />
   const category = categories.find((c) => c.id === id)
