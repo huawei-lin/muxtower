@@ -1,6 +1,7 @@
 """The owner's held messages are kept in the database: a restart loses none and keeps their order; each row goes once
 its message is sent or let go; archiving a session with some waiting tells the owner how many were not sent."""
 
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -111,3 +112,57 @@ def test_the_store_keeps_every_part_of_a_sessions_held_input(tmp_path: Path) -> 
     assert store.load() == {"s1": state, "s2": HeldState(items=[("c", HeldInput(SendInput(text="other"), True))])}
     store.save("s1", HeldState())
     assert list(store.load()) == ["s2"]
+
+
+class _SpyStore:
+    """Keeps nothing; counts each write, and can hold one session's write until told to go on."""
+
+    def __init__(self) -> None:
+        self.saved: list[str] = []
+        self.slow: str | None = None
+        self.go_on = threading.Event()
+        self.started = threading.Event()
+
+    def load(self) -> dict[str, HeldState]:
+        return {}
+
+    def save(self, session_id: str, state: HeldState) -> None:
+        if session_id == self.slow:
+            self.started.set()
+            assert self.go_on.wait(5)
+        self.saved.append(session_id)
+
+
+def _hold(directory: object, session_id: str, text: str) -> None:
+    with directory._held_lock:  # type: ignore[attr-defined]
+        directory._held.setdefault(session_id, {})[uuid4().hex] = HeldInput(SendInput(text=text), True)  # type: ignore[attr-defined]
+    directory._keep_held(session_id)  # type: ignore[attr-defined]
+
+
+def test_an_unchanged_held_state_is_not_written_again(app: FastAPI) -> None:
+    directory = app.state.directory
+    store = _SpyStore()
+    directory.held_store = store
+    _hold(directory, "s1", "one")
+    directory._mark_login("s1")
+    directory._mark_login("s1")  # set again: nothing new to write
+    directory._keep_held("s1")
+    assert store.saved == ["s1", "s1"]
+
+
+def test_one_sessions_slow_write_holds_up_no_other_session(app: FastAPI) -> None:
+    directory = app.state.directory
+    stripes = len(directory._keeping_locks)
+    slow = "slow"
+    other = next(f"s{n}" for n in range(1000) if hash(f"s{n}") % stripes != hash(slow) % stripes)
+    store = _SpyStore()
+    store.slow = slow
+    directory.held_store = store
+    writing = threading.Thread(target=_hold, args=(directory, slow, "a large picture"))
+    writing.start()
+    assert store.started.wait(5)
+    _hold(directory, other, "quick")  # not behind the slow one
+    assert store.saved == [other]
+    store.go_on.set()
+    writing.join(5)
+    assert store.saved == [other, slow]

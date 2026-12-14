@@ -9,7 +9,7 @@ import builtins
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
@@ -29,7 +29,7 @@ from muxtower.sessions.decorate import decorate
 from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
 from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role, without_playbook
-from muxtower.sessions.held import HeldInput, HeldInputStore, HeldState
+from muxtower.sessions.held import HeldInput, HeldInputStore, HeldState, held_mark
 from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.linking import Linker, NoConversation
 from muxtower.sessions.marks import SessionMarks
@@ -181,9 +181,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self._input_locks = [threading.Lock() for _ in range(32)]  # serialize sends and edits for a pane
         self._held_lock = threading.Lock()
         # Where held input is kept (`held.py`), set by the app before anything sends (`load_held`); a session's whole
-        # state written after each change, one write at a time (`_keep_held`), so the last one written is the latest.
+        # state written after each change, one write per session at a time (`_keep_held`), so the last one written is
+        # the latest; a lock per stripe of sessions, as `_input_locks`, so one's large pictures hold up no other.
         self.held_store: HeldInputStore | None = None
-        self._keeping_held = threading.Lock()
+        self._keeping_locks = [threading.Lock() for _ in range(32)]
+        self._kept_held: dict[str, Hashable] = {}  # what each session's last write held (`held_mark`), under its lock
         # A linked pane's held message whose send was tried and failed: said as `Session.unsent` (its Send sends
         # it again, as it was), under `_held_lock`.
         self._linked_unsent: dict[str, tuple[UnsentInput, SendInput]] = {}
@@ -915,6 +917,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     self._login_dropped[session_id] = state.login_notice
                 if state.unsent:
                     self._linked_unsent[session_id] = state.unsent
+                self._kept_held[session_id] = held_mark(state)
             self.held_store = store
         if found:
             logger.info("held input read back for %d session(s)", len(found))
@@ -924,7 +927,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         that fails is logged; what is held stays held here, only a restart would lose it."""
         if self.held_store is None:
             return
-        with self._keeping_held:
+        with self._keeping_locks[hash(session_id) % len(self._keeping_locks)]:
             with self._held_lock:
                 state = HeldState(
                     items=[(k, HeldInput(i.body, i.deliver_after)) for k, i in self._held.get(session_id, {}).items()],
@@ -932,10 +935,19 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     login_notice=self._login_dropped.get(session_id),
                     unsent=self._linked_unsent.get(session_id),
                 )
+            mark = held_mark(state)
+            if self._kept_held.get(session_id, held_mark(HeldState())) == mark:
+                return  # nothing changed since the last write (the login mark set again, say)
             try:
                 self.held_store.save(session_id, state)
             except Exception:  # noqa: BLE001 - never its text
+                self._kept_held.pop(session_id, None)  # unknown now: the next change writes it whole
                 logger.exception("session %s: its held input could not be kept", session_id)
+                return
+            if state.empty:
+                self._kept_held.pop(session_id, None)
+            else:
+                self._kept_held[session_id] = mark
 
     def _require_owner(self, session_id: str) -> None:
         with self._held_lock:

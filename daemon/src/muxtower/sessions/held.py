@@ -2,6 +2,7 @@
 else they carry. The directory holds them in memory and writes a session's whole state here after each change, and
 reads them all back at start, before anything sends (`load_held`)."""
 
+from collections.abc import Hashable
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -27,6 +28,13 @@ class HeldState:
     @property
     def empty(self) -> bool:
         return not self.items and not self.login and self.login_notice is None and self.unsent is None
+
+
+def held_mark(state: HeldState) -> Hashable:
+    """What tells one kept state from another without comparing the messages themselves: a message keeps its id
+    for as long as it is held, its body unchanged."""
+    unsent = state.unsent[0].id if state.unsent else None
+    return (tuple((key, item.deliver_after) for key, item in state.items), state.login, state.login_notice, unsent)
 
 
 class HeldInputStore(Protocol):
