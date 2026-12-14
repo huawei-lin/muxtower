@@ -177,8 +177,8 @@ def _pipx_install(backend: str, index: Index, monkeypatch: pytest.MonkeyPatch) -
     """`pipx install muxtower` with the backend asked for. Its shared libraries are made from Python's own pip, not
     upgraded (a pipx from 1.17 asks for `pip >= 26.1` there, which the local index lacks), unless
     `MUXTOWER_TEST_PIP_WHEEL` names such a wheel: the index then serves it. A pipx from 1.21 refuses an older pip
-    outright: skipped without one (this test never reaches the internet). The update itself runs without that
-    setting, as on the owner's machine."""
+    outright: skipped without one, failed on CI (this test never reaches the internet). The update itself runs
+    without that setting, as on the owner's machine."""
     wheel = os.environ.get("MUXTOWER_TEST_PIP_WHEEL")
     if wheel:
         index.serve_pip(Path(wheel))  # pipx's shared libraries then get it, as from PyPI
@@ -189,7 +189,10 @@ def _pipx_install(backend: str, index: Index, monkeypatch: pytest.MonkeyPatch) -
         done = subprocess.run(["pipx", "install", "muxtower"], capture_output=True, text=True, timeout=180, check=False)  # noqa: S603, S607
     said = done.stdout + done.stderr
     if done.returncode and "Shared pip" in said and "must be at least" in said:
-        pytest.skip("this pipx wants a newer pip in its shared libraries: set MUXTOWER_TEST_PIP_WHEEL to one")
+        why = "this pipx wants a newer pip in its shared libraries: set MUXTOWER_TEST_PIP_WHEEL to one"
+        if os.environ.get("CI"):  # on CI a pipx bump must not quietly skip this (the setup action's `test-pip`)
+            pytest.fail(why)
+        pytest.skip(why)
     assert done.returncode == 0, said
 
 
