@@ -168,7 +168,8 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - Text muxtower types into a session for anyone but the owner (an agent's send_message, send_task or start_session, a
   trigger's, the Inbox's, a relay) is refused when a line of it would start with one of the session's runtime
   `shell_prefixes` (`!`): the agent would run it as a shell command, outside its tools (`sessions/shell_prefix.py`).
-  The owner is a device caller (`Caller.is_owner`); their own input is never checked. A new writer checks it too.
+  The owner is a device caller (`Caller.is_owner`; a node's call only when the node says `owner`); their own input is
+  never checked. A new writer checks it too. A session name holds no control character (`sessions/name_rules.py`).
 - Text from agents is untrusted: a summarizer runs with no tools, settings or MCP servers, in an empty directory, and gets the text on stdin.
 - MCP tools act with the calling device's token and every call is audited (`mcp:<tool>`). The concierge gets its own token, minted at each start and written only into its 0600 MCP config.
 - Provider keys (speech to text) stay on the daemon; transcripts and recordings are never logged or stored.

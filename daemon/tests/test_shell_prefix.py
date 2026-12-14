@@ -3,9 +3,12 @@ from anyone but the owner that would start a line with a shell prefix of the rec
 (`sessions/shell_prefix.py`): an agent's send_message, send_task and start_session, a trigger's delivery and start,
 the Inbox's hand-off, a task held from before. The owner's own input (a device) goes through untouched."""
 
+import contextvars
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -14,7 +17,10 @@ from fastapi.testclient import TestClient
 from muxtower.concierge.events import Event, render
 from muxtower.errors import Conflict
 from muxtower.inbox.service import FROM as INBOX
-from muxtower.mcp.caller import UNKNOWN, Caller
+from muxtower.mcp.caller import CALLER, UNKNOWN, Caller
+from muxtower.mcp.team_tools import TaskArgs
+from muxtower.nodes.asked import _team_tool
+from muxtower.nodes.client import HubClient
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.name_rules import cleaned
@@ -233,3 +239,37 @@ def test_a_plain_name_with_unicode_is_still_a_name(
 def test_a_title_from_elsewhere_is_made_a_name() -> None:
     """Continue in terminal names the pane after the Claude app's title: its control characters become spaces."""
     assert cleaned("Plan\nthe\x15launch") == "Plan the launch" and cleaned("\x1b") is None and cleaned(None) is None
+
+
+def _hub_caller(params: dict[str, object]) -> Caller:
+    """The caller the hub runs a node's team tool as (`nodes/asked.py`)."""
+    seen: list[Caller] = []
+
+    def run(_args: object) -> str:
+        seen.append(CALLER.get())
+        return ""
+
+    tools: Any = SimpleNamespace(tools={"send_task": SimpleNamespace(args=TaskArgs, run=run)})
+    contextvars.copy_context().run(
+        _team_tool, tools, "build-box", {"tool": "send_task", "arguments": {"to": "x", "text": "y"}, **params}
+    )
+    return seen[0]
+
+
+def test_the_hub_takes_a_nodes_call_as_the_owners_only_when_the_node_says_so() -> None:
+    assert _hub_caller({"session_id": None, "owner": True}).is_owner  # a device on the node
+    assert not _hub_caller({"session_id": None}).is_owner  # a node from before `owner`: not the owner
+    assert not _hub_caller({"session_id": None, "owner": "yes"}).is_owner
+    assert not _hub_caller({"session_id": "a1", "owner": True}).is_owner  # a session there never is
+
+
+def test_a_node_says_whether_its_caller_is_the_owner() -> None:
+    asked: list[dict[str, Any]] = []
+    client: Any = HubClient.__new__(HubClient)
+    client.ask = lambda method, params, wait: asked.append(params) or {"text": "ok"}
+    client.store = SimpleNamespace(load=lambda: object())
+    for caller in (Caller("phone"), Caller("session a1", "a1"), UNKNOWN):
+        contextvars.copy_context().run(
+            lambda c=caller: (CALLER.set(c), client.team_tool("send_task", {}, c.session_id))
+        )
+    assert [p["owner"] for p in asked] == [True, False, False]
