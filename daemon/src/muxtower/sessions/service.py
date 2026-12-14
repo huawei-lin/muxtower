@@ -111,6 +111,8 @@ class SessionService:
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
         self.default_folder: Callable[[], str] = lambda: os.path.expanduser("~")
         self.linker: Linker | None = None  # set by the app: links panes to their agent's server (`linking.py`)
+        # Set by the app: an interrupted session's agent id, found in its agent's store when never linked.
+        self.find_agent: Callable[[SessionRecord], str | None] | None = None
         self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
 
@@ -429,6 +431,11 @@ class SessionService:
     def interrupt(self, record: SessionRecord) -> None:
         """Its machine restarted under it: kept, with what starts it again, until resumed or removed."""
         record.interrupted_at = datetime.now(UTC)
+        if not record.agent_id and self.find_agent is not None:  # never linked: its store asked, to read and resume
+            try:
+                record.agent_id = self.find_agent(record)
+            except Exception:  # kept interrupted all the same, without its conversation
+                logger.exception("session %s: looking for its conversation", record.id)
         self.repo.upsert(record)
         self.live.pop(record.id, None)
         if self.linker is not None:

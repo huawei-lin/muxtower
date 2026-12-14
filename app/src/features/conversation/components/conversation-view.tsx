@@ -1,4 +1,4 @@
-import { ArrowDown } from 'lucide-react'
+import { ArrowDown, MessagesSquare } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { threads } from '@/lib/api/conversation'
@@ -16,6 +16,7 @@ import { useTeamOpen } from '../team-open'
 import { groupCard, ink, look } from '@/components/ui/intents'
 import { cn } from '@/lib/cn'
 import { Banner } from '@/components/ui/banner'
+import { EmptyState } from '@/components/ui/empty-state'
 import { useHoldSelection } from '@/components/ui/use-hold-selection'
 import { TimeCard } from '@/components/ui/time-card'
 import { TimeDivider } from '@/components/ui/time-divider'
@@ -61,6 +62,7 @@ export function ConversationView({
   onSendAgain,
   queued,
   working = false,
+  loaded = true,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -82,6 +84,8 @@ export function ConversationView({
   queued?: QueuedOffer
   /** The agent is at work: a team group at the end is still going on. */
   working?: boolean
+  /** Its items were read (an empty conversation then says so; while they load, nothing is said). */
+  loaded?: boolean
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -256,7 +260,13 @@ export function ConversationView({
         tabIndex={0}
         className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3`}
       >
-        {entries.length === 0 ? <p className={`${ink.quiet} py-3`}>No messages yet.</p> : null}
+        {entries.length === 0 && loaded ? (
+          // None yet: a fresh agent before its first message (OpenCode makes its session only then), or one that
+          // never had one. Calm, as a fresh Claude session looks: the first message fills it in.
+          <div className="py-6">
+            <EmptyState icon={<MessagesSquare />} title="No conversation yet" />
+          </div>
+        ) : null}
         <VirtualRows
           scroller={scroller}
           handle={list}

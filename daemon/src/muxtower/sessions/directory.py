@@ -27,6 +27,7 @@ from muxtower.sessions.anchors import ProjectAnchors
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archived_bridges import archived_owners, bridges_of, duplicate
 from muxtower.sessions.decorate import decorate
+from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
 from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role, without_playbook
 from muxtower.sessions.images import ImageFile, read_shown
@@ -75,6 +76,8 @@ from muxtower.terminal.submit import GONE
 from muxtower.tokens.models import SessionContext, SessionUsage
 from muxtower.tokens.ports import TokenUsageSource
 
+# A session whose agent keeps conversations but this one has none (nothing said yet, or never): the app shows it so.
+NO_CONVERSATION_YET = "No conversation yet"
 Capability = Literal["screen", "conversation", "resize", "terminate", "rename", "archive", "place"]
 WHAT = {
     "screen": "a terminal screen", "conversation": "a structured conversation", "resize": "resizing",
@@ -152,6 +155,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.marks = marks
         self.transcripts = transcripts
         self.archive_store = archive
+        # Set by the app: a never-linked session's conversation, looked for in its agent's store (`finding.py`).
+        self.stored_finder: StoredFinder | None = None
         self._media_init()
         self.anchors = ProjectAnchors()
         self.folder_paths = FolderPaths()
@@ -413,8 +418,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def require(self, session_id: str, capability: Capability) -> Session:
         session = self.get(session_id)
         if not getattr(session.capabilities, capability):
+            if capability == "conversation" and self._has_conversations(session):
+                raise Conflict(NO_CONVERSATION_YET)
             raise Conflict(f"{WHAT[capability]} is not available for this session")
         return session
+
+    def _has_conversations(self, session: Session) -> bool:
+        """Its runtime keeps conversations (it names a transcript format, or runs its own server), so having none is
+        "none yet"."""
+        runtime = self.local.runtimes.get(session.runtime)
+        return self.local.transcript_key(session.runtime) is not None or bool(runtime and runtime.config.server)
 
     def names(self, session_id: str) -> Sequence[NameSeen]:
         """Blocking. Its other names, latest first (`names.py`); its past ones read from its transcript once."""
@@ -459,6 +472,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         linker = self.local.linker if self.source_of(session_id) is None else None
         if not path and linker is not None and (said := linker.conversation(session_id, after, limit)) is not None:
             return said  # its agent's own server's (a linked pane): `around` is as `after` there
+        if not path and linker is not None and linker.offers_conversation(session_id):
+            # Its agent has no session yet (a fresh TUI: OpenCode makes one at the first message): none yet, empty.
+            return Conversation(session_id=session_id, items=[], latest_seq=0)
         if path and self.transcripts:
             key = self.local.transcript_key(session.runtime)
             if around is not None:
@@ -618,12 +634,18 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def stored_locator(self, session_id: str, runtime: str) -> str | None:
         """Where an agent that keeps its conversations in its own store (OpenCode's database) keeps this one: by the
-        agent's id of it (`SessionRecord.agent_id`, which its link set). None: not such an agent, or not there."""
+        agent's id of it (`SessionRecord.agent_id`, which its link set), else found in its store (`finding.py`). None:
+        not such an agent, or not there."""
         kind = TRANSCRIPT_FORMATS.get(self.local.transcript_key(runtime) or "")
         record = self.local.repo.get(session_id)
-        if kind is None or kind.locate is None or record is None or not record.agent_id:
+        if kind is None or kind.locate is None or record is None:
             return None
-        return kind.locate(record.agent_id)
+        agent = record.agent_id
+        if not agent and self.stored_finder is not None:  # never linked: looked for by its folder and time
+            agent = self.stored_finder.find(session_id, runtime, record.cwd, record.created_at, record.interrupted_at)
+            if agent:
+                self.local.repo.note_agent_ids(session_id, [agent])
+        return kind.locate(agent) if agent else None
 
     def upload(self, session_id: str, name: str, media_type: str) -> Upload:
         """A file for a message to this session, saved here (`attachments/`): only for one in a pane here."""

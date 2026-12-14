@@ -29,7 +29,7 @@ src/muxtower/
               images.py / inline.py / media.py / media_reading.py / media_routes.py: the images and videos a
               conversation shows (paths it writes, images inside tool results), served by content, only those;
               marks.py: the owner's marks (unread, hidden, notify level); decorate.py: what the directory fills in; archive.py / archiving.py: archived sessions (ended, kept
-              to read); placement.py: where the owner says a session runs; merged.py: a tmux pane and its Remote Control session as one entry;
+              to read); finding.py: the conversation of a pane that never linked, found in its agent's store by its folder and time; placement.py: where the owner says a session runs; merged.py: a tmux pane and its Remote Control session as one entry;
               archived_bridges.py: an archived pane's Remote Control sessions end with it (never listed on their own); turns.py: finished turns;
               former_bridges.py: Remote Control sessions on their own that a live session's conversation ran before, found by
               their first message and folded into it (a node's sessions too: the hub asks each node, `carries`)

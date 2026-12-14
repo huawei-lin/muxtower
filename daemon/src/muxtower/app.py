@@ -93,6 +93,7 @@ from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archive_repository import SqliteArchiveRepository
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.ended_bridges import EndedBridges
+from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.former_bridges import FormerBridges
 from muxtower.sessions.fresh_start import FreshStartRepository, FreshStarts
 from muxtower.sessions.launcher import Launcher
@@ -246,6 +247,9 @@ def create_app(
     if run_loops:
         directory.folder_paths.warm_home()
     archiver = Archiver(directory, archive)
+    stored_finder = StoredFinder(sessions.repo, archive, sessions.transcript_key)  # never-linked conversations
+    directory.stored_finder = stored_finder
+    sessions.find_agent = stored_finder.interrupted
     placements = Placements(directory, marks)
     # This daemon as a node of a hub, once it joined one (`muxtower pair --join`).
     recovery = RecoveryService(
@@ -369,6 +373,7 @@ def create_app(
                 "titles": titles.run_loop(bus),
                 "fresh-starts": fresh_starts.run_loop(),
                 "tokens": token_usage.service.run_loop(bus, token_usage.kept),
+                "stored-finds": asyncio.to_thread(stored_finder.backfill),  # once: those kept before it looked
                 "usage": usage.run_loop(),
                 "recovery": recovery.run_loop(bus),
                 "search-index": _indexing(indexer),

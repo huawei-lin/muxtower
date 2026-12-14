@@ -69,6 +69,8 @@ class Linker:
         # Panes whose TUI was sent a slash command: it may have switched session (/new, /sessions) without a
         # word to the server, so messages are typed there too until the server shows activity again.
         self._via_terminal: set[str] = set()
+        # Panes just launched whose server has not listened yet (`_first`): their conversation is offered already.
+        self._waiting: set[str] = set()
         self.clock = time.monotonic
         self._lock = threading.Lock()
         own = urlsplit(sessions.config.local_url).port
@@ -78,16 +80,23 @@ class Linker:
 
     def launched(self, record: SessionRecord, password: str) -> None:
         """A pane just started with `password` for its server: link it once it listens."""
+        with self._lock:
+            self._waiting.add(record.id)
         self._run(lambda: self._first(record, password), f"listen-{record.id[:12]}")
 
     def _first(self, record: SessionRecord, password: str) -> None:
-        pane_pid = self._pane_pid(record)
-        port = wait_for_listener(pane_pid, self.refused, proc=self.proc) if pane_pid else None
-        if port is None:
-            logger.warning("session %s: %s did not listen; this session is not linked", record.id, record.runtime)
-            return
-        self.sessions.link_files.save(record.id, port, password)
-        self._start(record, port, password)
+        try:
+            pane_pid = self._pane_pid(record)
+            port = wait_for_listener(pane_pid, self.refused, proc=self.proc) if pane_pid else None
+            if port is None:
+                logger.warning("session %s: %s did not listen; this session is not linked", record.id, record.runtime)
+                return
+            self.sessions.link_files.save(record.id, port, password)
+            self._start(record, port, password)
+        finally:
+            with self._lock:
+                self._waiting.discard(record.id)
+            self.publish("sessions")  # linked, or not to be: what it offers changed
 
     def relink(self) -> int:
         """Blocking. Links the live panes that have a link file again (after a restart); how many."""
@@ -311,6 +320,13 @@ class Linker:
         linked.link.call(lambda client: linked.actions.prompt(client, current, text, images))
         self._sent[session_id] = self.clock()
 
+    def offers_conversation(self, session_id: str) -> bool:
+        """Whether its conversation view is offered: its pane is linked (up, or reconnecting) or still waiting for its
+        server to listen; its agent's session may not exist yet (a fresh TUI, before its first message): it is then
+        empty. False once its server never listened: its screen only, as any pane."""
+        with self._lock:
+            return session_id in self._links or session_id in self._waiting
+
     def has_conversation(self, session_id: str) -> bool:
         """Its pane shows a session of its agent's (None yet: a fresh TUI, before its first message)."""
         linked = self._up(session_id)
@@ -378,6 +394,7 @@ class Linker:
             waiting.cancel()
         with self._lock:
             linked = self._links.pop(session_id, None)
+            self._waiting.discard(session_id)
         if linked is not None:
             linked.link.close()
 

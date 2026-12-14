@@ -127,6 +127,11 @@ class SqliteSessionRepository:
                 [(a, session_id, at) for a in agent_ids if a],
             )
 
+    def agent_ids(self) -> dict[str, str]:
+        """Every agent conversation a session's pane showed (`note_agent_ids`), to that session."""
+        with self.db.connect() as conn:
+            return {row["agent_id"]: row["session_id"] for row in conn.execute("SELECT * FROM session_agent_ids")}
+
     def agent_ids_of(self, session_id: str) -> builtins.list[str]:
         """The agent's own conversations this session's pane showed over its link, oldest first."""
         with self.db.connect() as conn:

@@ -172,6 +172,22 @@ class SessionArchive:
         with self._lock:
             return self._records.get(session_id)
 
+    def records(self) -> list[ArchiveRecord]:
+        """Every archived session's record, listed or not."""
+        with self._lock:
+            return list(self._records.values())
+
+    def found(self, record: ArchiveRecord, transcript: str, relaunch: str) -> bool:
+        """Its conversation found since it was archived (`finding.py`): kept with where to read it and what resumes
+        it, unless the record changed meanwhile (resumed, deleted, archived again). Whether it was."""
+        with self._lock:
+            if self._records.get(record.session_id) is not record:
+                return False
+            changed = replace(record, transcript=transcript, relaunch=relaunch)
+            self.repo.add(changed)
+            self._records[record.session_id] = changed
+            return True
+
     def conversation(self, session_id: str, after: int, limit: int) -> Conversation:
         with self._lock:
             record = self._records.get(session_id)

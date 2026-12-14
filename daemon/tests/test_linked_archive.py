@@ -30,7 +30,7 @@ from tests.test_linked_state import RUNTIME, created
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
 SCHEMA = """
 CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, title TEXT, directory TEXT, time_created INTEGER,
-                      time_updated INTEGER);
+                      time_updated INTEGER, parent_id TEXT);
 CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
 CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);
 CREATE TABLE account (id TEXT PRIMARY KEY, email TEXT, access_token TEXT);
@@ -44,7 +44,7 @@ def make_db(path: Path) -> Path:
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA)
     db.executemany(
-        "INSERT INTO session VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO session (id, project_id, title, directory, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?)",
         [
             ("ses_a", "acme", "Plan the launch", "/srv/app", 1, 9),
             ("ses_b", "acme", "Another", "/srv/app", 1, 9),

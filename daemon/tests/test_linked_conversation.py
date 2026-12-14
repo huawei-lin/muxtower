@@ -22,6 +22,7 @@ from muxtower.sources.opencode.state import OpenCodeTracker
 from tests.fakes import FakeTmux
 from tests.test_interrupt import _auth, _pane
 from tests.test_linked_answers import PERMISSION, Server, _up
+from tests.test_linked_answers import _pane as _linked_pane
 from tests.test_linked_state import RUNTIME, created, permission, status
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
@@ -293,3 +294,55 @@ def test_a_linked_pane_is_never_called_remote_control(
         update={"capabilities": session.capabilities.model_copy(update={"remote_control": None})}
     )
     assert reached(older, "hub").endswith(", also Remote Control")  # a node before the field: as it said then
+
+
+# --- before its first message ----------------------------------------------------------------------------------------
+
+
+def test_a_fresh_pane_offers_an_empty_conversation_that_fills_in_live(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    """OpenCode makes its session only at the first message: until then the view is offered, empty (200, no
+    items), and the first message typed into the TUI makes the session the link hears of, sent on as news."""
+    session_id, link = _up(linked_app, tmux, tmp_path)  # linked, no session of OpenCode's yet
+    linker = linked_app.state.sessions.linker
+    published: list[tuple[str, Any]] = []
+    linker.news = lambda topic, news: published.append((topic, news))
+    directory = linked_app.state.directory
+    view = directory.get(session_id)
+    assert view.capabilities.conversation and view.remote_id is None
+    client = TestClient(linked_app)
+    res = client.get(f"/v1/sessions/{session_id}/conversation", headers=_auth(linked_app))
+    assert res.status_code == 200 and res.json()["items"] == [] and res.json()["latest_seq"] == 0
+    from muxtower.terminal.models import SendInput
+
+    directory.send_input(session_id, SendInput(text="Plan the launch"))
+    assert _linked_pane(tmux, session_id).sent  # typed into its TUI, which starts the session
+    link.on_event(created("ses_a"))
+    link.on_event(Event("message.updated", {"info": user("m1")}))
+    link.on_event(Event("message.part.updated", {"part": part("p1", "m1", "text", text="Plan the launch")}))
+    assert published and published[-1][0] == f"conversation:{session_id}"
+    assert published[-1][1].thread == "ses_a"
+    assert [i.text for i in published[-1][1].items] == ["Plan the launch"]
+    said = directory.conversation(session_id, 0, 50)
+    assert said.thread == "ses_a" and [i.text for i in said.items] == ["Plan the launch"]
+
+
+def test_a_pane_waiting_for_its_server_offers_it_and_one_that_never_listened_does_not(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from muxtower.sessions import linking
+    from muxtower.sessions.models import CreateSession
+
+    linker = linked_app.state.sessions.linker
+    waiting: list[Callable[[], None]] = []
+    monkeypatch.setattr(linker, "_run", lambda step, name: waiting.append(step))
+    made = linked_app.state.sessions.create(CreateSession(runtime="linked", cwd=str(tmp_path), name="Plan the launch"))
+    directory = linked_app.state.directory
+    assert directory.get(made.id).capabilities.conversation  # its server not listening yet: offered already
+    assert directory.conversation(made.id, 0, 50).items == []
+    monkeypatch.setattr(linking, "wait_for_listener", lambda *args, **kwargs: None)
+    waiting.pop()()  # it never listened
+    assert not directory.get(made.id).capabilities.conversation  # its screen only, as before
+    res = TestClient(linked_app).get(f"/v1/sessions/{made.id}/conversation", headers=_auth(linked_app))
+    assert res.status_code == 409 and res.json()["detail"] == "No conversation yet"

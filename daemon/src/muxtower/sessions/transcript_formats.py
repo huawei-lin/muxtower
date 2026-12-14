@@ -50,6 +50,9 @@ class TranscriptKind:
     # Blocking. Whether its agent still keeps a locator's conversation (its store is shared: the file outlives
     # one conversation deleted in it). None: the file's being there says.
     exists: Callable[[str], bool] | None = None
+    # Blocking. The agent's ids of the conversations it started in a folder (cwd) within a time range: how a
+    # session whose id muxtower never learnt is found (`sessions/finding.py`). None: not looked for.
+    find: Callable[[str, datetime, datetime], list[str]] | None = None
 
 
 def uuid_at_end(path: str) -> str | None:
@@ -92,6 +95,12 @@ def _opencode_locate(agent_id: str) -> str | None:
     return locate(agent_id)
 
 
+def _opencode_find(cwd: str, since: datetime, until: datetime) -> list[str]:
+    from muxtower.sources.opencode.archive import find
+
+    return find(cwd, since, until)
+
+
 def _opencode_kept(locator: str) -> bool:
     from muxtower.sources.opencode.archive import kept
 
@@ -122,6 +131,7 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
         locate=_opencode_locate,
         file_of=_opencode_file,
         exists=_opencode_kept,
+        find=_opencode_find,
     ),
 }
 SNIFFED_KEPT = 1000  # files told by name, remembered so each is logged once (a bound: then logged again)

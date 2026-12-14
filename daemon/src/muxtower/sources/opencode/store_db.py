@@ -26,6 +26,7 @@ UNREADABLE = "this OpenCode's history cannot be read"
 # What may be read: (table, column). Nothing else of the file, ever.
 READABLE = frozenset({
     ("session", "id"), ("session", "title"), ("session", "directory"), ("session", "time_updated"),
+    ("session", "time_created"), ("session", "parent_id"),  # `FOUND`: a session muxtower never recorded the id of
     ("message", "id"), ("message", "session_id"), ("message", "time_created"), ("message", "data"),
     ("part", "id"), ("part", "message_id"), ("part", "session_id"), ("part", "time_created"), ("part", "data"),
 })  # fmt: skip
@@ -38,6 +39,11 @@ SESSION = "SELECT title, directory, time_updated FROM session WHERE id = ?"
 MESSAGES = "SELECT id, data, time_created FROM message WHERE session_id = ? ORDER BY time_created, id"
 PARTS = "SELECT id, message_id, data FROM part WHERE session_id = ? ORDER BY message_id, id"
 KEPT = "SELECT id FROM session WHERE id = ?"
+# The top-level sessions (no parent: a subagent's has one) started in one of two folders within a time range (ms).
+FOUND = (
+    "SELECT id FROM session WHERE directory IN (?, ?) AND parent_id IS NULL AND time_created BETWEEN ? AND ? "
+    "ORDER BY time_created, id"
+)
 # Usage (`tokens/readers.py`, `opencode-store`): a session's parts after a cursor, in the order they were first
 # written (`time_created`, then the id within one millisecond), a bounded batch; the messages they belong to; how
 # many parts it has.
@@ -94,6 +100,19 @@ def has_session(db: Path, session_id: str) -> bool:
         raise _unreadable(db, exc) from None
     finally:
         connection.close()
+
+
+def sessions_in(db: Path, directories: tuple[str, str], since: int, until: int) -> list[str]:
+    """Blocking. The top-level sessions OpenCode started in either folder (as it stores it: the resolved path)
+    between `since` and `until` (ms). Unavailable when the file cannot be opened or read, logged once per file."""
+    connection = _open(db)
+    try:
+        rows = connection.execute(FOUND, (*directories, since, until)).fetchall()
+    except sqlite3.Error as exc:
+        raise _unreadable(db, exc) from None
+    finally:
+        connection.close()
+    return [row[0] for row in rows if isinstance(row[0], str)]
 
 
 def read_session(db: Path, session_id: str) -> StoredSession:

@@ -11,6 +11,7 @@ from muxtower.sessions.naming import as_seen, chosen
 from muxtower.sessions.ports import SessionRecord, SessionSource
 
 if TYPE_CHECKING:
+    from muxtower.runtimes.spec import Runtime
     from muxtower.sessions.service import SessionService
 
 
@@ -51,7 +52,8 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         queue=live.queue if eff.state == AgentState.BUSY else Queue.NONE,
         capabilities=Capabilities(
             screen=True,
-            conversation=live.transcript is not None or live.linked_id is not None,  # its transcript, or its server
+            # its transcript, or its server's (offered from its launch on: empty until its first message)
+            conversation=live.transcript is not None or live.linked_id is not None or _offered(svc, record, runtime),
             keys=[],
             resize=True,
             rename=True,
@@ -81,3 +83,8 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         updated_at=live.updated_at,
         conversed_at=record.conversed_at,
     )
+
+
+def _offered(svc: "SessionService", record: SessionRecord, runtime: "Runtime | None") -> bool:
+    """A pane whose runtime runs its own server ([server]) offers its conversation while linked or about to be."""
+    return bool(runtime and runtime.config.server and svc.linker and svc.linker.offers_conversation(record.id))
