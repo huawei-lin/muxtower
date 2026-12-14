@@ -2114,7 +2114,9 @@ export interface paths {
         /**
          * Update
          * @description Whether a newer muxtower is worth mentioning: the hub looks on PyPI at most once a day (`updates.check`).
-         *     Null unless this one is at least 7 days old or a newer release is important, and not dismissed.
+         *     `notice`: null unless this one is at least 7 days old or a newer release is important, and not dismissed.
+         *     `available`: whenever a newer release is known, with whether the hub can install it itself. `run`: the update
+         *     running, or the last one (a done one for 10 minutes, a failed one for a day).
          */
         get: operations["update_v1_update_get"];
         put?: never;
@@ -2139,6 +2141,30 @@ export interface paths {
          * @description Hides the notice on every device for 7 days, or until a newer release is marked important.
          */
         post: operations["dismiss_v1_update_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/update/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install
+         * @description Installs `available.latest` on the hub and starts it again on it, sessions kept: fetched first (nothing
+         *     changes when the network fails), installed in place with the tool that made the install, checked, put back as
+         *     it was on any failure. Follow it on `GET /v1/update` (`run`), then `GET /v1/health` while the hub restarts.
+         *     Any paired device but the local CLI's token (403); 409 on a node, a source checkout, an install it cannot
+         *     update itself (the reason), another run, or a `version` that is not the newest release (no downgrade).
+         */
+        post: operations["install_v1_update_install_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2305,6 +2331,34 @@ export interface components {
              * @description mark its finished turns read as they end
              */
             auto_read: boolean;
+        };
+        /** Available */
+        Available: {
+            /**
+             * Can Install
+             * @description the hub can install it itself (`POST /v1/update/install`)
+             */
+            can_install: boolean;
+            /**
+             * Cannot Install
+             * @description why not, when it cannot: the commands then do it by hand
+             */
+            cannot_install: string | null;
+            /**
+             * Changes Url
+             * @description where to see the releases
+             */
+            changes_url: string;
+            /**
+             * Commands
+             * @description the command that updates it by hand; unknown: one per usual way
+             */
+            commands: string[];
+            /**
+             * Latest
+             * @description the newest final release on PyPI, newer than the installed one
+             */
+            latest: string;
         };
         /** CacheRewrite */
         CacheRewrite: {
@@ -3444,6 +3498,14 @@ export interface components {
          * @enum {string}
          */
         InstallKind: "pipx" | "uv_tool" | "pip" | "uv_pip" | "unknown";
+        /** InstallRequest */
+        InstallRequest: {
+            /**
+             * Version
+             * @description the release `available.latest` names
+             */
+            version: string;
+        };
         /** InterruptResult */
         InterruptResult: {
             /** Session Id */
@@ -4329,6 +4391,11 @@ export interface components {
              */
             provisional: boolean;
         };
+        /**
+         * RunState
+         * @enum {string}
+         */
+        RunState: "fetching" | "installing" | "verifying" | "restarting" | "done" | "failed";
         /** RuntimeInfo */
         RuntimeInfo: {
             /** Available */
@@ -5893,6 +5960,48 @@ export interface components {
              */
             latest_released_at: string;
         };
+        /**
+         * UpdateRun
+         * @description One update the hub ran on itself, asked from the app: kept until the next one (one row).
+         */
+        UpdateRun: {
+            /**
+             * By
+             * @description the device that asked
+             */
+            by: string;
+            /**
+             * Error
+             * @description why it failed (every URL cut to scheme://host)
+             */
+            error?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * From Version
+             * @description the release it ran when asked
+             */
+            from_version: string;
+            /** Id */
+            id: string;
+            /**
+             * Rolled Back
+             * @description the installed files were put back as they were
+             * @default false
+             */
+            rolled_back: boolean;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            state: components["schemas"]["RunState"];
+            /**
+             * Version
+             * @description the release being installed
+             */
+            version: string;
+        };
         /** UpdateSession */
         UpdateSession: {
             /** Auto Approve */
@@ -5902,6 +6011,8 @@ export interface components {
         };
         /** UpdateState */
         UpdateState: {
+            /** @description a newer release exists (whatever its age or a dismissal): the hub page's button */
+            available?: components["schemas"]["Available"] | null;
             /**
              * Enabled
              * @description this daemon looks for newer releases (`updates.check`, and not a node)
@@ -5909,6 +6020,8 @@ export interface components {
             enabled: boolean;
             /** @description null: nothing to say (current, too recent, or dismissed) */
             notice: components["schemas"]["UpdateNotice"] | null;
+            /** @description the update running, or the last one (for a while) */
+            run?: components["schemas"]["UpdateRun"] | null;
         };
         /**
          * UpdateTeam
@@ -10195,6 +10308,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+        };
+    };
+    install_v1_update_install_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateRun"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

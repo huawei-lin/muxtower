@@ -13,7 +13,7 @@ import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { useRemoveNode } from '@/features/daemons/api/use-nodes'
 import { AccountSettings } from '@/features/daemons/components/account-settings'
 import { NodeAddress } from '@/features/daemons/components/node-address'
-import { UpdateNoticeLine } from '@/features/daemons/components/update-notice'
+import { HubUpdate } from '@/features/daemons/components/hub-update'
 import { useDaemon, useDaemonsStore } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
 import { useShallow } from 'zustand/react/shallow'
@@ -106,9 +106,7 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
         ) : null}
       </SettingGroup>
       {isHubMachine ? (
-        <div className="empty:hidden">
-          <UpdateNoticeLine daemonId={daemonId} />
-        </div>
+        <HubUpdate daemonId={daemonId} />
       ) : node ? (
         <div className="flex flex-col gap-2">
           <NodeAddress daemonId={daemonId} node={node} />

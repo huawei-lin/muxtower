@@ -70,3 +70,7 @@ class InstallRequest(BaseModel):
 class UpdateState(BaseModel):
     enabled: bool = Field(description="this daemon looks for newer releases (`updates.check`, and not a node)")
     notice: UpdateNotice | None = Field(description="null: nothing to say (current, too recent, or dismissed)")
+    available: Available | None = Field(
+        default=None, description="a newer release exists (whatever its age or a dismissal): the hub page's button"
+    )
+    run: UpdateRun | None = Field(default=None, description="the update running, or the last one (for a while)")

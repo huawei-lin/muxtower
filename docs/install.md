@@ -117,7 +117,9 @@ systemctl --user enable --now muxtower && loginctl enable-linger "$USER"
 
 ## Updating
 
-Update with the tool you installed it with, then restart the daemon (`systemctl --user restart muxtower` for the service above):
+**From the app.** On the hub's page (Settings › Machines › the hub), *Update to X* shows as soon as a newer release is out. After a confirmation the hub installs it on itself and starts again on it: sessions keep running (tmux is not the daemon's child, and the daemon keeps its process id, so systemd or launchd see no stop), and the app follows the steps (downloading, installing, checking, restarting) and reconnects. Every download happens first, so no network changes nothing; the muxtower wheel must match the sha256 PyPI gives for it; the environment is copied before the offline install (twice its size must be free) and put back as it was if the install or the check after it fails. The hub installs with the tool that made the install, pinned to that release for this run only: pipx (`pipx upgrade`, version 1.4 or later), uv (`uv pip install` into the tool's environment), or pip in muxtower's own virtual environment; `pipx list` or `uv tool list` then show the new version, and a later `pipx upgrade` or `uv tool upgrade` works as before. It cannot from a system Python, an environment it may not write, a container (rebuild the image instead), Windows, or an install it cannot tell the kind of: the page then says why and shows the commands below. Only a paired device may ask (not the local `muxtower` command's token), and only for the newest release the hub itself found on PyPI. When a release changes what confines the concierge (its guard, `hooks/guard.py`), the update starts the concierge again once (its launch stamp), as any upgrade does.
+
+**By hand.** Update with the tool you installed it with, then restart the daemon (`systemctl --user restart muxtower` for the service above):
 
 ```sh
 pipx upgrade muxtower            # pipx

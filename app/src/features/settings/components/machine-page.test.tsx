@@ -35,7 +35,7 @@ vi.mock('@/lib/daemons/use-nodes', () => ({
 vi.mock('@/features/daemons/api/use-nodes', () => ({ useRemoveNode: () => ({ mutate: m.remove, isPending: false }) }))
 vi.mock('@/features/daemons/components/account-settings', () => ({ AccountSettings: () => null }))
 vi.mock('@/features/daemons/components/node-address', () => ({ NodeAddress: () => null }))
-vi.mock('@/features/daemons/components/update-notice', () => ({ UpdateNoticeLine: () => null }))
+vi.mock('@/features/daemons/components/hub-update', () => ({ HubUpdate: () => null }))
 vi.mock('@/features/palette/components/search-status', () => ({ SearchStatus: () => null }))
 vi.mock('@/features/voice/components/tts-settings', () => ({ TtsSettings: () => null }))
 vi.mock('../api/use-settings', () => ({

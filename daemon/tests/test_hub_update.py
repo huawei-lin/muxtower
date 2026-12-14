@@ -10,12 +10,14 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 import muxtower
 from muxtower.errors import Conflict, Forbidden, Unavailable
@@ -449,6 +451,40 @@ def test_a_run_the_daemon_died_during_is_a_failure(db: Database, tmp_path: Path)
     hub = _installer(db, tmp_path, Fakes(), clock)
     hub.settle()
     assert hub.run().error == "the daemon stopped during the update"  # type: ignore[union-attr]
+
+
+@pytest.fixture
+def wired(make_app: Callable[..., FastAPI], tmp_path: Path) -> Iterator[tuple[FastAPI, Fakes]]:
+    app = make_app()
+    fakes = Fakes()
+    app.state.hub_installer = _installer(app.state.feature_settings.db, tmp_path, fakes, Clock())
+    app.state.update_check = app.state.hub_installer.check
+    yield app, fakes
+
+
+def test_the_api_any_paired_device_but_never_the_cli_a_session_or_a_node(wired: tuple[FastAPI, Fakes]) -> None:
+    app, fakes = wired
+    _, token = app.state.tokens.create("phone")
+    phone = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    state = phone.get("/v1/update").json()
+    assert state["available"] == {
+        "latest": NEW, "can_install": True, "cannot_install": None, "commands": ["the command"],
+        "changes_url": "https://pypi.org/project/muxtower/#history",
+    }  # fmt: skip
+    assert state["notice"] is None  # a day old: no line, no dot; the button is there all the same
+    cli = TestClient(app, headers={"Authorization": f"Bearer {app.state.tokens.extra[CLI_DEVICE]}"})
+    assert cli.post("/v1/update/install", json={"version": NEW}).status_code == 403
+    for other in ("session.abc.def", "a-node-token"):
+        assert (
+            TestClient(app, headers={"Authorization": f"Bearer {other}"})
+            .post("/v1/update/install", json={"version": NEW})
+            .status_code
+            == 401
+        )
+    assert phone.post("/v1/update/install", json={"version": "0.1.199"}).status_code == 409
+    started = phone.post("/v1/update/install", json={"version": NEW})
+    assert started.status_code == 202 and started.json()["by"] == "phone" and fakes.restarts == 1
+    assert phone.get("/v1/update").json()["run"]["state"] == "restarting"
 
 
 def test_no_mcp_tool_and_no_link_method_can_update() -> None:
