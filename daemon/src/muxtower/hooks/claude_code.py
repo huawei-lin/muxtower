@@ -4,6 +4,8 @@ hook error … ECONNREFUSED" while the daemon restarts), and the agent took muxt
 again and otherwise says nothing. Nothing is written to the user's own settings.json."""
 
 import json
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 from pydantic import ValidationError
@@ -28,8 +30,19 @@ EVENTS = [
 ]
 
 
-def hook_settings(command: str, guard: str | None = None) -> dict[str, Any]:
-    """Every event to the relay; with `guard`, PreToolUse first to the guard, for every tool (no matcher)."""
+# A guarded session's (the concierge's) settings beside its guard. `disableSkillShellExecution`: a skill's or custom
+# command's inline shell (!`…` and ```! blocks) is replaced by "[shell command execution disabled by policy]"
+# instead of run; it runs before any tool call, so the guard never sees it (settings-reference; checked by behaviour
+# on Claude Code 2.1.346 in print mode, with Bash allowed: off, a project command's and skill's inline shell ran; on,
+# neither did). Bundled skills and managed settings' are unaffected, as is the owner's "!" at its prompt.
+GUARDED_SETTINGS: Mapping[str, object] = MappingProxyType({"disableSkillShellExecution": True})
+
+
+def hook_settings(
+    command: str, guard: str | None = None, guarded: Mapping[str, object] = GUARDED_SETTINGS
+) -> dict[str, Any]:
+    """Every event to the relay; with `guard`, PreToolUse first to the guard, for every tool (no matcher), and
+    `guarded` settings beside the hooks (which they never replace)."""
     hook = {"type": "command", "command": command, "timeout": 5}
     events: dict[str, list[dict[str, Any]]] = {event: [{"hooks": [hook]}] for event in EVENTS}
     if guard is not None:
@@ -37,6 +50,7 @@ def hook_settings(command: str, guard: str | None = None) -> dict[str, Any]:
         # the action when a hook fails"; Claude Code 2.1.295 and later).
         blocking = {"type": "command", "command": guard, "timeout": 10, "onFailure": "block"}
         events["PreToolUse"].insert(0, {"hooks": [blocking]})
+        return {**guarded, "hooks": events}
     return {"hooks": events}
 
 
@@ -44,6 +58,7 @@ class ClaudeCodeHooks:
     name = "claude-code"
     asking = AskingTools(questions=frozenset({"AskUserQuestion"}), plans=frozenset({"ExitPlanMode"}))
     guards = frozenset({"pre_tool_use"})  # `guard.py`: blocks by exit code 2, before any permission check
+    guarded_settings = GUARDED_SETTINGS
 
     def launch_args(self, launch: HookLaunch) -> list[str]:
         settings = launch.files / f"{launch.session_id}.json"
@@ -56,7 +71,7 @@ class ClaudeCodeHooks:
             allowed = json.dumps({"allowed": list(launch.allowed_tools)})
             install_guard(launch.files)
             guard = guard_command(write_private(launch.files / f"{launch.session_id}.guard.json", allowed))
-        settings.write_text(json.dumps(hook_settings(relay_command(target), guard)))
+        settings.write_text(json.dumps(hook_settings(relay_command(target), guard, self.guarded_settings)))
         args = ["--settings", str(settings)]
         if launch.mcp_url:
             # No token in the file: Claude Code expands `${VAR}` in an --mcp-config server's headers, and the

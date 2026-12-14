@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -41,6 +42,9 @@ class HookHarness(Protocol):
     # The guards it can wire (`HookLaunch.allowed_tools`): "pre_tool_use", a hook that blocks a call before it
     # runs, whatever the agent's permission mode. A runtime whose harness has none cannot host the concierge.
     guards: frozenset[str]
+    # What its agent's own settings add for a guarded session (the concierge), beside the guard: what else would
+    # run a shell outside the tools the guard sees. Part of the concierge's launch stamp (`concierge/stamp.py`).
+    guarded_settings: Mapping[str, object]
 
     def launch_args(self, launch: HookLaunch) -> list[str]:
         """Arguments for the agent's command line; may write files into `launch.files`. With

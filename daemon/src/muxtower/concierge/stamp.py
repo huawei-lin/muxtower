@@ -1,8 +1,9 @@
 """The concierge's launch stamp: `LAUNCH` and a hash of everything that confines it as it starts (the guard's code
 and how its hook runs it, its runtime's `[concierge]` confinement, the tools its guard allows, expanded, and what
-else its command line and environment take from its runtime: its binary and `CONCIERGE_LAUNCH`). A running
-concierge whose stamp is not the one it would start with now is started again, once (`lifecycle.ensure`), so any
-change to its confinement reaches it without anyone having to raise `LAUNCH`."""
+else its command line and environment take from its runtime: its binary and `CONCIERGE_LAUNCH`; and the settings its
+harness adds beside the guard). A running concierge whose stamp is not the one it would start with now is started
+again, once (`lifecycle.ensure`), so any change to its confinement reaches it without anyone having to raise
+`LAUNCH`."""
 
 import hashlib
 import json
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from muxtower.errors import Conflict
 from muxtower.hooks.guard import GUARD, guard_command
+from muxtower.hooks.harnesses import harness
 from muxtower.runtimes.spec import CONCIERGE_LAUNCH, Runtime
 from muxtower.sessions.service import guarded_tools
 
@@ -44,6 +46,8 @@ def launch_stamp(launch: int, runtime: Runtime | None, ours: Callable[[], list[s
         "guard": hashlib.sha256(GUARD.read_bytes()).hexdigest(),
         "command": guard_shape(),
         "hooks": runtime.config.hooks,
+        # What its harness's settings add beside the guard (`HookHarness.guarded_settings`).
+        "settings": dict(harnessed.guarded_settings) if (harnessed := harness(runtime.config.hooks)) else None,
         "via": table.guard,
         "confine_args": table.confine_args,
         "allowed_tools": table.allowed_tools,
