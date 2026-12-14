@@ -245,7 +245,9 @@ test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing 
       const name = line.children[0]!.getBoundingClientRect()
       const strip = line.querySelector('[data-mark-strip]')!.getBoundingClientRect()
       const labels = [...line.querySelectorAll('[data-mark-strip] [data-chip-label]')].map((l) => l.getBoundingClientRect().width)
-      const card = [...line.querySelectorAll('[data-mark-card] [data-chip-label]')].map((l) => l.getBoundingClientRect().width)
+      const card = [...line.querySelectorAll('[data-mark-card] [data-mark-item]')]
+        .map((l) => l.getBoundingClientRect())
+        .map((b) => ({ top: b.top, width: b.width }))
       return { name: name.width, nameLeft: name.left, line: line.getBoundingClientRect().height, strip: strip.width, labels, card }
     })
   const closed = await measure()
@@ -260,8 +262,11 @@ test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing 
   await page.mouse.move(1270, 5)
   await page.keyboard.press('Shift+Tab') // a key pressed: focus now shows as the keyboard's
   await row.focus()
-  await expect.poll(async () => (await measure()).card).toEqual(closed.labels.map(() => expect.any(Number)))
-  await expect.poll(async () => (await measure()).card.every((w) => w > 10)).toBe(true)
+  // One a line: each mark (and the machine) under the one before.
+  await expect.poll(async () => (await measure()).card.every((item) => item.width > 10)).toBe(true)
+  const tops = (await measure()).card.map((item) => item.top)
+  expect(tops.length).toBe(closed.labels.length + 1) // the marks and the machine
+  for (let i = 1; i < tops.length; i++) expect(tops[i]!).toBeGreaterThan(tops[i - 1]!)
   const focused = await measure()
   expect([focused.name, focused.nameLeft, focused.line]).toEqual([closed.name, closed.nameLeft, closed.line])
 })

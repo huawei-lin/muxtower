@@ -72,6 +72,19 @@ describe('SessionRow', () => {
     expect(screen.getByRole('img', { name: 'Needs approval' })).toBeInTheDocument()
   })
 
+  it('the keyboard’s card lists one item a line, icon and words, the machine among them', async () => {
+    await renderRow()
+    const items = [...line('name').querySelectorAll('[data-mark-card] [data-mark-item]')]
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Notifications: Only when it needs me',
+      'Mark read automatically',
+      'Machine: build-box',
+      'Started by muxtower',
+    ])
+    for (const item of items) expect(item.querySelector('svg')).not.toBeNull() // an icon, then its words
+    expect(line('name').querySelector('[data-mark-card]')!.className).toContain('flex-col') // one a line
+  })
+
   it('says "No role" when it has none', async () => {
     await renderRow({ ...base, team_role: null } as Session)
     expect(line('place').children[0]).toHaveTextContent('No role')

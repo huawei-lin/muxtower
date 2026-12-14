@@ -23,7 +23,8 @@ import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
 import { sourceKind } from './source-icon'
 import { StatusSquare } from '@/components/ui/status-icon'
 import { AvatarTile, isAvatarPress } from '@/components/ui/avatar-tile'
-import { IconChip, IconTag, MarkStrip } from '@/components/ui/icon-chip'
+import { IconChip, IconTag, MarkStrip, type MarkItem } from '@/components/ui/icon-chip'
+import type { Session } from '@/lib/api/types'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
 import { needsYou } from '@/lib/needs-you'
@@ -95,6 +96,8 @@ export function SessionRow({
   const [usage, setUsage] = useState(false)
   const source = sourceOf(session)
   const kind = sourceKind(sourceKindOf(session), source)
+  const marks = marksOf(session, context)
+  const device = context.hideDevice ? null : (deviceOf(session) ?? NO_ENVIRONMENT)
 
   return (
     <div className={listItem({ selected, dim: session.offline })}>
@@ -126,9 +129,13 @@ export function SessionRow({
             {context.projectTag && context.places ? (
               <span className={`${look.tag} max-w-40 shrink-0 truncate`}>{context.places(entry).name}</span>
             ) : null}
-            <MarkStrip>
-              <RowMarks entry={entry} context={context} />
-              {context.hideDevice ? null : <IconTag icon={Monitor}>{deviceOf(session) ?? NO_ENVIRONMENT}</IconTag>}
+            <MarkStrip
+              items={[...marks, ...(device ? [{ icon: Monitor, label: `Machine: ${device}` }] : []), ...(context.hideSource ? [] : [kind])]}
+            >
+              {marks.map((m) => (
+                <IconChip key={m.label} icon={m.icon} label={m.label} detail={m.detail} />
+              ))}
+              {device ? <IconTag icon={Monitor}>{device}</IconTag> : null}
               {context.hideSource ? null : <IconChip icon={kind.icon} label={kind.label} />}
             </MarkStrip>
           </div>
@@ -164,22 +171,19 @@ export function SessionRow({
   )
 }
 
-/** The name line's marks, each an icon that opens into its words: who else writes in its worktree, its
- *  notifications when quieter than all, marking read automatically, being out of reach, a fork's, and the
- *  account it runs as where accounts differ. */
-function RowMarks({ entry, context }: { entry: SessionEntry; context: RowContext }) {
-  const { session } = entry
+/** The name line's marks, each an icon that opens into its words: being out of reach, who else writes in
+ *  its worktree (the files on hover), its notifications when quieter than all, marking read automatically,
+ *  a fork's, and the account it runs as where accounts differ. */
+function marksOf(session: Session, context: RowContext): (MarkItem & { detail?: string })[] {
   const writing = alsoWritingText(session)
   const quieter = session.notify !== 'all' ? NOTIFY_LEVELS.find((l) => l.level === session.notify) : undefined
   const fork = session.fork_of && !context.nested ? (session.side_chat ? 'Side chat' : 'Fork') : null
-  return (
-    <>
-      {session.offline ? <IconChip icon={WifiOff} label="Offline" /> : null}
-      {writing ? <IconChip icon={GitCompareArrows} label={writing.split('\n')[0]!} detail={writing} /> : null}
-      {quieter ? <IconChip icon={quieter.icon} label={`Notifications: ${quieter.label}`} /> : null}
-      {session.auto_read ? <IconChip icon={AUTO_READ.icon} label={AUTO_READ.label} /> : null}
-      {fork ? <IconChip icon={GitFork} label={fork} /> : null}
-      {context.showAccount && session.account ? <IconChip icon={UserRound} label={`Account: ${session.account}`} /> : null}
-    </>
-  )
+  return [
+    session.offline ? { icon: WifiOff, label: 'Offline' } : null,
+    writing ? { icon: GitCompareArrows, label: writing.split('\n')[0]!, detail: writing } : null,
+    quieter ? { icon: quieter.icon, label: `Notifications: ${quieter.label}` } : null,
+    session.auto_read ? { icon: AUTO_READ.icon, label: AUTO_READ.label } : null,
+    fork ? { icon: GitFork, label: fork } : null,
+    context.showAccount && session.account ? { icon: UserRound, label: `Account: ${session.account}` } : null,
+  ].filter((m) => m !== null)
 }

@@ -101,11 +101,18 @@ export function IconTag({ icon: Icon, children, label }: { icon: LucideIcon; chi
  * line keeps their closed width (an unseen copy, kept closed), and the marks themselves stand over its end,
  * on the row's ground (`--row-ground`), so a mark opening grows to the left over the name and what is beside
  * it, and nothing under it moves; it leaves the name's first 5rem in view, its label cut with an ellipsis
- * past that. While the row has the keyboard's focus (`group/row`), every mark shows open at once in a small
- * card under the line, over the lines below (they would not fit in one): the words a mouse gets one by one.
+ * past that. While the row has the keyboard's focus (`group/row`), every mark (`items`, in the strip's order)
+ * shows in a small card under the line, over the lines below (they would not fit in one): one a line, its
+ * icon and its words, the words a mouse gets one by one.
  * Its parent is the line, `relative`.
  */
-export function MarkStrip({ children }: { children: ReactNode }) {
+/** A mark as the keyboard's card says it: its icon and its words. */
+export interface MarkItem {
+  icon: LucideIcon
+  label: string
+}
+
+export function MarkStrip({ children, items }: { children: ReactNode; items: MarkItem[] }) {
   return (
     <>
       <span
@@ -126,9 +133,18 @@ export function MarkStrip({ children }: { children: ReactNode }) {
         aria-hidden
         inert
         data-mark-card=""
-        className="absolute top-full right-0 z-30 mt-1 hidden max-w-full flex-wrap items-center justify-end gap-1 rounded-md bg-surface p-1 shadow-card ring-1 ring-border group-focus-visible/row:flex [&_[data-chip-label]]:mr-1! [&_[data-chip-label]]:max-w-56! [&_[data-chip-label]]:opacity-100! [&_[data-chip-label]]:transition-none!"
+        className="absolute top-full right-0 z-30 mt-1 hidden max-w-full flex-col gap-1 rounded-md bg-surface px-2 py-1.5 text-xs font-medium text-fg shadow-card ring-1 ring-border group-focus-visible/row:flex"
       >
-        {children}
+        {items.map(({ icon: Icon, label }) => (
+          <span
+            key={label}
+            data-mark-item=""
+            className="flex min-w-0 items-center gap-1.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-muted"
+          >
+            <Icon aria-hidden />
+            <span className="truncate">{label}</span>
+          </span>
+        ))}
       </span>
     </>
   )
