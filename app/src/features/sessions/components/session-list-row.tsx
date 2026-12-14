@@ -77,12 +77,12 @@ export function SessionListRow({
           {children}
         </SessionRow>
         {pointed ? (
-          <div className="absolute top-2 right-2 hidden opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 pointer-fine:block">
+          <div className="absolute top-[3.375rem] right-2 hidden opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 pointer-fine:block">
             <SessionActions daemonId={daemon.id} session={session} open={open}>
               {(actions) => (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="secondary" size="icon-sm" aria-label={`Actions for ${session.name}`} title="Actions">
+                    <Button variant="secondary" size="icon-xs" aria-label={`Actions for ${session.name}`} title="Actions">
                       <MoreHorizontal />
                     </Button>
                   </DropdownMenuTrigger>

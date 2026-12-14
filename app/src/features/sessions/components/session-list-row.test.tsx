@@ -199,24 +199,22 @@ describe('the context ring', () => {
     return router
   }
 
-  it('shows only near the threshold, in the name line, without making the row taller', async () => {
+  it('shows only near the threshold: below it the avatar is no button of its own', async () => {
     await routed(near(200_000))
-    expect(screen.queryByRole('img', { name: /^Context/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Context/ })).toBeNull()
+    expect(document.querySelector('[data-tile-bar]')).toBeNull()
   })
 
   it('hides on a stale reading', async () => {
     await routed(near(380_000, true))
-    expect(screen.queryByRole('img', { name: /^Context/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Context/ })).toBeNull()
   })
 
-  it('a tap on it opens the usage, not the session; a tap elsewhere opens the session', async () => {
+  it('a bar along the avatar: a tap on the avatar opens the usage, not the session; a tap elsewhere opens the session', async () => {
     const router = await routed(near(344_000))
-    const ring = screen.getByRole('img', { name: 'Context 86% of 400k (approximate)' })
-    // In the name's line, before the time, at that line's height (h-5): the row keeps its height.
-    expect(ring.parentElement).toBe(screen.getByRole('link').querySelector('time')?.parentElement)
-    expect(ring.nextElementSibling?.tagName).toBe('TIME')
-    expect(ring).toHaveClass('h-5')
-    fireEvent.click(ring.querySelector('circle')!)
+    const avatar = screen.getByRole('button', { name: 'Context 86% of 400k (approximate)' })
+    expect(avatar.querySelector('[data-tile-bar]')).not.toBeNull()
+    fireEvent.click(avatar)
     expect(await screen.findByRole('dialog', { name: 'Context & usage' })).toBeInTheDocument()
     expect(await screen.findByText('No usage data for this session’s agent.')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')

@@ -40,6 +40,12 @@ export const ink = {
   /** A small line about something that is not right: a warning, or a failure. */
   noteWarning: text({ size: 'xs', tone: 'warning' }),
   noteDanger: text({ size: 'xs', tone: 'danger' }),
+  /** What a session that needs you asks, in its row's last line: the warning tone, a little heavier. Not
+   *  `noteWarning`: that one is small, a note about something wrong; this is the line itself, at its size. */
+  asking: text({ size: 'sm', tone: 'warning', weight: 'medium' }),
+  /** Fainter than quiet: a place where nothing is set ("No role"). Not `quiet`: that one is text that
+   *  says something; this says there is nothing. */
+  faint: cn(text({ size: 'sm', tone: 'muted' }), 'opacity-60'),
   /** A small line about something new (an unread session's time). */
   noteAccent: text({ size: 'xs', tone: 'accent' }),
   /** Machine text: a path, a command, a version, at the size around it; `codeSmall` smaller. */
@@ -155,7 +161,11 @@ export const quoteCard = ({ open }: { open: boolean }) =>
 /** A list's row (a session): ruled below; on the accent's tint when it is the one shown (pointing at others
  *  grounds them grey, so the two never look alike); quieter when out of reach. */
 export const listItem = ({ selected = false, dim = false }: { selected?: boolean; dim?: boolean }) =>
-  cn(box({ edge: 'bottom' }), selected && box({ ground: 'accentSoft' }), dim && box({ faded: 'dim' }))
+  cn(
+    box({ edge: 'bottom' }),
+    selected ? cn(box({ ground: 'accentSoft' }), '[--row-ground:var(--color-accent-soft)]') : '[--row-ground:var(--color-bg)]',
+    dim && box({ faded: 'dim' }),
+  )
 
 /** Where a list's row stands, its fork tree's indent and rails included: when it is the one shown, the
  *  accent's tint across all of it, and a bar in the accent down its outer left edge, outside the rails. */

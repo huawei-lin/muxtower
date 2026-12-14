@@ -24,7 +24,7 @@ import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { belongingsOf } from '@/features/sessions/model/belongs'
-import { agentsDiffer, entryKey, folderName, isAssistant } from '@/features/sessions/model/facets'
+import { entryKey, folderName, isAssistant } from '@/features/sessions/model/facets'
 import { keptEntries, keptGroups } from '@/features/sessions/model/kept'
 import { facetsOf } from '@/features/sessions/model/counts'
 import { filterEntries, groupEntries, queryTitle } from '@/features/sessions/model/query'
@@ -204,9 +204,7 @@ function SessionsLayout() {
                     hideDevice: Boolean(query.device),
                     hideFolder: Boolean(query.folder),
                     hideSource: Boolean(query.source),
-                    showDaemon: daemons.filter((d) => !d.daemon.via).length > 1, // a hub's node reached directly is no daemon of its own
                     showAccount: facets.accounts.length > 0 && !query.account,
-                    showAgent: agentsDiffer([...visible, ...kept].map((e) => e.session)),
                     projectTag: byRole(query.chip) || searchTerms(query.q ?? '').roles.length > 0,
                     places,
                     replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)

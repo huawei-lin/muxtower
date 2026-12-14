@@ -1,50 +1,35 @@
 import { Link } from '@tanstack/react-router'
-import { GitCompareArrows } from 'lucide-react'
+import { Folder, GitCompareArrows, GitFork, Monitor, UserRound, WifiOff } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { DIALOG_KIND, dialogReason, runtimeLabel } from '@/lib/agent-state'
 import type { Belongings } from '../model/belongs'
-import {
-  NO_ENVIRONMENT,
-  agentOf,
-  markOf,
-  deviceOf,
-  folderName,
-  folderOf,
-  isAssistant,
-  roleShown,
-  sourceOf,
-  type SessionEntry,
-} from '../model/facets'
+import { NO_ENVIRONMENT, agentOf, markOf, deviceOf, folderName, folderOf, isAssistant, sourceOf, type SessionEntry } from '../model/facets'
 import { alsoWritingText } from '../model/writes'
 import { AgentMark } from './agent-mark'
 import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
-import { StatusIcon } from '@/components/ui/status-icon'
+import { sourceKind } from './source-icon'
+import { StatusSquare } from '@/components/ui/status-icon'
+import { AvatarTile } from '@/components/ui/avatar-tile'
+import { IconChip, IconTag } from '@/components/ui/icon-chip'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
 import { needsYou } from '@/lib/needs-you'
-import { isRingPress, RingMark } from '@/components/ui/meter'
 import { ringOf } from '../model/usage'
 import { UsageDialog } from './usage-dialog'
 
 export interface RowContext {
   /** In a drawer: a session opened replaces the page the drawer opened on (whose Back closed it). */
   replace?: boolean
-  /** The list is already narrowed to one device / folder: do not repeat it on every row. */
+  /** The list is already narrowed to one device / folder / source: do not repeat it on every row. */
   hideDevice?: boolean
   hideFolder?: boolean
   hideSource?: boolean
-  /** Several daemons are paired: say which one reported the session. */
-  showDaemon?: boolean
-  /** Sessions run as more than one account: say which this one runs as. */
+  /** Sessions run as more than one account: say which this one runs as (a mark in the name line). */
   showAccount?: boolean
-  /** The list holds more than one agent (Claude Code, Codex…): mark which this one is. */
-  showAgent?: boolean
   /** Listed under the session it was forked from: the tree already says it is a fork. */
   nested?: boolean
-  /** In a group of sessions on several devices (a project's): the device as a tag by the name. */
-  deviceTag?: boolean
   /** Sessions picked by role (every project's PM): each row says which project, as a tag. */
   projectTag?: boolean
   /** Where each session belongs, among every known one (`belongingsOf`): what the project tag says. */
@@ -74,8 +59,10 @@ function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | 
   return said ? { text: plain(said), asking: false } : null
 }
 
-/** One session in a list: state, name, when, which agent (when the list holds several), where (device ·
- *  folder · source), and one line of what it says or asks. `children` is a slot under it (e.g. quick approval buttons). */
+/** One session in a list: an avatar (its agent's mark, its state on the corner, how full its context is
+ *  along the bottom), then three lines: its name with its marks, the device it runs on and its source;
+ *  its role and folder; and what it says or asks, with when. The marks are icons that open into their words
+ *  (`IconChip`). `children` is a slot under it (e.g. quick approval buttons). */
 export function SessionRow({
   entry,
   selected,
@@ -89,21 +76,14 @@ export function SessionRow({
 }) {
   const { daemon, session } = entry
   const folder = folderOf(session)
-  const where = [
-    roleShown(session),
-    session.fork_of && !context.nested ? (session.side_chat ? 'Side chat' : 'Fork') : null,
-    context.showDaemon ? daemon.name : null,
-    context.hideDevice || context.deviceTag ? null : (deviceOf(session) ?? NO_ENVIRONMENT),
-    context.hideFolder || !folder ? null : folderName(folder),
-    context.hideSource ? null : sourceOf(session),
-    context.showAccount && session.account ? session.account : null,
-  ].filter(Boolean)
   const line = lineOf(entry)
-  const writing = alsoWritingText(session)
-  const quieter = session.notify !== 'all' ? NOTIFY_LEVELS.find((l) => l.level === session.notify) : undefined
-  // Near where its agent compacts: a small ring, which opens the session's usage rather than the session.
+  const role = session.team_role?.trim()
+  // Near where its agent compacts: a bar along the avatar, which then opens the session's usage rather
+  // than the session.
   const ring = ringOf(session.context)
   const [usage, setUsage] = useState(false)
+  const source = sourceOf(session)
+  const kind = sourceKind(source)
 
   return (
     <div className={listItem({ selected, dim: session.offline })}>
@@ -115,38 +95,37 @@ export function SessionRow({
         aria-current={selected ? 'page' : undefined}
         data-row-link
         className={listRow()}
-        onClick={(e) => {
-          if (!ring || !isRingPress(e.target)) return
-          e.preventDefault()
-          setUsage(true)
-        }}
       >
-        <StatusIcon state={session.state} assistant={isAssistant(session)} unread={session.unread} className="mt-0.5" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
+        <AvatarTile
+          corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} />}
+          bar={ring ? { value: ring.percent, tone: ring.tone, label: ring.label } : null}
+          onPress={() => setUsage(true)}
+        >
+          <AgentMark agent={agentOf(session)} mark={markOf(entry)} className="size-4" />
+        </AvatarTile>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div data-row-line="name" className="flex h-5 items-center gap-1">
             <span className={cn('min-w-0 flex-1 truncate', session.unread || needsYou(session) ? ink.emphasis : ink.strong)}>
               {session.name}
             </span>
             {context.projectTag && context.places ? (
-              <span className={`${look.tag} max-w-40 shrink-0 self-center truncate`}>{context.places(entry).name}</span>
+              <span className={`${look.tag} max-w-40 shrink-0 truncate`}>{context.places(entry).name}</span>
             ) : null}
-            {context.deviceTag ? <span className={`${look.tag} shrink-0 self-center`}>{deviceOf(session) ?? NO_ENVIRONMENT}</span> : null}
-            {writing ? (
-              <span title={writing} className="shrink-0 self-center">
-                <GitCompareArrows className={`${ink.warning} size-3.5`} role="img" aria-label={writing} />
+            <RowMarks entry={entry} context={context} />
+            {context.hideDevice ? null : <IconTag icon={Monitor}>{deviceOf(session) ?? NO_ENVIRONMENT}</IconTag>}
+            {context.hideSource ? null : <IconChip icon={kind.icon} label={kind.label} />}
+          </div>
+          <div data-row-line="place" className="flex h-5 items-center gap-2">
+            <span className={cn('min-w-0 flex-1 truncate', role ? ink.hint : ink.faint)}>{role || 'No role'}</span>
+            {context.hideFolder || !folder ? null : (
+              <span className={`${ink.meta} flex min-w-0 shrink items-center gap-1`} title={folder}>
+                <Folder aria-hidden className="size-3 shrink-0" />
+                <span className="truncate">{folderName(folder)}</span>
               </span>
-            ) : null}
-            {quieter ? (
-              <quieter.icon
-                className={`${ink.quiet} size-3.5 shrink-0 self-center`}
-                role="img"
-                aria-label={`Notifications: ${quieter.label}`}
-              />
-            ) : null}
-            {session.auto_read ? (
-              <AUTO_READ.icon className={`${ink.quiet} size-3.5 shrink-0 self-center`} role="img" aria-label={AUTO_READ.label} />
-            ) : null}
-            {ring ? <RingMark value={ring.percent} tone={ring.tone} label={ring.label} target /> : null}
+            )}
+          </div>
+          <div data-row-line="said" className="flex h-5 items-baseline gap-2">
+            <span className={cn('min-w-0 flex-1 truncate', line?.asking ? ink.asking : ink.hint)}>{line?.text}</span>
             <time
               // Where the row's ⋯ shows (pointed at, focused, its menu open), it takes the time's place.
               className={cn(
@@ -160,18 +139,30 @@ export function SessionRow({
               {ago(session.updated_at)}
             </time>
           </div>
-          <p className={`${ink.meta} flex items-center gap-1`}>
-            {context.showAgent ? <AgentMark agent={agentOf(session)} mark={markOf(entry)} className={ink.normal} /> : null}
-            <span className="min-w-0 truncate">
-              {session.offline ? <span className={ink.strong}>Offline · </span> : null}
-              {where.join(' · ')}
-            </span>
-          </p>
-          {line ? <p className={cn('mt-0.5 line-clamp-1', line.asking ? ink.body : ink.hint)}>{line.text}</p> : null}
         </div>
       </Link>
       {children ? <div className={listRowBelow}>{children}</div> : null}
       {usage ? <UsageDialog daemonId={daemon.id} session={session} onClose={() => setUsage(false)} /> : null}
     </div>
+  )
+}
+
+/** The name line's marks, each an icon that opens into its words: who else writes in its worktree, its
+ *  notifications when quieter than all, marking read automatically, being out of reach, a fork's, and the
+ *  account it runs as where accounts differ. */
+function RowMarks({ entry, context }: { entry: SessionEntry; context: RowContext }) {
+  const { session } = entry
+  const writing = alsoWritingText(session)
+  const quieter = session.notify !== 'all' ? NOTIFY_LEVELS.find((l) => l.level === session.notify) : undefined
+  const fork = session.fork_of && !context.nested ? (session.side_chat ? 'Side chat' : 'Fork') : null
+  return (
+    <>
+      {session.offline ? <IconChip icon={WifiOff} label="Offline" /> : null}
+      {writing ? <IconChip icon={GitCompareArrows} label={writing.split('\n')[0]!} detail={writing} /> : null}
+      {quieter ? <IconChip icon={quieter.icon} label={`Notifications: ${quieter.label}`} /> : null}
+      {session.auto_read ? <IconChip icon={AUTO_READ.icon} label={AUTO_READ.label} /> : null}
+      {fork ? <IconChip icon={GitFork} label={fork} /> : null}
+      {context.showAccount && session.account ? <IconChip icon={UserRound} label={`Account: ${session.account}`} /> : null}
+    </>
   )
 }

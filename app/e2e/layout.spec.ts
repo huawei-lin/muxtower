@@ -199,22 +199,32 @@ for (const [width, height] of [
   })
 }
 
-// The context ring (22 px) sits in a row's name line without making it taller: its line is as tall as a row's
-// without one, in a real layout (vitest checks its rules and that it keeps to the line's box).
-test('phone 390: a row with the context ring is as tall as one without', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
-  await page.goto(DEMO)
-  const ring = page.getByRole('img', { name: /^Context \d+% of/ }).first()
-  await expect(ring).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
-  const lines = await page.locator('a[data-row-link]').evaluateAll((rows) =>
-    rows.map((row) => ({
-      ring: row.querySelector('[data-ring-target]') !== null,
-      line: row.querySelector('time')!.parentElement!.getBoundingClientRect().height,
-    })),
-  )
-  const withRing = lines.filter((l) => l.ring).map((l) => l.line)
-  const without = new Set(lines.filter((l) => !l.ring).map((l) => l.line))
-  expect(withRing.length).toBeGreaterThan(0)
-  expect(without.size, 'rows without a ring have one name-line height').toBe(1)
-  for (const height of withRing) expect(height).toBe([...without][0])
-})
+// The context bar runs along a row's avatar (which is then a button of its own): a row with it is as tall as
+// one without, and every row is one height (its three lines, whatever they hold), in a real layout.
+for (const [width, touch] of [
+  [390, true],
+  [1280, false],
+] as const)
+  test(`${touch ? 'phone' : 'mouse'} ${width}: a row with the context bar is as tall as one without; marks stay inside the row`, async ({
+    browser,
+  }) => {
+    const page = await (await browser.newContext({ viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch })).newPage()
+    await page.goto(DEMO)
+    const bar = page.getByRole('button', { name: /^Context \d+% of/ }).first()
+    await expect(bar).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
+    const rows = await page.locator('a[data-row-link]').evaluateAll((links) =>
+      links
+        .filter((row) => row.getBoundingClientRect().width > 0)
+        .map((row) => {
+          const box = row.getBoundingClientRect()
+          const marks = [...row.querySelectorAll('[data-icon-chip]')].map((m) => m.getBoundingClientRect().right)
+          return { bar: row.querySelector('[data-tile-bar]') !== null, height: box.height, right: box.right, marks }
+        }),
+    )
+    const withBar = rows.filter((r) => r.bar).map((r) => r.height)
+    const without = new Set(rows.filter((r) => !r.bar).map((r) => r.height))
+    expect(withBar.length).toBeGreaterThan(0)
+    expect(without.size, 'rows without a bar have one height').toBe(1)
+    for (const height of withBar) expect(height).toBe([...without][0])
+    for (const row of rows) for (const right of row.marks) expect(right).toBeLessThanOrEqual(row.right + 0.5)
+  })

@@ -354,8 +354,6 @@ export function SessionList({
       hideFolder: context.hideFolder || group.implies.folder,
       hideSource: context.hideSource || group.implies.source,
       showAccount: context.showAccount && !group.implies.account,
-      showAgent: context.showAgent && !group.implies.agent,
-      deviceTag: group.implies.project,
       projectTag: context.projectTag || group.implies.role,
     },
   })

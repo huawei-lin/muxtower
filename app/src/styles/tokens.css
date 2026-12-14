@@ -137,6 +137,9 @@
 
   /* A change of state settling: eases out, never past its end (no overshoot), in about 280 ms. */
   --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Something growing open in place (a row's icon into its label): a little past its end and back, like a
+     spring, in about 400 ms. */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 @layer base {
