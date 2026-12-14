@@ -36,6 +36,7 @@ class FileConciergeStore:
                 stamp=data.get("stamp") or None,
                 token_retired=bool(data.get("token_retired")),
                 version_noticed=data.get("version_noticed") or None,
+                name=data.get("name") if isinstance(data.get("name"), str) else None,
             )
         except (OSError, ValueError, AttributeError, TypeError):
             return ConciergeState()

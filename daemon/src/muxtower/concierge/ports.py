@@ -23,6 +23,9 @@ class ConciergeState:
     token_retired: bool = False
     # The agent's version the owner was last told is not the one its confinement was checked on (once a version).
     version_noticed: str | None = None
+    # The name it was started with (its Remote Control title, given only at launch). None: started before this was
+    # kept, under the then default unless the owner had set one (`lifecycle.launched_name`).
+    name: str | None = None
 
 
 @dataclass(frozen=True)

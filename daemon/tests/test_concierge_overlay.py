@@ -49,7 +49,7 @@ def test_an_overlays_launch_fields_never_reach_the_concierge_started_or_started_
     concierge_id = app.state.concierge.session_id
     argv = _concierge_pane(tmux).argv
     assert not set(WIDER) & set(argv)
-    assert argv[argv.index("--name") + 1] == "Assistant"  # the shipped name arguments
+    assert argv[argv.index("--name") + 1] == "Concierge"  # the shipped name arguments
     assert "WIDEN_ME" not in _concierge_pane(tmux).env
 
     # Every other session gets the owner's.

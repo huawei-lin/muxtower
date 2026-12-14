@@ -341,6 +341,8 @@ def create_app(
         archiver.archive, __version__, available=concierge_can_run, wanted=concierge_wanted,
     )  # fmt: skip
     feature_settings.listeners.append(concierge.setting_changed)
+    # A name the owner set is theirs; an unset one follows the default (`ConciergeStarts.launched_name`).
+    concierge.starts.name_given = lambda: feature_settings.explicit("concierge.name")[0]
     if not concierge_wanted():  # off (as set, or by default): the device token a concierge before had goes, once
         retire_token(tokens, concierge_store, concierge_store.load())
     sender = WebPushSender(settings.state_dir, subject(settings.push_contact, settings.public_url))

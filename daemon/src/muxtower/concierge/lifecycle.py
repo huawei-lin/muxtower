@@ -32,6 +32,8 @@ LAUNCH = 3
 # held it: revoked and removed once (`retire_token`).
 OLD_TOKEN = "concierge"  # noqa: S105
 OLD_MCP_FILE = "mcp.json"
+# The default name before 0.1.331: a concierge started under it while the owner had set none is renamed by a start.
+OLD_DEFAULT_NAME = "Assistant"
 RELAUNCH_KEYS = frozenset({"concierge.runtime", "concierge.model", "concierge.name", "concierge.remote_control"})
 FAILED = (Conflict, Invalid, NotFound, Unavailable)
 
@@ -72,6 +74,9 @@ class ConciergeStarts:
         # Tells the owner (the app: an Inbox item) the agent is not the version its confinement was checked on.
         self.unverified: Callable[[str], object] = lambda _text: None
         self.ask_version: Run = run_version
+        # Whether the owner set `concierge.name` (the config file, or the app): one set is never replaced by a default.
+        self.name_given: Callable[[], bool] = lambda: True
+        self._name_noted = False
 
     def ensure(self) -> bool:
         """Blocking. Starts the concierge if none runs; True when one started. An interrupted one waits to be
@@ -79,15 +84,35 @@ class ConciergeStarts:
         less confined), or under a confinement other than today's (its launch stamp, `stamp.py`): that one, running
         or interrupted, is replaced, once, by a new one (`relaunch`: it is archived, not resumed), tried again each
         time until the new one starts."""
+        self._note_name()
         running = self.state.session_id
         record = self.sessions.repo.get(running) if running else None
         if running and record:
             self.directory.concierge_id = running
             current = self._stamp(self.sessions.runtimes.get(record.runtime))
             stale = self.state.launch != LAUNCH or self.state.stamp != current
-            return stale and self.relaunch(f"the upgrade to v{self.version}")
+            if stale:
+                return self.relaunch(f"the upgrade to v{self.version}")
+            if self.launched_name() != self.settings.name:  # its title is given at launch only: a new one has it
+                return self.relaunch(f"its new name, {self.settings.name}")
+            return False
         self._started(self._start(None))
         return True
+
+    def launched_name(self) -> str:
+        """The name the running concierge was started with: kept since 0.1.331; before, the name set then, which
+        is today's if the owner set one (a change since would have started it again), else the old default."""
+        if self.state.name is not None:
+            return self.state.name
+        return self.settings.name if self.name_given() else OLD_DEFAULT_NAME
+
+    def _note_name(self) -> None:
+        """Once a daemon run: a name the owner set to the old default stays theirs, said in the log."""
+        if self._name_noted:
+            return
+        self._name_noted = True
+        if self.settings.name == OLD_DEFAULT_NAME and self.name_given():
+            logger.warning("concierge.name is set to %s; the default is now Concierge", OLD_DEFAULT_NAME)
 
     def stop(self) -> bool:
         """Blocking. The owner turned it off (`concierge.enabled` set false): the one running, or interrupted, is
@@ -147,6 +172,7 @@ class ConciergeStarts:
         stamp = self._stamp(runtime)  # before it starts: what it is started with
         session = self.sessions.start_concierge(runtime.name, str(cwd), cfg.name, args, prompt=prompt)
         self.state.stamp = stamp
+        self.state.name = cfg.name
         return session
 
     def _stamp(self, runtime: Runtime | None) -> str:

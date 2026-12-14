@@ -134,7 +134,9 @@ class ConciergeSettings(BaseModel):
 
     enabled: bool = False
     runtime: str = ""  # which runtime it runs on; empty: the first here that can host it
-    name: str = "Assistant"
+    # Also its Remote Control title. "Assistant" until 0.1.331 (it collided with other voice assistants): one
+    # running under the old default is started again under this one, once (`concierge/lifecycle.py`).
+    name: str = "Concierge"
     model: str = ""  # empty: its runtime's `default_model` (none: the agent's own)
     cwd: Path = Path("~")
     remote_control: bool = True  # also reachable from the agent's own apps, where its runtime offers that

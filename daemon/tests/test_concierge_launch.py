@@ -278,3 +278,67 @@ def test_a_concierge_table_whose_hooks_cannot_guard_it_is_no_table(caplog: pytes
     assert "its hooks cannot wire guard" in caplog.text and "allowed_tools must hold" in caplog.text
     host = load_runtimes(None)["claude-code"].config.concierge
     assert host is not None and host.guard == "pre_tool_use" and "mcp__muxtower__*" in host.allowed_tools
+
+
+def _forget_launched_name(app: FastAPI) -> None:
+    """Its state as a release before 0.1.331 left it: the name it started with not kept."""
+    app.state.concierge.state.name = None
+    app.state.concierge.store.save(app.state.concierge.state)
+
+
+def test_one_started_under_the_old_default_name_is_started_again_once_under_the_new_one(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    """The NAS case: the owner never set concierge.name, so it ran as "Assistant" (its Remote Control title, given
+    only at launch); on the upgrade it is started again as "Concierge", and the one before archived."""
+    before = _app(make_app, tmp_path)
+    assert before.state.concierge.ensure() is True
+    old = before.state.concierge.session_id
+    _forget_launched_name(before)
+    app = _app(make_app, tmp_path)
+    concierge = app.state.concierge
+    assert concierge.ensure() is True
+    new = concierge.session_id
+    assert new != old and app.state.sessions.repo.get(old) is None  # archived: under Archived, kept to read
+    argv = _pane(tmux, new).argv
+    assert "--remote-control=Concierge" in argv
+    assert argv[-1].startswith("[muxtower events] Restarted by muxtower for its new name, Concierge")
+    assert concierge.state.name == "Concierge"
+    assert concierge.ensure() is False and _app(make_app, tmp_path).state.concierge.ensure() is False  # once
+
+
+@pytest.mark.parametrize("where", ["file", "app"])
+def test_a_name_the_owner_set_is_never_replaced_even_the_old_default(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture, where: str
+) -> None:
+    """Set in the config file, or stored by the app: "Assistant" stays, nothing starts again, and the log says
+    that the default changed."""
+    given: dict[str, object] = {"concierge.name": "Assistant"} if where == "file" else {}
+    before = _app(make_app, tmp_path, **given)
+    if where == "app":
+        _, token = before.state.tokens.create("phone")
+        changed = TestClient(before).patch(
+            "/v1/settings",
+            json={"values": {"concierge.name": "Assistant"}},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert changed.status_code == 200, changed.text
+    assert before.state.concierge.ensure() is True
+    running = before.state.concierge.session_id
+    _forget_launched_name(before)
+    caplog.clear()  # the run before said it too: once a daemon run
+    app = _app(make_app, tmp_path, **given)
+    with caplog.at_level(logging.INFO, logger="muxtower.concierge"):
+        assert app.state.concierge.ensure() is False
+        app.state.concierge.ensure()
+    assert app.state.concierge.session_id == running
+    assert caplog.text.count("concierge.name is set to Assistant; the default is now Concierge") == 1
+
+
+def test_a_name_the_owner_set_is_not_named_in_the_log(
+    make_app: Callable[..., FastAPI], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = _app(make_app, tmp_path, **{"concierge.name": "Front desk"})
+    with caplog.at_level(logging.INFO, logger="muxtower.concierge"):
+        app.state.concierge.ensure()
+    assert "the default is now" not in caplog.text

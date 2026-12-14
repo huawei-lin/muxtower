@@ -44,7 +44,7 @@ def test_starts_once_confined_to_muxtowers_tools_with_its_session_token(
     pane = next(p for p in tmux.panes.values() if p.info.session_name.startswith("mxt-"))
     argv = pane.argv
     # Its runtime's [concierge], every value in its `=` form, what confines it last.
-    assert "--model=sonnet" in argv and "--remote-control=Assistant" in argv
+    assert "--model=sonnet" in argv and "--remote-control=Concierge" in argv
     assert any(a.startswith("--append-system-prompt-file=") for a in argv)
     assert argv[-7:-4] == ["--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower"]
     assert argv[-4:] == [
