@@ -6,11 +6,14 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import _call, _hub, _rpc, _text
+
+pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automatic runtime: one signed in
 
 
 def _names(client: TestClient, token: str) -> set[str]:

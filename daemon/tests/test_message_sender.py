@@ -15,6 +15,8 @@ from muxtower.sessions.models import CreateSession
 from tests.fakes import FakeTmux, mcp_bearer
 from tests.test_teams import _tool
 
+pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automatic runtime: one signed in
+
 
 def test_the_head_says_who_and_cannot_be_faked_or_doubled() -> None:
     me = sender_label("research", "research", "d99d", "x")

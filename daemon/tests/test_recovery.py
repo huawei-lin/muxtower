@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -17,6 +18,8 @@ from muxtower.sessions.models import CreateSession
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.terminal.ports import PaneRef
 from tests.fakes import FakeTmux, mcp_config
+
+pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automatic runtime: one signed in
 
 SOCKET = "muxtower"
 AGENT = "4f1c2e8a-1b2c-4d3e-8f90-123456789abc"

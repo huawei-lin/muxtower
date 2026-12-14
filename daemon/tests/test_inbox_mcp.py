@@ -7,11 +7,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.sessions.models import CreateSession
 from tests.fakes import FakeTmux, is_concierge, mcp_bearer
+
+pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automatic runtime: one signed in
 
 INBOX_TOOLS = {"read_inbox", "add_inbox_item", "update_inbox_item", "close_inbox_item", "hand_inbox_item"}
 

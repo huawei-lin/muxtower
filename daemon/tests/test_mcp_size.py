@@ -6,11 +6,14 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import _hub, _rpc
+
+pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automatic runtime: one signed in
 
 # Characters of the tools as listed (JSON, compact), and of the instructions. The triggers an agent keeps
 # (create_trigger, list_triggers, change_trigger: 1227 chars, and two lines of instructions: 184) raised them
