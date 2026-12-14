@@ -111,7 +111,7 @@ def eligibility(
             return Eligibility(None, f"pipx too old (1.4 or later updates from the app): run `{command}`")
         if pipx_backend(Path(install.prefix)) != "uv" or pipx_uv(pipx):
             return Eligibility(pipx, None)
-        uv = find("uv")  # pipx itself looks only on PATH: the run puts this one's folder there
+        uv = find("uv")  # pipx itself looks only on PATH: the run adds this one's folder there
         if uv is None:
             return Eligibility(None, f"pipx made muxtower's environment with uv, and uv is not found: run `{command}`")
         return Eligibility(pipx, None, uv=uv)

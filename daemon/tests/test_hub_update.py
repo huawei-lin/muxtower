@@ -741,10 +741,14 @@ def test_a_venv_pipx_made_with_uv_needs_a_uv_pipx_can_find(tmp_path: Path) -> No
         "pipx made muxtower's environment with uv, and uv is not found: run `the command`"
     )
     steps = plan(pipx_install, off_path.tool, NEW, tmp_path / "run", environ={"PATH": "/usr/bin"}, uv=off_path.uv)
-    # pipx looks for uv only on PATH: its folder goes first for every pipx step, the daemon's PATH after it
+    # pipx looks for uv only on PATH: its folder is added, last (shadowing nothing), for every pipx step
     assert (
-        steps.install_env["PATH"] == steps.fetch_env["PATH"] == steps.check_env["PATH"] == "/home/u/.local/bin:/usr/bin"
+        steps.install_env["PATH"] == steps.fetch_env["PATH"] == steps.check_env["PATH"] == "/usr/bin:/home/u/.local/bin"
     )
+    already = {"PATH": "/usr/bin:/home/u/.local/bin"}
+    on_path = plan(pipx_install, off_path.tool, NEW, tmp_path / "run3", environ=already, uv=off_path.uv)
+    for env in (on_path.install_env, on_path.fetch_env, on_path.check_env):
+        assert "PATH" not in env  # already there: the daemon's own PATH stands
     pip_venv = plan(_install(InstallKind.PIPX), "/bin/pipx", NEW, tmp_path / "run2", environ={"PATH": "/usr/bin"})
     assert "PATH" not in pip_venv.install_env and "PATH" not in pip_venv.fetch_env
 

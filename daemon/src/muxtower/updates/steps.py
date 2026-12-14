@@ -107,9 +107,11 @@ def plan(
         if uv_backed:
             env |= {"UV_OFFLINE": "1", "UV_CONSTRAINT": _joined(environ.get("UV_CONSTRAINT", ""), pin)}
         home = {"PIPX_HOME": env["PIPX_HOME"]} if "PIPX_HOME" in env else {}
-        if uv_backed and uv is not None:  # pipx looks for uv only on PATH; a service's PATH may lack its folder
-            path = os.pathsep.join(p for p in (str(Path(uv).parent), environ.get("PATH", "")) if p)
-            env["PATH"] = home["PATH"] = path
+        folders = [p for p in environ.get("PATH", "").split(os.pathsep) if p]
+        if uv_backed and uv is not None and str(Path(uv).parent) not in folders:
+            # pipx looks for uv only on PATH, and a service's PATH may lack its folder: added last, so it shadows
+            # nothing pipx's own subprocesses would find first
+            env["PATH"] = home["PATH"] = os.pathsep.join([*folders, str(Path(uv).parent)])
         return Plan(
             fetch=[*runpip, "install", "--refresh-package", PACKAGE, "--target", str(work / "stage"), requirement]
             if uv_backed
