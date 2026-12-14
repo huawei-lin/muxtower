@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 import muxtower
 from muxtower.auth.ports import CLI_TOKEN_NAME
-from muxtower.errors import Conflict, Forbidden, Unavailable
+from muxtower.errors import Conflict, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
 from muxtower.infra.restart import Restarter, sweep_children
@@ -451,7 +451,7 @@ def test_only_the_announced_newest_release_and_never_a_downgrade(db: Database, t
 
 def test_who_and_where_may_not(db: Database, tmp_path: Path) -> None:
     clock = Clock()
-    with pytest.raises(Forbidden):
+    with pytest.raises(Conflict, match="update from the app"):  # a valid token: 409, never 403
         _installer(db, tmp_path, Fakes(), clock).start(NEW, CLI_TOKEN_NAME)
     with pytest.raises(Conflict, match="follows its hub"):
         _installer(db, tmp_path, Fakes(), clock, node=True).start(NEW, "phone")
@@ -495,7 +495,7 @@ def test_the_api_any_paired_device_but_never_the_cli_a_session_or_a_node(wired: 
     }  # fmt: skip
     assert state["notice"] is None  # a day old: no line, no dot; the button is there all the same
     cli = TestClient(app, headers={"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"})
-    assert cli.post("/v1/update/install", json={"version": NEW}).status_code == 403
+    assert cli.post("/v1/update/install", json={"version": NEW}).status_code == 409  # a valid token: no 403
     for other in ("session.abc.def", "a-node-token"):
         assert (
             TestClient(app, headers={"Authorization": f"Bearer {other}"})

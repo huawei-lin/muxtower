@@ -12,7 +12,7 @@ from muxtower.auth.models import ClaimRequest, ClaimResult, Device, PairCode
 from muxtower.auth.pairing import PairingService, new_code
 from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken
 from muxtower.auth.service import TokenService
-from muxtower.errors import Conflict, Forbidden, NotFound
+from muxtower.errors import Conflict, NotFound
 from muxtower.infra.audit import AuditLog
 
 router = APIRouter(prefix="/v1", tags=["devices"])
@@ -106,7 +106,7 @@ def get_confirmation(confirmation_id: str, request: Request, _: CurrentDevice) -
 
 def _decide(request: Request, device: DeviceToken, confirmation_id: str, allow: bool) -> CliConfirmation:
     if is_cli(device):  # never the command's own (it is not in `CLI_WRITES` either)
-        raise Forbidden("the muxtower command cannot confirm what it asks: a device does")
+        raise Conflict("the muxtower command cannot confirm what it asks: a device does")
     confirmations: CliConfirmations = request.app.state.cli_confirmations
     decided = confirmations.decide(confirmation_id, allow)
     request.app.state.audit.record(device.name, "allowed" if allow else "denied", detail=f"confirmation {decided.id}"

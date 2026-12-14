@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from muxtower.approval.models import ApprovalResult, Approve, Deny
 from muxtower.auth.deps import CurrentDevice, is_cli
 from muxtower.auth.routes import Audit
-from muxtower.errors import Conflict, ConflictResponse, Forbidden, status_of
+from muxtower.errors import Conflict, ConflictResponse, status_of
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
@@ -89,7 +89,7 @@ async def create_session(body: CreateSession, device: CurrentDevice, launcher: L
         # `muxtower run` starts one here: its token (an agent can read it) starts none on a node. Here only, no node,
         # is the rule; `prompt` is refused too, but that is no guarantee: `run` passes the agent's arguments through,
         # and Claude Code takes a positional one as its first prompt. On this machine an agent runs commands anyway.
-        raise Forbidden("the muxtower command's token starts a session here only (no node, no prompt)")
+        raise Conflict("the muxtower command's token starts a session here only (no node, no prompt)")
     session = await asyncio.to_thread(launcher.create, body)
     headless = " headless" if body.headless else ""
     detail = f"runtime={session.runtime} cwd={session.cwd}{headless}"

@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.deps import CLI_WRITES
+from muxtower.auth.deps import CLI_WRITES, NOT_THE_CLIS
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.service import TokenNameTaken, TokenService
 from muxtower.mcp.caller import CALLER, Caller
@@ -93,7 +93,7 @@ def test_over_the_api_it_reads_anything_and_writes_only_what_the_command_writes(
     ]
     for method, path, body in refused:
         answer = client.request(method, path, headers=cli, json=body)
-        assert answer.status_code == 403, (method, path, answer.text)
+        assert answer.status_code == 409, (method, path, answer.text)  # a valid token: never 401/403
         assert "the muxtower command's token cannot do this" in answer.json()["detail"]
     assert typed(pane) == []
     # The same, from a device: the owner's.
@@ -108,7 +108,7 @@ def test_it_starts_a_session_only_here_and_without_a_prompt(
     cli = _bearer(_cli(app))
     body = {"runtime": "claude", "cwd": str(tmp_path), "name": "run", "args": []}
     answer = client.post("/v1/sessions", headers=cli, json={**body, **extra})
-    assert answer.status_code == 403 and "here only (no node, no prompt)" in answer.json()["detail"], answer.text
+    assert answer.status_code == 409 and "here only (no node, no prompt)" in answer.json()["detail"], answer.text
     assert client.post("/v1/sessions", headers=cli, json=body).status_code == 201  # as `muxtower run` asks
 
 
@@ -120,14 +120,18 @@ def test_every_write_the_command_makes_is_a_route_it_may_use(app: FastAPI) -> No
 
 
 def test_the_writes_the_command_makes_go_through(app: FastAPI, client: TestClient) -> None:
+    """Each gets its own answer (a missing trigger, a hub never joined), never the token's refusal."""
     cli = _bearer(_cli(app))
+
+    def not_refused(answer: Any) -> bool:
+        return NOT_THE_CLIS not in answer.text and answer.status_code not in (401, 403)
+
     assert client.post("/v1/pair/codes", headers=cli).status_code == 200
-    assert client.post("/v1/recovery", headers=cli, json={"session_ids": ["gone"]}).status_code != 403
-    assert client.post("/v1/continued/restore", headers=cli, json={"remote_id": "gone"}).status_code != 403
-    answer = client.post("/v1/triggers/fire-by-name", headers=cli, json={"name": "nightly"})
-    assert answer.status_code != 403, answer.text  # no such trigger: its own answer, not the token's
-    assert client.delete("/v1/devices/nobody", headers=cli).status_code != 403
-    assert client.delete("/v1/hub", headers=cli).status_code != 403  # pair --leave
+    assert not_refused(client.post("/v1/recovery", headers=cli, json={"session_ids": ["gone"]}))
+    assert not_refused(client.post("/v1/continued/restore", headers=cli, json={"remote_id": "gone"}))
+    assert not_refused(client.post("/v1/triggers/fire-by-name", headers=cli, json={"name": "nightly"}))
+    assert not_refused(client.delete("/v1/devices/nobody", headers=cli))
+    assert not_refused(client.delete("/v1/hub", headers=cli))  # pair --leave
 
 
 def test_no_device_is_named_as_the_command_is(app: FastAPI) -> None:

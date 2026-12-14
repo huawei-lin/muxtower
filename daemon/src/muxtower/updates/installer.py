@@ -22,7 +22,7 @@ from pathlib import Path
 
 from muxtower import __version__
 from muxtower.auth.ports import CLI_TOKEN_NAME
-from muxtower.errors import Conflict, Forbidden
+from muxtower.errors import Conflict
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.update import newer
 from muxtower.updates.eligible import Eligibility
@@ -99,7 +99,7 @@ class HubInstaller:
 
     def start(self, version: str, device: str) -> UpdateRun:
         if device == CLI_TOKEN_NAME:
-            raise Forbidden("update from the app, or run the command on this machine")
+            raise Conflict("update from the app, or run the command on this machine")
         if self.source:
             raise Conflict("this daemon runs from a source checkout: update it with git")
         if self.is_node():

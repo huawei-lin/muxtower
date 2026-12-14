@@ -46,7 +46,9 @@ def require_device(request: Request, tokens: Annotated[TokenService, Depends(get
     if device.name == CLI_TOKEN_NAME and request.method not in READS:
         route = request.scope.get("route")
         if (request.method, getattr(route, "path", None)) not in CLI_WRITES:
-            raise HTTPException(status_code=403, detail=NOT_THE_CLIS)
+            # 409, an ordinary refusal: the token is a valid one (401/403 are only for a wrong credential, which a
+            # log watcher counts as guessing: docs/security.md).
+            raise HTTPException(status_code=409, detail=NOT_THE_CLIS)
     return device
 
 

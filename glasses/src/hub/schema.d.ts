@@ -2245,8 +2245,9 @@ export interface paths {
          * @description Installs `available.latest` on the hub and starts it again on it, sessions kept: fetched first (nothing
          *     changes when the network fails), installed in place with the tool that made the install, checked, put back as
          *     it was on any failure. Follow it on `GET /v1/update` (`run`), then `GET /v1/health` while the hub restarts.
-         *     Any paired device but the local CLI's token (403); 409 on a node, a source checkout, an install it cannot
-         *     update itself (the reason), another run, or a `version` that is not the newest release (no downgrade).
+         *     Any paired device but the local CLI's token (409, as for anything it may not write); 409 too on a node, a
+         *     source checkout, an install it cannot update itself (the reason), another run, or a `version` that is not the
+         *     newest release (no downgrade).
          */
         post: operations["install_v1_update_install_post"];
         delete?: never;

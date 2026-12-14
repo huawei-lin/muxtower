@@ -81,7 +81,7 @@ def test_once_latched_a_pairing_code_waits_for_a_device_and_works_once_allowed(
     listed = client.get("/v1/confirmations", headers=phone).json()
     assert [c["id"] for c in listed] == [waiting["id"]]
     # The command cannot allow what it asked.
-    assert client.post(f"/v1/confirmations/{waiting['id']}/allow", headers=_cli(app)).status_code == 403
+    assert client.post(f"/v1/confirmations/{waiting['id']}/allow", headers=_cli(app)).status_code == 409
     allowed = client.post(f"/v1/confirmations/{waiting['id']}/allow", headers=phone)
     assert allowed.status_code == 200 and allowed.json()["state"] == "allowed", allowed.text
     assert client.get(f"/v1/confirmations/{waiting['id']}", headers=_cli(app)).json()["state"] == "allowed"
