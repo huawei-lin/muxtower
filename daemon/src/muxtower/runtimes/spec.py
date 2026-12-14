@@ -121,6 +121,9 @@ class ApproveConfig(BaseModel):
     up_key: str = "Up"
     down_key: str = "Down"
     confirm_key: str = "Enter"
+    # Key that toggles a multi-select option when it differs from `confirm_key` (e.g. "Space" in TUIs where
+    # `confirm_key` submits the question immediately without a separate Next/Submit row). None: `confirm_key` toggles.
+    toggle_key: str | None = None
 
 
 class DenyConfig(BaseModel):
@@ -820,13 +823,13 @@ class Runtime:
             return "choice" if not numbered_menu or _NUMBERED.match(body.strip()) else None
 
         def wrap_candidate(line: str) -> bool:
-            """A line soft-wrapped by the terminal to column 0 inside a numbered menu (e.g. a long CJK or
-            prose option wrapped without leading indent)."""
+            """A line soft-wrapped by the terminal to the left of `column` inside a numbered menu (e.g. a long CJK
+            or prose option wrapped to column 0, or starting with a wrapped space before `column`)."""
             stripped = line.strip()
             return (
                 numbered_menu
                 and bool(stripped)
-                and not line[:1].isspace()
+                and len(line) - len(line.lstrip()) < column
                 and bool(stripped.strip(_FRAME))
                 and not any(stripped.startswith(c) for c in cursors)
                 and not _NUMBERED.match(stripped)

@@ -100,10 +100,10 @@ class TerminalAnswers:
                 return None
             self.sleep(POLL_SECONDS)
 
-    def _press(self, menu: Menu, index: int) -> None:
+    def _press(self, menu: Menu, index: int, key: str | None = None) -> None:
         keys = self.runtime.config.approve
         move = keys.down_key if index > menu.cursor else keys.up_key
-        self.send([Step(key=move)] * abs(index - menu.cursor) + [Step(key=keys.confirm_key)])
+        self.send([Step(key=move)] * abs(index - menu.cursor) + [Step(key=key or keys.confirm_key)])
 
     def _submit_or_done(self) -> None:
         """Confirm a review screen if the TUI shows one (Claude Code's "Submit answers"), or succeed once the
@@ -129,8 +129,11 @@ class TerminalAnswers:
             self.sleep(POLL_SECONDS)
 
     def run(self, questions: list[PendingQuestion], answers: list[list[str]]) -> None:
+        keys = self.runtime.config.approve
+        separate_toggle = bool(keys.toggle_key and keys.toggle_key != keys.confirm_key)
         for number, (question, labels) in enumerate(zip(questions, answers, strict=True), 1):
             stuck = Conflict(f"could not answer question {number} on screen: finish it in the terminal")
+            pick_key = keys.toggle_key if question.multi_select and keys.toggle_key else keys.confirm_key
             for label in labels:
 
                 def offers(m: Menu, label: str = label) -> bool:
@@ -139,11 +142,27 @@ class TerminalAnswers:
                 menu = self._menu(offers)
                 if menu is None:
                     raise stuck
-                self._press(menu, find(menu, label) or 0)
-            if question.multi_select:  # past the last option ("Type something"): Next, or Submit
-                menu = self._menu(lambda m: _plain(m.options[-1].label).endswith(DONE))
-                if menu is None:
+                idx = find(menu, label)
+                if idx is None:
                     raise stuck
-                self._press(menu, len(menu.options))
+                self._press(menu, idx, key=pick_key)
+            if question.multi_select:
+                if separate_toggle:
+                    # Wait for the last toggle to settle, then confirm the question (or its Next/Submit row).
+                    def settled(m: Menu, last: str = labels[-1]) -> bool:
+                        return find(m, last) is not None
+
+                    menu = self._menu(settled)
+                    if menu is None:
+                        raise stuck
+                    if _plain(menu.options[-1].label).endswith(DONE):
+                        self._press(menu, len(menu.options))
+                    else:
+                        self.send([Step(key=keys.confirm_key)])
+                else:  # past the last option ("Type something"): Next, or Submit
+                    menu = self._menu(lambda m: _plain(m.options[-1].label).endswith(DONE))
+                    if menu is None:
+                        raise stuck
+                    self._press(menu, len(menu.options))
         if len(questions) > 1 or questions[0].multi_select:  # a review; a single choice is done once picked
             self._submit_or_done()
