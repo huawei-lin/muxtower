@@ -1,9 +1,15 @@
+import logging
 from datetime import datetime
 
 from muxtower.concierge.ports import RecordedEvent
 from muxtower.infra.db import Database
 
-KEEP = 200  # the latest events kept; older ones are dropped as new ones come
+logger = logging.getLogger("muxtower.concierge")
+
+KEEP = 200  # the latest events kept once told; older told ones are dropped as new ones come
+# Events not told yet are kept until told (the concierge down, or on a prompt, for long), up to this many: past
+# it the oldest go, logged (a concierge that never runs must not grow the database for ever).
+KEEP_UNTOLD = 5000
 
 
 class SqliteConciergeEvents:
@@ -20,7 +26,10 @@ class SqliteConciergeEvents:
                 "INSERT INTO concierge_events (number, at, session_id, line) VALUES (?, ?, ?, ?)",
                 (number, at.isoformat(), session_id, line),
             )
-            conn.execute("DELETE FROM concierge_events WHERE number <= ?", (number - KEEP,))
+            conn.execute("DELETE FROM concierge_events WHERE number <= ? AND delivered = 1", (number - KEEP,))
+            gone = conn.execute("DELETE FROM concierge_events WHERE number <= ?", (number - KEEP_UNTOLD,)).rowcount
+        if gone:
+            logger.warning("%d concierge events dropped untold: over %d waited for it", gone, KEEP_UNTOLD)
 
     def after(self, number: int, limit: int) -> list[RecordedEvent]:
         with self.db.connect() as conn:

@@ -145,17 +145,23 @@ def test_an_ended_session_is_told_by_the_name_it_was_watched_as(
     assert concierge.state.watched == [] and concierge.state.names == {}
 
 
-def test_the_hub_keeps_only_the_latest_events(tmp_path: Path) -> None:
+def test_the_hub_keeps_the_latest_told_events_and_every_one_not_told_yet(tmp_path: Path) -> None:
     db = Database(tmp_path / "db.sqlite")
     db.migrate()
     events = SqliteConciergeEvents(db)
-    for _ in range(KEEP + 5):
-        number = events.next_number()
-        events.add(number, datetime.now().astimezone(), "s1", f"event {number}")
+
+    def add(count: int) -> None:
+        for _ in range(count):
+            number = events.next_number()
+            events.add(number, datetime.now().astimezone(), "s1", f"event {number}")
+
+    add(KEEP + 5)
+    assert len(events.after(0, 1000)) == KEEP + 5  # none told yet: none dropped (list_events finds them)
+    events.mark_delivered(KEEP + 5)
+    add(5)
     kept = events.after(0, 1000)
-    assert len(kept) == KEEP and kept[0].number == 6 and events.next_number() == KEEP + 6
-    events.mark_delivered(KEEP)
-    assert [e.number for e in events.undelivered()] == list(range(KEEP + 1, KEEP + 6))
+    assert len(kept) == KEEP and kept[0].number == 11 and events.next_number() == KEEP + 11
+    assert [e.number for e in events.undelivered()] == list(range(KEEP + 6, KEEP + 11))
 
 
 def test_a_long_backlog_is_sent_as_its_latest_events(
