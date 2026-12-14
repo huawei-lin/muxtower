@@ -1,6 +1,7 @@
 import type { Scene, Step } from '../world'
 import { HOME, ago, demoSession } from './session'
 import { talk } from './talk'
+import { demoContext } from '../token-usage'
 import { codexAnswered, codexDid, codexInput, codexSaid, codexWelcome, codexWorking } from './terminal'
 
 /** What it did before this turn, as Codex drew it. */
@@ -29,6 +30,7 @@ export function docs(): Scene {
     session: demoSession({
       id: 'docs',
       name: 'docs',
+      context: demoContext(142_000, 258_000, null), // under the bar, its cache's lifetime unknown: the avatar's tip still tells
       cwd: `${HOME}/code/shop-api-docs`,
       git: { repo: `${HOME}/code/shop-api`, worktree: `${HOME}/code/shop-api-docs`, branch: 'docs', remote: 'acme/shop-api' },
       team_role: 'docs',

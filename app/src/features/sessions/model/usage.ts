@@ -1,4 +1,4 @@
-import type { SessionContext, SessionUsage, ThresholdSource, UsageTotals } from '@/lib/api/types'
+import type { CacheState, SessionContext, SessionUsage, ThresholdSource, UsageTotals } from '@/lib/api/types'
 
 /** The card's ring shows from this share of the threshold on, in the warning tone from `WARN_AT`. */
 export const RING_AT = 0.7
@@ -74,11 +74,14 @@ export interface CacheView {
   advice: 'compact' | 'fresh' | null
 }
 
+/** How long until the device calls a cache gone (`CACHE_MARGIN_MS` before its expiry), in ms: negative once gone. */
+const cacheLeft = (cache: CacheState, now: number) => new Date(cache.expires_at).getTime() - CACHE_MARGIN_MS - now
+
 /** The Prompt cache block's words, or null where the cache's lifetime is not known (the block is left out). */
 export function cacheOf(context: SessionContext | null | undefined, now: number): CacheView | null {
   const cache = context?.cache
   if (!context || !cache) return null
-  const left = new Date(cache.expires_at).getTime() - CACHE_MARGIN_MS - now
+  const left = cacheLeft(cache, now)
   const fresh = context.fresh_start_tokens ?? null
   if (left > 0) {
     const minutes = Math.floor(left / 60_000)
@@ -95,6 +98,28 @@ export function cacheOf(context: SessionContext | null | undefined, now: number)
     status: `Cache expired ${expiredAgo(-left)}`,
     cost: `Next message rewrites ~${tokens(context.tokens)} tokens${fresh ? ` · Fresh start ~${tokens(fresh)}` : ''}`,
     advice: cache.premium && fresh && context.tokens >= FRESH_TIMES * fresh ? 'fresh' : null,
+  }
+}
+
+/** The avatar's tip (a mouse resting on it, a held finger, the row's keyboard card): how full the context is
+ *  and the cache's countdown, its margin and its words the usage dialog's (`cacheOf`). Null: no usage data. */
+export function usageTipOf(context: SessionContext | null | undefined, now: number): { context: string; cache: string } | null {
+  if (!context) return null
+  const share = context.threshold ? Math.min(1, context.share ?? context.tokens / context.threshold) : null
+  const cache = cacheOf(context, now)
+  const minutes = context.cache ? Math.floor(cacheLeft(context.cache, now) / 60_000) : 0
+  return {
+    context:
+      share === null || !context.threshold
+        ? `Context ${tokens(context.tokens)}`
+        : `Context ${tokens(context.tokens)} of ${tokens(context.threshold)} · ${Math.round(share * 100)}%`,
+    cache: !cache
+      ? 'Cache: unknown'
+      : !cache.warm
+        ? cache.status
+        : minutes < 1
+          ? 'Cache expires in under a minute'
+          : `Cache expires in ${minutes} min`,
   }
 }
 

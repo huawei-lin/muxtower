@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionContext, SessionUsage, UsageTotals } from '@/lib/api/types'
-import { askText, cacheOf, costLine, costOf, dayLabel, readAgo, ringOf, todayIn, tokens, unpricedOf, whenIn } from './usage'
+import { askText, cacheOf, usageTipOf, costLine, costOf, dayLabel, readAgo, ringOf, todayIn, tokens, unpricedOf, whenIn } from './usage'
 
 const NOW = Date.parse('2026-12-11T10:00:00Z')
 const at = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
@@ -177,5 +177,26 @@ describe('the prompt cache', () => {
     const plain = { ttl_seconds: 300, expires_at: until(4), premium: false }
     expect(cacheOf(context(331_000, { cache: plain }), NOW)?.advice).toBeNull()
     expect(cacheOf(cached(200_000, 30), NOW)?.advice).toBeNull()
+  })
+})
+
+describe('usageTipOf', () => {
+  const withCache = (expiresIn: number) =>
+    context(344_000, { cache: { ttl_seconds: 3600, expires_at: new Date(NOW + expiresIn * 60_000).toISOString(), premium: true } })
+
+  it('says the context against its threshold, and the cache’s countdown with the usage dialog’s margin', () => {
+    expect(usageTipOf(withCache(13), NOW)).toEqual({ context: 'Context 344k of 400k · 86%', cache: 'Cache expires in 12 min' })
+    expect(usageTipOf(withCache(1.5), NOW)?.cache).toBe('Cache expires in under a minute')
+  })
+
+  it('says since when it expired, as the usage dialog does', () => {
+    expect(usageTipOf(withCache(-4), NOW)?.cache).toBe('Cache expired 5 min ago')
+    expect(usageTipOf(withCache(0.5), NOW)?.cache).toBe('Cache expired just now') // within the margin
+  })
+
+  it('says the cache is unknown without one, the context without a threshold, and nothing without usage data', () => {
+    expect(usageTipOf(context(344_000), NOW)?.cache).toBe('Cache: unknown')
+    expect(usageTipOf(context(120_000, { threshold: null }), NOW)?.context).toBe('Context 120k')
+    expect(usageTipOf(null, NOW)).toBeNull()
   })
 })

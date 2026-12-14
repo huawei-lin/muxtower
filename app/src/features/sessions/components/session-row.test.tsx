@@ -1,6 +1,7 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { TIP_HOVER_MS } from '@/components/ui/avatar-tile'
 import { HOLD_MS } from '@/components/ui/press'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
@@ -119,6 +120,84 @@ describe('SessionRow', () => {
     fireEvent.pointerUp(chip, { pointerType: 'touch' })
     fireEvent.click(chip)
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/d/d1/s/s1'))
+  })
+
+  describe('the avatar’s tip: how full the context is and the cache’s countdown', () => {
+    const NOW = Date.parse('2026-10-25T10:00:00Z')
+    const cache = (minutes: number) => ({ ttl_seconds: 3600, expires_at: new Date(NOW + minutes * 60_000).toISOString(), premium: true })
+    const tipOf = () => document.querySelector('[data-avatar-tip]')
+    const avatar = () => document.querySelector('[data-avatar]')!
+    afterEach(() => vi.useRealTimers())
+    const pin = () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(NOW)
+    }
+
+    it('opens after a mouse rests on the avatar, and goes on leave', async () => {
+      pin()
+      await renderRow({ ...base, context: { ...near, cache: cache(13.5) } } as Session) // 12.5 min past the margin
+      fireEvent.pointerEnter(avatar(), { pointerType: 'mouse' })
+      expect(tipOf()).toBeNull() // not at once
+      await vi.waitFor(() => expect(tipOf()).not.toBeNull(), { timeout: TIP_HOVER_MS + 500 })
+      expect([...tipOf()!.querySelectorAll('[data-mark-item]')].map((i) => i.textContent)).toEqual([
+        'Context 344k of 400k · 86%',
+        'Cache expires in 12 min',
+      ])
+      fireEvent.pointerLeave(avatar(), { pointerType: 'mouse' })
+      expect(tipOf()).toBeNull()
+    })
+
+    it('says an expired cache since when', async () => {
+      pin()
+      await renderRow({ ...base, context: { ...near, cache: cache(-4.5) } } as Session)
+      fireEvent.pointerEnter(avatar(), { pointerType: 'mouse' })
+      await vi.waitFor(() => expect(tipOf()).toHaveTextContent('Cache expired 5 min ago'), { timeout: TIP_HOVER_MS + 500 })
+    })
+
+    it('a finger held on the avatar opens it and opens neither the session nor the usage; a tap opens the session', async () => {
+      pin()
+      const low = { ...near, tokens: 120_000, cache: cache(13) } // under the bar: a tap is the row's
+      const router = await renderRow({ ...base, context: low } as Session)
+      fireEvent.pointerDown(avatar(), { pointerType: 'touch', clientX: 5, clientY: 5 })
+      await new Promise((r) => setTimeout(r, HOLD_MS + 50))
+      expect(tipOf()).toHaveTextContent('Context 120k of 400k · 30%')
+      expect(fireEvent.contextMenu(avatar())).toBe(false) // the browser's long-press menu, and the row's
+      fireEvent.pointerUp(avatar(), { pointerType: 'touch' })
+      fireEvent.click(avatar())
+      expect(router.state.location.pathname).toBe('/')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      fireEvent.pointerDown(avatar(), { pointerType: 'touch', clientX: 5, clientY: 5 })
+      fireEvent.pointerUp(avatar(), { pointerType: 'touch' })
+      fireEvent.click(avatar())
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/d/d1/s/s1'))
+    })
+
+    it('with the bar, a held finger opens no usage either', async () => {
+      pin()
+      await renderRow({ ...base, context: { ...near, cache: cache(13) } } as Session)
+      const target = document.querySelector('[data-avatar-target]')!
+      fireEvent.pointerDown(target, { pointerType: 'touch', clientX: 5, clientY: 5 })
+      await new Promise((r) => setTimeout(r, HOLD_MS + 50))
+      fireEvent.pointerUp(target, { pointerType: 'touch' })
+      fireEvent.click(target)
+      expect(tipOf()).not.toBeNull()
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('the keyboard’s card says the same two lines, one item each, after the marks', async () => {
+      pin()
+      await renderRow({ ...base, context: near } as Session)
+      const items = [...line('name').querySelectorAll('[data-mark-card] [data-mark-item]')].map((i) => i.textContent)
+      expect(items.slice(-2)).toEqual(['Context 344k of 400k · 86%', 'Cache: unknown'])
+    })
+
+    it('without usage data: no tip, and the card holds only the marks', async () => {
+      await renderRow()
+      fireEvent.pointerEnter(avatar(), { pointerType: 'mouse' })
+      await new Promise((r) => setTimeout(r, TIP_HOVER_MS + 100))
+      expect(tipOf()).toBeNull()
+      expect(line('name').textContent).not.toMatch(/Context|Cache/)
+    })
   })
 
   it('names no agent and no source in code: its marks come from the runtime icons and the source registry', () => {

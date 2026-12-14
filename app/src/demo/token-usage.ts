@@ -1,8 +1,12 @@
 import type { Session, SessionContext, SessionUsage } from '@/lib/api/types'
 import { ago } from './scenes/session'
 
-/** A made-up context reading for a demo session's card (`Session.context`): fake numbers only. */
-export function demoContext(tokens: number, threshold = 400_000): SessionContext {
+/** A demo context's prompt cache: its TTL and how long ago its last response was (null: its lifetime unknown). */
+export type DemoCache = { ttlMinutes: number; minutesAgo: number } | null
+
+/** A made-up context reading for a demo session's card (`Session.context`): fake numbers only. By default a
+ *  1-hour cache from its last response 3 minutes ago (the card's Prompt cache, the avatar's tip count down from it). */
+export function demoContext(tokens: number, threshold = 400_000, cache: DemoCache = { ttlMinutes: 60, minutesAgo: 3 }): SessionContext {
   return {
     tokens,
     threshold,
@@ -11,10 +15,13 @@ export function demoContext(tokens: number, threshold = 400_000): SessionContext
     over: tokens > threshold,
     window: 1_000_000,
     model: 'claude-opus-5-5',
-    read_at: ago(3),
+    read_at: ago(cache?.minutesAgo ?? 3),
     stale: false,
-    // A 1-hour cache from its last response 3 minutes ago (the card's Prompt cache counts down from it).
-    cache: { ttl_seconds: 3600, expires_at: new Date(Date.parse(ago(3)) + 3_600_000).toISOString(), premium: true },
+    cache: cache && {
+      ttl_seconds: cache.ttlMinutes * 60,
+      expires_at: new Date(Date.parse(ago(cache.minutesAgo)) + cache.ttlMinutes * 60_000).toISOString(),
+      premium: true,
+    },
     fresh_start_tokens: 25_000,
   }
 }

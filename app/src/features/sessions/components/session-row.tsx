@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Folder, GitCompareArrows, GitFork, Monitor, UserRound, WifiOff } from 'lucide-react'
+import { Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, WifiOff } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
@@ -23,12 +23,13 @@ import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
 import { sourceKind } from './source-icon'
 import { StatusSquare } from '@/components/ui/status-icon'
 import { AvatarTile, isAvatarPress } from '@/components/ui/avatar-tile'
-import { IconChip, IconTag, MarkStrip, type MarkItem } from '@/components/ui/icon-chip'
-import type { Session } from '@/lib/api/types'
+import { IconChip, IconTag, MarkCardItem, MarkStrip, type MarkItem } from '@/components/ui/icon-chip'
+import type { Session, SessionContext } from '@/lib/api/types'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
 import { needsYou } from '@/lib/needs-you'
-import { ringOf } from '../model/usage'
+import { ringOf, usageTipOf } from '../model/usage'
+import { useNow } from '@/lib/use-now'
 import { UsageDialog } from './usage-dialog'
 
 export interface RowContext {
@@ -118,6 +119,7 @@ export function SessionRow({
         <AvatarTile
           corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} />}
           bar={ring ? { value: ring.percent, tone: ring.tone, label: ring.label } : null}
+          tip={session.context ? <UsageTip context={session.context} /> : null}
         >
           <AgentMark agent={agentOf(session)} mark={markOf(entry)} className="size-4" />
         </AvatarTile>
@@ -131,6 +133,7 @@ export function SessionRow({
             ) : null}
             <MarkStrip
               items={[...marks, ...(device ? [{ icon: Monitor, label: `Machine: ${device}` }] : []), ...(context.hideSource ? [] : [kind])]}
+              more={session.context ? <UsageTip context={session.context} /> : null}
             >
               {marks.map((m) => (
                 <IconChip key={m.label} icon={m.icon} label={m.label} detail={m.detail} />
@@ -168,6 +171,19 @@ export function SessionRow({
       {children ? <div className={listRowBelow}>{children}</div> : null}
       {usage ? <UsageDialog daemonId={daemon.id} session={session} onClose={() => setUsage(false)} /> : null}
     </div>
+  )
+}
+
+/** How full the context is and the prompt cache's countdown, one line each (the avatar's tip, the keyboard's
+ *  card), counted down once a minute while shown. */
+function UsageTip({ context }: { context: SessionContext }) {
+  const tip = usageTipOf(context, useNow(60_000))
+  if (!tip) return null
+  return (
+    <>
+      <MarkCardItem icon={Gauge}>{tip.context}</MarkCardItem>
+      <MarkCardItem icon={Timer}>{tip.cache}</MarkCardItem>
+    </>
   )
 }
 

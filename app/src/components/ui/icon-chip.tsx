@@ -103,7 +103,8 @@ export function IconTag({ icon: Icon, children, label }: { icon: LucideIcon; chi
  * it, and nothing under it moves; it leaves the name's first 5rem in view, its label cut with an ellipsis
  * past that. While the row has the keyboard's focus (`group/row`), every mark (`items`, in the strip's order)
  * shows in a small card under the line, over the lines below (they would not fit in one): one a line, its
- * icon and its words, the words a mouse gets one by one.
+ * icon and its words, the words a mouse gets one by one; `more` adds items of its own after them
+ * (`MarkCardItem`s: what the row tells elsewhere, the avatar's tip).
  * Its parent is the line, `relative`.
  */
 /** A mark as the keyboard's card says it: its icon and its words. */
@@ -112,7 +113,17 @@ export interface MarkItem {
   label: string
 }
 
-export function MarkStrip({ children, items }: { children: ReactNode; items: MarkItem[] }) {
+/** One line of the keyboard's card: an icon and its words. */
+export function MarkCardItem({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <span data-mark-item="" className="flex min-w-0 items-center gap-1.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-muted">
+      <Icon aria-hidden />
+      <span className="truncate">{children}</span>
+    </span>
+  )
+}
+
+export function MarkStrip({ children, items, more }: { children: ReactNode; items: MarkItem[]; more?: ReactNode }) {
   return (
     <>
       <span
@@ -135,16 +146,12 @@ export function MarkStrip({ children, items }: { children: ReactNode; items: Mar
         data-mark-card=""
         className="absolute top-full right-0 z-30 mt-1 hidden max-w-full flex-col gap-1 rounded-md bg-surface px-2 py-1.5 text-xs font-medium text-fg shadow-card ring-1 ring-border group-focus-visible/row:flex"
       >
-        {items.map(({ icon: Icon, label }) => (
-          <span
-            key={label}
-            data-mark-item=""
-            className="flex min-w-0 items-center gap-1.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-muted"
-          >
-            <Icon aria-hidden />
-            <span className="truncate">{label}</span>
-          </span>
+        {items.map(({ icon, label }) => (
+          <MarkCardItem key={label} icon={icon}>
+            {label}
+          </MarkCardItem>
         ))}
+        {more}
       </span>
     </>
   )

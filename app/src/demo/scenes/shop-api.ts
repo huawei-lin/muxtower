@@ -99,7 +99,7 @@ export function shopApi(): Scene {
       },
       updated_at: ago(0.3),
       team_role: 'worker',
-      context: demoContext(331_000),
+      context: demoContext(331_000, 400_000, { ttlMinutes: 5, minutesAgo: 12 }), // its cache gone: the avatar's tip says since when
       team_note: 'Implements what research agreed on',
       notify: 'needs', // a worker that checks in often: only its prompts reach the phone
       auto_read: true,
