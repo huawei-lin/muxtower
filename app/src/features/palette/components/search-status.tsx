@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { createDaemonClient, unwrap } from '@/lib/api/client'
-import { ink, look } from '@/components/ui/intents'
+import { ink } from '@/components/ui/intents'
 import type { components } from '@/lib/api/schema'
 import { useDaemon } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
@@ -13,9 +12,9 @@ const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`
 const said = (s: IndexStatus | null | undefined) =>
   s ? (s.state === 'off' ? STATE.off : `${STATE[s.state]} · ${mb(s.size_bytes)}`) : 'Offline'
 
-/** Under Search in a hub's settings: how far each machine's index got, this one's and each node's; a node's
- *  own setting is one tap away (off there until it is turned on). */
-export function SearchStatus({ daemonId }: { daemonId: string }) {
+/** Under Search in a hub's settings: how far the picked machine's index got (`node`, else the hub's own),
+ *  as one status line. Which machine is the settings' picker's to say. */
+export function SearchStatus({ daemonId, node }: { daemonId: string; node?: string }) {
   const daemon = useDaemon(daemonId)
   const status = useQuery({
     queryKey: daemonKey(daemonId, 'search-status'),
@@ -26,21 +25,10 @@ export function SearchStatus({ daemonId }: { daemonId: string }) {
   })
   const data = status.data
   if (!data) return null
+  const shown = node ? (data.nodes ?? []).find((n) => n.node === node)?.status : data.here
   return (
-    <ul className={`${look.rows} flex flex-col`} aria-label="Search index on each machine">
-      <li className="flex items-center gap-2 py-1.5">
-        <span className={`${ink.body} min-w-0 flex-1 truncate`}>This machine</span>
-        <span className={ink.meta}>{said(data.here)}</span>
-      </li>
-      {(data.nodes ?? []).map((n) => (
-        <li key={n.node} className="flex items-center gap-2 py-1.5">
-          <span className={`${ink.body} min-w-0 flex-1 truncate`}>{n.node}</span>
-          <span className={ink.meta}>{said(n.status)}</span>
-          <Link to="/settings/machines/$daemonId/$machine" params={{ daemonId, machine: n.node }} className={ink.link}>
-            {n.status?.state === 'off' ? 'Turn on' : 'Settings'}
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <p role="status" aria-label="Search index" className={`${ink.meta} px-1`}>
+      Index{node ? ` on ${node}` : ''}: {said(shown)}
+    </p>
   )
 }

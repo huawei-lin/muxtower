@@ -49,7 +49,7 @@ function MachineSettingsView({ daemonId, node, hub }: { daemonId: string; node?:
   const change: Changer = { set: (key, value) => mutation.mutate({ [key]: value }), busy: mutation.isPending }
   return (
     <>
-      <RestartBanner settings={listed.data} />
+      <RestartBanner loaded={[listed.data]} />
       {mutation.error ? <Banner tone="error">{mutation.error.message}</Banner> : null}
       {groups.map((g) => (
         <GroupView

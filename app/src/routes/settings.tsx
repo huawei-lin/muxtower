@@ -6,6 +6,7 @@ import { SlidePage } from '@/components/ui/slide-page'
 import { SettingsNav } from '@/features/settings/components/settings-nav'
 import { useSettingsPage } from '@/features/settings/model/use-settings-page'
 import { panel } from '@/features/settings/panels/registry'
+import { SETTINGS_SLIDE } from '@/features/settings/model/slide'
 import { usePanes } from '@/lib/layout-prefs'
 import { useControlSize } from '@/lib/use-control-size'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
@@ -60,7 +61,7 @@ function SettingsLayout() {
         leading={
           back ? (
             <Button asChild variant="outline" size={ICON_BUTTON_SIZE[size]} aria-label={back.label} title={back.label}>
-              <Link to={back.to} params={back.params}>
+              <Link to={back.to} params={back.params} viewTransition={SETTINGS_SLIDE}>
                 <ArrowLeft />
               </Link>
             </Button>

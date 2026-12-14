@@ -1,6 +1,7 @@
 import { Lock, RotateCcw } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { landingRing } from './landing'
 import { Button, ICON_BUTTON_SIZE, type ControlSize } from './button'
 import { ink, look } from './intents'
 
@@ -61,7 +62,7 @@ export function SettingRow({
       data-setting={id}
       data-changed={changed && !off ? '' : undefined}
       data-locked={locked ? '' : undefined}
-      className={cn('flex gap-x-3 gap-y-2 px-3 py-2', wide ? 'flex-col @md:flex-row @md:items-center' : 'items-center')}
+      className={cn('flex gap-x-3 gap-y-2 px-3 py-2', landingRing, wide ? 'flex-col @md:flex-row @md:items-center' : 'items-center')}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-1.5">

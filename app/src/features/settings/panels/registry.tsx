@@ -33,6 +33,8 @@ export interface PanelProps {
   hub?: Daemon
   settings?: MachineSettings
   project?: string
+  /** The node the page's per-machine rows are of (the picker); unset: the hub. */
+  on?: string
 }
 
 /**
@@ -73,7 +75,7 @@ function TriggersPanel({ hub, hubs }: PanelProps) {
   const name = useDaemonMe(hub?.id ?? '').data?.daemon_name
   if (!hub) return null
   const at = findRow(categories, START_MODE_KEY)
-  // The first hub's start mode is on its category's page; another's on that hub's machine page.
+  // The first hub's start mode is on its category's page (landed on, ringed); another's on that hub's machine page.
   const show =
     hub.id !== hubs.at(0)?.id
       ? () =>
@@ -83,7 +85,7 @@ function TriggersPanel({ hub, hubs }: PanelProps) {
             hash: START_MODE_SETTING,
           })
       : at
-        ? () => void navigate({ to: '/settings/$category', params: { category: at.category }, hash: START_MODE_SETTING })
+        ? () => void navigate({ to: '/settings/$category', params: { category: at.category }, search: { focus: START_MODE_KEY } })
         : undefined
   return <TriggersSettings daemonId={hub.id} titled={false} onShowSetting={show} />
 }
@@ -100,7 +102,13 @@ const DRAWN: Omit<Panel, 'page'>[] = [
     useShown: () => usePlanUsage().data !== undefined,
     Summary: Summary(usePlanAccountsSummary),
   },
-  { id: 'search-status', hub: true, title: 'Search index', words: 'search index status conversations', Component: withHub(SearchStatus) },
+  {
+    id: 'search-status',
+    hub: true,
+    title: 'Search index',
+    words: 'search index status conversations',
+    Component: ({ hub, on }) => (hub ? <SearchStatus daemonId={hub.id} node={on} /> : null),
+  },
   {
     id: 'tts-status',
     hub: true,

@@ -1,5 +1,6 @@
 import { Children, useId, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { landingRing } from './landing'
 import { Button, TOUCH_MIN_HEIGHT } from './button'
 import { Fold } from './fold'
 import { Chevron } from './indicators'
@@ -12,6 +13,7 @@ import { ink, look } from './intents'
  * (`SettingRow` `wide`) does so by the group's width, not the window's.
  */
 export function SettingGroup({
+  id,
   title,
   picker,
   more,
@@ -19,6 +21,8 @@ export function SettingGroup({
   after,
   children,
 }: {
+  /** Names the group (`data-setting`), where a search for one of its blocks lands. */
+  id?: string
   title: string
   picker?: ReactNode
   more?: ReactNode
@@ -32,9 +36,10 @@ export function SettingGroup({
   const list = picker || hasRows(children) || more
   return (
     <section
+      data-setting={id}
       aria-labelledby={titleId}
       // No list, and its blocks drew nothing: no group to show.
-      className={cn('flex flex-col gap-1.5', !list && 'has-[>[data-blocks]:empty]:hidden')}
+      className={cn('flex flex-col gap-1.5 rounded-md', landingRing, !list && 'has-[>[data-blocks]:empty]:hidden')}
     >
       <h2 id={titleId} className={cn(ink.eyebrow, 'px-1')}>
         {title}

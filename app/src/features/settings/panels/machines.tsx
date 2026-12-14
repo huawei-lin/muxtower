@@ -11,6 +11,7 @@ import { countsOf, machineSessions } from '@/features/daemons/model/machine-sess
 import { useDaemonSessions } from '@/features/sessions/api/use-sessions'
 import { useNodes } from '@/lib/daemons/use-nodes'
 import type { Daemon } from '@/lib/daemons/types'
+import { SETTINGS_SLIDE } from '../model/slide'
 
 /** The paired hubs this device drives (its own, not reached through another): the Machines panels list each. */
 export const isHub = (d: Daemon) => !d.via && !!d.token && !d.rejected
@@ -23,7 +24,12 @@ function HubMachines({ daemon, titled }: { daemon: Daemon; titled: boolean }) {
   const nodes = useNodes(daemon.id).data ?? []
   const hub = me?.daemon_name ?? daemon.name
   const link = (machine: string) => (
-    <Link to="/settings/machines/$daemonId/$machine" params={{ daemonId: daemon.id, machine }} aria-label={`${machine}: its page`} />
+    <Link
+      to="/settings/machines/$daemonId/$machine"
+      params={{ daemonId: daemon.id, machine }}
+      viewTransition={SETTINGS_SLIDE}
+      aria-label={`${machine}: its page`}
+    />
   )
   const rows = (
     <>

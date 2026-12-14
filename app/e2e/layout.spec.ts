@@ -270,3 +270,25 @@ test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing 
   const focused = await measure()
   expect([focused.name, focused.nameLeft, focused.line]).toEqual([closed.name, closed.nameLeft, closed.line])
 })
+
+// A settings row on a phone: the label and help give way (wrapped or cut), the control stays whole, inside the
+// row; a wide control (a per-runtime list) goes under its label instead (docs/design.md › Settings from the app).
+test('phone 390: every settings row keeps its control whole, inside the row', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage()
+  for (const category of ['notifications', 'sessions', 'voice', 'teams']) {
+    await page.goto(`${DEMO}#/settings/${category}`)
+    const rows = page.locator('[data-setting]:not(section):has(fieldset)')
+    await expect(rows.first()).toBeVisible({ timeout: 20_000 })
+    for (const row of await rows.all()) {
+      if (!(await row.isVisible())) continue // under a shut More
+      const box = (await row.boundingBox())!
+      const control = (await row.locator('fieldset').boundingBox())!
+      expect(control.x, `${category}: a control starts inside its row`).toBeGreaterThanOrEqual(box.x - 0.5)
+      expect(control.x + control.width, `${category}: a control ends inside its row`).toBeLessThanOrEqual(box.x + box.width + 0.5)
+      expect(
+        await row.locator('fieldset').evaluate((f) => f.scrollWidth <= f.clientWidth + 1),
+        `${category}: nothing cut in a control`,
+      ).toBe(true)
+    }
+  }
+})

@@ -42,13 +42,12 @@ it("a device row whose group the hub does not have goes to This device's own gro
   expect(findRow(model, 'device.a')).toEqual({ category: 'device', group: DEVICE_GROUP, more: false })
 })
 
-it('one restart line: how many changes wait, and where', () => {
-  expect(pendingOf({ machine: 'hub', settings: [view('a'), view('b', { pending: true, label: 'Bee' })] })).toEqual({
-    count: 1,
-    first: 'Bee',
-    machine: 'hub',
-  })
-  expect(pendingOf({ machine: 'hub', settings: [view('a')] })).toBeNull()
+it('one restart line: how many changes wait, the first, and on which of the machines shown', () => {
+  const hub = { machine: 'hub', settings: [view('a'), view('b', { pending: true, label: 'Bee' })] }
+  const laptop = { machine: 'laptop', settings: [view('c', { pending: true }), view('d', { pending: true })] }
+  expect(pendingOf([hub])).toEqual({ count: 1, first: 'Bee', machines: ['hub'] })
+  expect(pendingOf([hub, laptop])).toEqual({ count: 3, first: 'Bee', machines: ['hub', 'laptop'] })
+  expect(pendingOf([{ machine: 'hub', settings: [view('a')] }, undefined])).toBeNull()
 })
 
 it("the demo's hub has a group for each of its rows", () => {

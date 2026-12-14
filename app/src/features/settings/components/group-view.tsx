@@ -1,10 +1,13 @@
 import { Link } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
+import { Landable } from '@/components/ui/landing'
 import { SettingGroup, SettingMore } from '@/components/ui/setting-group'
 import { SettingLink } from '@/components/ui/setting-link'
 import { SettingRow, type SettingScope } from '@/components/ui/setting-row'
 import type { SettingView } from '@/lib/api/types'
 import { useControlSize } from '@/lib/use-control-size'
 import { deviceRow } from '../model/device-rows'
+import { SETTINGS_SLIDE } from '../model/slide'
 import { rowKey, rowLabel, type PageGroup, type PageRow } from '../model/page-model'
 import { panel, type Panel, type PanelProps } from '../panels/registry'
 import { SettingControl, isWide } from './setting-control'
@@ -15,6 +18,10 @@ export interface Changer {
   busy: boolean
 }
 
+/** A help line as a sentence: the catalog's start lowercase, as fragments ("every machine reads…"); a row's help
+ *  begins with a capital, as this device's rows' do. */
+export const sentence = (help: string) => help.charAt(0).toUpperCase() + help.slice(1)
+
 /** A hub's setting as a row: its control, Back to the default where it was set here, locked where the config file
  *  sets it. */
 export function ServerRow({ view: s, change, scope }: { view: SettingView; change: Changer; scope?: SettingScope }) {
@@ -23,7 +30,7 @@ export function ServerRow({ view: s, change, scope }: { view: SettingView; chang
     <SettingRow
       id={s.key}
       label={s.label}
-      help={s.help}
+      help={sentence(s.help)}
       wide={isWide(s)}
       changed={s.source === 'app' ? { onReset: () => change.set(s.key, null) } : undefined}
       locked={s.source === 'config_file' ? { configKey: s.key } : undefined}
@@ -50,7 +57,15 @@ function PanelLink({ panel: { id, title, Summary, useShown = always }, category,
     <SettingLink
       label={title}
       value={Summary ? <Summary /> : undefined}
-      link={<Link to="/settings/$category/$page" params={{ category, page: id }} search={hub ? { hub } : {}} aria-label={title} />}
+      link={
+        <Link
+          to="/settings/$category/$page"
+          params={{ category, page: id }}
+          search={hub ? { hub } : {}}
+          viewTransition={SETTINGS_SLIDE}
+          aria-label={title}
+        />
+      }
     />
   )
 }
@@ -66,8 +81,14 @@ export function GroupView({
   change,
   panelProps,
   hubParam,
+  picker,
+  landing,
 }: {
   group: PageGroup
+  /** The machine picker, on a group with per-machine rows (the page gives it where there is a choice). */
+  picker?: ReactNode
+  /** What a search lands on, where it is in this group: More is opened for it. */
+  landing?: string
   category: string
   /** The hub its sub-pages are of, where not the first (a hub's machine page). */
   hubParam?: string
@@ -79,18 +100,26 @@ export function GroupView({
   const panels = g.panels.map(panel).filter((p) => p !== undefined)
   const pages = panels.filter((p) => p.page)
   const drawn = panels.filter((p) => !p.page)
+  const inMore = landing !== undefined && g.more.some((r) => rowKey(r) === landing)
   // A group of one block that titles itself (Diagnostics, its fold's own heading): that block alone.
   if (!all.length && !pages.length && drawn.length === 1 && drawn[0].titled) {
     const { Component } = drawn[0]
-    return <Component {...panelProps} />
+    return (
+      <Landable id={g.id}>
+        <Component {...panelProps} />
+      </Landable>
+    )
   }
   const blocks = drawn.length ? drawn.map(({ id, Component }) => <Component key={id} {...panelProps} />) : undefined
   return (
     <SettingGroup
+      id={g.id}
       title={g.title}
+      picker={picker}
       more={
         g.more.length ? (
-          <SettingMore labels={g.more.map(rowLabel)}>
+          // Open, and opened again, for a landing on a row in it.
+          <SettingMore key={inMore ? landing : 'more'} labels={g.more.map(rowLabel)} defaultOpen={inMore}>
             {g.more.map((r) => (
               <Row key={rowKey(r)} row={r} change={change} mixed={mixed} />
             ))}

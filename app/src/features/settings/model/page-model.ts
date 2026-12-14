@@ -101,8 +101,15 @@ export function findRow(categories: PageCategory[], key: string): { category: st
   return null
 }
 
-/** Changes waiting for a restart, for the one banner atop the page: how many, and the machine. */
-export function pendingOf(data: MachineSettings | undefined): { count: number; first: string; machine: string } | null {
-  const pending = data?.settings.filter((s) => s.pending) ?? []
-  return pending.length && data ? { count: pending.length, first: pending[0].label, machine: data.machine } : null
+/** Changes waiting for a restart, for the one banner atop the page: how many, the first's label, and the machines
+ *  they wait on (each loaded machine's). */
+export function pendingOf(loaded: (MachineSettings | undefined)[]): { count: number; first: string; machines: string[] } | null {
+  const each = loaded.filter((d) => d !== undefined).map((d) => ({ machine: d.machine, pending: d.settings.filter((s) => s.pending) }))
+  const waiting = each.filter((m) => m.pending.length)
+  if (!waiting.length) return null
+  return {
+    count: waiting.reduce((n, m) => n + m.pending.length, 0),
+    first: waiting[0].pending[0].label,
+    machines: waiting.map((m) => m.machine),
+  }
 }

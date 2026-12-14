@@ -1,23 +1,80 @@
+import { useNavigate } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { ink } from '@/components/ui/intents'
+import { land } from '@/components/ui/landing'
 import { Loading } from '@/components/ui/skeleton'
+import type { PageGroup } from '../model/page-model'
 import { useSettingsPage } from '../model/use-settings-page'
 import { GroupView } from './group-view'
+import { MachinePicker, useHasChoice, type Picked } from './machine-picker'
 import { RestartBanner } from './restart-banner'
 
-/** A settings category: what waits for a restart, then its groups in page order. */
-export function CategoryPage({ category: id }: { category: string }) {
-  const { hubs, hub, listed, change, changeError, categories } = useSettingsPage()
-  if (hub && listed.isPending) return <Loading />
+/** A group with rows that are each machine's own (not the hub's for all): the picker applies. */
+const perMachine = (g: PageGroup) => [...g.rows, ...g.more].some((r) => r.kind === 'server' && !r.view.hub_only)
+
+/** Lands on `target` once it is drawn (a More opening, a sub-tree loading): tried for a moment, then given up. */
+function useLanding(target: string | undefined, ready: boolean) {
+  useEffect(() => {
+    if (!target || !ready) return
+    let undo: (() => void) | false = false
+    let tries = 0
+    const tick = () => {
+      undo = land(target)
+      if (!undo && ++tries < 20) frame = requestAnimationFrame(tick)
+    }
+    let frame = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(frame)
+      if (undo) undo()
+    }
+  }, [target, ready])
+}
+
+/**
+ * A settings category: what waits for a restart, then its groups in page order. `on` (and `hub`, for a hub other
+ * than the first): the machine the per-machine rows are of, picked atop each such group; `focus`: a row or a
+ * group a search landed on, scrolled to and ringed.
+ */
+export function CategoryPage({ category: id, focus, on, hub: hubId }: { category: string; focus?: string; on?: string; hub?: string }) {
+  const { hubs, hub, unknown, listed, nodeListed, loaded, change, changeError, categories } = useSettingsPage(hubId, on)
+  const navigate = useNavigate()
+  const choice = useHasChoice(hubs)
+  const pending = Boolean(hub && (listed.isPending || nodeListed?.isPending))
+  useLanding(focus, !pending)
+  if (unknown) return <p className={ink.hint}>Unknown daemon: this device is not paired with it.</p>
+  if (pending) return <Loading />
   const category = categories.find((c) => c.id === id)
   if (!category) return <p className={ink.hint}>Nothing to set here.</p>
+  const pick = ({ hub: next, node }: Picked) =>
+    void navigate({
+      to: '/settings/$category',
+      params: { category: id },
+      search: { ...(next !== hubs.at(0)?.id ? { hub: next } : {}), ...(node ? { on: node } : {}) },
+      replace: true,
+    })
+  const picker = hub && choice ? <MachinePicker hubs={hubs} picked={{ hub: hub.id, node: on }} onPick={pick} /> : undefined
   return (
     <div className="flex flex-col gap-4">
-      <RestartBanner settings={listed.data} />
+      <RestartBanner loaded={loaded} />
       {listed.error ? <Banner tone="error">{listed.error.message}</Banner> : null}
+      {nodeListed?.error ? (
+        <Banner tone="error">
+          {on}'s own settings could not be read ({nodeListed.error.message}): only the hub's are shown.
+        </Banner>
+      ) : null}
       {changeError ? <Banner tone="error">{changeError.message}</Banner> : null}
       {category.groups.map((g) => (
-        <GroupView key={g.id} group={g} category={category.id} change={change} panelProps={{ hubs, hub, settings: listed.data }} />
+        <GroupView
+          key={g.id}
+          group={g}
+          category={category.id}
+          change={change}
+          panelProps={{ hubs, hub, settings: listed.data, on }}
+          hubParam={hubId}
+          picker={perMachine(g) || (on && nodeListed?.error) ? picker : undefined}
+          landing={focus}
+        />
       ))}
     </div>
   )
