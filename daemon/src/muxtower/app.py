@@ -52,6 +52,7 @@ from muxtower.continuing.service import Continuer
 from muxtower.diagnostics.service import DiagnosticsService
 from muxtower.errors import Conflict, Unavailable
 from muxtower.inbox.firing import InboxWork
+from muxtower.inbox.models import NewInboxItem
 from muxtower.inbox.schedule import InboxSchedule
 from muxtower.inbox.service import InboxService
 from muxtower.inbox.store import InboxStore
@@ -503,6 +504,8 @@ def create_app(
     if concierge is not None:  # its hooks keep it to muxtower's tools however it is started
         guarded = concierge
         sessions.is_concierge = lambda sid: guarded.session_id == sid
+        # Its agent not the version its confinement was checked on: one Inbox item for the owner, a version.
+        guarded.starts.unverified = lambda text: inbox.add(NewInboxItem(text=text), "muxtower")
     inbox_schedule = InboxSchedule(inbox_work, lambda: hub_store.load() is None)
 
     # When each of the daemon's own notices is settled, so a push names it for its notification to go.

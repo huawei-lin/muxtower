@@ -18,6 +18,8 @@ class ConciergeState:
     launch: int = 0
     # The device token concierges before `LAUNCH` reached MCP with is revoked, its file removed (`retire_token`).
     token_retired: bool = False
+    # The agent's version the owner was last told is not the one its confinement was checked on (once a version).
+    version_noticed: str | None = None
 
 
 @dataclass(frozen=True)

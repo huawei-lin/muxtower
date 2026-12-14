@@ -11,8 +11,10 @@ from muxtower.auth.service import TokenService
 from muxtower.concierge.launch import choose, command, first_prompt, restarted
 from muxtower.concierge.ports import ConciergeState, ConciergeStore
 from muxtower.concierge.prompt import INSTRUCTIONS
+from muxtower.concierge.verified import Run, notice_text, run_version, unverified
 from muxtower.config import ConciergeSettings
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
+from muxtower.runtimes.concierge_config import ConciergeConfig
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
@@ -65,6 +67,9 @@ class ConciergeStarts:
         self.version = version
         # Whether a runtime's agent is installed here: which runtime an automatic `concierge.runtime` picks.
         self.available: Callable[[Runtime], bool] = lambda _runtime: True
+        # Tells the owner (the app: an Inbox item) the agent is not the version its confinement was checked on.
+        self.unverified: Callable[[str], object] = lambda _text: None
+        self.ask_version: Run = run_version
 
     def ensure(self) -> bool:
         """Blocking. Starts the concierge if none runs; True when one started. An interrupted one waits to be
@@ -102,6 +107,7 @@ class ConciergeStarts:
         host = runtime.config.concierge
         if host is None:  # `choose` picks only a runtime that has one
             raise Conflict(f"{runtime.name} cannot host the concierge")
+        self._check_version(runtime.config.binary, host)
         file = self.store.write_private("instructions.md", INSTRUCTIONS) if host.instructions_args else None
         args = command(
             host, model=cfg.model, instructions=file, name=cfg.name, reachable=cfg.remote_control, extra=cfg.args
@@ -110,6 +116,19 @@ class ConciergeStarts:
         cwd.mkdir(parents=True, exist_ok=True)
         prompt = first_prompt(None if file else INSTRUCTIONS, message)
         return self.sessions.start_concierge(runtime.name, str(cwd), cfg.name, args, prompt=prompt)
+
+    def _check_version(self, binary: str, host: ConciergeConfig) -> None:
+        """Never stops the start: logged, and the owner told once a version."""
+        installed = unverified(binary, host, self.ask_version)
+        if installed is None or installed == self.state.version_noticed or host.verified is None:
+            return
+        try:
+            self.unverified(notice_text(binary, installed, host.verified))
+        except Exception:  # noqa: BLE001 - the notice is a courtesy; the concierge starts all the same
+            logger.exception("could not tell the owner about the concierge's agent version")
+            return
+        self.state.version_noticed = installed
+        self.store.save(self.state)
 
     def _started(self, session: Session) -> None:
         logger.info("concierge started as session %s", session.id)

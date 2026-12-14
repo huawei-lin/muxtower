@@ -61,7 +61,10 @@ def make_app(tmp_path: Path, tmux: FakeTmux) -> Callable[..., FastAPI]:
                 **overrides,
             },
         )
-        return create_app(settings, tmux=tmux, run_loops=False)
+        app = create_app(settings, tmux=tmux, run_loops=False)
+        if app.state.concierge is not None:  # never the real agent's CLI: a test sets its own answer
+            app.state.concierge.starts.ask_version = lambda _argv: ""
+        return app
 
     return factory
 

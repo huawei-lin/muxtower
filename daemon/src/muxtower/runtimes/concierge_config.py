@@ -30,6 +30,10 @@ class ConciergeConfig(BaseModel):
     guard: str | None = None
     # The only tools it may use: names, or prefixes ending in "*". Required, muxtower's among them.
     allowed_tools: list[str] = Field(default_factory=list)
+    # The agent's version its confinement was checked on, and how to ask the installed one its version: on
+    # another, a warning and one owner Inbox item per version (`concierge/verified.py`); nothing is blocked.
+    verified: str | None = Field(default=None, max_length=40)
+    version_args: list[str] = Field(default_factory=list)
 
 
 def _holds(args: list[str], placeholder: str, what: str, file: str) -> list[str]:

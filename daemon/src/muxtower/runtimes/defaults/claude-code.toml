@@ -92,6 +92,9 @@ reserved_args = [
 # the schema of a tool it already has; EndConversation is left out: ending its own conversation is not its call.
 guard = "pre_tool_use"
 allowed_tools = ["mcp__muxtower__*", "ToolSearch"]
+# The version all this was checked on (interactively: DESIGN §11b); another installed is said once, never blocked.
+verified = "2.1.346"
+version_args = ["--version"]
 default_model = "sonnet"
 model_args = ["--model={model}"]
 instructions_args = ["--append-system-prompt-file={file}"]

@@ -34,6 +34,7 @@ class FileConciergeStore:
                 cursors={k: int(v) for k, v in (data.get("cursors") or {}).items()},
                 launch=int(data.get("launch") or 0),
                 token_retired=bool(data.get("token_retired")),
+                version_noticed=data.get("version_noticed") or None,
             )
         except (OSError, ValueError, AttributeError, TypeError):
             return ConciergeState()
