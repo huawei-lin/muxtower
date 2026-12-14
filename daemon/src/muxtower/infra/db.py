@@ -9,7 +9,7 @@ import logging
 import os
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
@@ -120,10 +120,14 @@ class Database:
                 self._conn.close()
                 self._conn = None
 
-    def migrate(self) -> None:
+    def migrate(self, after: Mapping[str, Callable[[sqlite3.Connection, bool], None]] | None = None) -> None:
+        """Applies each migration not applied yet, in order, all in one transaction. `after`: what to run as a
+        version is applied, on the same connection (so it commits, or not, with it), told whether this is a fresh
+        install (no migration applied before: every database since the first has some)."""
         with self.connect() as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY)")
             applied = {row["version"] for row in conn.execute("SELECT version FROM schema_migrations")}
+            fresh = not applied
             migrations = resources.files("muxtower.infra.migrations").iterdir()
             scripts = sorted((f for f in migrations if f.name.endswith(".sql")), key=lambda f: f.name)
             for script in scripts:
@@ -132,4 +136,6 @@ class Database:
                     continue
                 for statement in statements(script.read_text()):  # one by one: executescript would commit
                     conn.execute(statement)
+                if after and version in after:
+                    after[version](conn, fresh)
                 conn.execute("INSERT INTO schema_migrations (version) VALUES (?)", (version,))

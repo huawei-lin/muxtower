@@ -131,3 +131,50 @@ def test_sessions_carry_the_summary_of_their_last_reply(tmp_path: Path) -> None:
     assert by_id["cse_1"]["reply_summary"] == "短" and by_id["cse_2"]["reply_summary"] is None
     assert client.post("/v1/sessions/cse_1/summary", headers=auth).json() == {"state": "ready"}
     assert client.post("/v1/sessions/cse_2/summary", headers=auth).json() == {"state": "not_needed"}
+
+
+def test_a_summarizer_swapped_in_meanwhile_leaves_the_running_job_on_the_one_it_took() -> None:
+    import threading
+
+    started, release = threading.Event(), threading.Event()
+
+    class Slow(FakeSummarizer):
+        def summarize(self, instructions: str, text: str) -> str:
+            started.set()
+            release.wait(5)
+            return super().summarize(instructions, text)
+
+    old, new, bus = Slow(), FakeSummarizer(), EventBus()
+    service = SummaryService(old, MemoryRepo(), min_chars=400)
+    other = LONG + "另一段"
+
+    async def scenario() -> None:
+        runner = asyncio.create_task(service.run_loop(bus, lambda _id: None, eager=False))
+        await asyncio.sleep(0.01)
+        service.request(LONG)
+        await asyncio.to_thread(started.wait, 5)
+        service.summarizer = new  # summaries.provider changed: swapped at once
+        release.set()
+        for _ in range(20):
+            await asyncio.sleep(0.01)
+        service.request(other)
+        for _ in range(20):
+            await asyncio.sleep(0.01)
+        runner.cancel()
+
+    asyncio.run(scenario())
+    assert old.calls == [LONG] and new.calls == [other]  # the job running finished on the old one
+
+
+def test_off_serves_the_summaries_made_and_starts_no_job() -> None:
+    made = {reply_hash(LONG): "短版本"}
+    service = SummaryService(None, MemoryRepo(made), min_chars=400)
+
+    async def scenario() -> None:
+        runner = asyncio.create_task(service.run_loop(EventBus(), lambda _id: None, eager=False))
+        await asyncio.sleep(0.01)
+        assert service.request(LONG) == SummaryState.READY and service.lookup(LONG) == "短版本"
+        assert service.request(LONG + "新的") == SummaryState.UNAVAILABLE  # no job
+        runner.cancel()
+
+    asyncio.run(scenario())

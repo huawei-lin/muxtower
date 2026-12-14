@@ -61,10 +61,38 @@ def test_a_runtime_file_naming_an_unknown_adapter_loses_only_that(
     assert load_runtimes(tmp_path)["codex"].config.summarizer == "codex-exec"
 
 
-def test_the_settings_choices_are_the_runtimes_that_summarize(make_app: Callable[..., FastAPI]) -> None:
+def test_the_settings_choices_are_the_runtimes_that_summarize_installed_and_signed_in(
+    make_app: Callable[..., FastAPI], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed = {"codex"}
+    monkeypatch.setattr("muxtower.builders.shutil.which", lambda binary: f"/bin/{binary}")
+    monkeypatch.setattr("muxtower.builders.signed_in", lambda spec: spec.binary in signed)
     service = make_app().state.feature_settings
     view = next(v for v in service.views() if v.key == "summaries.provider")
-    assert view.choices == ["off", "claude-code", "codex"] and view.choice_labels == ["Off", "Claude Code", "Codex"]
+    assert view.choices == ["off", "codex"] and view.choice_labels == ["Off", "Codex"]
+    assert view.switch_on == "codex"
     service.change({"summaries.provider": "codex"}, "phone")
     with pytest.raises(Invalid, match="no 'opencode' here"):
         service.change({"summaries.provider": "opencode"}, "phone")
+    with pytest.raises(Invalid, match="'claude-code' cannot be used here now"):  # installed, not signed in: a 400
+        service.change({"summaries.provider": "claude-code"}, "phone")
+    signed.clear()  # codex's login lapses: it stays set, and listed while it is
+    view = next(v for v in service.views() if v.key == "summaries.provider")
+    assert view.value == "codex" and view.choices == ["off", "codex"] and view.switch_on is None
+
+
+def test_turning_summaries_on_or_off_from_the_app_applies_at_once(
+    make_app: Callable[..., FastAPI], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("muxtower.builders.shutil.which", lambda binary: f"/bin/{binary}")
+    monkeypatch.setattr("muxtower.builders.signed_in", lambda _spec: True)
+    app = make_app()
+    summaries = app.state.summaries
+    assert summaries.summarizer is None
+    app.state.feature_settings.change({"summaries.provider": "codex"}, "phone")
+    assert summaries.summarizer is not None
+    taken = summaries.summarizer
+    app.state.feature_settings.change({"summaries.model": "small"}, "phone")
+    assert summaries.summarizer is not taken  # a new one, with the model
+    app.state.feature_settings.change({"summaries.provider": "off"}, "phone")
+    assert summaries.summarizer is None

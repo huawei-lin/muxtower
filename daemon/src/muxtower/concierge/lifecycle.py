@@ -83,6 +83,29 @@ class ConciergeStarts:
         self._started(self._start(None))
         return True
 
+    def stop(self) -> bool:
+        """Blocking. The owner turned it off (`concierge.enabled` set false): the one running, or interrupted, is
+        archived (ended, its conversation kept), and nothing points at it any longer. True when one was."""
+        running = self.state.session_id
+        if not running:
+            return False
+        if self.sessions.repo.get(running):
+            self.directory.concierge_id = None  # no longer the concierge (which is never archived, only restarted)
+            try:
+                self.archive(running)
+            except FAILED as exc:
+                self.directory.concierge_id = running
+                logger.warning("could not archive the concierge %s, turned off: %s", running, exc)
+                return False
+            logger.info("concierge %s archived: turned off", running)
+        self.state.session_id = None
+        for kept in (self.state.watched, self.state.names, self.state.seen, self.state.cursors):
+            kept.clear()  # one started again later begins with nothing watched, as its conversation does
+        self.store.save(self.state)
+        self.directory.concierge_id = None
+        retire_token(self.tokens, self.store, self.state)
+        return True
+
     def relaunch(self, why: str) -> bool:
         """Blocking. Starts a new concierge, telling it `why` so that it tells the owner; only once it runs is the
         one before archived and everything pointed at the new one. One that does not start leaves the running

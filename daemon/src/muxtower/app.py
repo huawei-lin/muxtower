@@ -17,6 +17,7 @@ from muxtower.agents.account_launch import AccountLaunch
 from muxtower.agents.account_login.ports import LoginTerminal
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.agents.account_readers import AccountReaders
+from muxtower.agents.accounts import signed_in
 from muxtower.agents.home import agent_home, shipped_spec
 from muxtower.agents.plugins import process_plugins
 from muxtower.agents.processes import AgentProcesses
@@ -32,12 +33,15 @@ from muxtower.builders import (
     build_sources,
     build_summaries,
     build_token_service,
-    first_installed,
+    first_usable,
+    runtime_usable,
+    summarizer_of,
     summarizing_runtimes,
 )
 from muxtower.chips.project_colours import ProjectColourStore
 from muxtower.chips.project_order import ProjectOrderStore
 from muxtower.chips.service import ChipGroupStore
+from muxtower.concierge.default import offered
 from muxtower.concierge.events_repository import SqliteConciergeEvents
 from muxtower.concierge.launch import setting_hooks
 from muxtower.concierge.lifecycle import retire_token
@@ -89,7 +93,7 @@ from muxtower.playbook.service import PlaybookStore
 from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
 from muxtower.runtimes.icons import RuntimeIcons
-from muxtower.runtimes.spec import load_runtimes
+from muxtower.runtimes.spec import Runtime, load_runtimes
 from muxtower.search.index import SearchIndex
 from muxtower.search.indexer import Indexer
 from muxtower.search.service import SearchService
@@ -185,12 +189,30 @@ def create_app(
     shipped_triggers = shipped_start_modes({name: rt.config for name, rt in runtimes.items()})
     summarizers = {"off": "Off", **summarizing_runtimes(runtimes)}  # what summaries.provider may name
     concierge_rows = setting_hooks(runtimes, settings.concierge)
+    hub_store = HubStore(settings.state_dir / "hub.json")
+
+    def concierge_can_run(runtime: Runtime) -> bool:
+        """Installed where tmux starts agents, and signed in: a runtime automatic picks for the concierge."""
+        return sessions.tmux.finds(settings.tmux_socket, runtime.config.binary) and signed_in(runtime.config)
+
+    def concierge_default() -> bool:
+        """On a hub where a runtime that can host the concierge can run it (a fresh install's default; an upgraded
+        hub has it set off, once: `upgrade_concierge_default`)."""
+        return hub_store.load() is None and any(
+            concierge_can_run(rt) for rt in runtimes.values() if rt.config.concierge
+        )
+
+    def is_usable(name: str) -> bool:
+        return name in runtimes and runtime_usable(runtimes[name])
+
     feature_settings = SettingsService(
         settings, db, modes=lambda: modes, labels=lambda: labels,
-        defaults={"triggers.start_mode": lambda: shipped_triggers},
+        defaults={"triggers.start_mode": lambda: shipped_triggers, "concierge.enabled": concierge_default},
         choices={"summaries.provider": lambda: summarizers, **concierge_rows["choices"]},
-        switch_on={"summaries.provider": lambda: first_installed(runtimes, summarizers)},
+        switch_on={"summaries.provider": lambda: first_usable(runtimes, summarizers)},
         hidden=concierge_rows["hidden"], label_of=concierge_rows["label_of"],
+        usable={"summaries.provider": lambda: {"off", *(n for n in summarizers if is_usable(n))}},
+        offers={"concierge.enabled": lambda service: offered(service, concierge_default)},
     )  # fmt: skip
     daemon_name = settings.name or socket.gethostname()
     bus = EventBus()
@@ -226,6 +248,14 @@ def create_app(
     attachments = AttachmentStore(settings.state_dir / "attachments", lambda: settings.attachments.max_mb * 1024 * 1024)
     terminal = TerminalService(sessions, monitor, ImageDrop(settings.state_dir / "images"), attachments)
     summaries = build_summaries(settings, db, runtimes)
+
+    def summaries_changed(key: str, _value: object) -> None:
+        """summaries.provider or .model changed: a new summarizer, swapped in at once (one assignment); a job
+        already running finishes on the one it took. Off: none, and the summaries made stay served."""
+        if key in ("summaries.provider", "summaries.model"):
+            summaries.summarizer = summarizer_of(settings, runtimes)
+
+    feature_settings.listeners.append(summaries_changed)
     summaries.language = lambda: settings.listen.language  # glasses and Read aloud speak the same language
     marks = SessionMarks(SqliteMarksRepository(db))
     transcripts = Transcripts()
@@ -284,7 +314,6 @@ def create_app(
     node_api.settings = feature_settings
     node_api.tokens = tokens
     direct_url = usable(settings.public_url) or tailscale_url(settings.port)  # where the app reaches it itself
-    hub_store = HubStore(settings.state_dir / "hub.json")
     hub = HubClient(
         hub_store, settings.hub.headers, node_api, monitor, bus,
         lambda: node_protocol.Hello(
@@ -299,16 +328,22 @@ def create_app(
     # Each project's colour: given on the hub as it lists a project's session the first time; a node asks it.
     project_colours = ProjectColourStore(db)
     directory.listed = lambda found: None if hub_store.load() else project_colours.see_sessions(found)
-    concierge: ConciergeService | None = None
     concierge_store = FileConciergeStore(settings.state_dir / "concierge.json", settings.state_dir / CONCIERGE_FILES)
-    if settings.concierge.enabled:
-        concierge = ConciergeService(
-            settings.concierge, sessions, directory, tokens, concierge_store, SqliteConciergeEvents(db),
-            archiver.archive, __version__,
-            available=lambda runtime: sessions.tmux.finds(settings.tmux_socket, runtime.config.binary),
-        )  # fmt: skip
-        feature_settings.listeners.append(concierge.setting_changed)
-    else:  # off: the device token a concierge before had goes, once
+
+    def concierge_wanted() -> bool | None:
+        """`concierge.enabled` as the concierge goes by it (latched, M2): set (by the owner, an upgrade or the
+        file), what it says; else the computed default, which only starts one (None: leave it as it is)."""
+        if hub_store.load() is not None:
+            return None  # a node: none started (its concierge tools are off), none ended by joining
+        given, value, _by = feature_settings.explicit("concierge.enabled")
+        return bool(value) if given else (True if value else None)
+
+    concierge = ConciergeService(
+        settings.concierge, sessions, directory, tokens, concierge_store, SqliteConciergeEvents(db),
+        archiver.archive, __version__, available=concierge_can_run, wanted=concierge_wanted,
+    )  # fmt: skip
+    feature_settings.listeners.append(concierge.setting_changed)
+    if not concierge_wanted():  # off (as set, or by default): the device token a concierge before had goes, once
         retire_token(tokens, concierge_store, concierge_store.load())
     sender = WebPushSender(settings.state_dir, subject(settings.push_contact, settings.public_url))
     push = PushService(
@@ -404,13 +439,13 @@ def create_app(
                 "plan-usage": plan_reader.run_loop(),
                 "update-check": update_check.run_loop(),
             }
-            if summaries.available:
 
-                def reply_of(session_id: str) -> str | None:
-                    session = directory.find(session_id)
-                    return session.last_message if session else None
+            def reply_of(session_id: str) -> str | None:
+                session = directory.find(session_id)
+                return session.last_message if session else None
 
-                loops["summaries"] = summaries.run_loop(bus, reply_of, settings.summaries.eager)
+            # Always: turning summaries on (a `now` setting) takes effect at once (`summaries_changed`).
+            loops["summaries"] = summaries.run_loop(bus, reply_of, settings.summaries.eager)
             if concierge is not None:
                 loops["concierge"] = concierge.run_loop(bus)
             if remote_control is not None:

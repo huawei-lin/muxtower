@@ -112,8 +112,9 @@ FIELDS: tuple[Field, ...] = (
     Field("launch.agents_may_escalate", "New sessions", "Agents may start sessions above the default mode", "bool",
           "now", "Off: an agent's start_session never asks more than the default, nor bypass or full access",
           group="teams.together"),
-    Field("concierge.enabled", "Concierge", "Concierge", "bool", "restart",
-          "A session that watches the others for you", group="teams.concierge"),
+    Field("concierge.enabled", "Concierge", "Concierge", "bool", "now",
+          "One assistant you talk to instead of each session. It uses your plan only when it works: when you talk "
+          "to it, watch a session, take a task, or check your Inbox weekly.", group="teams.concierge"),
     Field("concierge.runtime", "Concierge", "Runs on", "choice", "now",
           f"Automatic: the first agent here that can host it. Fixed while its model is set in the config file. "
           f"{RESTARTS}", group="teams.concierge",
@@ -123,10 +124,10 @@ FIELDS: tuple[Field, ...] = (
           f"E.g. sonnet or opus; empty: its agent's usual one. {RESTARTS}", group="teams.concierge"),
     Field("concierge.remote_control", "Concierge", "Also reachable from the agent's own apps", "bool", "now",
           RESTARTS, group="teams.concierge", more=True),
-    Field("summaries.provider", "Summaries", "Summarize replies with", "choice", "restart",
+    Field("summaries.provider", "Summaries", "Summarize replies with", "choice", "now",
           "A long reply is shortened by this agent's CLI",
           group="voice.read_aloud", switch_off="off"),  # its choices: the runtimes that summarize
-    Field("summaries.model", "Summaries", "Model", "text", "restart", "Empty: the CLI's default",
+    Field("summaries.model", "Summaries", "Model", "text", "now", "Empty: the CLI's default",
           group="voice.read_aloud", more=True),
     Field("summaries.min_chars", "Summaries", "Summarize replies longer than (characters)", "number", "restart",
           group="voice.read_aloud", more=True),

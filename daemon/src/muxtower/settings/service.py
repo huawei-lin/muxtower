@@ -61,6 +61,8 @@ class SettingsService:
         switch_on: dict[str, Callable[[], str | None]] | None = None,
         hidden: dict[str, Callable[[], bool]] | None = None,
         label_of: dict[str, Callable[[], str | None]] | None = None,
+        usable: dict[str, Callable[[], set[str]]] | None = None,
+        offers: dict[str, Callable[["SettingsService"], bool]] | None = None,
     ) -> None:  # fmt: skip
         self.settings = settings
         self.modes = modes  # each runtime's permission mode ids, least to most permissive: a per_runtime's choices
@@ -70,6 +72,10 @@ class SettingsService:
         self.switch_on_of = switch_on or {}  # what turning a switch_off choice on picks here, by key
         self.hidden_of = hidden or {}  # whether a setting has nothing to choose now, by key
         self.label_of = label_of or {}  # a label the runtimes give (None: the catalog's), by key
+        # Of a choice's choices, those a change may pick now (installed, signed in), by key. One set before stays
+        # (a lapsed login does not unset it), and is listed while it is the value.
+        self.usable_of = usable or {}
+        self.offers_of = offers or {}  # whether a setting is offered now (`SettingView.offer`), by key
         self.db = db
         self.audit = audit or AuditLog(db)
         self.defaults = Settings()
@@ -112,6 +118,15 @@ class SettingsService:
         by_file = self.settings.set_by_file
         return key in by_file or any(new == key and old in by_file for old, (new, _, _) in OLD_KEYS.items())
 
+    def explicit(self, key: str) -> tuple[bool, Any, str | None]:
+        """Whether `key` is set (by the config file or the environment, else by a stored change), its value, and
+        who stored it (None: the file). Not set: the default applies, computed where the runtimes give one."""
+        if self.locked(key):
+            return True, _get(self.settings, key), None
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT value, updated_by FROM settings_values WHERE key = ?", (key,)).fetchone()
+        return (True, json.loads(row["value"]), row["updated_by"]) if row else (False, self._default(key), None)
+
     def views(self) -> list[SettingView]:
         stored = self._stored()
         return [self._view(f, stored) for f in self.fields()]
@@ -134,6 +149,8 @@ class SettingsService:
             if field.kind == "args" and value == []:
                 value = None
             checked[key] = None if value is None else self._valid(key, value)
+            if key in self.usable_of and checked[key] is not None and checked[key] not in self.usable_of[key]():
+                raise Invalid(f"{key}: {checked[key]!r} cannot be used here now (not installed, or not signed in)")
         for key in list(checked):  # what goes back to its default with it, unless given too
             for cleared in self._field_of(key).clears:
                 if cleared not in checked and self.locked(cleared):
@@ -221,6 +238,9 @@ class SettingsService:
         per_runtime = field.kind == "per_runtime"
         label = (self.label_of[key]() if key in self.label_of else None) or field.label
         given = self.choices_of[key]() if key in self.choices_of else None
+        if given is not None and key in self.usable_of:
+            can = self.usable_of[key]()
+            given = {k: v for k, v in given.items() if k in can or k == value}
         return SettingView(
             key=key, section=field.section, label=label, help=field.help, kind=field.kind,
             choices=list(given or field.choices), choice_labels=list(given.values() if given else field.labels),
@@ -230,4 +250,5 @@ class SettingsService:
             group=field.group, more=field.more, switch_off=field.switch_off,
             switch_on=self.switch_on_of[key]() if key in self.switch_on_of else None,
             hidden=self.hidden_of[key]() if key in self.hidden_of else False,
+            offer=self.offers_of[key](self) if key in self.offers_of else False,
         )  # fmt: skip

@@ -74,20 +74,22 @@ class SummaryService:
         return SummaryState.PENDING
 
     def _make(self, key: str) -> str:
-        assert self.summarizer is not None
-        summary = self.summarizer.summarize(
-            INSTRUCTIONS.replace("{language}", named(self.language())), self._texts[key]
-        )
+        summarizer = self.summarizer  # taken once: a swap meanwhile does not change this job's
+        if summarizer is None:
+            raise Unavailable("summaries are off")
+        summary = summarizer.summarize(INSTRUCTIONS.replace("{language}", named(self.language())), self._texts[key])
         if not summary:
             raise Unavailable("the summarizer returned nothing")
         self.repo.save(key, summary)
         return summary
 
     async def run_loop(self, bus: EventBus, reply_of: Callable[[str], str | None], eager: bool) -> None:
-        """Makes queued summaries; when eager, also queues the reply of every session that starts
-        needing the owner. `reply_of(session_id)` is blocking."""
+        """Makes queued summaries (while a summarizer is set: it can be swapped, or set, at any time); when eager,
+        also queues the reply of every session that starts needing the owner. `reply_of(session_id)` is
+        blocking."""
         self._queue = asyncio.Queue()
-        logger.info("reply summaries on (%s)", type(self.summarizer).__name__)
+        if self.summarizer is not None:
+            logger.info("reply summaries on (%s)", type(self.summarizer).__name__)
         loops = [self._make_loop(bus, self._queue)]
         if eager:
             loops.append(self._eager_loop(bus, reply_of))

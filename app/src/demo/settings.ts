@@ -21,7 +21,7 @@ const GROUP: Record<string, string> = {
 }
 const row = (key: string, section: string, label: string, kind: SettingView['kind'], applies: SettingView['applies'],
   fallback: unknown, more: Partial<Row> = {}): Row => ({ key, section, label, kind, applies, default: fallback, help: '', choices: [], hub_only: /^(notify|triggers|listen|tts|plan_usage)\./.test(key),
-  group: GROUP[key] ?? '', more: false, switch_off: null, switch_on: null, hidden: false, ...more }) // prettier-ignore
+  group: GROUP[key] ?? '', more: false, switch_off: null, switch_on: null, hidden: false, offer: false, ...more }) // prettier-ignore
 
 /** A daemon's feature settings, as `GET /v1/settings` lists them (one set by its config file). */
 const ROWS: Row[] = [
@@ -36,7 +36,11 @@ const ROWS: Row[] = [
     choices: ['ask', 'auto', 'off'],
     help: 'ask: listed to start again; auto: started again at once; off: let go',
   }),
-  row('concierge.enabled', 'Concierge', 'Concierge', 'bool', 'restart', false, { help: 'A session that watches the others for you' }),
+  row('concierge.enabled', 'Concierge', 'Concierge', 'bool', 'now', false, {
+    help:
+      'One assistant you talk to instead of each session. It uses your plan only when it works: when you talk to it, ' +
+      'watch a session, take a task, or check your Inbox weekly.',
+  }),
   row('concierge.runtime', 'Concierge', 'Runs on', 'choice', 'now', '', {
     choices: ['', 'claude-code'],
     choice_labels: ['Automatic', 'Claude Code'],
@@ -52,7 +56,7 @@ const ROWS: Row[] = [
     help: 'Applies at once: the concierge starts again.',
     more: true,
   }),
-  row('summaries.provider', 'Summaries', 'Summarize replies with', 'choice', 'restart', 'off', {
+  row('summaries.provider', 'Summaries', 'Summarize replies with', 'choice', 'now', 'off', {
     choices: ['off', 'claude-code', 'codex'],
     choice_labels: ['Off', 'Claude Code', 'Codex'],
     switch_off: 'off',

@@ -5027,6 +5027,12 @@ export interface components {
              */
             more: boolean;
             /**
+             * Offer
+             * @description offered once, apart from the page: '{label}: {help}' with Turn on (true) and Not now (false)
+             * @default false
+             */
+            offer: boolean;
+            /**
              * Pending
              * @description changed since the daemon started: applies when it restarts
              */

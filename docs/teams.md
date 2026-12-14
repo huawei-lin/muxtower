@@ -30,7 +30,7 @@ Install and configure `opencode` on that machine first. muxtower links to the AP
 
 ## The concierge
 
-With `concierge.enabled`, muxtower keeps its own session wired to these tools (Claude Code's, or another agent whose runtime file says it can host it): talk to it (from the glasses, the apps, or Remote Control) and it relays to, reports on and answers for your other sessions. It has muxtower's tools only: no shell, files or web, so to see a file or run something it asks the session that works there.
+With `concierge.enabled` (on by default on a fresh hub where an agent that can host it is signed in; an upgraded install keeps it off until you turn it on), muxtower keeps its own session wired to these tools (Claude Code's, or another agent whose runtime file says it can host it): talk to it (from the glasses, the apps, or Remote Control) and it relays to, reports on and answers for your other sessions. It has muxtower's tools only: no shell, files or web, so to see a file or run something it asks the session that works there.
 
 ## The stream
 

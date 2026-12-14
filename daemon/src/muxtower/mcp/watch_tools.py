@@ -20,7 +20,7 @@ class WatchTools:
         """The session to tell, or None for the concierge's own watching."""
         caller = CALLER.get().session_id
         if caller is None or (self.concierge is not None and caller == self.concierge.session_id):
-            if self.concierge is None:
+            if self.concierge is None or self.concierge.session_id is None:  # off, or not started
                 raise Invalid(NO_ONE)
             return None
         if self.watches is None:

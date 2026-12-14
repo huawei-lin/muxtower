@@ -20,6 +20,8 @@ from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import CreateSession
 from tests.fakes import FakePane, FakeTmux, is_concierge, mcp_bearer
 
+pytestmark = pytest.mark.usefixtures("signed_in")  # automatic: a signed-in runtime that can host it
+
 ON = {"concierge.enabled": True}
 CONFINE = [
     "--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower", "--no-chrome",
@@ -179,7 +181,7 @@ def test_with_the_concierge_off_the_old_token_goes_once(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     _, state = _old_concierge(make_app, tmp_path)
-    app = make_app()
+    app = make_app(**{"concierge.enabled": False})
     assert "concierge" not in _device_names(app) and not (state / "concierge" / "mcp.json").exists()
     app.state.tokens.create("concierge")  # the owner pairs a device of that name later: it stays
     assert "concierge" in _device_names(make_app())

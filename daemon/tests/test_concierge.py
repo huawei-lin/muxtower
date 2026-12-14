@@ -20,6 +20,8 @@ from muxtower.sessions.live import HookState
 from muxtower.sessions.models import CreateSession, UpdateSession
 from tests.fakes import FakeTmux, is_concierge, mcp_bearer, mcp_config
 
+pytestmark = pytest.mark.usefixtures("signed_in")  # automatic: a signed-in runtime that can host it
+
 
 def _rpc(client: TestClient, token: str, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}

@@ -14,6 +14,8 @@ from muxtower.runtimes.concierge_config import ConciergeConfig
 from muxtower.runtimes.spec import load_runtimes
 from tests.fakes import FakeTmux
 
+pytestmark = pytest.mark.usefixtures("signed_in")  # automatic: a signed-in runtime that can host it
+
 HOST = ConciergeConfig(confine_args=["--x="], verified="2.1.346", version_args=["--version"])
 
 

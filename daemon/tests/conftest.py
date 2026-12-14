@@ -34,6 +34,22 @@ def no_real_plans(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def signed_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No agent is signed in on the machine a test runs on, whatever this machine's own logins are: the
+    concierge's computed default is off and no runtime is usable for summaries, unless a test says otherwise
+    (`muxtower.app.signed_in`, `muxtower.builders.signed_in`)."""
+    monkeypatch.setattr("muxtower.app.signed_in", lambda _spec: False)
+    monkeypatch.setattr("muxtower.builders.signed_in", lambda _spec: False)
+
+
+@pytest.fixture
+def signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every agent signed in on the machine a test runs on (`signed_out`'s opposite)."""
+    monkeypatch.setattr("muxtower.app.signed_in", lambda _spec: True)
+    monkeypatch.setattr("muxtower.builders.signed_in", lambda _spec: True)
+
+
+@pytest.fixture(autouse=True)
 def no_caller_left_over() -> Iterator[None]:
     """Each test starts as no MCP caller and leaves none behind: one set by a test (`CALLER.set`) would otherwise
     be the next test's caller in the same worker, which runs which test after which by the machine's load (a

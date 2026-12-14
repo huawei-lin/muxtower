@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.builders import first_installed
+from muxtower.builders import first_usable
 from muxtower.settings.catalog import DEVICE_PREFIX, FIELDS, Field, check_fields
 from muxtower.settings.layout import CATEGORIES, GROUPS, OTHER_GROUP
 
@@ -55,7 +55,9 @@ def test_the_page_comes_with_the_settings_each_placed(make_app: Callable[..., Fa
     assert rows["recovery.mode"]["section"] == "After a restart"
 
 
-def test_turning_a_choice_on_picks_the_first_runtime_installed_here(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_turning_a_choice_on_picks_the_first_runtime_installed_and_signed_in_here(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class Spec:
         def __init__(self, binary: str) -> None:
             self.binary = binary
@@ -67,10 +69,15 @@ def test_turning_a_choice_on_picks_the_first_runtime_installed_here(monkeypatch:
     runtimes: Any = {"first": Runtime("first-cli"), "second": Runtime("second-cli")}
     names = {"off": "Off", "first": "First", "second": "Second"}
     installed = {"second-cli"}
+    signed = {"first-cli", "second-cli"}
     monkeypatch.setattr("muxtower.builders.shutil.which", lambda b: f"/bin/{b}" if b in installed else None)
-    assert first_installed(runtimes, names) == "second"
+    monkeypatch.setattr("muxtower.builders.signed_in", lambda spec: spec.binary in signed)
+    assert first_usable(runtimes, names) == "second"
+    installed.add("first-cli")
+    signed.discard("first-cli")  # installed, not signed in: passed over
+    assert first_usable(runtimes, names) == "second"
     installed.clear()
-    assert first_installed(runtimes, names) is None
+    assert first_usable(runtimes, names) is None
 
 
 def test_the_hub_places_a_nodes_settings_only_where_the_node_says_nothing(

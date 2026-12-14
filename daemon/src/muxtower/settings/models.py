@@ -41,3 +41,7 @@ class SettingView(BaseModel):
         description="with switch_off: the choice turning it on picks (what this machine can use); none: none can",
     )
     hidden: bool = Field(default=False, description="nothing to choose here now: not shown")
+    offer: bool = Field(
+        default=False,
+        description="offered once, apart from the page: '{label}: {help}' with Turn on (true) and Not now (false)",
+    )

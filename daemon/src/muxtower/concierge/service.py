@@ -38,6 +38,7 @@ def overflow_text(dropped: int) -> tuple[str, str]:
     )
 
 
+ENABLED_KEY = "concierge.enabled"
 TOPIC = "concierge"  # the bus topic a settings change wakes its loop with
 ENSURE_SECONDS = 30
 SETTLE_SECONDS = 2.0  # let a burst of changes settle before telling the concierge (or starting it again)
@@ -62,6 +63,7 @@ class ConciergeService:
         archive: Callable[[str], Any],
         version: str,
         available: Callable[[Runtime], bool] = lambda _runtime: True,
+        wanted: Callable[[], bool | None] = lambda: True,
     ) -> None:
         self.settings = settings
         self.sessions = sessions
@@ -71,6 +73,11 @@ class ConciergeService:
         self.state = store.load()
         self.starts = ConciergeStarts(settings, sessions, directory, tokens, store, self.state, archive, version)
         self.starts.available = available
+        # Whether it should run (`concierge.enabled`): True starts it, False (set so: the owner's, an upgrade's,
+        # the file's) archives it, None (the computed default false: no signed-in runtime, a node) leaves it as it
+        # is. Latched so: what changes by itself (a login lapsing) never ends it (`app.py` concierge_wanted).
+        self.wanted = wanted
+        self._unwanted: str | None = None  # why it was not started, logged once a cause
         self._held_since: float | None = None  # since when updates wait for a busy concierge
         # The owner told that events were dropped untold (`events_repository.KEEP_UNTOLD`): once until it is told
         # again. Set by the app (a push); unset: logged only.
@@ -86,7 +93,20 @@ class ConciergeService:
     # --- the session --------------------------------------------------------------------------
 
     def ensure(self) -> bool:
-        """Blocking. Starts the concierge session if it is not running; True when it did (`lifecycle.py`)."""
+        """Blocking. Starts the concierge session if it should run and does not; archives it if turned off; True
+        when either happened (`lifecycle.py`)."""
+        wanted = self.wanted()
+        if wanted is False:
+            return self.starts.stop()
+        if wanted is None:
+            running = self.state.session_id
+            if running and self.sessions.repo.get(running):
+                self.directory.concierge_id = running  # one running stays, and stays the concierge
+            elif self._unwanted != "off":
+                self._unwanted = "off"
+                logger.info("concierge not started: off by default here (no signed-in agent can host it, or a node)")
+            return False
+        self._unwanted = None
         return self.starts.ensure()
 
     def setting_changed(self, key: str, _value: object) -> None:
@@ -94,14 +114,14 @@ class ConciergeService:
         burst of changes has settled."""
         if key in RELAUNCH_KEYS:
             self._changed = True
-            if self._bus is not None:
-                self._bus.publish(TOPIC, None)
+        if (key in RELAUNCH_KEYS or key == ENABLED_KEY) and self._bus is not None:
+            self._bus.publish(TOPIC, None)  # its loop wakes: started, archived or started again at once
 
     def _apply_changes(self) -> None:
         if not self._changed:
             return
         self._changed = False
-        if self.state.session_id and self.sessions.repo.get(self.state.session_id):
+        if self.wanted() and self.state.session_id and self.sessions.repo.get(self.state.session_id):
             self.starts.relaunch("a settings change")
 
     # --- watching -----------------------------------------------------------------------------

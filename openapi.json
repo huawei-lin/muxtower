@@ -6094,6 +6094,12 @@
             "title": "More",
             "type": "boolean"
           },
+          "offer": {
+            "default": false,
+            "description": "offered once, apart from the page: '{label}: {help}' with Turn on (true) and Not now (false)",
+            "title": "Offer",
+            "type": "boolean"
+          },
           "pending": {
             "description": "changed since the daemon started: applies when it restarts",
             "title": "Pending",

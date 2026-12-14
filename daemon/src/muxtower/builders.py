@@ -6,10 +6,13 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+from muxtower.agents.accounts import signed_in
 from muxtower.asr.openai_compatible import OpenAICompatibleTranscriber
 from muxtower.asr.service import AsrService
 from muxtower.auth.repository import SqliteTokenRepository
 from muxtower.auth.service import TokenService
+from muxtower.concierge.default import VERSION as CONCIERGE_VERSION
+from muxtower.concierge.default import upgrade_default
 from muxtower.config import Settings
 from muxtower.infra.db import Database
 from muxtower.runtimes.spec import Runtime
@@ -41,7 +44,7 @@ def local_cli_token(settings: Settings) -> str:
 
 def build_token_service(settings: Settings, db: Database | None = None) -> TokenService:
     db = db or Database(settings.db_path)
-    db.migrate()
+    db.migrate(after={CONCIERGE_VERSION: upgrade_default(settings)})  # an upgrade never starts a concierge
     extra = {CLI_TOKEN_NAME: local_cli_token(settings)}
     if settings.pairing.shared_token:
         extra["shared"] = settings.pairing.shared_token
@@ -64,28 +67,36 @@ def summarizing_runtimes(runtimes: dict[str, Runtime]) -> dict[str, str]:
     return {name: rt.config.display_label for name, rt in runtimes.items() if rt.config.summarizer}
 
 
-def first_installed(runtimes: dict[str, Runtime], names: dict[str, str]) -> str | None:
-    """The first of `names` (in their order) that is a runtime whose binary is on this machine: what turning on
-    a choice of runtimes picks (summaries.provider's switch). None: none here."""
-    return next((n for n in names if n in runtimes and shutil.which(runtimes[n].config.binary) is not None), None)
+def runtime_usable(runtime: Runtime) -> bool:
+    """Installed here (its binary on the daemon's PATH) and signed in (`agents/accounts.py` signed_in)."""
+    return shutil.which(runtime.config.binary) is not None and signed_in(runtime.config)
+
+
+def first_usable(runtimes: dict[str, Runtime], names: dict[str, str]) -> str | None:
+    """The first of `names` (in their order) that is a runtime installed and signed in here: what turning on a
+    choice of runtimes picks (summaries.provider's switch). None: none here."""
+    return next((n for n in names if n in runtimes and runtime_usable(runtimes[n])), None)
+
+
+def summarizer_of(settings: Settings, runtimes: dict[str, Runtime]) -> Summarizer | None:
+    """The summarizer `summaries.provider` names (a runtime; its TOML's `summarizer` says how its CLI is run).
+    None: off, or one that names no runtime with a summarizer (logged)."""
+    cfg = settings.summaries
+    if cfg.provider == "off":
+        return None
+    runtime = runtimes.get(cfg.provider)
+    adapter = runtime.config.summarizer if runtime else None
+    if runtime is None or adapter is None:
+        can = ", ".join(summarizing_runtimes(runtimes)) or "none"
+        logger.error("summaries off: provider %r is no runtime that summarizes (these do: %s)", cfg.provider, can)
+        return None
+    workdir = settings.state_dir / "summarizer"  # empty: no project instructions for the summarizer
+    return SUMMARIZERS[adapter](workdir, cfg.binary or runtime.config.binary, cfg.model, cfg.timeout_seconds)
 
 
 def build_summaries(settings: Settings, db: Database, runtimes: dict[str, Runtime]) -> SummaryService:
-    """`summaries.provider` names a runtime; its TOML's `summarizer` says how its CLI is run. One that names
-    no runtime with a summarizer is off, logged."""
-    cfg = settings.summaries
-    workdir = settings.state_dir / "summarizer"  # empty: no project instructions for the summarizer
-    summarizer: Summarizer | None = None
-    if cfg.provider != "off":
-        runtime = runtimes.get(cfg.provider)
-        adapter = runtime.config.summarizer if runtime else None
-        if runtime is None or adapter is None:
-            can = ", ".join(summarizing_runtimes(runtimes)) or "none"
-            logger.error("summaries off: provider %r is no runtime that summarizes (these do: %s)", cfg.provider, can)
-        else:
-            binary = cfg.binary or runtime.config.binary
-            summarizer = SUMMARIZERS[adapter](workdir, binary, cfg.model, cfg.timeout_seconds)
-    return SummaryService(summarizer, SqliteSummaryRepository(db), cfg.min_chars)
+    """Replies summarized by `summaries.provider`'s runtime (`summarizer_of`)."""
+    return SummaryService(summarizer_of(settings, runtimes), SqliteSummaryRepository(db), settings.summaries.min_chars)
 
 
 def build_asr(settings: Settings) -> AsrService:

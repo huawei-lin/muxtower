@@ -21,6 +21,8 @@ from tests.fakes import FakePane, FakeTmux
 from tests.test_inbox_mcp import _token_of
 from tests.test_teams import _tool
 
+pytestmark = pytest.mark.usefixtures("signed_in")  # automatic: a signed-in runtime that can host it
+
 ALLOWED = ["mcp__muxtower__*", "ToolSearch"]
 DENIED = ["mcp__claude-in-chrome__navigate", "mcp__claude_ai_Gmail__x", "Bash", "Frobnicate", "mcp__muxtower"]
 

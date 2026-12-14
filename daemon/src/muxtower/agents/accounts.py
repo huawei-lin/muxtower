@@ -8,16 +8,33 @@ the daemon's own environment; with no sign-in, an `api_key_vars` variable set ma
 session's runtime is the one its source runs (Remote Control: Claude Code; headless Codex: Codex)."""
 
 import os
+import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from muxtower.agents.home import account_spec, agent_home, home_moved, shipped_spec
-from muxtower.agents.logins.ports import LoginAdapter
+from muxtower.agents.logins.ports import LoginAdapter, LoginStatus
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.models import Session
 
 API_KEY = "API key"
+
+
+def signed_in(spec: RuntimeConfig, home: Path | None = None, env: Mapping[str, str] | None = None) -> bool:
+    """Whether a session of this runtime started in the daemon's own environment would find a login: its login
+    check says present, or an API key (or another override the file reader cannot see) is set, or it has no
+    login check to ask (only installed, then). Reads whether the login is there, never what it holds."""
+    env = os.environ if env is None else env
+    spec = account_spec(spec)
+    adapter = LOGIN_ADAPTERS.get(spec.login_check or "")
+    if adapter is None or sys.platform in adapter.unsupported_platforms:
+        return True
+    if any(env.get(name) for name in (*adapter.api_key_vars, *spec.auth_overrides)):
+        return True
+    root = agent_home(spec, home or Path.home(), env)
+    return root is not None and adapter.check(root, time.time()) is LoginStatus.PRESENT
 
 
 class Accounts:
