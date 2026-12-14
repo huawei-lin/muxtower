@@ -21,7 +21,7 @@ const GROUP: Record<string, string> = {
 }
 const row = (key: string, section: string, label: string, kind: SettingView['kind'], applies: SettingView['applies'],
   fallback: unknown, more: Partial<Row> = {}): Row => ({ key, section, label, kind, applies, default: fallback, help: '', choices: [], hub_only: /^(notify|triggers|listen|tts|plan_usage)\./.test(key),
-  group: GROUP[key] ?? '', more: false, switch_off: null, switch_on: null, hidden: false, offer: false, ...more }) // prettier-ignore
+  group: GROUP[key] ?? '', more: false, switch_off: null, switch_on: null, hidden: false, offer: false, switch_none: '', ...more }) // prettier-ignore
 
 /** A daemon's feature settings, as `GET /v1/settings` lists them (one set by its config file). */
 const ROWS: Row[] = [

@@ -62,6 +62,27 @@ export async function renewSubscription(client: Client, daemonId: string) {
   if (sub) await save(client, daemonId, sub, daemon?.pushDone ?? true)
 }
 
+/** Subscribes this browser to a daemon's pushes, asking the browser's permission first (asked once: a choice
+ *  made stays). Throws when notifications are blocked. */
+export async function subscribe(client: Client, daemonId: string) {
+  if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for this site.')
+  const daemon = useDaemonsStore.getState().daemons.find((d) => d.id === daemonId)
+  const { public_key } = unwrap(await client.GET('/v1/push/key'))
+  const reg = await navigator.serviceWorker.register(swUrl(), {
+    scope: scopeFor(daemonId),
+    type: import.meta.env.DEV ? 'module' : 'classic',
+  })
+  await activated(reg)
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toUint8(public_key) })
+  await save(client, daemonId, sub, daemon?.pushDone ?? true)
+}
+
+/** Whether this browser receives pushes from any of these daemons. */
+export async function anySubscribed(daemonIds: string[]) {
+  for (const id of daemonIds) if (await (await registration(id))?.pushManager.getSubscription()) return true
+  return false
+}
+
 /** Whether this browser currently receives pushes from this daemon. */
 export function usePushEnabled(daemonId: string) {
   return useQuery({
@@ -95,15 +116,7 @@ export function useTogglePush(daemonId: string) {
         }
         return false
       }
-      if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for this site.')
-      const { public_key } = unwrap(await client!.GET('/v1/push/key'))
-      const reg = await navigator.serviceWorker.register(swUrl(), {
-        scope: scopeFor(daemonId),
-        type: import.meta.env.DEV ? 'module' : 'classic',
-      })
-      await activated(reg)
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toUint8(public_key) })
-      await save(client!, daemonId, sub, daemon?.pushDone ?? true)
+      await subscribe(client!, daemonId)
       return true
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'push') }),

@@ -6138,6 +6138,12 @@
             "title": "Source",
             "type": "string"
           },
+          "switch_none": {
+            "default": "",
+            "description": "with switch_off: what the switch says while nothing here can turn it on (no switch_on)",
+            "title": "Switch None",
+            "type": "string"
+          },
           "switch_off": {
             "anyOf": [
               {

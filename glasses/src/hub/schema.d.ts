@@ -5060,6 +5060,12 @@ export interface components {
              */
             source: "default" | "app" | "config_file";
             /**
+             * Switch None
+             * @description with switch_off: what the switch says while nothing here can turn it on (no switch_on)
+             * @default
+             */
+            switch_none: string;
+            /**
              * Switch Off
              * @description the choice that means off: shown as a switch, the choice itself only while on
              */

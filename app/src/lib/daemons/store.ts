@@ -13,6 +13,9 @@ interface DaemonsState {
   remove: (id: string) => void
   /** The computers joined to hub `hubId` as the hub handed them over, to reach directly while it is down. */
   setDirect: (hubId: string, found: DirectNode[]) => void
+  /** This browser was asked once to get notified (`FirstVisitPrompt`): either answer, and never again. */
+  pushPrompted: boolean
+  setPushPrompted: () => void
 }
 
 export const normalizeUrl = (url: string) => url.trim().replace(/\/+$/, '')
@@ -21,6 +24,8 @@ export const useDaemonsStore = create<DaemonsState>()(
   persist(
     (set, get) => ({
       daemons: [],
+      pushPrompted: false,
+      setPushPrompted: () => set({ pushPrompted: true }),
       add: (input) => {
         const url = normalizeUrl(input.url)
         const existing = get().daemons.find((d) => d.url === url)

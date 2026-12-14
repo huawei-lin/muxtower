@@ -247,7 +247,7 @@ class SettingsService:
             runtime_choices=self.modes() if per_runtime else {}, runtime_labels=self.labels() if per_runtime else {},
             value=value, default=default, source=source, applies=field.applies,
             pending=field.applies == "restart" and value != self.running.get(key), hub_only=field.hub_only,
-            group=field.group, more=field.more, switch_off=field.switch_off,
+            group=field.group, more=field.more, switch_off=field.switch_off, switch_none=field.switch_none,
             switch_on=self.switch_on_of[key]() if key in self.switch_on_of else None,
             hidden=self.hidden_of[key]() if key in self.hidden_of else False,
             offer=self.offers_of[key](self) if key in self.offers_of else False,

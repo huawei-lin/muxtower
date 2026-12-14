@@ -30,6 +30,8 @@ export function ServerRow({ view: s, change, scope }: { view: SettingView; chang
       wide={isWide(s)}
       changed={s.source === 'app' ? { onReset: () => change.set(s.key, null) } : undefined}
       locked={s.source === 'config_file' ? { configKey: s.key } : undefined}
+      // A switch nothing here can turn on (no agent installed and signed in): off, saying so.
+      disabled={s.switch_off != null && s.value === s.switch_off && !s.switch_on && s.switch_none ? s.switch_none : undefined}
       scope={scope}
       size={size}
     >

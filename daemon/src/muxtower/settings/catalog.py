@@ -32,6 +32,7 @@ class Field:
     # A choice one of whose values means off (`summaries.provider`: "off"): shown as a switch, and the choice
     # itself only while on; what turning it on picks is the daemon's to say (`SettingsService.switch_on`).
     switch_off: str | None = None
+    switch_none: str = ""  # with switch_off: what the switch says while nothing here can turn it on
     # Settings that go back to their defaults when this one changes, unless given in the same change
     # (`concierge.runtime` clears the model: each runtime has its own default).
     clears: tuple[str, ...] = ()
@@ -126,7 +127,8 @@ FIELDS: tuple[Field, ...] = (
           RESTARTS, group="teams.concierge", more=True),
     Field("summaries.provider", "Summaries", "Summarize replies with", "choice", "now",
           "A long reply is shortened by this agent's CLI",
-          group="voice.read_aloud", switch_off="off"),  # its choices: the runtimes that summarize
+          group="voice.read_aloud", switch_off="off",
+          switch_none="No agent here can summarize"),  # its choices: the runtimes that summarize
     Field("summaries.model", "Summaries", "Model", "text", "now", "Empty: the CLI's default",
           group="voice.read_aloud", more=True),
     Field("summaries.min_chars", "Summaries", "Summarize replies longer than (characters)", "number", "restart",

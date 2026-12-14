@@ -40,6 +40,9 @@ class SettingView(BaseModel):
         default=None,
         description="with switch_off: the choice turning it on picks (what this machine can use); none: none can",
     )
+    switch_none: str = Field(
+        default="", description="with switch_off: what the switch says while nothing here can turn it on (no switch_on)"
+    )
     hidden: bool = Field(default=False, description="nothing to choose here now: not shown")
     offer: bool = Field(
         default=False,

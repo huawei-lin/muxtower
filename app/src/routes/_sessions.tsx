@@ -8,6 +8,7 @@ import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
 import { QuickApproval } from '@/features/approval/components/quick-approval'
 import { PairCodeForm } from '@/features/pairing/components/pair-code-form'
 import { DaemonAlerts } from '@/features/sessions/components/daemon-alerts'
+import { FirstVisitPrompt } from '@/features/settings/components/first-visit-prompt'
 import { ArchiveTools } from '@/features/sessions/components/archive-tools'
 import { InterruptedBanner } from '@/features/sessions/components/interrupted'
 import { ExpiredLogins } from '@/features/daemons/components/expired-logins'
@@ -186,6 +187,8 @@ function SessionsLayout() {
             </PaneHeader>
             <PaneBody ref={listRef}>
               <DaemonAlerts daemons={daemons} />
+              {/* Not in the demo: its visitors are asked for no permission, offered no setting. */}
+              {import.meta.env.MODE === 'demo' ? null : <FirstVisitPrompt />}
               <InterruptedBanner entries={entries} />
               {query.view === 'archived' ? <ArchiveTools entries={visible} /> : null}
               <ExpiredLogins />
