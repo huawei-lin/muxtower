@@ -10,6 +10,7 @@ from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import ends_when_archived
 from muxtower.sessions.finding import LINKED, LOOKED
+from muxtower.sessions.models import ConversationItem, Session
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.transcript_formats import agent_id_of
 
@@ -84,8 +85,27 @@ class Archiver:
                 relaunch = json.dumps({**json.loads(relaunch), LOOKED: True, LINKED: finder.linked(session.id)})
         # Kept first, then ended (archive = end + keep: nothing ends without its history); a pane that will
         # not close leaves it as it was, not archived.
-        self.archive_store.keep(session, transcript, items, relaunch)
-        if own is None:
+        if own is not None:
+            self.archive_store.keep(session, transcript, items, relaunch)
+        else:
+            self._keep_and_close(session, transcript, items, relaunch)
+        if self.archived is not None:
+            try:
+                self.archived(session.id)
+            except Exception:  # archived all the same: what follows on it is logged, never undoes it
+                logger.exception("after archiving %s", session.id)
+        return True
+
+    def _keep_and_close(
+        self, session: Session, transcript: str | None, items: list[ConversationItem] | None, relaunch: str | None
+    ) -> None:
+        """A pane here, kept and closed under its input lock: no message is held between the two, so each one held
+        is counted in its archived view (`held_not_sent`), as it is then; one sent after waits, then finds it
+        archived (409)."""
+        directory = self.directory
+        with directory.input_lock(session.id):
+            session = session.model_copy(update={"held_inputs": directory.held_views(session.id)})
+            self.archive_store.keep(session, transcript, items, relaunch)
             try:
                 directory.local.close(session.id)
             except BaseException:
@@ -94,12 +114,6 @@ class Archiver:
                 except Exception:  # the close's error is the one to tell: this one only logged
                     logger.exception("session %s: its pane did not close, and its archived entry stays", session.id)
                 raise
-        if self.archived is not None:
-            try:
-                self.archived(session.id)
-            except Exception:  # archived all the same: what follows on it is logged, never undoes it
-                logger.exception("after archiving %s", session.id)
-        return True
 
     def _bridge(self, bridge_id: str) -> bool:
         """A Remote Control session of a muxtower session archived already (`archived_bridges.py`): ended with

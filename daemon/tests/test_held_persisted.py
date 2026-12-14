@@ -177,3 +177,34 @@ def test_held_input_of_a_session_no_longer_known_is_deleted_at_start(
     assert sorted(_kept(first)) == sorted(["gone-session", sid])
     again = make_app()
     assert list(_kept(again)) == [sid]
+
+
+def test_a_message_sent_while_a_session_is_archived_waits_then_is_refused(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux
+) -> None:
+    app = make_app()
+    sid = _held_on_a_dialog(app, tmux, "held before")
+    directory, archive = app.state.directory, app.state.directory.archive_store
+    keep = archive.keep
+    outcome: list[object] = []
+
+    def send() -> None:
+        try:
+            outcome.append(directory.send_or_hold(sid, SendInput(text="during", enter=True)))
+        except Exception as error:  # noqa: BLE001 - the outcome is what the test reads
+            outcome.append(error)
+
+    sender = threading.Thread(target=send)
+
+    def keep_while_one_sends(*args: object, **kwargs: object) -> None:
+        keep(*args, **kwargs)
+        sender.start()
+        sender.join(0.3)
+        assert sender.is_alive()  # waits for the close: never held unseen between keep and close
+
+    archive.keep = keep_while_one_sends
+    client, auth = _client(app)
+    assert client.post(f"/v1/sessions/{sid}/archive", headers=auth).status_code in (200, 204)
+    sender.join(5)
+    assert [type(o).__name__ for o in outcome] in (["Conflict"], ["NotFound"])  # the sender is told
+    assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_not_sent"] == 1

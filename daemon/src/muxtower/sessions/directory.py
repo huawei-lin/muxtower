@@ -208,14 +208,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             session = after_turn_end(session, source.turn_end(session.remote_id))
         if session.node is not None or session.archived_at:
             return session
+        held = self.held_views(session.id)
         with self._held_lock:
-            waiting = self._held.get(session.id, {})
-            held = [
-                HeldInputView(
-                    id=key, delivery=HeldInputDelivery.AUTO if item.deliver_after else HeldInputDelivery.OWNER
-                )
-                for key, item in waiting.items()
-            ]
             notice = self._login_dropped.get(session.id)
         unsent = self.terminal.submits.unsent(session.id)
         if unsent is None:
@@ -227,6 +221,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             if held or notice or unsent
             else session
         )
+
+    def held_views(self, session_id: str) -> list[HeldInputView]:
+        """Its held messages as the owner sees them (`Session.held_inputs`), as they are now."""
+        with self._held_lock:
+            return [
+                HeldInputView(
+                    id=key, delivery=HeldInputDelivery.AUTO if item.deliver_after else HeldInputDelivery.OWNER
+                )
+                for key, item in self._held.get(session_id, {}).items()
+            ]
 
     def _linked(self, local: Session) -> Session:
         """A tmux session whose Claude Code also runs Remote Control is listed once (`merged`)."""
