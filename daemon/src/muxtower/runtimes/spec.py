@@ -36,6 +36,7 @@ from muxtower.summaries.cli import SUMMARIZERS
 from muxtower.tokens.spec import UsageConfig, checked_usage
 
 logger = logging.getLogger("muxtower.runtimes")
+SLASH_NAME = re.compile(r"[A-Za-z][\w:-]{0,63}")  # a command word an agent may send (`agent_slash_commands`)
 
 
 class Step(BaseModel):
@@ -536,6 +537,20 @@ class RuntimeConfig(BaseModel):
     def _shell_prefixes(cls, value: list[str]) -> list[str]:
         if any(not p or len(p) > 8 or p != p.strip() or not p.isprintable() for p in value):
             raise ValueError("shell_prefixes are 1 to 8 printable characters, no surrounding whitespace")
+        return value
+
+    # The slash commands anyone but the owner may send its sessions (an agent's message, task or first prompt, a
+    # trigger's, the Inbox's), each without its "/": any other at a line's start is refused
+    # (`sessions/shell_prefix.py`). Only those that change nothing outside the conversation: a skill or custom
+    # command can run shell commands as it loads, and others change settings, permissions or sign-in. Merged as a
+    # set: an owner's file adds commands (theirs to allow), never takes the shipped ones away.
+    agent_slash_commands: Annotated[list[str], SHIPPED, MERGE_SET] = Field(default_factory=list)
+
+    @field_validator("agent_slash_commands")
+    @classmethod
+    def _agent_slash_commands(cls, value: list[str]) -> list[str]:
+        if any(not SLASH_NAME.fullmatch(c) for c in value):
+            raise ValueError('agent_slash_commands are command words without their "/" (letters, digits, - _ :)')
         return value
 
     # ← at its empty prompt moves the conversation to the background (Claude Code 2.1.322+): the app asks first.

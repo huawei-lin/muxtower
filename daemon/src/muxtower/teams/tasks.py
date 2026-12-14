@@ -222,7 +222,7 @@ class TaskService:
         frm = from_label or label(sender, device)
         task = Task(0, datetime.now(UTC), sender_id, frm, receiver.session.id, body, "held")
         if not from_owner(task):  # refused at once, told to the caller (`sessions/shell_prefix.py`)
-            self.directory.refuse_shell_text(receiver.session, typed(task))
+            self.directory.refuse_unowned_text(receiver.session, typed(task))
         answer: Future[str] = Future()
         with self._lock:
             self.repo.add(task)
@@ -274,7 +274,7 @@ class TaskService:
         message = typed(task)
         if not from_owner(task):  # checked again as it goes in: a task held from before the check, a bounce
             try:
-                self.directory.refuse_shell_text(session, message)
+                self.directory.refuse_unowned_text(session, message)
             except Conflict as exc:
                 return self._undeliverable(task, str(exc).rstrip("."))
         if session.fresh_start is not None:  # nothing comes between its clear and its handover

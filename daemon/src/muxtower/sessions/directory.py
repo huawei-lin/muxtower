@@ -62,7 +62,7 @@ from muxtower.sessions.ports import (
 )
 from muxtower.sessions.queued import NO_QUEUE, send_queued
 from muxtower.sessions.service import SessionService
-from muxtower.sessions.shell_prefix import refuse, session_prefixes
+from muxtower.sessions.shell_prefix import refuse, refuse_slash, runtime_slash_commands, session_prefixes
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turn_end import after_turn_end
@@ -624,11 +624,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         elif body.key is not None:
             source.send_key(session_id, body.key)
 
-    def refuse_shell_text(self, session: Session, text: str) -> None:
+    def refuse_unowned_text(self, session: Session, text: str) -> None:
         """For text from anyone but the owner (`sessions/shell_prefix.py`): Conflict when a line of it would start
-        with one of the session's shell prefixes, and so run as a shell command there."""
-        prefixes = session_prefixes(session, self.local.runtimes.get(session.runtime))
-        refuse(text, prefixes, f"{session.name} ({session.id})")
+        with one of the session's shell prefixes (and so run as a shell command there), or a slash command its
+        runtime does not let agents send."""
+        runtime = self.local.runtimes.get(session.runtime)
+        where = f"{session.name} ({session.id})"
+        refuse(text, session_prefixes(session, runtime), where)
+        refuse_slash(text, runtime_slash_commands(runtime), where)
 
     def _slash_via_terminal(self, runtime: str, text: str) -> bool:
         found = self.local.runtimes.get(runtime)

@@ -42,6 +42,9 @@ resume = ["resume"]
 # "Prefix a line with ! to run a local shell command" (its CLI reference, Interactive shortcuts): refused from
 # anyone but the owner.
 shell_prefixes = ["!"]
+# The slash commands an agent may send its sessions (`sessions/shell_prefix.py`): only those that change nothing
+# outside the conversation. Your runtime file may add more.
+agent_slash_commands = ["clear", "compact", "new", "status", "usage"]
 # Fresh start (`sessions/fresh_start.py`) is off for Codex until confirmed: with no clear_command it is not offered.
 # Codex 0.172's hook schema (session-start.command.input) names source startup|resume|clear|compact|fork, but which
 # one /new gives is unconfirmed (it could not be read from its binary). Enable after a check on a real pane that

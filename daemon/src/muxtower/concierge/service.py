@@ -245,7 +245,7 @@ class ConciergeService:
         # the ones after it go next time (`sessions/shell_prefix.py`).
         for event in waiting:
             try:
-                self.directory.refuse_shell_text(concierge, event.line)
+                self.directory.refuse_unowned_text(concierge, event.line)
             except Conflict as exc:
                 logger.warning("events up to #%s not typed into the concierge: %s", event.number, exc)
                 self.events.mark_delivered(event.number)

@@ -238,7 +238,7 @@ class McpTools:
         label = caller_label(caller, self.directory, self.teams)
         text = headed(args.text, label, s.needs_attention, self._offered(s))
         if not caller.is_owner:  # an agent's "!cmd" would run as a shell command there (`sessions/shell_prefix.py`)
-            self.directory.refuse_shell_text(s, text)
+            self.directory.refuse_unowned_text(s, text)
         mark = self.directory.typed_mark()
         self.directory.send_input(s.id, SendInput(text=text, enter=True))
         if self.directory.sent_after(s.id, mark) is False:

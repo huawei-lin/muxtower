@@ -16,6 +16,9 @@ slash_via_terminal = true
 # "Type ! at the start of an empty prompt to enter shell mode" (opencode.ai/docs/tui, Shell): refused from anyone
 # but the owner.
 shell_prefixes = ["!"]
+# The slash commands an agent may send its sessions (`sessions/shell_prefix.py`): only those that change nothing
+# outside the conversation. Your runtime file may add more.
+agent_slash_commands = ["compact", "new"]
 
 # Nothing on screen says idle for sure when no rule matches: the link (or a rule) says.
 default_state = "unknown"

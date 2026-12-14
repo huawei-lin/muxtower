@@ -152,7 +152,7 @@ class SessionWatches:
             refused = None
             for i, t in enumerate(waiting):
                 try:
-                    self.directory.refuse_shell_text(watcher, t.line)
+                    self.directory.refuse_unowned_text(watcher, t.line)
                 except Conflict as exc:
                     refused = i
                     logger.warning("events not typed into %s: %s", watcher_id, exc)
