@@ -37,14 +37,10 @@ export function SettingGroup({
   )
 }
 
-/** What a group's More row says it holds: "More: " and its rows' labels (a capitalised word lower-cased, a name
- *  such as "MCP" or "Claude Code" kept), the first `max` of them, then an ellipsis. */
+/** What a group's More row says it holds: "More: " and its rows' labels as written, the first `max` of them,
+ *  then an ellipsis. */
 export function moreSummary(labels: string[], max = 3): string {
-  const words = labels.map((label) =>
-    /^[A-Z][a-z]/.test(label) && !/ [A-Z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label,
-  )
-  const shown = words.slice(0, max).join(', ')
-  return `More: ${shown}${words.length > max ? ', …' : ''}`
+  return `More: ${labels.slice(0, max).join(', ')}${labels.length > max ? ', …' : ''}`
 }
 
 /**

@@ -6,8 +6,10 @@ export const SLIDE_PAGE = 'settings-page'
 /**
  * A settings page's content pane, the one part that slides when a settings page opens a deeper one (push: in
  * from the end) or goes back (pop: out to the end), over 300 ms with a slight spring; the header and the rest
- * stay. The navigation says which with `slideTransition`; where view transitions are not supported the page
- * swaps at once, and under reduced motion nothing moves (tokens.css).
+ * stay. The navigation says which with `slideTransition`. Where view transitions are supported but their types
+ * are not (`:active-view-transition-type`), the page gets the root's 200 ms crossfade; with no view transitions
+ * at all it swaps at once; under reduced motion nothing slides (tokens.css). One per page: a view-transition name
+ * must be unique in the document, so two on one page would spoil the transition.
  */
 export function SlidePage({ children }: { children: ReactNode }) {
   return (

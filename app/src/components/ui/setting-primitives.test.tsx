@@ -66,6 +66,38 @@ describe('SettingRow', () => {
     expect(screen.getByText('Needs a microphone.')).toBeInTheDocument()
     expect(screen.getByLabelText('voice')).toBeDisabled()
   })
+
+  it('disabled: offers no reset either, as the control cannot be used', () => {
+    render(
+      <SettingRow label="Voice" disabled="Needs a microphone." changed={{ onReset: () => {} }}>
+        <input aria-label="voice" />
+      </SettingRow>,
+    )
+    expect(screen.queryByRole('button', { name: /Back to the default/ })).toBeNull()
+  })
+
+  it('describes its control by its help and why it cannot be used', () => {
+    const { rerender } = render(
+      <SettingRow label="Model" help="Which model it runs." locked={{ configKey: 'concierge.model' }}>
+        <input aria-label="model" />
+      </SettingRow>,
+    )
+    expect(screen.getByRole('group', { name: 'Model' })).toHaveAccessibleDescription(
+      'Which model it runs. Set by the config file (concierge.model)',
+    )
+    rerender(
+      <SettingRow label="Model" help="Which model it runs." disabled="Needs a login.">
+        <input aria-label="model" />
+      </SettingRow>,
+    )
+    expect(screen.getByRole('group', { name: 'Model' })).toHaveAccessibleDescription('Which model it runs. Needs a login.')
+    rerender(
+      <SettingRow label="Model">
+        <input aria-label="model" />
+      </SettingRow>,
+    )
+    expect(screen.getByRole('group', { name: 'Model' })).not.toHaveAttribute('aria-describedby')
+  })
 })
 
 describe('SettingGroup', () => {
@@ -88,7 +120,7 @@ describe('SettingGroup', () => {
         <p>limits row</p>
       </SettingMore>,
     )
-    const toggle = screen.getByRole('button', { name: 'More: style, prompt, limits' })
+    const toggle = screen.getByRole('button', { name: 'More: Style, Prompt, Limits' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('limits row')).toBeNull()
     fireEvent.click(toggle)
@@ -105,9 +137,9 @@ describe('SettingGroup', () => {
     expect(screen.getByText('limits row')).toBeInTheDocument()
   })
 
-  it('summarises its labels, names kept, the rest elided', () => {
-    expect(moreSummary(['Style', 'MCP', 'Claude Code'])).toBe('More: style, MCP, Claude Code')
-    expect(moreSummary(['A1', 'Bb', 'Cc', 'Dd'])).toBe('More: A1, bb, cc, …')
+  it('summarises its labels as written, the rest elided', () => {
+    expect(moreSummary(['Style', 'MCP', 'Claude Code'])).toBe('More: Style, MCP, Claude Code')
+    expect(moreSummary(['A1', 'Bb', 'Cc', 'Dd'])).toBe('More: A1, Bb, Cc, …')
   })
 })
 
