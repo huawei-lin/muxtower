@@ -27,7 +27,9 @@ export function useCreateSession(daemonId: string) {
   return useMutation({
     mutationFn: async (body: CreateSession) =>
       unwrap(await client!.POST('/v1/sessions', { body: { ...body, headless: body.headless ?? false, args: body.args ?? [] } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
+    // On an error too: a 409 can come after it started (a headless thread whose first prompt was not sent), and
+    // the list should show what runs.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
 }
 

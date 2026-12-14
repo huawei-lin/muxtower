@@ -7,7 +7,7 @@ import type { Session } from '@/lib/api/types'
 import { daemonKey } from '@/lib/query'
 import { addDaemon } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { useArchiveSession } from './use-session-mutations'
+import { useArchiveSession, useCreateSession } from './use-session-mutations'
 
 it('archives a session on its daemon and reloads the list', async () => {
   const daemon = addDaemon()
@@ -26,5 +26,22 @@ it('archives a session on its daemon and reloads the list', async () => {
   result.current.mutate()
   await waitFor(() => expect(result.current.isSuccess).toBe(true))
   expect(archived).toBe(true)
+  expect(queryClient.getQueryState(daemonKey(daemon.id, 'sessions'))?.isInvalidated).toBe(true)
+})
+
+it('reloads the list when a start fails too: a headless thread may run though its first prompt was not sent', async () => {
+  const daemon = addDaemon()
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions`, () =>
+      HttpResponse.json({ detail: 'started t1, but its first prompt was not sent (offline): send it there' }, { status: 409 }),
+    ),
+  )
+  const queryClient = new QueryClient()
+  queryClient.setQueryData(daemonKey(daemon.id, 'sessions'), [] as Session[])
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useCreateSession(daemon.id), { wrapper })
+
+  result.current.mutate({ runtime: 'codex', headless: true, prompt: 'Fix the build' } as Parameters<typeof result.current.mutate>[0])
+  await waitFor(() => expect(result.current.isError).toBe(true))
   expect(queryClient.getQueryState(daemonKey(daemon.id, 'sessions'))?.isInvalidated).toBe(true)
 })
