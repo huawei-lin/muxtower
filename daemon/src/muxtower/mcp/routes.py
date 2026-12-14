@@ -41,7 +41,7 @@ def require_caller(request: Request, tokens: Annotated[TokenService, Depends(get
     scheme, _, presented = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() == "bearer":
         if device := tokens.verify(presented):
-            return Caller(device.name)  # a device, whatever its name: never the concierge
+            return Caller(device.name, device=True)  # a device, whatever its name: never the concierge
         if (parsed := parse_session_token(presented)) and request.app.state.sessions.holds_token(*parsed):
             # The concierge is known by its session alone (`McpTools.is_concierge`), named so in the audit.
             concierge = request.app.state.concierge

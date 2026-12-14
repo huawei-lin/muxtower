@@ -11,9 +11,9 @@ from muxtower.hooks.ports import SESSION_TOKEN_PREFIX
 class Caller:
     actor: str  # as the audit log names it
     session_id: str | None = None  # the session calling, when it reached muxtower as itself
-    # A device's token was shown: the owner's. False for a call made outside any request, and for one a node
-    # forwards without saying its caller was a device there (`nodes/asked.py`).
-    device: bool = True
+    # A device's token was shown: the owner's. Said where one is (`mcp/routes.py`, a node that says so:
+    # `nodes/asked.py`); anything else, a caller built without it included, is not the owner.
+    device: bool = False
 
     @property
     def is_owner(self) -> bool:
@@ -22,7 +22,7 @@ class Caller:
         return self.session_id is None and self.device
 
 
-UNKNOWN = Caller("unknown", device=False)
+UNKNOWN = Caller("unknown")
 
 
 CALLER: ContextVar[Caller] = ContextVar("mcp_caller", default=UNKNOWN)

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator, model_v
 
 from muxtower.agents.account_models import AccountConfig
 from muxtower.attachments.models import DEFAULT_MAX_MB
+from muxtower.sessions.name_rules import SessionName, plain_name
 
 
 def _xdg(var: str, fallback: str) -> Path:
@@ -136,7 +137,7 @@ class ConciergeSettings(BaseModel):
     runtime: str = ""  # which runtime it runs on; empty: the first here that can host it
     # Also its Remote Control title. "Assistant" until 0.1.331 (it collided with other voice assistants): one
     # running under the old default is started again under this one, once (`concierge/lifecycle.py`).
-    name: str = "Concierge"
+    name: SessionName = "Concierge"  # no control character: a session's name (`sessions/name_rules.py`)
     model: str = ""  # empty: its runtime's `default_model` (none: the agent's own)
     cwd: Path = Path("~")
     remote_control: bool = True  # also reachable from the agent's own apps, where its runtime offers that
@@ -509,9 +510,23 @@ def load_settings(
         if value is not None:
             _set_nested(data, tuple(dotted.split(".")), value)
 
+    _drop_bad_concierge_name(data)
     settings = Settings.model_validate(data)
     settings.set_by_file = set(_dotted(data))
     return settings
+
+
+def _drop_bad_concierge_name(data: dict[str, Any]) -> None:
+    """A `concierge.name` that is no session name (a control character) is left out, logged: its default applies,
+    and nothing else stops. The app refuses one (400); the config file and the environment are read here."""
+    concierge = data.get("concierge")
+    if not isinstance(concierge, dict) or "name" not in concierge:
+        return
+    try:
+        plain_name(str(concierge["name"]))
+    except ValueError as exc:
+        logger.warning("ignoring concierge.name: %s; the default applies", exc)
+        del concierge["name"]
 
 
 def _dotted(data: dict[str, Any], prefix: str = "") -> list[str]:

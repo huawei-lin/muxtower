@@ -63,7 +63,7 @@ def test_without_a_session_or_the_concierge_there_is_no_one_to_tell(
 ) -> None:
     app = make_app()
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
-    CALLER.set(Caller("phone"))
+    CALLER.set(Caller("phone", device=True))
     tool = app.state.mcp.tools["watch_session"]
     with pytest.raises(Invalid, match="needs a session to tell"):
         tool.run(tool.args(session_id=worker.id))
@@ -100,7 +100,7 @@ def test_a_long_message_to_a_session_on_a_prompt_comes_back_with_a_note(
     client = TestClient(app)
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
     _hook(client, tmux, worker.id, {"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {}})
-    CALLER.set(Caller("phone"))
+    CALLER.set(Caller("phone", device=True))
     send = app.state.mcp.tools["send_message"]
     assert "send_task is safer" in send.run(send.args(session_id=worker.id, text="Here is the report:\nall green"))
     assert "send_task" not in send.run(send.args(session_id=worker.id, text="2"))

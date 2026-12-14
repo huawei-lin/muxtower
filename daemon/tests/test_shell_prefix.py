@@ -4,6 +4,8 @@ from anyone but the owner that would start a line with a shell prefix of the rec
 the Inbox's hand-off, a task held from before. The owner's own input (a device) goes through untouched."""
 
 import contextvars
+import json
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,8 +17,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.concierge.events import Event, render
+from muxtower.config import load_settings
 from muxtower.errors import Conflict
 from muxtower.inbox.service import FROM as INBOX
+from muxtower.infra.db import Database
 from muxtower.mcp.caller import CALLER, UNKNOWN, Caller
 from muxtower.mcp.team_tools import TaskArgs
 from muxtower.nodes.asked import _team_tool
@@ -84,7 +88,10 @@ def test_a_prefix_is_printable_without_surrounding_whitespace() -> None:
 
 
 def test_a_device_is_the_owner_a_session_or_no_caller_is_not() -> None:
-    assert Caller("phone").is_owner and Caller("node build-box").is_owner  # a device, here or through a node
+    assert (
+        Caller("phone", device=True).is_owner and Caller("node build-box", device=True).is_owner
+    )  # here or via a node
+    assert not Caller("phone").is_owner  # built without saying it is a device: not the owner
     assert not Caller("session s1", "s1").is_owner and not Caller("concierge", "c1").is_owner
     assert not Caller("node build-box", "build-box~s1").is_owner and not UNKNOWN.is_owner
 
@@ -271,8 +278,39 @@ def test_a_node_says_whether_its_caller_is_the_owner() -> None:
     client: Any = HubClient.__new__(HubClient)
     client.ask = lambda method, params, wait: asked.append(params) or {"text": "ok"}
     client.store = SimpleNamespace(load=lambda: object())
-    for caller in (Caller("phone"), Caller("session a1", "a1"), UNKNOWN):
+    for caller in (Caller("phone", device=True), Caller("session a1", "a1"), UNKNOWN):
         contextvars.copy_context().run(
             lambda c=caller: (CALLER.set(c), client.team_tool("send_task", {}, c.session_id))
         )
     assert [p["owner"] for p in asked] == [True, False, False]
+
+
+def test_a_concierge_name_in_the_file_that_is_no_name_is_left_out_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The optional-feature rule: that one setting falls back to its default, the rest of the file stands."""
+    config = tmp_path / "config.toml"
+    config.write_text('[concierge]\nname = "Front\\u0015desk"\nmodel = "opus"\n')
+    with caplog.at_level(logging.WARNING, logger="muxtower.config"):
+        settings = load_settings(config_file=config, env={})
+    assert settings.concierge.name == "Concierge" and settings.concierge.model == "opus"
+    assert "concierge.name" not in settings.set_by_file and "ignoring concierge.name" in caplog.text
+
+
+def test_the_app_cannot_set_one_and_one_stored_before_is_left_out_logged(
+    make_app: Callable[..., FastAPI], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = make_app()
+    _, token = app.state.tokens.create("tablet")
+    auth = {"Authorization": f"Bearer {token}"}
+    refused = TestClient(app).patch("/v1/settings", json={"values": {"concierge.name": "Front\ndesk"}}, headers=auth)
+    assert refused.status_code == 400, refused.text
+    with Database(tmp_path / "state" / "muxtower.db").connect() as conn:  # as a release before could store it
+        conn.execute(
+            "INSERT INTO settings_values (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+            ("concierge.name", json.dumps("Front\x15desk"), datetime.now(UTC).isoformat(), "phone"),
+        )
+    with caplog.at_level(logging.WARNING, logger="muxtower.settings"):
+        again = make_app()
+    assert again.state.concierge.starts.settings.name == "Concierge"
+    assert "ignoring the stored concierge.name" in caplog.text

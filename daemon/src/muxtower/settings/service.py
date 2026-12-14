@@ -83,8 +83,8 @@ class SettingsService:
             if self._field(key) and not self.locked(key):
                 try:  # launch.mode: each entry this daemon cannot use is dropped below, not the whole table
                     _put(settings, key, self._valid(key, value, strict=key != MODE_KEY))
-                except Invalid:
-                    pass  # a value this version no longer takes: the default (or the file's) stays
+                except Invalid as exc:  # a value this version no longer takes: the default (or the file's) stays
+                    logger.warning("ignoring the stored %s", exc)
         for dropped in settings.launch.without(modes()):
             logger.warning("%s: no such runtime here, or a mode it does not have: left out", dropped)
         self.running = {f.key: _get(settings, f.key) for f in self.fields()}  # as the daemon started
