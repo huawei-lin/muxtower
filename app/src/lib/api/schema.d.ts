@@ -179,6 +179,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Confirmations
+         * @description What the muxtower command asks that waits for a device's confirmation, oldest first.
+         */
+        get: operations["list_confirmations_v1_confirmations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/confirmations/{confirmation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Confirmation
+         * @description How one went: the command reads it while it waits.
+         */
+        get: operations["get_confirmation_v1_confirmations__confirmation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/confirmations/{confirmation_id}/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Allow Confirmation
+         * @description The owner allows it, from a device: done now (`state` allowed, or failed with `error`).
+         */
+        post: operations["allow_confirmation_v1_confirmations__confirmation_id__allow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/confirmations/{confirmation_id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny Confirmation */
+        post: operations["deny_confirmation_v1_confirmations__confirmation_id__deny_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/continued/restore": {
         parameters: {
             query?: never;
@@ -228,7 +305,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke Device */
+        /**
+         * Revoke Device
+         * @description Revokes a device here and on the nodes. The command's waits for a device's confirmation (202).
+         */
         delete: operations["revoke_device_v1_devices__name__delete"];
         options?: never;
         head?: never;
@@ -287,12 +367,14 @@ export interface paths {
         put?: never;
         /**
          * Join Hub
-         * @description Joins this daemon to a hub as a node, with a pairing code made on the hub.
+         * @description Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's waits for a
+         *     device's confirmation (202).
          */
         post: operations["join_hub_v1_hub_post"];
         /**
          * Leave Hub
-         * @description Stops reporting to the hub; the hub still lists this node (offline) until it is removed there.
+         * @description Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower
+         *     command's waits for a device's confirmation (202).
          */
         delete: operations["leave_hub_v1_hub_delete"];
         options?: never;
@@ -523,7 +605,8 @@ export interface paths {
         put?: never;
         /**
          * Create Pair Code
-         * @description A paired device (or the CLI) asks for a one-time code to hand to a new device.
+         * @description A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a
+         *     device's confirmation (202): the code it shows works once allowed.
          */
         post: operations["create_pair_code_v1_pair_codes_post"];
         delete?: never;
@@ -1883,8 +1966,9 @@ export interface paths {
         put?: never;
         /**
          * Fire By Name
-         * @description `muxtower trigger <name>`: the owner's own script (a device's token: this machine's CLI). On a node,
-         *     fired by its hub, which keeps the triggers.
+         * @description `muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this
+         *     machine's CLI's). One an agent made fires nothing until the owner approved it. On a node, fired by its hub,
+         *     which keeps the triggers.
          */
         post: operations["fire_by_name_v1_triggers_fire_by_name_post"];
         delete?: never;
@@ -2630,6 +2714,43 @@ export interface components {
             token: string;
         };
         /**
+         * CliAction
+         * @enum {string}
+         */
+        CliAction: "pair_code" | "join_hub" | "leave_hub" | "revoke_device";
+        /** CliConfirmation */
+        CliConfirmation: {
+            action: components["schemas"]["CliAction"];
+            /**
+             * Code
+             * @description a pairing code's: shown in the terminal and on the device, to match them
+             */
+            code?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Error
+             * @description why doing it failed, once allowed
+             */
+            error?: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Id */
+            id: string;
+            state: components["schemas"]["ConfirmationState"];
+            /**
+             * What
+             * @description what it does, said for the owner
+             */
+            what: string;
+        };
+        /**
          * Condition
          * @description One test of the event's payload (JSON); a trigger's conditions all hold, or it is filtered out.
          */
@@ -2647,6 +2768,11 @@ export interface components {
             /** Value */
             value: string;
         };
+        /**
+         * ConfirmationState
+         * @enum {string}
+         */
+        ConfirmationState: "pending" | "allowed" | "failed" | "denied" | "expired";
         /**
          * ConflictCode
          * @enum {string}
@@ -6565,6 +6691,119 @@ export interface operations {
             };
         };
     };
+    list_confirmations_v1_confirmations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"][];
+                };
+            };
+        };
+    };
+    get_confirmation_v1_confirmations__confirmation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                confirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    allow_confirmation_v1_confirmations__confirmation_id__allow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                confirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deny_confirmation_v1_confirmations__confirmation_id__deny_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                confirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     restore_continued_v1_continued_restore_post: {
         parameters: {
             query?: never;
@@ -6629,8 +6868,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description the muxtower command's: it waits for a device's confirmation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the muxtower command's, and no paired device is left to confirm it */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6741,6 +6996,22 @@ export interface operations {
                     "application/json": components["schemas"]["HubStatus"];
                 };
             };
+            /** @description the muxtower command's: it waits for a device's confirmation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description the muxtower command's, and no paired device is left to confirm it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6761,8 +7032,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description the muxtower command's: it waits for a device's confirmation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the muxtower command's, and no paired device is left to confirm it */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7187,6 +7474,22 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PairCode"];
                 };
+            };
+            /** @description the muxtower command's: it waits for a device's confirmation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description the muxtower command's, and no paired device is left to confirm it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

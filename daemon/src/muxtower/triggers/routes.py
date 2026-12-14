@@ -6,12 +6,14 @@ import asyncio
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 
-from muxtower.auth.deps import CurrentDevice
+from muxtower.auth.deps import CurrentDevice, get_token_service, require_device
 from muxtower.auth.routes import Audit
+from muxtower.auth.service import TokenService
 from muxtower.errors import Invalid, NotFound
 from muxtower.infra.audit import AuditLog
+from muxtower.mcp.caller import parse_session_token
 from muxtower.triggers.models import (
     ANSWER_SECONDS,
     MAX_BODY,
@@ -175,15 +177,27 @@ def test_trigger(trigger_id: str, body: TestFire, request: Request, device: Curr
     return firing
 
 
+def require_firer(request: Request, tokens: Annotated[TokenService, Depends(get_token_service)]) -> str:
+    """Who fires one by name, as the audit says it: a session by its own token (`MUXTOWER_MCP_TOKEN`, which
+    `muxtower trigger` sends when set: an agent's watcher script needs no other), or a device's (the CLI's)."""
+    _, _, presented = request.headers.get("authorization", "").partition(" ")
+    if (parsed := parse_session_token(presented)) and request.app.state.sessions.holds_token(*parsed):
+        return f"session {parsed[0]}"
+    return require_device(request, tokens).name
+
+
 @router.post("/triggers/fire-by-name")
-def fire_by_name(body: FireByName, request: Request, device: CurrentDevice, audit: Audit) -> Firing:
-    """`muxtower trigger <name>`: the owner's own script (a device's token: this machine's CLI). On a node,
-    fired by its hub, which keeps the triggers."""
+def fire_by_name(
+    body: FireByName, request: Request, firer: Annotated[str, Depends(require_firer)], audit: Audit
+) -> Firing:
+    """`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this
+    machine's CLI's). One an agent made fires nothing until the owner approved it. On a node, fired by its hub,
+    which keeps the triggers."""
     answered = _hubs(request, {"op": "fire", "body": body.model_dump(mode="json")})
     if answered is not None:
         return Firing.model_validate(answered)
     trigger, firing = _fire_by_name(_store(request), _service(request), body)
-    audit.record(device.name, "trigger_fire", trigger.id, f"cli {firing.outcome}")
+    audit.record(firer, "trigger_fire", trigger.id, f"cli {firing.outcome}")
     return firing
 
 

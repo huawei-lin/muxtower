@@ -21,6 +21,12 @@ def normalize(code: str) -> str:
     return "".join(c for c in code.upper() if c in ALPHABET)
 
 
+def new_code() -> str:
+    """A code as a device types it: eight letters and digits, shown in two fours."""
+    raw = "".join(secrets.choice(ALPHABET) for _ in range(8))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
 def _hash(code: str) -> str:
     return hashlib.sha256(normalize(code).encode()).hexdigest()
 
@@ -33,8 +39,10 @@ class PairingService:
         self.daemon_name = daemon_name
         self._attempts: dict[str, deque[float]] = defaultdict(deque)
 
-    def create_code(self, created_by: str) -> PairCode:
-        raw = "".join(secrets.choice(ALPHABET) for _ in range(8))
+    def create_code(self, created_by: str, code: str | None = None) -> PairCode:
+        """A code that works from now: a new one, or `code`, shown before it worked (`auth/confirm.py`)."""
+        shown = code or new_code()
+        raw = normalize(shown)
         expires = datetime.now(UTC) + timedelta(seconds=self.settings.code_ttl_seconds)
         with self.db.connect() as conn:
             conn.execute("DELETE FROM pair_codes WHERE expires_at < ?", (datetime.now(UTC).isoformat(),))
@@ -53,8 +61,8 @@ class PairingService:
             raise TooManyRequests("too many pairing attempts; wait a minute")
         window.append(now)
 
-    def redeem(self, code: str, client: str) -> None:
-        """Uses the code up, for whatever joins with it (a device here, or a node: `nodes/hub.py`)."""
+    def redeem(self, code: str, client: str) -> str:
+        """Uses the code up, for whatever joins with it (a device here, or a node: `nodes/hub.py`): who made it."""
         self._rate_limit(client)
         now = datetime.now(UTC).isoformat()
         with self.db.connect() as conn:
@@ -64,14 +72,18 @@ class PairingService:
                    WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?""",
                 (now, _hash(code), now),
             ).rowcount
+            made = conn.execute("SELECT created_by FROM pair_codes WHERE code_hash = ?", (_hash(code),)).fetchone()
         if not used:
             raise Unauthorized("pairing code is wrong, used, or expired")
+        return str(made[0]) if made else ""
 
-    def claim(self, code: str, device_name: str, client: str) -> ClaimResult:
-        self.redeem(code, client)
+    def claim(self, code: str, device_name: str, client: str) -> tuple[ClaimResult, str]:
+        """The device's token, and who made the code it redeemed (a device's name, or the command's)."""
+        made_by = self.redeem(code, client)
         if self.settings.mode == PairingMode.SHARED:
             if not self.settings.shared_token:
                 raise Invalid("pairing.mode is 'shared' but pairing.shared_token is not set")
-            return ClaimResult(token=self.settings.shared_token, device_name="shared", daemon_name=self.daemon_name)
+            shared = ClaimResult(token=self.settings.shared_token, device_name="shared", daemon_name=self.daemon_name)
+            return shared, made_by
         device, token = self.tokens.create(self.tokens.unique_name(device_name.strip()))
-        return ClaimResult(token=token, device_name=device.name, daemon_name=self.daemon_name)
+        return ClaimResult(token=token, device_name=device.name, daemon_name=self.daemon_name), made_by

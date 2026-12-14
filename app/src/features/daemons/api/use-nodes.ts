@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { check, unwrap } from '@/lib/api/client'
+import { issuedCode } from '@/lib/api/pair-code'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 
@@ -20,7 +21,7 @@ export function useRemoveNode(daemonId: string) {
 /** A one-time pairing code, for a computer to join this daemon as a node (`muxtower pair --join`). */
 export function useJoinCode(daemonId: string) {
   const client = useDaemonClient(daemonId)
-  return useMutation({ mutationFn: async () => unwrap(await client!.POST('/v1/pair/codes')) })
+  return useMutation({ mutationFn: async () => issuedCode(unwrap(await client!.POST('/v1/pair/codes'))) })
 }
 
 /** The owner's address for reaching a node itself while the hub is down (null: the one it reports). */

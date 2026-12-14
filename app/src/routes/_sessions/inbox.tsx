@@ -7,6 +7,7 @@ import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
 import { InboxView } from '@/features/inbox/components/inbox-view'
 import { QuickAddForm } from '@/features/inbox/components/quick-add'
 import { useQuickAdd } from '@/features/inbox/store'
+import { CliConfirmations } from '@/features/pairing/components/cli-confirmations'
 import { withKeys } from '@/lib/shortcuts'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useInboxDirectory } from '../-inbox-directory'
@@ -63,6 +64,7 @@ function InboxPage() {
       <Dialog open onOpenChange={(o) => o || void navigate({ to: '/' })}>
         <DialogContent title="Inbox" description={subtitle} fill>
           <PhoneAdd />
+          <CliConfirmations className="mx-4 mb-3" />
           <InboxView directory={directory} focus={item} />
         </DialogContent>
       </Dialog>
@@ -72,6 +74,7 @@ function InboxPage() {
       <PaneHeader title={<h1>Inbox</h1>} subtitle={subtitle} actions={<AddButton />} />
       <PaneBody>
         <div className="mx-auto w-full max-w-3xl">
+          <CliConfirmations className="mx-4 mt-3" />
           <InboxView directory={directory} focus={item} />
         </div>
       </PaneBody>

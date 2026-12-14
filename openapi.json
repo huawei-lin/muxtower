@@ -769,6 +769,79 @@
         "title": "ClaimResult",
         "type": "object"
       },
+      "CliAction": {
+        "enum": [
+          "pair_code",
+          "join_hub",
+          "leave_hub",
+          "revoke_device"
+        ],
+        "title": "CliAction",
+        "type": "string"
+      },
+      "CliConfirmation": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/CliAction"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a pairing code's: shown in the terminal and on the device, to match them",
+            "title": "Code"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why doing it failed, once allowed",
+            "title": "Error"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConfirmationState"
+          },
+          "what": {
+            "description": "what it does, said for the owner",
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "what",
+          "state",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "CliConfirmation",
+        "type": "object"
+      },
       "Condition": {
         "description": "One test of the event's payload (JSON); a trigger's conditions all hold, or it is filtered out.",
         "properties": {
@@ -801,6 +874,17 @@
         ],
         "title": "Condition",
         "type": "object"
+      },
+      "ConfirmationState": {
+        "enum": [
+          "pending",
+          "allowed",
+          "failed",
+          "denied",
+          "expired"
+        ],
+        "title": "ConfirmationState",
+        "type": "string"
       },
       "ConflictCode": {
         "enum": [
@@ -9204,6 +9288,160 @@
         ]
       }
     },
+    "/v1/confirmations": {
+      "get": {
+        "description": "What the muxtower command asks that waits for a device's confirmation, oldest first.",
+        "operationId": "list_confirmations_v1_confirmations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CliConfirmation"
+                  },
+                  "title": "Response List Confirmations V1 Confirmations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Confirmations",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/confirmations/{confirmation_id}": {
+      "get": {
+        "description": "How one went: the command reads it while it waits.",
+        "operationId": "get_confirmation_v1_confirmations__confirmation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmation_id",
+            "required": true,
+            "schema": {
+              "title": "Confirmation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Confirmation",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/confirmations/{confirmation_id}/allow": {
+      "post": {
+        "description": "The owner allows it, from a device: done now (`state` allowed, or failed with `error`).",
+        "operationId": "allow_confirmation_v1_confirmations__confirmation_id__allow_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmation_id",
+            "required": true,
+            "schema": {
+              "title": "Confirmation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allow Confirmation",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/confirmations/{confirmation_id}/deny": {
+      "post": {
+        "operationId": "deny_confirmation_v1_confirmations__confirmation_id__deny_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmation_id",
+            "required": true,
+            "schema": {
+              "title": "Confirmation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deny Confirmation",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
     "/v1/continued/restore": {
       "post": {
         "description": "Owner-run, once (`muxtower restore-continued`): sessions an earlier Continue in terminal closed on the\nClaude account but did not start, before muxtower kept them, kept under Archived again (read back from Remote\nControl), each with a Retry. Nothing else changes; one active on Remote Control again is left as it is.",
@@ -9273,6 +9511,7 @@
     },
     "/v1/devices/{name}": {
       "delete": {
+        "description": "Revokes a device here and on the nodes. The command's waits for a device's confirmation (202).",
         "operationId": "revoke_device_v1_devices__name__delete",
         "parameters": [
           {
@@ -9286,8 +9525,21 @@
           }
         ],
         "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "the muxtower command's: it waits for a device's confirmation"
+          },
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "the muxtower command's, and no paired device is left to confirm it"
           },
           "422": {
             "content": {
@@ -9376,11 +9628,24 @@
     },
     "/v1/hub": {
       "delete": {
-        "description": "Stops reporting to the hub; the hub still lists this node (offline) until it is removed there.",
+        "description": "Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower\ncommand's waits for a device's confirmation (202).",
         "operationId": "leave_hub_v1_hub_delete",
         "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "the muxtower command's: it waits for a device's confirmation"
+          },
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "the muxtower command's, and no paired device is left to confirm it"
           }
         },
         "summary": "Leave Hub",
@@ -9408,7 +9673,7 @@
         ]
       },
       "post": {
-        "description": "Joins this daemon to a hub as a node, with a pairing code made on the hub.",
+        "description": "Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's waits for a\ndevice's confirmation (202).",
         "operationId": "join_hub_v1_hub_post",
         "requestBody": {
           "content": {
@@ -9430,6 +9695,19 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "the muxtower command's: it waits for a device's confirmation"
+          },
+          "409": {
+            "description": "the muxtower command's, and no paired device is left to confirm it"
           },
           "422": {
             "content": {
@@ -9966,7 +10244,7 @@
     },
     "/v1/pair/codes": {
       "post": {
-        "description": "A paired device (or the CLI) asks for a one-time code to hand to a new device.",
+        "description": "A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a\ndevice's confirmation (202): the code it shows works once allowed.",
         "operationId": "create_pair_code_v1_pair_codes_post",
         "responses": {
           "200": {
@@ -9978,6 +10256,19 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "the muxtower command's: it waits for a device's confirmation"
+          },
+          "409": {
+            "description": "the muxtower command's, and no paired device is left to confirm it"
           }
         },
         "summary": "Create Pair Code",
@@ -13565,7 +13856,7 @@
     },
     "/v1/triggers/fire-by-name": {
       "post": {
-        "description": "`muxtower trigger <name>`: the owner's own script (a device's token: this machine's CLI). On a node,\nfired by its hub, which keeps the triggers.",
+        "description": "`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this\nmachine's CLI's). One an agent made fires nothing until the owner approved it. On a node, fired by its hub,\nwhich keeps the triggers.",
         "operationId": "fire_by_name_v1_triggers_fire_by_name_post",
         "requestBody": {
           "content": {

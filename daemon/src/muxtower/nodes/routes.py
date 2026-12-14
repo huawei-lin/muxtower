@@ -12,8 +12,9 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from muxtower import __version__
 from muxtower.agents.account_models import AccountInfo
+from muxtower.auth.confirm import CliAction
 from muxtower.auth.deps import WS_BEARER_PREFIX, WS_SUBPROTOCOL, CurrentDevice
-from muxtower.auth.routes import Audit
+from muxtower.auth.routes import ASKS, Audit, waits
 from muxtower.mcp.service import McpTools
 from muxtower.nodes import asked, protocol
 from muxtower.nodes.client import HubClient
@@ -69,19 +70,34 @@ def hub_status(_: CurrentDevice, hub: HubDep) -> HubStatus:
     return hub.status()
 
 
-@router.post("/hub")
-async def join_hub(body: JoinHub, device: CurrentDevice, hub: HubDep, audit: Audit) -> HubStatus:
-    """Joins this daemon to a hub as a node, with a pairing code made on the hub."""
-    status = await asyncio.to_thread(hub.join, body.url, body.code)
-    audit.record(device.name, "hub-joined", detail=body.url)
-    return status
+@router.post("/hub", response_model=HubStatus, responses=ASKS)
+async def join_hub(body: JoinHub, request: Request, device: CurrentDevice, hub: HubDep, audit: Audit) -> Any:
+    """Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's waits for a
+    device's confirmation (202)."""
+
+    def join() -> HubStatus:
+        status = hub.join(body.url, body.code)
+        audit.record(device.name, "hub-joined", detail=body.url)
+        return status
+
+    if (asked := waits(request, device, CliAction.JOIN_HUB, f"join the hub at {body.url}", join)) is not None:
+        return asked
+    return await asyncio.to_thread(join)
 
 
-@router.delete("/hub", status_code=204)
-def leave_hub(device: CurrentDevice, hub: HubDep, audit: Audit) -> None:
-    """Stops reporting to the hub; the hub still lists this node (offline) until it is removed there."""
-    hub.leave()
-    audit.record(device.name, "hub-left")
+@router.delete("/hub", status_code=204, response_model=None, responses=ASKS)
+def leave_hub(request: Request, device: CurrentDevice, hub: HubDep, audit: Audit) -> Any:
+    """Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower
+    command's waits for a device's confirmation (202)."""
+
+    def leave() -> None:
+        hub.leave()
+        audit.record(device.name, "hub-left")
+
+    if (asked := waits(request, device, CliAction.LEAVE_HUB, "leave its hub", leave)) is not None:
+        return asked
+    leave()
+    return None
 
 
 async def _reply(ws: WebSocket, tools: McpTools, name: str, frame: dict[str, Any]) -> None:

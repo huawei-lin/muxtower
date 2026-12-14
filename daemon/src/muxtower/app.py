@@ -25,7 +25,10 @@ from muxtower.approval.auto import AutoApprover
 from muxtower.approval.service import ApprovalService
 from muxtower.asr.dictionary import DictionaryStore
 from muxtower.attachments.store import AttachmentStore
+from muxtower.auth.confirm import CliConfirmations
+from muxtower.auth.latch import LATCH_FILE, PairingLatch
 from muxtower.auth.pairing import PairingService
+from muxtower.auth.routes import confirms
 from muxtower.auth.stream_cookie import StreamCookieSigner
 from muxtower.builders import (
     build_asr,
@@ -570,9 +573,36 @@ def create_app(
         bus.publish("inbox", None)
 
     inbox.changed = inbox_changed
+
+    def tell_owner(title: str, text: str) -> int:
+        """One Inbox item for the owner, and a push about it (settled once it is done)."""
+        item = inbox.add(NewInboxItem(text=text), "muxtower")
+        push.notify_inbox(title, text, item.id)
+        return item.id
+
+    def settle(item_id: int) -> None:
+        item = inbox.get(item_id)
+        inbox.patch(item_id, {"status": "done", "if_version": item.version}, "muxtower")
+
+    # What the muxtower command asks that a device confirms, once one was ever paired here (`auth/latch.py`).
+    pairing_latch = PairingLatch(
+        settings.state_dir / LATCH_FILE, lambda: confirms(tokens), lambda: audit.ever("paired")
+    )
+    cli_confirmations = CliConfirmations(tell_owner, settle, lambda: bus.publish("inbox", None))
     flags = FlagTools(directory, lambda: bus.publish("sessions", None))
     mcp.concierge_tools = {t.name: t for t in [*InboxTools(inbox).tools(), *flags.tools()]}
     mcp.is_node = lambda: hub_store.load() is not None
+
+    def versions_here() -> str:
+        """muxtower's version here and on each node joined here (MCP `versions`, for an agent's own token)."""
+        role = "a node" if hub_store.load() is not None else "the hub"
+        lines = [f"{daemon_name} ({role}, this machine): {__version__}"]
+        for node in nodes.infos():
+            older = f", older than this hub's {node.update}" if node.update else ""
+            lines.append(f"{node.name}: {node.version or 'unknown'} ({'online' if node.online else 'offline'}{older})")
+        return "\n".join(lines)
+
+    mcp.versions_here = versions_here
     # Team trust (`teamtrust/`): the hub keeps the team folders; the daemon that runs a session decides on its dialog.
     team_folders = TeamFolders(db)
     team_marks = TeamMarks(
@@ -696,6 +726,7 @@ def create_app(
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push,
         pairing=PairingService(db, tokens, settings.pairing, daemon_name),
+        pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner,
         stream_cookies=StreamCookieSigner(settings.state_dir), client_address=ClientAddress(settings.trusted_proxies),
     )  # fmt: skip
     for key, value in state.items():

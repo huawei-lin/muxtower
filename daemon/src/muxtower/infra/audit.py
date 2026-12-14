@@ -20,6 +20,11 @@ class AuditLog:
                 (datetime.now(UTC).isoformat(), actor, action, session_id, detail),
             )
 
+    def ever(self, action: str) -> bool:
+        """Whether it was ever recorded (as long as the log keeps it)."""
+        with self.db.connect() as conn:
+            return conn.execute("SELECT 1 FROM audit_log WHERE action = ? LIMIT 1", (action,)).fetchone() is not None
+
     def messages(self, since: datetime, limit: int = 500) -> list[tuple[datetime, str, str]]:
         """What sessions typed into others since then (MCP send_message): (when, who, to which session),
         oldest first. The text itself is never kept."""

@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from pydantic import BaseModel, Field
 
+from muxtower import __version__
 from muxtower.concierge.service import ConciergeService
 from muxtower.errors import Conflict, Invalid
 from muxtower.mcp.caller import CALLER, Caller
@@ -72,6 +73,10 @@ class ApproveArgs(SessionArg):
     expected: str | None = Field(default=None, description="REQUEST id from read_session")
 
 
+class VersionsArgs(BaseModel):
+    pass
+
+
 class DenyArgs(SessionArg):
     expected: str | None = Field(default=None, description="REQUEST id from read_session")
 
@@ -110,6 +115,7 @@ class McpTools:
             Tool("deny", "Decline a session's pending prompt.", DenyArgs, self.deny),
             Tool("interrupt", "Stop what a session is doing (its turn); nothing if it is idle.", SessionArg,
                  self.interrupt),  # fmt: skip
+            Tool("versions", "muxtower's version on each machine (hub, nodes).", VersionsArgs, self.versions),
         ]  # fmt: skip
         self.session_tools = SessionTools(directory, launcher, hub, machines, teams, archiver)
         tools += self.session_tools.tools()
@@ -126,12 +132,19 @@ class McpTools:
             "list_sessions": lambda t: listing_everywhere(t.name, t.run, forward),
             "start_session": lambda t: starting_anywhere(t.run, forward, hub),
             "list_events": lambda t: events_everywhere(t.run, forward),
+            "versions": lambda t: listing_everywhere(t.name, t.run, forward, "version"),
         }
         tools = [replace(t, run=everywhere[t.name](t)) if t.name in everywhere else t for t in tools]
         self.tools = {t.name: t for t in tools}
         # Tools for the concierge alone (the Inbox): no other caller lists or calls them. Set by the app.
         self.concierge_tools: dict[str, Tool] = {}
         self.is_node: Callable[[], bool] = lambda: False
+        # This daemon's version and its nodes' (set by the app; a node's is asked of its hub: `versions`).
+        self.versions_here: Callable[[], str] = lambda: f"{hub} (this machine) {__version__}"
+
+    def versions(self, _: VersionsArgs) -> str:
+        """For an agent that checks what runs where (a PM before a release): no token but its session's."""
+        return self.versions_here()
 
     def is_concierge(self, caller: Caller) -> bool:
         """The concierge, on the hub: a node's sessions never get its tools."""
