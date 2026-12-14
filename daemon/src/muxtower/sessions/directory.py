@@ -966,10 +966,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 return
             if automatic is None or shown_is_dialog(shown) or self._at_prompt(session):
                 return
+            body = self._take_held(session_id, automatic)
             try:
-                self.send_input(session_id, self._take_held(session_id, automatic))
+                self.send_input(session_id, body)
             except Exception:  # noqa: BLE001 - a paste may have landed; never retry it blindly
                 logger.warning("a held message to %s could not be sent", session_id)
+                with self._held_lock:  # back first, for the owner to send or drop: never lost unsaid
+                    self._held[session_id] = {automatic: HeldInput(body, False), **self._held.get(session_id, {})}
+                self.terminal.monitor.sessions_changed()
                 return
             self._clear_login_notice(session_id)
 

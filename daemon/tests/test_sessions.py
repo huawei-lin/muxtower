@@ -354,3 +354,27 @@ def test_ending_a_session_clears_its_live_login_notice(
     assert not app.state.directory.held(sid)
     assert client.delete(url, headers=auth).status_code == 204
     assert sid not in app.state.directory._login_dropped
+
+
+def test_a_held_message_whose_automatic_send_fails_goes_back_to_the_owner(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.PERMISSION
+    app.state.monitor.tick()
+    sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
+    url = f"/v1/sessions/{sid}"
+    assert client.post(f"{url}/input", headers=auth, json={"text": "after it", "enter": True}).status_code == 202
+
+    def broken(*_: object, **__: object) -> None:
+        from muxtower.errors import Conflict
+
+        raise Conflict("the pane did not take it")
+
+    monkeypatch.setattr(app.state.directory, "send_input", broken)
+    pane.screen = screens.IDLE
+    app.state.monitor.tick()
+    [held] = client.get(url, headers=auth).json()["held_inputs"]
+    assert held["delivery"] == "owner"  # kept, for the owner to send or drop: never retried blindly, nor lost
+    app.state.monitor.tick()
+    assert client.get(url, headers=auth).json()["held_inputs"] == [held]  # not tried again by itself
