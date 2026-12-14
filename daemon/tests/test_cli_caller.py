@@ -1,7 +1,7 @@
 """The `muxtower` command's token (`local-cli`, a file any process of the owner's can read, an agent's too) is a
 caller of its own kind: never the owner. Over MCP it has none of a device's exemptions (a shell prefix is refused
 as from an agent); over the API it reads anything and writes only what the command writes (`auth.deps.CLI_WRITES`),
-and starts a session only here, without a prompt. Every `muxtower` subcommand's request still goes through."""
+and starts a session here only (no node). Every `muxtower` subcommand's request still goes through."""
 
 import contextvars
 from datetime import UTC, datetime
@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.auth.deps import CLI_WRITES
 from muxtower.auth.ports import CLI_TOKEN_NAME
+from muxtower.auth.service import TokenNameTaken, TokenService
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.nodes.client import HubClient
 from muxtower.teams.heads import device_label
@@ -106,7 +107,7 @@ def test_it_starts_a_session_only_here_and_without_a_prompt(
     cli = _bearer(_cli(app))
     body = {"runtime": "claude", "cwd": str(tmp_path), "name": "run", "args": []}
     answer = client.post("/v1/sessions", headers=cli, json={**body, **extra})
-    assert answer.status_code == 403 and "only here and without a prompt" in answer.json()["detail"], answer.text
+    assert answer.status_code == 403 and "here only (no node, no prompt)" in answer.json()["detail"], answer.text
     assert client.post("/v1/sessions", headers=cli, json=body).status_code == 201  # as `muxtower run` asks
 
 
@@ -126,3 +127,15 @@ def test_the_writes_the_command_makes_go_through(app: FastAPI, client: TestClien
     assert answer.status_code != 403, answer.text  # no such trigger: its own answer, not the token's
     assert client.delete("/v1/devices/nobody", headers=cli).status_code != 403
     assert client.delete("/v1/hub", headers=cli).status_code != 403  # pair --leave
+
+
+def test_no_device_is_named_as_the_command_is(app: FastAPI) -> None:
+    """Who the token is decides what it may: a device paired under the command's name would be taken for it."""
+    tokens = app.state.tokens
+    with pytest.raises(TokenNameTaken):
+        tokens.create(CLI_TOKEN_NAME)
+    assert tokens.unique_name(CLI_TOKEN_NAME) == f"{CLI_TOKEN_NAME}-2"
+    bare = TokenService(tokens.repo)  # even where the command's token is not loaded
+    with pytest.raises(TokenNameTaken):
+        bare.create(CLI_TOKEN_NAME)
+    assert bare.unique_name(CLI_TOKEN_NAME) == f"{CLI_TOKEN_NAME}-2"

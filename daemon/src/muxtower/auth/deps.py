@@ -15,8 +15,8 @@ WS_BEARER_PREFIX = "bearer."
 
 # What the `muxtower` command (`cli/`) writes with its token: `run`, `pair` (a code, joining or leaving a hub,
 # revoking a device), `trigger`, starting interrupted sessions again, `restore-continued`. Any process of the
-# owner's can read that token, an agent's too: it reads anything, writes only these, and starts a session only
-# here and without a prompt (`sessions/routes.py`). Anything else written is a device's, the owner's.
+# owner's can read that token, an agent's too: it reads anything, writes only these, and starts a session here only,
+# on no node (`sessions/routes.py`). Anything else written is a device's, the owner's.
 CLI_WRITES = frozenset(
     {
         ("POST", "/v1/sessions"),
