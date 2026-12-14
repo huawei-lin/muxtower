@@ -266,6 +266,8 @@ class SessionTools:
         if self.teams is not None:
             team, team_notes = self._join_team(created, args)
             notes += team_notes
+        if args.prompt and node is None and not self._says_prompt(args.runtime):
+            notes.append("its prompt was passed as `-- <prompt>`; this runtime does not say how it takes a prompt")
         default = "" if args.cwd else " (the machine's default folder)"
         note = "".join(f" NOTE: {n}." for n in notes)
         folder = self._started_folder(created)
@@ -332,6 +334,13 @@ class SessionTools:
         folder = self._started_folder(started)
         note = "".join(f" NOTE: {n}." for n in notes)
         return f"Started {started.name} ({started.id}) again on {where} in {folder}, as it was.{team}{note}", started.id
+
+    def _says_prompt(self, runtime: str) -> bool:
+        """Whether this machine's runtime says how its CLI takes a first prompt (`prompt_args`)."""
+        try:
+            return bool(self.directory.local.resolve_runtime(runtime).config.prompt_args)
+        except Exception:  # noqa: BLE001 - not known here (the start would have failed): nothing to say
+            return True
 
     def _same_runtime(self, asked: str, its: str) -> bool:
         """Whether a runtime asked for names the archived session's (by name or binary, as a start reads it)."""

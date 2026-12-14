@@ -386,7 +386,8 @@ class RuntimeConfig(BaseModel):
     # server replaces theirs; their other servers and keys stay). Not named here: muxtower's value replaces.
     mcp_env_merge: Annotated[dict[str, str], SHIPPED] = Field(default_factory=dict)
     # The arguments that hand the agent its first prompt ("{prompt}" in them, as in `name_args`): one each, never
-    # split again, so `["--prompt={prompt}"]` and `["-p", "{prompt}"]` both work. Empty: it goes last, after `--`.
+    # split again, so `["--prompt={prompt}"]` and `["-p", "{prompt}"]` both work. Empty: it goes last, after `--`,
+    # which the runtime does not say it reads (logged at load, and said where a first prompt is given).
     prompt_args: Annotated[list[str], SHIPPED] = Field(default_factory=list)
     account_home_env: Annotated[str | None, SHIPPED] = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     account_default_folder: Annotated[str | None, SHIPPED] = None
@@ -1154,6 +1155,11 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     if prompt_args and not any("{prompt}" in arg for arg in prompt_args):
         logger.error("ignoring prompt_args in runtime file %s: none of them holds {prompt}", file)
         prompt_args = []
+    if not prompt_args:  # a first prompt still goes, after `--`, which its CLI may not read: said where it is given
+        logger.warning(
+            "runtime file %s says no prompt_args: a first prompt is passed as `-- <prompt>`, which %s may not read",
+            file, config.binary,
+        )  # fmt: skip
     trigger_mode = config.trigger_start_mode
     if trigger_mode is not None and trigger_mode not in (m.id for m in config.permission_modes):
         logger.error("ignoring trigger_start_mode in runtime file %s: not one of its permission_modes", file)

@@ -682,3 +682,23 @@ def test_a_session_starts_a_teammate_in_its_own_project_unless_told_another(
     _, device = app.state.tokens.create("phone")
     fresh = started(_tool(client, device, "start_session", cwd=str(tmp_path), name="fresh"))
     assert fresh.project_source == "folder"  # a device is no session: no default
+
+
+def test_a_runtime_that_says_no_prompt_args_is_warned_of_and_said_where_a_prompt_is_given(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from muxtower.mcp.session_tools import StartArgs
+
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "acme.toml").write_text('name = "acme"\nbinary = "acme"\n')
+    with caplog.at_level("WARNING"):
+        app = make_app()
+    assert "runtime file acme.toml says no prompt_args" in caplog.text
+    assert "claude-code.toml says no prompt_args" not in caplog.text  # the shipped ones say theirs
+    tools = app.state.mcp.session_tools
+    text = tools.start_session(StartArgs(runtime="acme", cwd=str(tmp_path), prompt="Plan the launch"))
+    assert "passed as `-- <prompt>`; this runtime does not say how it takes a prompt" in text
+    assert next(reversed(tmux.panes.values())).argv[-2:][0] == "--"  # still passed, as before
+    said = tools.start_session(StartArgs(runtime="claude-code", cwd=str(tmp_path), prompt="Plan the launch"))
+    assert "does not say how it takes a prompt" not in said
