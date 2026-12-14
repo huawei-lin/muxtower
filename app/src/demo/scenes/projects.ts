@@ -39,7 +39,7 @@ export const moreProjects = (): Scene[] => [
     node: NODE, created_at: ago(200), updated_at: ago(55),
   }),
   plain('mobile-push', 'Push opt-in screen', 'acme/mobile', 'Build the push opt-in screen.', 'The screen is in; it asks once, after the first order.', {
-    node: NODE, state: 'busy', team_role: 'worker — onboarding', created_at: ago(60), updated_at: ago(1),
+    node: NODE, state: 'busy', team_role: 'worker', team_note: 'Onboarding', created_at: ago(60), updated_at: ago(1),
   }),
   plain('mobile-crash', 'Crash on rotate', 'acme/mobile', 'Why does the cart crash when the phone rotates?', 'The cart view kept a stale adapter; fixed.', {
     created_at: ago(400), updated_at: ago(90),

@@ -101,6 +101,8 @@ export function shopApi(): Scene {
       team_role: 'worker',
       context: demoContext(331_000),
       team_note: 'Implements what research agreed on',
+      notify: 'needs', // a worker that checks in often: only its prompts reach the phone
+      auto_read: true,
       git: { repo: `${HOME}/code/shop-api`, worktree: `${HOME}/code/shop-api`, branch: 'main', remote: 'acme/shop-api' },
       project: 'acme/shop-api',
       project_auto: true,
