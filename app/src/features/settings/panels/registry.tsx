@@ -1,5 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import type { ComponentType } from 'react'
+import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { Diagnostics } from '@/features/daemons/components/diagnostics'
 import { InstallApp } from '@/features/install/components/install-app'
 import { SearchStatus } from '@/features/palette/components/search-status'
@@ -13,11 +14,13 @@ import type { MachineSettings } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { findRow } from '../model/page-model'
 import { useSettingsPage } from '../model/use-settings-page'
+import { SUB_PAGES } from '../model/words'
 import { Car } from './car'
 import { DaemonsHere } from './daemons-here'
 import { JoinPanel, MachinesPanel } from './machines'
 import { DevicesPanel, LockedPanel, UsagePanel } from './misc'
 import { PlanAccounts, usePlanAccountsSummary } from './plan-accounts'
+import { usePlanUsage } from '@/features/plan-usage/api/use-plan-usage'
 import { VoiceCommands, useVoiceCommandsSummary } from './voice-commands'
 
 /** What a panel is drawn with: the hubs this device drives (the first is the one whose settings the page shows),
@@ -45,6 +48,10 @@ export interface Panel {
   page?: boolean
   /** It draws its own heading: alone in its group, it is drawn without the group's. */
   titled?: boolean
+  /** Of one hub (its own resources): drawn on that hub's machine page too, for it. */
+  hub?: boolean
+  /** Whether it has anything to show (a sub-page's row is left out otherwise). */
+  useShown?: () => boolean
   Component: ComponentType<PanelProps>
   Summary?: ComponentType
 }
@@ -60,62 +67,78 @@ function DiagnosticsPanel() {
 }
 
 /** Triggers, on a page of their own: "the setting" a start action follows is a row of another page, opened there. */
-function TriggersPanel({ hub }: PanelProps) {
+function TriggersPanel({ hub, hubs }: PanelProps) {
   const navigate = useNavigate()
   const { categories } = useSettingsPage()
+  const name = useDaemonMe(hub?.id ?? '').data?.daemon_name
   if (!hub) return null
   const at = findRow(categories, START_MODE_KEY)
-  const show = at
-    ? () => void navigate({ to: '/settings/$category', params: { category: at.category }, hash: START_MODE_SETTING })
-    : undefined
+  // The first hub's start mode is on its category's page; another's on that hub's machine page.
+  const show =
+    hub.id !== hubs.at(0)?.id
+      ? () =>
+          void navigate({
+            to: '/settings/machines/$daemonId/$machine',
+            params: { daemonId: hub.id, machine: name ?? hub.name },
+            hash: START_MODE_SETTING,
+          })
+      : at
+        ? () => void navigate({ to: '/settings/$category', params: { category: at.category }, hash: START_MODE_SETTING })
+        : undefined
   return <TriggersSettings daemonId={hub.id} titled={false} onShowSetting={show} />
 }
 
 const Summary = (use: () => string | undefined) => () => <>{use()}</>
 
-export const PANELS: Panel[] = [
+const DRAWN: Omit<Panel, 'page'>[] = [
   {
     id: 'plan-accounts',
     title: 'Accounts',
     words: 'plan usage accounts Claude Codex subscriptions limits windows',
-    page: true,
     Component: PlanAccounts,
+    // A hub that reports no plan usage (older): no accounts to list.
+    useShown: () => usePlanUsage().data !== undefined,
     Summary: Summary(usePlanAccountsSummary),
   },
-  { id: 'search-status', title: 'Search index', words: 'search index status conversations', Component: withHub(SearchStatus) },
-  { id: 'tts-status', title: 'Voice in use', words: 'voice speech key month characters preview', Component: withHub(TtsSettings) },
+  { id: 'search-status', hub: true, title: 'Search index', words: 'search index status conversations', Component: withHub(SearchStatus) },
+  {
+    id: 'tts-status',
+    hub: true,
+    title: 'Voice in use',
+    words: 'voice speech key month characters preview',
+    Component: withHub(TtsSettings),
+  },
   {
     id: 'dictionary',
+    hub: true,
     title: 'Dictionary',
     words: 'dictionary words names spelling recognition',
-    page: true,
     Component: withHub(DictionarySettings),
   },
   {
     id: 'voice-commands',
     title: 'Voice commands',
     words: 'voice commands languages Live speech model',
-    page: true,
     Component: VoiceCommands,
     Summary: Summary(useVoiceCommandsSummary),
   },
-  { id: 'car', title: 'In the car', words: 'car Bluetooth call audio voice processing next button', page: true, Component: Car },
+  { id: 'car', title: 'In the car', words: 'car Bluetooth call audio voice processing next button', Component: Car },
   {
     id: 'playbook',
+    hub: true,
     title: 'Team playbook',
     words: 'team playbook instructions project shared',
-    page: true,
     Component: ({ hub, project }) => (hub ? <PlaybookSettings daemonId={hub.id} project={project} /> : null),
   },
   {
     id: 'triggers',
+    hub: true,
     title: 'Triggers',
     words: 'triggers scripts watch events start sessions',
-    page: true,
     Component: TriggersPanel,
   },
   { id: 'machines', title: 'Machines', words: 'machines hub nodes computers joined version update', Component: MachinesPanel },
-  { id: 'join', title: 'Join a computer', words: 'join computer node code pair', page: true, Component: JoinPanel },
+  { id: 'join', title: 'Join a computer', words: 'join computer node code pair', Component: JoinPanel },
   { id: 'devices', title: 'Paired devices', words: 'devices phones browsers paired revoke QR code', Component: DevicesPanel },
   { id: 'install', title: 'Install the app', words: 'install app home screen', Component: () => <InstallApp titled={false} /> },
   { id: 'daemons-here', title: 'Daemons', words: 'daemons pair add forget address', Component: DaemonsHere },
@@ -123,8 +146,13 @@ export const PANELS: Panel[] = [
   // Drawn with the diagnostics, in its fold; here for its words.
   { id: 'push-log', title: 'Push log', words: 'push log notifications received', Component: () => null },
   { id: 'usage', title: 'Machine usage', words: 'usage CPU memory screen capture', Component: UsagePanel },
-  { id: 'locked', title: 'Set by the config file', words: 'config file locked set', Component: LockedPanel },
+  { id: 'locked', hub: true, title: 'Set by the config file', words: 'config file locked set', Component: LockedPanel },
 ]
 
+/** Each with whether it is a page of its own (`SUB_PAGES`). */
+export const PANELS: Panel[] = DRAWN.map((p) => ({ ...p, page: SUB_PAGES.includes(p.id) }))
+
 export const PANEL_IDS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id))
+/** The panels of one hub, drawn on its machine page. */
+export const HUB_PANEL_IDS: ReadonlySet<string> = new Set(PANELS.filter((p) => p.hub).map((p) => p.id))
 export const panel = (id: string) => PANELS.find((p) => p.id === id)

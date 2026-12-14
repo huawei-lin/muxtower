@@ -1,8 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ENABLED_SETTING, planUsageKey } from '@/features/plan-usage/api/use-plan-usage'
 import { unwrap } from '@/lib/api/client'
 import type { MachineSettings } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
+
+/** What other features read that a setting changes: their queries' keys, read again after a change of it. */
+const FOLLOWS: Record<string, (daemonId: string) => (readonly unknown[])[]> = {
+  [ENABLED_SETTING]: (id) => [planUsageKey(id)],
+}
 
 /** A machine's feature settings: the daemon's own, or (`node`) a node's, which its hub asks over the link. */
 export function useMachineSettings(daemonId: string, node?: string) {
@@ -26,6 +32,11 @@ export function useChangeSettings(daemonId: string, node?: string) {
       queryClient.setQueryData(daemonKey(daemonId, 'settings', node ?? ''), data)
       // What other features read from the settings (a trigger's start mode) follows.
       void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'settings'), predicate: (q) => q.queryKey[3] !== (node ?? '') })
+    },
+    // What a change shows elsewhere is read again, whether it went through or not (the page shows what the hub kept).
+    onSettled: (_data, _error, values) => {
+      for (const key of Object.keys(values))
+        for (const queryKey of FOLLOWS[key]?.(daemonId) ?? []) void queryClient.invalidateQueries({ queryKey })
     },
   })
 }

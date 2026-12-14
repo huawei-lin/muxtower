@@ -10,6 +10,7 @@ import { usePanes } from '@/lib/layout-prefs'
 import { useControlSize } from '@/lib/use-control-size'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { ICON_BUTTON_SIZE } from '@/components/ui/button'
+import { useDaemon } from '@/lib/daemons/store'
 import { ShowPanes } from './-panes'
 
 export const Route = createFileRoute('/settings')({ component: SettingsLayout })
@@ -17,13 +18,20 @@ export const Route = createFileRoute('/settings')({ component: SettingsLayout })
 /** Where the header's back button goes and what it says: a category back to the list (on a phone), a sub-page or
  *  a machine back to its category. */
 function useTrail(): { title: string; subtitle?: string; back?: { to: string; label: string; params?: Record<string, string> } } {
-  const { category, page, machine } = useParams({ strict: false }) as { category?: string; page?: string; machine?: string }
+  const { category, page, machine, daemonId } = useParams({ strict: false }) as {
+    category?: string
+    page?: string
+    machine?: string
+    daemonId?: string
+  }
+  // A machine's page names its hub: which one, where there are several.
+  const hubName = useDaemon(daemonId ?? '')?.name
   const { categories } = useSettingsPage()
   const titleOf = (id: string) => categories.find((c) => c.id === id)?.title ?? id
   if (machine)
     return {
       title: machine,
-      subtitle: titleOf('machines'),
+      subtitle: hubName ? `${titleOf('machines')} · ${hubName}` : titleOf('machines'),
       back: { to: '/settings/$category', params: { category: 'machines' }, label: 'Back to Machines' },
     }
   if (category && page)

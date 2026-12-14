@@ -14,7 +14,11 @@ import { useRemoveNode } from '@/features/daemons/api/use-nodes'
 import { AccountSettings } from '@/features/daemons/components/account-settings'
 import { NodeAddress } from '@/features/daemons/components/node-address'
 import { UpdateNoticeLine } from '@/features/daemons/components/update-notice'
-import { useDaemon } from '@/lib/daemons/store'
+import { useDaemon, useDaemonsStore } from '@/lib/daemons/store'
+import type { Daemon } from '@/lib/daemons/types'
+import { useShallow } from 'zustand/react/shallow'
+import { isHub } from '../panels/machines'
+import { HUB_PANEL_IDS } from '../panels/registry'
 import { useNodes } from '@/lib/daemons/use-nodes'
 import { useChangeSettings, useMachineSettings } from '../api/use-settings'
 import { pageModel } from '../model/page-model'
@@ -24,15 +28,22 @@ import { RestartBanner } from './restart-banner'
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : 'never')
 const NO_PANELS: ReadonlySet<string> = new Set()
 
-/** Its settings that are its own (not the hub's for every machine), by group, each titled with its category. */
-function OwnSettings({ daemonId, node }: { daemonId: string; node?: string }) {
+/**
+ * Its settings, by group, each titled with its category. A node's: those that are its own (not the hub's for
+ * every machine). A hub's (`hub`): all of them, with the blocks of that hub's own (search, voice, the dictionary,
+ * the playbook, triggers…), its sub-pages opened for it: how a hub other than the first is set.
+ */
+function MachineSettingsView({ daemonId, node, hub }: { daemonId: string; node?: string; hub?: Daemon }) {
   const listed = useMachineSettings(daemonId, node)
   const mutation = useChangeSettings(daemonId, node)
+  const hubs = useDaemonsStore(useShallow((s) => s.daemons.filter(isHub)))
   const groups = useMemo(() => {
     if (!listed.data) return []
-    const own = { ...listed.data, settings: listed.data.settings.filter((s) => !s.hub_only) }
-    return pageModel(own, [], NO_PANELS).flatMap((c) => c.groups.map((g) => ({ ...g, title: `${c.title} · ${g.title}`, category: c.id })))
-  }, [listed.data])
+    const shown = hub ? listed.data : { ...listed.data, settings: listed.data.settings.filter((s) => !s.hub_only) }
+    return pageModel(shown, [], hub ? HUB_PANEL_IDS : NO_PANELS).flatMap((c) =>
+      c.groups.map((g) => ({ ...g, title: `${c.title} · ${g.title}`, category: c.id })),
+    )
+  }, [listed.data, hub])
   if (listed.error) return <Banner tone="error">{listed.error.message}</Banner>
   if (!listed.data) return <Loading />
   const change: Changer = { set: (key, value) => mutation.mutate({ [key]: value }), busy: mutation.isPending }
@@ -41,7 +52,14 @@ function OwnSettings({ daemonId, node }: { daemonId: string; node?: string }) {
       <RestartBanner settings={listed.data} />
       {mutation.error ? <Banner tone="error">{mutation.error.message}</Banner> : null}
       {groups.map((g) => (
-        <GroupView key={g.id} group={g} category={g.category} change={change} panelProps={{ hubs: [] }} />
+        <GroupView
+          key={g.id}
+          group={g}
+          category={g.category}
+          change={change}
+          panelProps={hub ? { hubs, hub, settings: listed.data } : { hubs: [] }}
+          hubParam={hub?.id}
+        />
       ))}
     </>
   )
@@ -49,7 +67,8 @@ function OwnSettings({ daemonId, node }: { daemonId: string; node?: string }) {
 
 /**
  * Settings › Machines › ‹machine›: one machine of a hub, the hub itself or a computer joined to it. About it (its
- * state, version, address, an update, removing a node), its agents' accounts, and the settings that are its own.
+ * state, version, address, an update, removing a node), its agents' accounts, and its settings: a node's own, a
+ * hub's all (`MachineSettingsView`).
  */
 export function MachinePage({ daemonId, machine }: { daemonId: string; machine: string }) {
   const me = useDaemonMe(daemonId)
@@ -58,6 +77,8 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
   const navigate = useNavigate()
   const [confirm, setConfirm] = useState(false)
   const stored = useDaemon(daemonId)
+  // A daemon this device is not paired with has nothing to ask (its queries never start).
+  if (!stored) return <p className={ink.hint}>Unknown daemon: this device is not paired with it.</p>
   if (me.isPending || nodes.isPending) return <Loading />
   // The hub by its own name, or by the name this device gave it (a link from before Settings).
   const isHubMachine = machine === me.data?.daemon_name || (machine === stored?.name && !nodes.data?.some((n) => n.name === machine))
@@ -120,7 +141,9 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
         />
       ) : null}
       <AccountSettings daemonId={daemonId} node={isHubMachine ? undefined : machine} />
-      {online ? <OwnSettings daemonId={daemonId} node={isHubMachine ? undefined : machine} /> : null}
+      {online ? (
+        <MachineSettingsView daemonId={daemonId} node={isHubMachine ? undefined : machine} hub={isHubMachine ? stored : undefined} />
+      ) : null}
     </div>
   )
 }

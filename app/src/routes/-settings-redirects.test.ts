@@ -25,7 +25,7 @@ it("a daemon's settings: its hub's page, a node's, a project's playbook", async 
   const hub = useDaemonsStore.getState().add({ name: 'build-box', url: 'https://hub.example', token: 't' })
   expect(await landing(`/daemons/${hub.id}/settings`)).toBe(`/settings/machines/${hub.id}/build-box`)
   expect(await landing(`/daemons/${hub.id}/settings?node=mini`)).toBe(`/settings/machines/${hub.id}/mini`)
-  expect(await landing(`/daemons/${hub.id}/settings?playbook=acme%2Fweb`)).toBe('/settings/teams/playbook?for=acme%2Fweb')
+  expect(await landing(`/daemons/${hub.id}/settings?playbook=acme%2Fweb`)).toBe(`/settings/teams/playbook?for=acme%2Fweb&hub=${hub.id}`)
   // A daemon this device does not know: Machines.
   expect(await landing('/daemons/gone/settings')).toBe('/settings/machines')
 })

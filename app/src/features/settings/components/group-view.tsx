@@ -6,7 +6,7 @@ import type { SettingView } from '@/lib/api/types'
 import { useControlSize } from '@/lib/use-control-size'
 import { deviceRow } from '../model/device-rows'
 import { rowKey, rowLabel, type PageGroup, type PageRow } from '../model/page-model'
-import { panel, type PanelProps } from '../panels/registry'
+import { panel, type Panel, type PanelProps } from '../panels/registry'
 import { SettingControl, isWide } from './setting-control'
 
 /** How a group changes a hub's setting: the change (null: back to the default) and whether one is on its way. */
@@ -41,6 +41,20 @@ function Row({ row, change, mixed }: { row: PageRow; change: Changer; mixed: boo
   return Device ? <Device scope={mixed ? 'device' : undefined} /> : null
 }
 
+const always = () => true
+
+/** A row that opens a panel's sub-page, with what is set there; none where the panel has nothing to show. */
+function PanelLink({ panel: { id, title, Summary, useShown = always }, category, hub }: { panel: Panel; category: string; hub?: string }) {
+  if (!useShown()) return null
+  return (
+    <SettingLink
+      label={title}
+      value={Summary ? <Summary /> : undefined}
+      link={<Link to="/settings/$category/$page" params={{ category, page: id }} search={hub ? { hub } : {}} aria-label={title} />}
+    />
+  )
+}
+
 /**
  * A group of the settings page: its rows (where it holds both this device's and every device's, each says which),
  * those under More, its sub-pages' panels as rows that open them; its other panels drawn as they are, after its rows
@@ -51,9 +65,12 @@ export function GroupView({
   category,
   change,
   panelProps,
+  hubParam,
 }: {
   group: PageGroup
   category: string
+  /** The hub its sub-pages are of, where not the first (a hub's machine page). */
+  hubParam?: string
   change: Changer
   panelProps: PanelProps
 }) {
@@ -87,13 +104,8 @@ export function GroupView({
       {g.rows.map((r) => (
         <Row key={rowKey(r)} row={r} change={change} mixed={mixed} />
       ))}
-      {pages.map(({ id, title, Summary }) => (
-        <SettingLink
-          key={id}
-          label={title}
-          value={Summary ? <Summary /> : undefined}
-          link={<Link to="/settings/$category/$page" params={{ category, page: id }} aria-label={title} />}
-        />
+      {pages.map((p) => (
+        <PanelLink key={p.id} panel={p} category={category} hub={hubParam} />
       ))}
     </SettingGroup>
   )

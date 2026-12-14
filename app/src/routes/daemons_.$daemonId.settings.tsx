@@ -8,7 +8,7 @@ export function daemonSettingsRedirect(daemonId: string, search: { node?: string
     return {
       to: '/settings/$category/$page',
       params: { category: 'teams', page: 'playbook' },
-      search: { for: search.playbook },
+      search: { for: search.playbook, hub: daemonId },
     } as const
   if (search.node || hubName)
     return { to: '/settings/machines/$daemonId/$machine', params: { daemonId, machine: search.node ?? hubName! } } as const

@@ -18,7 +18,7 @@ export function Car() {
         <SettingRow
           id="device.live_processing"
           label="Voice processing"
-          help="Echo cancellation, noise suppression, auto gain. Off, the phone may stay on the car's media instead of a call, but more of the car's own sound is picked up."
+          help="Echo cancellation, noise suppression, auto gain. Off, the phone may stay on the car's media instead of a call, but more of the car's own sound is picked up (Read aloud never reaches the microphone: Live does not listen while it speaks)."
         >
           <Switch checked={processing} onCheckedChange={setProcessing} aria-label="Voice processing" />
         </SettingRow>

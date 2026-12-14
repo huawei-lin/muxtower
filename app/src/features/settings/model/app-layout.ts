@@ -1,17 +1,9 @@
 import type { GroupView, SettingsLayout } from '@/lib/api/types'
+import { CATEGORIES } from './words'
 
 /** The settings page's categories and groups as this app was built against them (the daemon's
  *  `settings/layout.py`): what the page uses where its hub sends none (an older hub, or none paired yet), so
  *  this device's own groups (its daemons, the app, diagnostics) always have a place. The demo hub serves it. */
-const CATEGORIES: [string, string, string][] = [
-  ['notifications', 'Notifications', 'What reaches you, and where'],
-  ['sessions', 'Sessions', 'How sessions start, end and are found'],
-  ['voice', 'Voice', 'Read aloud, dictation and Live'],
-  ['teams', 'Teams', 'How your agents work together'],
-  ['machines', 'Machines', 'The hub, the computers joined to it, and paired devices'],
-  ['device', 'This device', 'What only this phone or browser keeps'],
-  ['advanced', 'Advanced', 'Diagnostics, usage and limits'],
-]
 const GROUPS: [string, string, Partial<GroupView>?][] = [
   ['notifications.device', 'This device'],
   ['notifications.plan_usage', 'Plan usage', { panels: ['plan-accounts'] }],

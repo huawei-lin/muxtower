@@ -38,8 +38,8 @@ export interface PageCategory {
 export const OTHER_GROUP = 'advanced.other'
 /** Where this device's own rows go when the layout has no group for them. */
 export const DEVICE_GROUP = 'device.other'
-/** An older hub's rows, without a layout: one category, grouped by their section. */
-export const MACHINE_CATEGORY = 'machine'
+export { MACHINE_CATEGORY } from './words'
+import { MACHINE_CATEGORY } from './words'
 
 export const rowKey = (row: PageRow) => (row.kind === 'server' ? row.view.key : row.row.key)
 export const rowLabel = (row: PageRow) => (row.kind === 'server' ? row.view.label : row.row.label)

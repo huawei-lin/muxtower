@@ -5,6 +5,7 @@ import { Select } from '@/components/ui/select'
 import { SettingRow, type SettingScope } from '@/components/ui/setting-row'
 import { Switch } from '@/components/ui/switch'
 import { pushSupport, usePushEnabled, useSetPushDone, useTogglePush } from '@/features/push/api/use-push'
+import { usePlanUsage } from '@/features/plan-usage/api/use-plan-usage'
 import { THRESHOLDS, usePlanUsagePrefs } from '@/features/plan-usage/store'
 import { useChipSwitchPrefs } from '@/features/sessions/store'
 import { useLiveAudio, type MicSource } from '@/features/voice/live/audio-prefs'
@@ -26,41 +27,60 @@ const PUSH_OFF = {
 /** The daemons this device is paired with (its own, not a hub's nodes): push is asked of each. */
 const usePushDaemons = () => useDaemonsStore(useShallow((s) => s.daemons.filter((d) => !d.via && d.token && !d.rejected)))
 
-function PushSwitch({ daemon, label }: { daemon: Daemon; label: string }) {
+/** What a switch says of its last change: its daemon's id, and what went wrong (null: it went through). */
+type Report = (daemonId: string, error: string | null) => void
+
+function PushSwitch({ daemon, label, report }: { daemon: Daemon; label: string; report: Report }) {
   const enabled = usePushEnabled(daemon.id)
   const toggle = useTogglePush(daemon.id)
   return (
     <Switch
       checked={enabled.data ?? false}
       disabled={enabled.isPending || toggle.isPending}
-      onCheckedChange={(on) => toggle.mutate(on)}
+      onCheckedChange={(on) =>
+        toggle.mutate(on, { onSuccess: () => report(daemon.id, null), onError: (e) => report(daemon.id, e.message) })
+      }
       aria-label={label}
     />
   )
 }
 
-function DoneSwitch({ daemon, label }: { daemon: Daemon; label: string }) {
+function DoneSwitch({ daemon, label, report }: { daemon: Daemon; label: string; report: Report }) {
   const enabled = usePushEnabled(daemon.id)
   const setDone = useSetPushDone(daemon.id)
   return (
     <Switch
       checked={daemon.pushDone ?? true}
       disabled={!enabled.data || setDone.isPending}
-      onCheckedChange={(on) => setDone.mutate(on)}
+      onCheckedChange={(on) =>
+        setDone.mutate(on, { onSuccess: () => report(daemon.id, null), onError: (e) => report(daemon.id, e.message) })
+      }
       aria-label={label}
     />
   )
 }
 
+/** The errors of a row's switches, one per daemon, said under the row (named by its daemon where there are
+ *  several). */
+function useErrors(daemons: Daemon[]) {
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const report: Report = (id, error) => setErrors(({ [id]: _, ...rest }) => (error === null ? rest : { ...rest, [id]: error }))
+  const said = daemons
+    .filter((d) => errors[d.id])
+    .map((d) => (daemons.length > 1 ? `${d.name}: ${errors[d.id]}` : errors[d.id]))
+    .join(' · ')
+  return { report, error: said || undefined }
+}
+
 /** One switch per paired daemon, each named by it where there are several. */
-function PerDaemon({ daemons, label, Each }: { daemons: Daemon[]; label: string; Each: typeof PushSwitch }) {
-  if (daemons.length === 1) return <Each daemon={daemons[0]} label={label} />
+function PerDaemon({ daemons, label, Each, report }: { daemons: Daemon[]; label: string; Each: typeof PushSwitch; report: Report }) {
+  if (daemons.length === 1) return <Each daemon={daemons[0]} label={label} report={report} />
   return (
     <span className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
       {daemons.map((d) => (
         <span key={d.id} className="contents">
           <span className={ink.meta}>{d.name}</span>
-          <Each daemon={d} label={`${label}: ${d.name}`} />
+          <Each daemon={d} label={`${label}: ${d.name}`} report={report} />
         </span>
       ))}
     </span>
@@ -118,9 +138,14 @@ export const DEVICE_ROWS: DeviceRow[] = [
       const daemons = usePushDaemons()
       const support = pushSupport()
       const why = support !== 'ok' ? PUSH_OFF[support] : daemons.length ? undefined : 'Pair this device with a daemon first.'
+      const { report, error } = useErrors(daemons)
       return (
-        <SettingRow id={PUSH.key} label={PUSH.label} help={PUSH.help} scope={scope} disabled={why}>
-          {why ? <Switch checked={false} aria-label={PUSH.label} /> : <PerDaemon daemons={daemons} label={PUSH.label} Each={PushSwitch} />}
+        <SettingRow id={PUSH.key} label={PUSH.label} help={PUSH.help} scope={scope} disabled={why} error={error}>
+          {why ? (
+            <Switch checked={false} aria-label={PUSH.label} />
+          ) : (
+            <PerDaemon daemons={daemons} label={PUSH.label} Each={PushSwitch} report={report} />
+          )}
         </SettingRow>
       )
     },
@@ -130,12 +155,13 @@ export const DEVICE_ROWS: DeviceRow[] = [
     Row: ({ scope }) => {
       const daemons = usePushDaemons()
       const why = pushSupport() !== 'ok' || !daemons.length ? 'Needs notifications on.' : undefined
+      const { report, error } = useErrors(daemons)
       return (
-        <SettingRow id={PUSH_DONE.key} label={PUSH_DONE.label} help={PUSH_DONE.help} scope={scope} disabled={why}>
+        <SettingRow id={PUSH_DONE.key} label={PUSH_DONE.label} help={PUSH_DONE.help} scope={scope} disabled={why} error={error}>
           {why ? (
             <Switch checked={false} aria-label={PUSH_DONE.label} />
           ) : (
-            <PerDaemon daemons={daemons} label={PUSH_DONE.label} Each={DoneSwitch} />
+            <PerDaemon daemons={daemons} label={PUSH_DONE.label} Each={DoneSwitch} report={report} />
           )}
         </SettingRow>
       )
@@ -146,8 +172,12 @@ export const DEVICE_ROWS: DeviceRow[] = [
     Row: ({ scope }) => {
       const threshold = usePlanUsagePrefs((s) => s.threshold)
       const setThreshold = usePlanUsagePrefs((s) => s.setThreshold)
+      // Nothing to highlight while the hub reads no plan (off, or a hub without it).
+      if (!usePlanUsage().data?.enabled) return null
+      // Beside the hub's switch it says "this device"; alone, its label does.
+      const label = scope ? THRESHOLD.label : `${THRESHOLD.label} (this device)`
       return (
-        <SettingRow id={THRESHOLD.key} label={THRESHOLD.label} help={THRESHOLD.help} scope={scope}>
+        <SettingRow id={THRESHOLD.key} label={label} help={THRESHOLD.help} scope={scope}>
           <Segmented
             aria-label={THRESHOLD.label}
             value={String(threshold)}
