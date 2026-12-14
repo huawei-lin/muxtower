@@ -2,11 +2,13 @@
 (`--name`, unless its arguments give one), and, renamed later, retitled on Remote Control, or told
 `/rename` in its pane, only while it is idle at its input box."""
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 
 from muxtower.runtimes.models import AgentState
@@ -115,3 +117,19 @@ def test_a_copy_that_sets_rename_command_to_empty_types_no_rename(tmp_path: Path
     titles.renamed(_session(), "Plan the launch")  # type: ignore[arg-type]
     titles.flush()
     assert typed == [] and titles.waiting == {}
+
+
+def test_a_rename_that_would_run_a_shell_command_is_dropped_never_typed(caplog: pytest.LogCaptureFixture) -> None:
+    """A name holds no control character (`name_rules.py`); one that came in anyway (from before) is checked as
+    it is typed, and dropped: "/rename x" then Ctrl-U then "!id" would run `id`."""
+    typed: list[Any] = []
+    directory: Any = SimpleNamespace(
+        local=LOCAL, source_of=lambda sid: None, find=lambda sid: _session(), send_input=lambda *a: typed.append(a)
+    )
+    titles = Titles(directory)
+    titles.waiting["s1"] = "x\x15!id"
+    with caplog.at_level(logging.WARNING, logger="muxtower.titles"):
+        titles.flush()
+        titles.flush()
+    assert typed == [] and titles.waiting == {}
+    assert caplog.text.count("rename of s1 not typed into its agent") == 1

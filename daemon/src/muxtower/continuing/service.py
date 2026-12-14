@@ -37,6 +37,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import CLOUD
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session
+from muxtower.sessions.name_rules import cleaned
 from muxtower.sessions.ports import SessionSource
 from muxtower.sources.remote_control.service import RemoteControlSource
 
@@ -375,7 +376,7 @@ class Continuer:
             if self.runtime is None or (runtime := self.directory.local.runtimes.get(self.runtime)) is None:
                 raise Conflict("Continue in terminal is off here: no one runtime continues Remote Control")
             request = CreateSession(
-                runtime=runtime.name, cwd=job.cwd, name=job.name,
+                runtime=runtime.name, cwd=job.cwd, name=cleaned(job.name),  # a title from the Claude app
                 args=[*runtime.config.resume, place.agent_id or job.agent_id], node=job.node,
             )  # fmt: skip
             started = self.launcher.create(request, continuation_source=job.source_email)

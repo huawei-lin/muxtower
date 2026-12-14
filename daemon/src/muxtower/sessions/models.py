@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
+from muxtower.sessions.name_rules import SessionName
 from muxtower.sessions.ports import SessionSource
 from muxtower.shared.models import SharedFile
 from muxtower.teams.heads import read_head
@@ -492,7 +493,7 @@ class CreateSession(BaseModel):
     cwd: str | None = Field(
         default=None, description="its folder; none: the machine's default ([sessions] default_cwd)"
     )
-    name: str | None = None
+    name: SessionName | None = None
     args: list[str] = Field(default_factory=list, description="extra arguments for the agent binary")
     prompt: str | None = Field(
         default=None, max_length=100_000,
@@ -530,7 +531,7 @@ class MarkRead(BaseModel):
 
 
 class UpdateSession(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=80)
+    name: SessionName | None = Field(default=None, min_length=1, max_length=80)
     auto_approve: bool | None = None
 
 

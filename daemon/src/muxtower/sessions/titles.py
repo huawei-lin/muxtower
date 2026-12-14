@@ -10,11 +10,13 @@ import logging
 import threading
 from typing import Any
 
+from muxtower.errors import Conflict
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import RetitlingSource
+from muxtower.sessions.shell_prefix import refuse, runtime_prefixes
 from muxtower.terminal.models import SendInput
 
 logger = logging.getLogger("muxtower.titles")
@@ -73,8 +75,17 @@ class Titles:
             if (command := self._command(session)) is None:
                 self._done(session_id, name)
                 continue
+            text = f"{command} {name}"
             try:
-                self.directory.send_input(session_id, SendInput(text=f"{command} {name}", enter=True))
+                # Never so (a name holds no control character: `name_rules.py`), but a name is not the owner's
+                # words as typed: checked as any other writer's, and a refused one dropped (`shell_prefix.py`).
+                refuse(text, runtime_prefixes(self.directory.local.runtimes.get(session.runtime)), session.id)
+            except Conflict as exc:
+                logger.warning("rename of %s not typed into its agent: %s", session_id, exc)
+                self._done(session_id, name)
+                continue
+            try:
+                self.directory.send_input(session_id, SendInput(text=text, enter=True))
             except Exception as exc:  # noqa: BLE001 - tried again on the next change
                 logger.warning("could not rename %s on the agent's side: %s", session_id, exc)
                 continue

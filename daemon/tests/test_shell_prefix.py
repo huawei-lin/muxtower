@@ -17,6 +17,7 @@ from muxtower.inbox.service import FROM as INBOX
 from muxtower.mcp.caller import UNKNOWN, Caller
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.models import CreateSession
+from muxtower.sessions.name_rules import cleaned
 from muxtower.sessions.shell_prefix import shell_line
 from muxtower.teams.heads import session_label
 from muxtower.teams.ports import Task
@@ -41,7 +42,7 @@ REFUSED = "muxtower refuses text that starts a line with '!' into"
         "clear it\x15!ls",  # Ctrl-U empties the box: what follows starts a prompt of its own
         "\x1b[201~\x1b!ls",  # out of a bracketed paste, Escape, then "!"
         "one\rtwo\x0b!ls",
-        "line !ls",
+        "line\u2028!ls",
         "line\x85 !ls",
     ],
 )
@@ -191,3 +192,44 @@ def test_an_event_line_never_starts_a_line_with_it() -> None:
     event = Event(1, at, "s1", "!name\n!x", "!old", "finished", state="idle", said="done\n!rm -rf ~\x15!ls")
     event.asks, event.options = "\r!ls", [("1", "\n!yes")]
     assert shell_line(render(event), ["!"]) is None
+
+
+BAD_NAMES = ["x\x15!id", "x\x1b!id", "a\nb", "a\rb", "a\u2028b", "a\x85b", "a\x00b"]
+
+
+@pytest.mark.parametrize("name", BAD_NAMES)
+def test_no_one_names_a_session_with_a_control_character(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, name: str
+) -> None:
+    """A name is typed into its agent (`/rename <name>`): a control character there could empty or send the box.
+    Refused for everyone, the owner included (422), and an agent's rename_session or start_session alike."""
+    token, worker, pane = team(app, client, tmux, tmp_path)
+    before = len(pane.sent)
+    answer = client.patch(f"/v1/sessions/{worker.id}", headers=auth, json={"name": name})
+    assert answer.status_code == 422, answer.text
+    for tool, args in (("rename_session", {"session_id": worker.id}), ("start_session", {"cwd": str(tmp_path)})):
+        body = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": {**args, "name": name}},
+        }
+        said = client.post("/v1/mcp", json=body, headers={"Authorization": f"Bearer {token}"}).json()
+        assert "no control characters" in said["error"]["message"], said
+    created = client.post("/v1/sessions", headers=auth, json={"runtime": "claude", "cwd": str(tmp_path), "name": name})
+    assert created.status_code == 422, created.text
+    app.state.directory.titles.flush()
+    assert pane.sent[before:] == [] and app.state.directory.get(worker.id).name == "worker"
+
+
+def test_a_plain_name_with_unicode_is_still_a_name(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    _, worker, _ = team(app, client, tmux, tmp_path)
+    answer = client.patch(f"/v1/sessions/{worker.id}", headers=auth, json={"name": "迁移 · crawler!\tv2"})
+    assert answer.status_code == 200, answer.text
+
+
+def test_a_title_from_elsewhere_is_made_a_name() -> None:
+    """Continue in terminal names the pane after the Claude app's title: its control characters become spaces."""
+    assert cleaned("Plan\nthe\x15launch") == "Plan the launch" and cleaned("\x1b") is None and cleaned(None) is None

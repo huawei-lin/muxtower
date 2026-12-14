@@ -24,6 +24,7 @@ from muxtower.sessions.endable import where_it_runs
 from muxtower.sessions.launch import agent_may_ask
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
+from muxtower.sessions.name_rules import SessionName
 from muxtower.sessions.shell_prefix import refuse, runtime_prefixes
 from muxtower.teams.service import NOTE_CHARS, ROLE_CHARS, TeamService, fit_role, joined_role
 from muxtower.teams.tasks import TaskService
@@ -51,7 +52,7 @@ class StartArgs(BaseModel):
 
     cwd: str | None = Field(default=None, description="folder on that machine; default: its default folder (my_team)")
     prompt: str | None = Field(default=None, description="its first message")
-    name: str | None = None
+    name: SessionName | None = None
     runtime: str = Field(default=DEFAULT_RUNTIME, description="claude-code, codex, …")
     account_id: str | None = Field(default=None, description="CLI account ID on the selected machine")
     machine: str | None = Field(default=None, description="a machine list_sessions shows (@name); default: yours")
@@ -79,7 +80,7 @@ class StartArgs(BaseModel):
 
 class RenameArgs(BaseModel):
     session_id: str = Field(description="from list_sessions")
-    name: str = Field(min_length=1, max_length=80)
+    name: SessionName = Field(min_length=1, max_length=80)
 
 
 class ArchiveArgs(BaseModel):
