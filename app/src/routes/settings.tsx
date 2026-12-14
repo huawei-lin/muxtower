@@ -1,6 +1,5 @@
 import { Link, Outlet, createFileRoute, useParams } from '@tanstack/react-router'
 import { ArrowLeft, X } from 'lucide-react'
-import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
 import { SlidePage } from '@/components/ui/slide-page'
@@ -14,7 +13,7 @@ import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { ICON_BUTTON_SIZE } from '@/components/ui/button'
 import { useDaemon } from '@/lib/daemons/store'
 import { ShowPanes } from './-panes'
-import { escapeTakenElsewhere, useCloseSettings } from '@/features/settings/model/return-to'
+import { useCloseSettings, useEscapeCloses } from '@/features/settings/model/return-to'
 
 export const Route = createFileRoute('/settings')({ component: SettingsLayout })
 
@@ -60,15 +59,7 @@ function SettingsLayout() {
   // Closing goes back to where Settings was entered from (Back still steps within it): the ✕, or Escape when
   // nothing else takes it (a field, a dialog, a menu).
   const close = useCloseSettings()
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || escapeTakenElsewhere(e)) return
-      e.preventDefault()
-      close()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [close])
+  useEscapeCloses(close)
   return (
     <Pane className="flex-1" aria-label="Settings">
       <PaneHeader
