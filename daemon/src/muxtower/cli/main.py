@@ -7,6 +7,7 @@ muxtower pair            add a device with a one-time code (--join HUB: join a h
 muxtower expose tailscale HTTPS on your tailnet (tailscale serve), set as public_url
 muxtower trigger NAME    fire one of your triggers from a script (--data FILE|-, --key KEY; --list)
 muxtower serve           run the daemon in the foreground (for systemd, Docker)
+muxtower daemon install  install macOS LaunchAgents with the MuxTowerAgent.app wrapper
 muxtower --version       this install's version, and the hub links it speaks
 """
 
@@ -19,6 +20,7 @@ from collections import Counter
 
 from muxtower import __version__
 from muxtower.cli.client import Daemon, DaemonError, LocalDaemon
+from muxtower.cli.daemon import add_daemon_parser
 from muxtower.cli.expose import add_expose_parser
 from muxtower.cli.pair import cmd_pair
 from muxtower.cli.recover import offer, sessions_of, start_again
@@ -202,8 +204,10 @@ def main(argv: list[str] | None = None) -> None:
 
     add_serve_parser(sub)
 
+    add_daemon_parser(sub)
+
     args = p.parse_args(argv)
-    if args.command == "serve":
+    if args.command in ("serve", "daemon"):
         sys.exit(args.func(args))
     daemon = LocalDaemon(load_settings())
     try:
