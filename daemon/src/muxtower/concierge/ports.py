@@ -16,6 +16,9 @@ class ConciergeState:
     # How its session was started (`service.LAUNCH`): one from an earlier way (0: before it was kept) is
     # started again the new way, once (`ConciergeService.ensure`).
     launch: int = 0
+    # `LAUNCH` and a hash of what confined it as it started (`concierge/stamp.py`): another one now, or none (a
+    # release before stamps), and it is started again, once.
+    stamp: str | None = None
     # The device token concierges before `LAUNCH` reached MCP with is revoked, its file removed (`retire_token`).
     token_retired: bool = False
     # The agent's version the owner was last told is not the one its confinement was checked on (once a version).

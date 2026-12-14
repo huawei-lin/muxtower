@@ -33,6 +33,7 @@ class FileConciergeStore:
                 seen={k: list(v) for k, v in (data.get("seen") or {}).items()},
                 cursors={k: int(v) for k, v in (data.get("cursors") or {}).items()},
                 launch=int(data.get("launch") or 0),
+                stamp=data.get("stamp") or None,
                 token_retired=bool(data.get("token_retired")),
                 version_noticed=data.get("version_noticed") or None,
             )

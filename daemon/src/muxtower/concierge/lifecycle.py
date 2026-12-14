@@ -11,6 +11,7 @@ from muxtower.auth.service import TokenService
 from muxtower.concierge.launch import choose, command, first_prompt, restarted
 from muxtower.concierge.ports import ConciergeState, ConciergeStore
 from muxtower.concierge.prompt import INSTRUCTIONS
+from muxtower.concierge.stamp import launch_stamp
 from muxtower.concierge.verified import Run, notice_text, run_version, unverified
 from muxtower.config import ConciergeSettings
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
@@ -24,7 +25,8 @@ logger = logging.getLogger("muxtower.concierge")
 
 # How it is started now: 2 on its runtime's [concierge], with its own session token; 3 guarded by its hooks (Claude
 # in Chrome off, nothing asked: `dontAsk`, the owner's settings files ignored). A concierge started before is
-# started again, once, when the daemon is upgraded past it.
+# started again, once, when the daemon is upgraded past it. A change to what confines it (the guard, its runtime's
+# [concierge], the tools allowed) needs no raise here: the launch stamp (`stamp.py`) holds them too.
 LAUNCH = 3
 # The device token concierges reached MCP with before launch 2 (a device's name, not a secret), and the file that
 # held it: revoked and removed once (`retire_token`).
@@ -74,12 +76,16 @@ class ConciergeStarts:
     def ensure(self) -> bool:
         """Blocking. Starts the concierge if none runs; True when one started. An interrupted one waits to be
         resumed (the owner's to start again or let go), unless it was started before LAUNCH (with a device token, or
-        less confined): that one, running or interrupted, is replaced, once, by a new one (`relaunch`: it is
-        archived, not resumed), tried again each time until the new one starts."""
+        less confined), or under a confinement other than today's (its launch stamp, `stamp.py`): that one, running
+        or interrupted, is replaced, once, by a new one (`relaunch`: it is archived, not resumed), tried again each
+        time until the new one starts."""
         running = self.state.session_id
-        if running and self.sessions.repo.get(running):
+        record = self.sessions.repo.get(running) if running else None
+        if running and record:
             self.directory.concierge_id = running
-            return self.state.launch != LAUNCH and self.relaunch(f"the upgrade to v{self.version}")
+            current = self._stamp(self.sessions.runtimes.get(record.runtime))
+            stale = self.state.launch != LAUNCH or self.state.stamp != current
+            return stale and self.relaunch(f"the upgrade to v{self.version}")
         self._started(self._start(None))
         return True
 
@@ -138,7 +144,13 @@ class ConciergeStarts:
         cwd = cfg.cwd.expanduser()
         cwd.mkdir(parents=True, exist_ok=True)
         prompt = first_prompt(None if file else INSTRUCTIONS, message)
-        return self.sessions.start_concierge(runtime.name, str(cwd), cfg.name, args, prompt=prompt)
+        stamp = self._stamp(runtime)  # before it starts: what it is started with
+        session = self.sessions.start_concierge(runtime.name, str(cwd), cfg.name, args, prompt=prompt)
+        self.state.stamp = stamp
+        return session
+
+    def _stamp(self, runtime: Runtime | None) -> str:
+        return launch_stamp(LAUNCH, runtime, self.sessions.muxtower_tools)
 
     def _check_version(self, binary: str, host: ConciergeConfig) -> None:
         """Never stops the start: logged, and the owner told once a version."""
