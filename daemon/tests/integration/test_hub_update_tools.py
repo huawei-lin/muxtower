@@ -2,7 +2,7 @@
 a local index on a free port, nothing from the internet, never the machine's own installs. It proves what the
 design rests on (`updates/steps.py`): installed in place, pinned to the version asked for while a newer one is
 out, offline once fetched, the tool's record unpinned and saying the new version, a later upgrade still working,
-and a broken release put back as it was. Skipped where a tool is missing."""
+and a broken release put back as it was. Skipped where a tool is missing; on CI that fails instead."""
 
 import base64
 import contextlib
@@ -151,7 +151,7 @@ def _update(
         return result
 
     phases: list[RunState] = []
-    steps = plan(install, allowed.tool, V1, work)
+    steps = plan(install, allowed.tool, V1, work, uv=allowed.uv)
     return Runner(run=run, digests=index.digests).perform(install, steps, V1, work, phases.append), phases
 
 
@@ -173,6 +173,14 @@ def _runs(python: Path) -> str:
     return _sh(python, "-I", "-c", "import muxtower; print(muxtower.__version__)").strip()
 
 
+def _missing(why: str) -> None:
+    """Skipped here, failed on CI: a change on the runner (a tool gone, a pipx bumped) must not quietly drop a case.
+    CI gets pipx from the runner, and uv and a pip wheel from the setup action (`test-uv`, `test-pip`)."""
+    if os.environ.get("CI"):
+        pytest.fail(why)
+    pytest.skip(why)
+
+
 def _pipx_install(backend: str, index: Index, monkeypatch: pytest.MonkeyPatch) -> None:
     """`pipx install muxtower` with the backend asked for. Its shared libraries are made from Python's own pip, not
     upgraded (a pipx from 1.17 asks for `pip >= 26.1` there, which the local index lacks), unless
@@ -189,25 +197,25 @@ def _pipx_install(backend: str, index: Index, monkeypatch: pytest.MonkeyPatch) -
         done = subprocess.run(["pipx", "install", "muxtower"], capture_output=True, text=True, timeout=180, check=False)  # noqa: S603, S607
     said = done.stdout + done.stderr
     if done.returncode and "Shared pip" in said and "must be at least" in said:
-        why = "this pipx wants a newer pip in its shared libraries: set MUXTOWER_TEST_PIP_WHEEL to one"
-        if os.environ.get("CI"):  # on CI a pipx bump must not quietly skip this (the setup action's `test-pip`)
-            pytest.fail(why)
-        pytest.skip(why)
+        _missing("this pipx wants a newer pip in its shared libraries: set MUXTOWER_TEST_PIP_WHEEL to one")
     assert done.returncode == 0, said
 
 
-@pytest.mark.skipif(shutil.which("pipx") is None, reason="pipx is not installed")
 @pytest.mark.parametrize("backend", ["pip", "uv"])
 def test_pipx_in_place_pinned_offline_and_its_record_left_right(
     scratch: tuple[Path, Index, dict[str, Path]], backend: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if shutil.which("pipx") is None:
+        _missing("pipx is not on PATH")
+    if backend == "uv" and shutil.which("uv") is None:
+        _missing("uv is not on PATH: pipx cannot make a uv-backed venv")
     tmp, index, homes = scratch
     w = {v: _wheel(homes["wheels"], v) for v in (V0, V1, V2)}
     index.publish(w[V0])
     _pipx_install(backend, index, monkeypatch)
     venv = homes["pipx"] / "venvs" / "muxtower"
     if pipx_backend(venv) != backend:
-        pytest.skip(f"this pipx makes no {backend}-backed venv (pipx 1.17 and later, with uv, do)")
+        _missing(f"this pipx makes no {backend}-backed venv (pipx 1.17 and later, with uv, do)")
     for shared in (homes["pipx"] / "shared").glob("bin/pip*"):  # older than 30 days: pipx refreshes them (online)
         old = time.time() - 40 * 86400
         os.utime(shared, (old, old), follow_symlinks=False)
@@ -228,10 +236,11 @@ def test_pipx_in_place_pinned_offline_and_its_record_left_right(
         assert _runs(venv / "bin" / "python") == V2
 
 
-@pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")
 def test_uv_tool_in_place_pinned_offline_and_its_receipt_left_unpinned(
     scratch: tuple[Path, Index, dict[str, Path]],
 ) -> None:
+    if shutil.which("uv") is None:
+        _missing("uv is not on PATH")
     tmp, index, homes = scratch
     w = {v: _wheel(homes["wheels"], v) for v in (V0, V1, V2)}
     index.publish(w[V0])

@@ -48,6 +48,7 @@ jobs:
         with:
           daemon: "true"
           test-pip: "true" # the hub update's pipx test, on any pipx
+          test-uv: "true" # its uv and uv-backed pipx cases
           packages: app glasses site # make check lints the site too
       - run: make check
 

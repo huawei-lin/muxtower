@@ -18,6 +18,10 @@ inputs:
       "true": download a pinned pip wheel (its sha256 checked) and name it in MUXTOWER_TEST_PIP_WHEEL, for the hub
       update's pipx test: a pipx from 1.21 wants a newer pip in its shared libraries than Python's own
     default: "false"
+  test-uv:
+    description: >-
+      "true": a pinned uv (its sha256 checked) on PATH, for the hub update's uv and uv-backed pipx tests
+    default: "false"
   playwright:
     description: "\"true\": install Playwright's Chromium (and its system packages) for app/e2e"
     default: "false"
@@ -36,6 +40,19 @@ runs:
     - if: inputs.daemon == 'true'
       shell: bash
       run: cd daemon && poetry env use python3.12 && poetry install
+    - if: inputs.test-uv == 'true'
+      shell: bash
+      env:
+        UV_TARBALL: uv-x86_64-unknown-linux-gnu.tar.gz
+        UV_URL: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
+        UV_SHA256: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+      run: |
+        dir="$RUNNER_TEMP/test-uv" && mkdir -p "$dir"
+        curl -fsSL --retry 3 -o "$dir/$UV_TARBALL" "$UV_URL"
+        echo "$UV_SHA256  $dir/$UV_TARBALL" | sha256sum -c -
+        tar -xzf "$dir/$UV_TARBALL" -C "$dir" --strip-components=1
+        "$dir/uv" --version
+        echo "$dir" >> "$GITHUB_PATH"
     - if: inputs.test-pip == 'true'
       shell: bash
       env:
