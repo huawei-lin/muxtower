@@ -144,7 +144,9 @@ export function SessionRow({
             </MarkStrip>
           </div>
           <div data-row-line="place" className="flex h-5 items-center gap-2">
-            <span className={cn('min-w-0 flex-1 truncate', role ? ink.hint : ink.faint)}>{role || 'No role'}</span>
+            <span className={cn('min-w-0 flex-1 truncate', role ? ink.hint : ink.faint)}>
+              {role || (isAssistant(session) ? 'concierge' : 'No role')}
+            </span>
             {context.hideFolder || !folder ? null : (
               <span className={`${ink.meta} flex min-w-0 shrink items-center gap-1`} title={folder}>
                 <Folder aria-hidden className="size-3 shrink-0" />

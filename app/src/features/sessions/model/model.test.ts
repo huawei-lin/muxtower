@@ -102,14 +102,14 @@ describe('query', () => {
 
   it('groups by status: the assistant pinned, what needs you first and longest waiting first', () => {
     const groups = groupEntries(entries, 'status')
-    expect(groups.map((g) => g.label)).toEqual(['Assistant', 'Needs you', 'Working', 'Idle'])
+    expect(groups.map((g) => g.label)).toEqual(['Concierge', 'Needs you', 'Working', 'Idle'])
     expect(groups[1].entries.map((e) => e.session.id)).toEqual(['waiting-early', 'waiting-late'])
     expect(groups[3].entries.map((e) => e.session.id)).toEqual(['away', 'idle-new', 'idle-old'])
   })
 
   it('groups by device, then folder (most sessions first), with the unknown ones last', () => {
     const groups = groupEntries(entries, 'device')
-    expect(groups.map((g) => g.label)).toEqual(['Assistant', 'hub', NO_ENVIRONMENT])
+    expect(groups.map((g) => g.label)).toEqual(['Concierge', 'hub', NO_ENVIRONMENT])
     expect(groups[1].sections!.map((s) => [s.label, s.entries.length])).toEqual([
       ['~/projects/web', 4],
       ['~/projects/api', 1],
@@ -127,7 +127,7 @@ describe('query', () => {
     ]
     for (const by of ['status', 'device', 'none'] as const) {
       const groups = groupEntries(withPins, by)
-      expect(groups.slice(0, 2).map((g) => g.label)).toEqual(['Assistant', 'Pinned'])
+      expect(groups.slice(0, 2).map((g) => g.label)).toEqual(['Concierge', 'Pinned'])
       expect(groups[1].entries.map((e) => e.session.id)).toEqual(['kept-waiting', 'kept'])
       expect(
         groups
@@ -141,7 +141,7 @@ describe('query', () => {
   it('puts finished turns nobody has looked at between what needs you and what works', () => {
     const withNews = [...entries, entry('finished', { unread: true, updated_at: '2026-10-25T09:45:00Z' })]
     expect(statusOf(withNews.at(-1)!.session)).toBe('unread')
-    expect(groupEntries(withNews, 'status').map((g) => g.label)).toEqual(['Assistant', 'Needs you', 'Finished, unread', 'Working', 'Idle'])
+    expect(groupEntries(withNews, 'status').map((g) => g.label)).toEqual(['Concierge', 'Needs you', 'Finished, unread', 'Working', 'Idle'])
     // The assistant keeps its place in every view (assistant-place.test.ts); the view's own match is 'finished'.
     expect(filterEntries(withNews, { view: 'unread', group: 'status' }).map((e) => e.session.id)).toEqual(['helper', 'finished'])
     expect(facetsOf(withNews).views.unread).toBe(1)
@@ -180,7 +180,7 @@ describe('query', () => {
   })
 
   it('groups by source', () => {
-    expect(groupEntries(entries, 'source').map((g) => g.label)).toEqual(['Assistant', 'tmux', 'Remote Control'])
+    expect(groupEntries(entries, 'source').map((g) => g.label)).toEqual(['Concierge', 'tmux', 'Remote Control'])
   })
 
   it('filters by view, device, folder and text', () => {

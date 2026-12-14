@@ -8,6 +8,7 @@ import type { Daemon } from '@/lib/daemons/types'
 import { wrapper } from '@/test/render'
 import { SessionRow } from './session-row'
 import rowSource from './session-row.tsx?raw'
+import { ink } from '@/components/ui/intents'
 
 const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' } as Daemon
 const base = {
@@ -85,6 +86,13 @@ describe('SessionRow', () => {
     ])
     for (const item of items) expect(item.querySelector('svg')).not.toBeNull() // an icon, then its words
     expect(line('name').querySelector('[data-mark-card]')!.className).toContain('flex-col') // one a line
+  })
+
+  it('the concierge without a role says "concierge" there, faint; with one, its role', async () => {
+    await renderRow({ ...base, role: 'concierge', team_role: null } as Session)
+    const said = line('place').children[0]!
+    expect(said).toHaveTextContent(/^concierge$/)
+    for (const c of ink.faint.split(' ')) expect(said.className).toContain(c) // faint, as "No role"
   })
 
   it('says "No role" when it has none', async () => {
