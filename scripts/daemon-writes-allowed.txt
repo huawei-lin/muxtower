@@ -6,6 +6,8 @@ daemon/src/muxtower/mcp/session_tools.py	SessionTools._start	head: head (start_s
 daemon/src/muxtower/nodes/source.py	NodeSource.send_text	none: a node forwarding what its hub's writer wrote, headed or not there
 daemon/src/muxtower/sessions/fresh_start.py	FreshStarts._step	none: the owner's own words (their fresh_start.message setting, its role and path filled in), sent at their asking
 daemon/src/muxtower/sessions/fresh_start.py	FreshStarts.start	none: a slash command (the runtime's clear_command) the agent's own CLI takes, never a prompt
+# Launcher.create: only the owner's prompt reaches it headless today. Should start_session ever start one headless,
+# its prompt is headed already there (start_session heads it before _start): say "headed already from start_session".
 daemon/src/muxtower/sessions/launcher.py	Launcher.create	none: a headless thread's first prompt, as SessionService.create passes one on: the owner's own from POST /v1/sessions
 daemon/src/muxtower/sessions/service.py	SessionService.create	none: passes on the prompt it is given: the owner's own from POST /v1/sessions, headed already from start_session and a trigger
 daemon/src/muxtower/sessions/titles.py	Titles.flush	none: a slash command (/rename) the agent's own CLI takes, never a prompt
