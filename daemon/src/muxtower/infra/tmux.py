@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterable, Mapping
 from fnmatch import fnmatchcase
@@ -133,12 +134,19 @@ def own_scope(cgroup: Path = Path("/proc/self/cgroup")) -> list[str]:
     return [found, "--user", "--scope", "--quiet", "--collect", said, "--"] if found else []
 
 
+def _macos_foreground_server(socket: str) -> bool:
+    """On macOS under MuxTowerAgent.app, keep a newly started managed tmux server in our process tree."""
+    return sys.platform == "darwin" and socket != DEFAULT_SOCKET and os.environ.get("MUXTOWER_MACOS_AGENT") == "1"
+
+
 STARTUP_SECONDS = 1.5  # an agent that exits within this of starting failed to start (`started`)
 
 
 class TmuxCli:
     def __init__(self, binary: str = "tmux") -> None:
         self.binary = binary
+        self._start_lock = threading.Lock()
+        self._foreground_servers: list[subprocess.Popen[bytes]] = []
 
     def _base(self, socket: str) -> list[str]:
         return [self.binary] if socket == DEFAULT_SOCKET else [self.binary, "-L", socket]
@@ -191,6 +199,32 @@ class TmuxCli:
         result = self._start_server(socket, new) if self.server_id(socket) is None else self._run(socket, *new)
         return PaneRef(socket=socket, pane_id=result.stdout.strip().splitlines()[0])
 
+    def _ensure_foreground_server(self, socket: str) -> None:
+        """Start `tmux -L <socket> -D` as a direct child so macOS TCC keeps the responsible-process chain."""
+        with self._start_lock:
+            self._foreground_servers = [p for p in self._foreground_servers if p.poll() is None]
+            if self.server_id(socket) is not None:
+                return
+            try:
+                proc = subprocess.Popen(  # noqa: S603 - argv list, no shell
+                    [*self._base(socket), "-D"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    env=_ENV,
+                )
+            except OSError as exc:
+                logger.warning("could not start foreground tmux server on %s: %s", socket, exc)
+                return
+            self._foreground_servers.append(proc)
+            deadline = time.monotonic() + TIMEOUT_SECONDS
+            while time.monotonic() < deadline:
+                if self.server_id(socket) is not None:
+                    return
+                if proc.poll() is not None:
+                    return
+                time.sleep(0.05)
+
     def _start_server(self, socket: str, new: list[str]) -> subprocess.CompletedProcess[str]:
         """A new session that starts its tmux server too: outside this daemon's service where systemd can."""
         if scope := own_scope():
@@ -202,6 +236,8 @@ class TmuxCli:
                 if self.server_id(socket) is not None:
                     raise  # the server is up: tmux itself refused
                 logger.warning("no systemd scope for the tmux server, it may end with this service: %s", exc)
+        elif _macos_foreground_server(socket):
+            self._ensure_foreground_server(socket)
         return self._run(socket, *new)
 
     def started(self, pane: PaneRef, seconds: float = STARTUP_SECONDS) -> str | None:

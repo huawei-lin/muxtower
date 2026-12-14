@@ -37,6 +37,7 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | `muxtower trigger NAME` | fire one of your triggers from your own script: `--data FILE` (or `-` for stdin) for the event, `--key KEY` for its dedupe key; `--list` lists them. See [Triggers](#triggers) |
 | `muxtower forget-lineage SESSION_ID` | forget where a Remote Control session came from (a fork shown under the wrong session): it is worked out again when the daemon restarts; `--all` for every session |
 | `muxtower serve` | run the daemon in the foreground (systemd, Docker). `muxtower run` starts it for you otherwise |
+| `muxtower daemon install` | macOS: create the headless `MuxTowerAgent.app` wrapper and install the daemon and tmux LaunchAgents (`--force` to rebuild the app, `--restart-tmux` to replace an existing unmanaged tmux server) |
 
 ## Triggers
 
@@ -114,6 +115,8 @@ On the open internet, muxtower's own authentication is the lock (see [Security](
 
 ## Run it as a service
 
+### Linux (systemd)
+
 ```ini
 # ~/.config/systemd/user/muxtower.service
 [Unit]
@@ -134,6 +137,16 @@ systemctl --user enable --now muxtower && loginctl enable-linger "$USER"
 ```
 
 Installed with Homebrew, a service starts `$(brew --prefix)/opt/muxtower/bin/muxtower serve`: that path stays the same across upgrades, while the `Cellar/muxtower/<version>` one goes with the version.
+
+### macOS (LaunchAgent)
+
+```sh
+muxtower daemon install
+```
+
+On macOS, this builds a headless background bundle at `~/Library/Application Support/muxtower/MuxTowerAgent.app` (`dev.muxtower.agent`, `LSUIElement = true`) and installs two LaunchAgents (`dev.muxtower.daemon` and `dev.muxtower.tmux`) that both run through it. Keeping `tmux -L muxtower -D` as a direct child of `MuxTowerAgent.app` preserves the macOS TCC responsible-process chain while letting daemon restarts leave live agent sessions running.
+
+Grant macOS Privacy & Security permissions once to `MuxTowerAgent` (and enable `chrome://inspect/#remote-debugging` in Chrome if agents use Chrome DevTools). Subsequent `pipx upgrade muxtower` runs and re-installs keep the existing `MuxTowerAgent.app` binary and signature untouched unless `--force` is passed.
 
 ## Updating
 
