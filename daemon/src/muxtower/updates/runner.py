@@ -3,7 +3,7 @@
 1. fetch: every network step (the wheels, or uv's cache), before anything changes; the muxtower wheel's sha256
    checked against PyPI's;
 2. snapshot: a real copy of the whole environment (site-packages, its scripts, pipx's or uv's record), once there
-   is room for it (twice the environment's size free);
+   is room for it (twice the environment's size free, before the fetch and again after it);
 3. install, offline, in place;
 4. verify: a fresh interpreter imports the new version, the dependency check finds nothing new, pipx's record says it;
 5. on any failure in 3 or 4, the snapshot put back in place (no network needed, the old dependencies exactly).
@@ -126,14 +126,14 @@ class Runner:
         prefix = Path(install.prefix)
         try:
             phase(RunState.FETCHING)
-            need, free = 2 * self.size(prefix), self.free(work)
-            if free < need:
-                raise StepFailed(f"not enough disk space: {free >> 20} MB free, {need >> 20} MB needed")
+            need = 2 * self.size(prefix)  # the copy, and the install beside it
+            self._room(work, need, "")
             pin_file(work, version)
             before = self._problems(plan, work)
             self._step(plan.fetch, plan.fetch_env, FETCH_SECONDS, work, "downloading")
             if plan.wheels is not None:
                 self._check_digest(plan.wheels, version)
+            self._room(work, need, " after the download")  # what it took (wheels, uv's cache, its stage) is gone
             phase(RunState.INSTALLING)
             shutil.copytree(prefix, work / "snapshot", symlinks=True)
         except StepFailed as exc:
@@ -164,6 +164,11 @@ class Runner:
             logger.warning("update: %s failed (exit %d): %s", what, code, said)
             raise StepFailed(f"{what} failed: {said}" if said else f"{what} failed (exit {code})")
         return out
+
+    def _room(self, work: Path, need: int, when: str) -> None:
+        free = self.free(work)
+        if free < need:
+            raise StepFailed(f"not enough disk space{when}: {free >> 20} MB free, {need >> 20} MB needed")
 
     def _check_digest(self, wheels: Path, version: str) -> None:
         files = sorted(wheels.glob(f"{PACKAGE}-{version}-*.whl"))

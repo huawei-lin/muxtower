@@ -254,6 +254,14 @@ def test_too_little_disk_fails_before_anything(tmp_path: Path) -> None:
     assert outcome.error == "not enough disk space: 100 MB free, 120 MB needed" and m.ran == []
 
 
+def test_too_little_disk_after_the_download_fails_before_the_copy(tmp_path: Path) -> None:
+    m = Machine(tmp_path)
+    free = iter([200 << 20, 100 << 20])  # the download took 100 MB (a uv-backed venv fills uv's cache)
+    outcome, _ = m.perform(m.runner(free=lambda _p: next(free), size=lambda _p: 60 << 20))
+    assert outcome.error == "not enough disk space after the download: 100 MB free, 120 MB needed"
+    assert "install" not in m.ran and not (m.work / "snapshot").exists() and m.version() == OLD
+
+
 @pytest.mark.parametrize(
     "breaks",
     [
