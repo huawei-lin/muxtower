@@ -921,7 +921,10 @@ class Runtime:
 
     def choose_option(self, state: AgentState, options: list[Option]) -> str | None:
         """A state listed under [approve.prefer] uses only its own patterns (an empty list means a
-        person always decides); other states fall back to [approve].default."""
+        person always decides); other states fall back to [approve].default, but a trust prompt never: unless
+        a runtime lists choices for it, trusting is never recommended or picked (the owner's own decision)."""
+        if state not in self.prefer and state == AgentState.NEEDS_TRUST:
+            return None
         patterns = self.prefer[state] if state in self.prefer else self.default
         for pattern in patterns:
             for option in options:

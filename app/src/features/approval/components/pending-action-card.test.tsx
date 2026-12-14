@@ -5,6 +5,7 @@ import type { PendingAction } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { PendingActionCard } from './pending-action-card'
+import { QuickApproval } from './quick-approval'
 
 const held: PendingAction = {
   state: 'needs_permission',
@@ -42,4 +43,34 @@ it('a message held from another session: who sent it, what it says, Deliver and 
   expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Deliver', 'Deny'])
   fireEvent.click(screen.getByRole('button', { name: 'Deliver' }))
   await waitFor(() => expect(picked).toEqual([{ option: '2', expected: null }]))
+})
+
+it('a trust prompt with no recommended choice: no option stands out, and the list row offers no quick approve', () => {
+  const trust: PendingAction = {
+    state: 'needs_trust',
+    detail: '/srv/acme/plan-the-launch',
+    tool_name: null,
+    recommended: null, // the daemon never recommends trusting
+    questions: [],
+    options: [
+      { key: '1', label: 'No, exit' },
+      { key: '2', label: 'Yes, I trust this folder' },
+    ],
+  }
+  const { id } = addDaemon()
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <PendingActionCard daemonId={id} sessionId="s1" pending={trust} />
+      <div data-testid="row">
+        <QuickApproval daemonId={id} sessionId="s1" pending={trust} />
+      </div>
+    </Wrapper>,
+  )
+  for (const label of ['No, exit', 'Yes, I trust this folder']) {
+    const option = screen.getByRole('button', { name: label })
+    expect(option.className).not.toContain('bg-success') // the recommended choice's colour
+    expect(option.querySelector('svg')).toBeNull() // nor its tick
+  }
+  expect(screen.getByTestId('row')).toBeEmptyDOMElement()
 })

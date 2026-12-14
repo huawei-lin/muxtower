@@ -66,3 +66,16 @@ def test_deny_and_hold_input_are_for_dialogs_only() -> None:
     with pytest.raises(ValidationError):
         RuleConfig(name="holds", state=AgentState.BUSY, pattern="x", hold_input=True)
     RuleConfig(name="trust", state=AgentState.NEEDS_TRUST, pattern="x", deny=[Step(key="C-c")], hold_input=True)
+
+
+def test_a_runtime_that_lists_no_choices_for_trust_recommends_none() -> None:
+    from muxtower.runtimes.spec import load_runtimes
+    from muxtower.sessions.models import Option
+
+    options = [Option(key="1", label="No, exit"), Option(key="2", label="Yes, I trust this folder")]
+    for rt in load_runtimes(None).values():  # every shipped runtime, those without a needs_trust entry too
+        assert rt.choose_option(AgentState.NEEDS_TRUST, options) is None, rt.name
+    rt = load_runtimes(None)["claude-code"]
+    rt.prefer.pop(AgentState.NEEDS_TRUST)  # no entry: still none (no fall back to [approve].default "^Yes")
+    assert rt.choose_option(AgentState.NEEDS_TRUST, options) is None
+    assert rt.choose_option(AgentState.NEEDS_PERMISSION, options) == "2"  # other states fall back as before

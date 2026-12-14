@@ -32,7 +32,8 @@ busy_stale_seconds = 20
 busy_stale_hidden_seconds = 600
 # Auto-approve (a session's switch) answers only these. Never a trust prompt (needs_trust: a folder, an MCP
 # server, bypass mode, hooks to review): trusting is the owner's own security decision, answered from the phone.
-# A copy of this file under ~/.config/muxtower/runtimes/ can add "needs_trust" back.
+# A copy of this file under ~/.config/muxtower/runtimes/ can add "needs_trust" back, with the choices to
+# pick under [approve.prefer] (none by default).
 auto_approve_states = ["needs_permission"]
 
 resume = ["resume"]
@@ -169,9 +170,9 @@ needs_permission = [
   '^(Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b',
   '^Yes\b',
 ]
-# Hooks to review: on without trusting them. A folder: "Trust and continue" (the hooks' "Trust all and continue"
-# never matches it).
-needs_trust = ['^Yes\b', '^Continue\s+without\s+trusting', '(?i)^Trust\s+and\s+continue\b']
+# Trusting (a folder, hooks to review) is the owner's: nothing is recommended or picked for them
+# (pending.recommended null). The owner picks "Trust and continue" or "Continue without trusting" themselves.
+needs_trust = []
 plan_review = ['^Yes,\s*implement\s+this\s+plan', '^Yes\b']
 needs_answer = []
 

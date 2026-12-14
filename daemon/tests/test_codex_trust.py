@@ -59,7 +59,7 @@ def test_it_is_read_at_any_width_and_case_with_its_folder(width: int, upper: boo
     assert found.detail == FOLDER
     assert found.menu is not None
     assert [o.label.lower() for o in found.menu.options] == ["trust and continue", "back to agent command center"]
-    assert rt.choose_option(found.state, found.menu.options) == "1"
+    assert rt.choose_option(found.state, found.menu.options) is None  # never recommended: the owner's
     assert [s.key for s in rt.deny_keys(found.rule)] == ["C-c"]
 
 
@@ -71,7 +71,7 @@ def test_the_older_question_is_still_read_and_words_alone_are_no_dialog() -> Non
     assert rt.classify(quoted).state != AgentState.NEEDS_TRUST  # the question quoted, no choice under it
 
 
-def test_hooks_review_still_continues_without_trusting_and_keeps_escape() -> None:
+def test_hooks_review_picks_nothing_for_the_owner_and_keeps_escape() -> None:
     rt = load_runtimes(None)["codex"]
     hooks = (
         "  Hooks need review\n  1 hook is new or changed. Hooks can run outside the sandbox after you trust them.\n\n"
@@ -80,7 +80,7 @@ def test_hooks_review_still_continues_without_trusting_and_keeps_escape() -> Non
     found = rt.classify(hooks)
     assert (found.state, found.rule) == (AgentState.NEEDS_TRUST, "hooks-review")
     assert found.menu is not None
-    assert rt.choose_option(found.state, found.menu.options) == "3"  # never "Trust all"
+    assert rt.choose_option(found.state, found.menu.options) is None  # the owner's choice, either way
     assert [s.key for s in rt.deny_keys(found.rule)] == ["Escape"]
 
 
@@ -98,12 +98,14 @@ def test_trust_from_the_phone_is_option_one_from_the_cursor_and_no_is_quitting(
     session, pane = _adopt(app, client, auth, tmux, codex_trust(width))
     sid = session["id"]
     assert (session["state"], session["needs_attention"]) == ("needs_trust", True)
-    assert session["pending"]["detail"] == FOLDER
-    assert client.post(f"/v1/sessions/{sid}/approve", json={}, headers=auth).json()["option"] == "1"
+    assert session["pending"]["detail"] == FOLDER and session["pending"]["recommended"] is None
+    assert client.post(f"/v1/sessions/{sid}/approve", json={}, headers=auth).status_code == 409  # no blind trust
+    assert pane.sent == []
+    assert client.post(f"/v1/sessions/{sid}/approve", json={"option": "1"}, headers=auth).json()["option"] == "1"
     assert pane.sent == [("key", "Enter")]  # the cursor on it already
     pane.sent.clear()
     pane.screen = codex_trust(width, on_trust=False)  # moved to "Back": up to it, then Enter
-    assert client.post(f"/v1/sessions/{sid}/approve", json={}, headers=auth).json()["option"] == "1"
+    assert client.post(f"/v1/sessions/{sid}/approve", json={"option": "1"}, headers=auth).json()["option"] == "1"
     assert pane.sent == [("key", "Up"), ("key", "Enter")]
     pane.sent.clear()
     assert client.post(f"/v1/sessions/{sid}/deny", headers=auth).status_code == 200

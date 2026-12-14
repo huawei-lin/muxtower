@@ -22,7 +22,8 @@ plan = "claude"
 default_state = "idle"
 # Auto-approve (a session's switch) answers only these. Never a trust prompt (needs_trust: a folder, an MCP
 # server, bypass mode, hooks to review): trusting is the owner's own security decision, answered from the phone.
-# A copy of this file under ~/.config/muxtower/runtimes/ can add "needs_trust" back.
+# A copy of this file under ~/.config/muxtower/runtimes/ can add "needs_trust" back, with the choices to
+# pick under [approve.prefer] (none by default).
 auto_approve_states = ["needs_permission"]
 resume = ["--resume"]
 # What stops its turn (POST /interrupt): Escape, as in its terminal.
@@ -308,7 +309,8 @@ default = ['^Yes\b']
 [approve.prefer]
 # A broader "Yes, allow ... during this session" grants the same access without asking again.
 needs_permission = ['^Yes,\s*allow\b.*\bduring\s+this\s+session', '^Yes\b']
-needs_trust = ['^Yes\b']
+# Trusting is the owner's: nothing is recommended or picked for them (pending.recommended null).
+needs_trust = []
 plan_review = ['^Yes\b']
 # Questions are answered by a person: no default choice.
 needs_answer = []

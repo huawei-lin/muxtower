@@ -1,3 +1,4 @@
+import type { Session } from '@/hub/types'
 import { expect, it } from 'vitest'
 import { launchNav } from '@/state/launch'
 import { current, initialNav } from '@/state/model'
@@ -94,4 +95,23 @@ it('a trigger its agent made waiting for approval: it needs you, said with its i
   const { lines, choices } = layout(asking)
   expect(lines.join(' ')).toContain('Trigger approval: acme-web-releases Read the acme/web release notes. Approve or reject it in the app.')
   expect(choices).toEqual([]) // nothing to pick here
+})
+
+it('a trust prompt suggests nothing: the hub recommends no choice, so none is marked', () => {
+  const trust = waiting('a', '2026-10-18T11:00:00Z', {
+    state: 'needs_trust',
+    pending: {
+      state: 'needs_trust',
+      tool_name: null,
+      detail: '/srv/acme/plan-the-launch',
+      options: [
+        { key: '1', label: 'No, exit' },
+        { key: '2', label: 'Yes, I trust this folder' },
+      ],
+      recommended: null,
+    },
+  } as Partial<Session>)
+  const { lines, choices } = layout(trust)
+  expect(choices.map((c) => c.label)).toEqual(['No, exit', 'Yes, I trust this folder'])
+  expect(lines.some((l) => l.includes('(suggested)'))).toBe(false)
 })

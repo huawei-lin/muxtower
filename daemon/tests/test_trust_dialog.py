@@ -125,12 +125,15 @@ def test_trust_from_the_phone_moves_to_yes_then_confirms_and_dont_is_escape(
     assert (session["state"], session["needs_attention"]) == ("needs_trust", True)
     assert session["pending"]["detail"] == FOLDER
     assert [o["label"] for o in session["pending"]["options"]] == ["No, exit", "Yes, I trust this folder"]
-    approved = client.post(f"/v1/sessions/{session['id']}/approve", json={}, headers=auth)
+    assert session["pending"]["recommended"] is None  # muxtower never recommends trusting
+    blind = client.post(f"/v1/sessions/{session['id']}/approve", json={}, headers=auth)
+    assert blind.status_code == 409 and pane.sent == []  # nothing picked for the owner
+    approved = client.post(f"/v1/sessions/{session['id']}/approve", json={"option": "2"}, headers=auth)
     assert approved.status_code == 200 and approved.json()["option"] == "2"
     assert pane.sent == [("key", "Down"), ("key", "Enter")]  # from "No, exit", the default, to Yes: never a digit
     pane.sent.clear()
     pane.screen = trust_screen(width, on_yes=True)  # the cursor already on Yes: Enter alone
-    client.post(f"/v1/sessions/{session['id']}/approve", json={}, headers=auth)
+    client.post(f"/v1/sessions/{session['id']}/approve", json={"option": "2"}, headers=auth)
     assert pane.sent == [("key", "Enter")]
     pane.sent.clear()
     assert client.post(f"/v1/sessions/{session['id']}/deny", headers=auth).status_code == 200

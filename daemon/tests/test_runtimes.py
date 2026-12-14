@@ -59,9 +59,8 @@ def test_unnumbered_menu_is_navigated_with_arrows() -> None:
     assert result.state == AgentState.NEEDS_TRUST
     assert [o.label for o in result.options] == ["No, exit", "Yes, I trust this folder"]
     assert result.menu and result.menu.cursor == 0
-    key = rt.choose_option(result.state, result.options)
-    assert key == "2"
-    assert [s.key for s in rt.select_steps(result.menu, key)] == ["Down", "Enter"]
+    assert rt.choose_option(result.state, result.options) is None  # trusting is never picked for the owner
+    assert [s.key for s in rt.select_steps(result.menu, "2")] == ["Down", "Enter"]
 
 
 def test_wrapped_labels_and_custom_cursor(tmp_path: Path) -> None:
@@ -132,7 +131,7 @@ def test_codex_dialogs_are_classified_and_approved_once() -> None:
     assert rt.classify(screens.CODEX_WORKING).state == AgentState.BUSY
     assert rt.classify(screens.CODEX_IDLE).state == AgentState.IDLE
     trust = rt.classify(screens.CODEX_TRUST)
-    assert trust.state == AgentState.NEEDS_TRUST and rt.choose_option(trust.state, trust.options) == "1"
+    assert trust.state == AgentState.NEEDS_TRUST and rt.choose_option(trust.state, trust.options) is None
 
 
 def test_codex_plan_error_and_interrupt_screens() -> None:
@@ -218,8 +217,8 @@ def test_the_first_bypass_start_waits_for_the_owner_not_idle() -> None:
     result = rt.classify(screens.BYPASS_CONFIRM)
     assert (result.state, result.rule) == (AgentState.NEEDS_TRUST, "bypass-mode-confirm")
     assert [o.label for o in result.options] == ["No, exit", "Yes, I accept"]
-    key = rt.choose_option(result.state, result.options)
-    assert key == "2" and [s.key for s in rt.select_steps(result.menu, key)] == ["Down", "Enter"]  # approving accepts
+    assert rt.choose_option(result.state, result.options) is None  # accepting is the owner's choice
+    assert [s.key for s in rt.select_steps(result.menu, "2")] == ["Down", "Enter"]
 
 
 def test_menu_beside_a_preview_keeps_only_its_own_column() -> None:
