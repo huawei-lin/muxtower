@@ -7,7 +7,7 @@ from dataclasses import replace
 from pydantic import BaseModel, Field
 
 from muxtower.concierge.service import ConciergeService
-from muxtower.errors import Invalid
+from muxtower.errors import Conflict, Invalid
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, line
 from muxtower.mcp.reach import events_everywhere, listing_everywhere, reaching, starting_anywhere
@@ -209,8 +209,13 @@ class McpTools:
             out.append(f"Latest reply: {_clip(s.last_message, REPLY_CHARS)}")
         return "\n".join(out)
 
+    def _not_a_trust_prompt(self, s: Session) -> None:
+        if self.directory.shows_trust_prompt(s.id):
+            raise Conflict(f"{s.name} shows a trust prompt: a trust prompt is the owner's to answer")
+
     def send_message(self, args: MessageArgs) -> str:
         s = self._target(args.session_id)
+        self._not_a_trust_prompt(s)  # typed in, its Enter could trust a folder
         label = caller_label(CALLER.get(), self.directory, self.teams)
         text = headed(args.text, label, s.needs_attention, self._offered(s))
         self.directory.send_input(s.id, SendInput(text=text, enter=True))
@@ -234,6 +239,7 @@ class McpTools:
 
     def approve(self, args: ApproveArgs) -> str:
         s = self._target(args.session_id)
+        self._not_a_trust_prompt(s)
         result = self.directory.approve(s.id, args.option, args.answers, args.expected)
         return f"{s.name}: answered {result.option or 'the default'}."
 

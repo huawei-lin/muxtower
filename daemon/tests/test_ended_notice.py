@@ -138,3 +138,12 @@ def test_a_nodes_session_that_goes_at_its_trust_prompt_is_told_under_its_id_here
     assert topic == "ended:build-box~s1" and title == "Plan the launch"
     assert body.startswith("Not started: its folder was not trusted")
     assert hub.app.state.push.notify_ended("build-box~s1", title, body) == 1
+
+
+def test_a_declined_tool_permission_then_a_closed_terminal_is_no_news(hub: Hub) -> None:
+    ended = Ended(hub)
+    sid = hub.owners("Plan the launch")
+    hub.screen(sid, screens.PERMISSION)
+    assert hub.client.post(f"/v1/sessions/{sid}/deny", headers=hub.auth).status_code == 200
+    close(hub, sid)  # its terminal closed by hand: declining a tool never ends a session
+    assert ended.told() == []

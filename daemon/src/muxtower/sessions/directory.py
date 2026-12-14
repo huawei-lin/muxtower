@@ -1044,15 +1044,38 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             send_steps(self.local.tmux, record.pane, steps)
         return session.state
 
+    def shows_trust_prompt(self, session_id: str) -> bool:
+        """A trust prompt (`needs_trust`: a folder, an MCP server, hooks to review) is up: as it was last read,
+        or as its screen reads now. Only the owner answers one: never an agent (MCP approve, send_message)."""
+        session = self.get(session_id)
+        if session.state == AgentState.NEEDS_TRUST:
+            return True
+        runtime = self._dialog_runtime(session)
+        if runtime is None:
+            return False
+        try:
+            text = self.screen(session_id, 0).text
+        except (NotFound, Conflict, Unavailable):  # unread: as it was last read
+            return False
+        return runtime.classify(text).state == AgentState.NEEDS_TRUST
+
     def deny(self, session_id: str, expected: str | None = None) -> ApprovalResult:
         asked = self.find(session_id)
         result = self._deny(session_id, expected)
-        if asked is not None:
+        if asked is not None and self._quits_when_declined(asked):
             try:
                 self.declined(asked)
             except Exception:  # denied all the same: only what it would tell later is lost
                 logger.exception("after denying %s", session_id)
         return result
+
+    def _quits_when_declined(self, asked: Session) -> bool:
+        """Whether saying no to what it asked can end it (`notify/ended.py`): a trust prompt, or a dialog whose
+        no is its own keys (`deny`: quitting). A tool's permission declined never ends it."""
+        if asked.state == AgentState.NEEDS_TRUST:
+            return True
+        runtime = self.local.runtimes.get(asked.runtime)
+        return bool(runtime and runtime.has_own_deny(asked.matched_rule))
 
     def _deny(self, session_id: str, expected: str | None) -> ApprovalResult:
         source = self.source_of(session_id)

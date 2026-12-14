@@ -105,6 +105,8 @@ class RuleConfig(BaseModel):
             raise ValueError("a panel asks nothing: give it a state that is no prompt, and no dialog flags")
         if self.deliver_after and (self.takes_text or self.login):
             raise ValueError("text and login dialogs cannot deliver held input")
+        if (self.deny is not None or self.hold_input) and self.state not in APPROVABLE_STATES:
+            raise ValueError("deny and hold_input are for a dialog: give it a dialog state")
         return self
 
     @field_validator("pattern")
@@ -903,6 +905,9 @@ class Runtime:
     def holds_input(self, rule: str | None) -> bool:
         """Whether text sent while the dialog `rule` matched shows waits for it to close."""
         return self.config.hold_dialog_input or any(r.hold_input for r in self.config.rules if r.name == rule)
+
+    def has_own_deny(self, rule: str | None) -> bool:
+        return any(r.deny is not None for r in self.config.rules if r.name == rule)
 
     def deny_keys(self, rule: str | None) -> list[Step]:
         """The keys that say no to the dialog `rule` matched: its own (`deny`), else the runtime's."""
