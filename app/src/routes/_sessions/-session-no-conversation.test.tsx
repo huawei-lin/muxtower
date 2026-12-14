@@ -63,3 +63,26 @@ it('a pane whose agent has no conversation yet shows the same empty state in its
   expect(read).toEqual(['fresh'])
   expect(screen.getByRole('textbox', { name: 'Message the agent' })).toBeVisible() // the first message goes from here
 })
+
+it('a conversation that cannot be read says so by its banner alone, not also "No conversation yet"', async () => {
+  const base = wholeSession({ id: 'broken', name: 'Plan the launch', cwd: '/work', state: 'idle' })
+  serve({ ...base, capabilities: { ...base.capabilities, screen: true, conversation: true } })
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions/broken/conversation`, () =>
+      HttpResponse.json({ detail: 'its conversation cannot be read now' }, { status: 503 }),
+    ),
+  )
+  const daemon = addDaemon()
+  useSessionViews.getState().setView(`${daemon.id}/broken`, 'conversation')
+  openSession(daemon.id, 'broken')
+  expect(await screen.findByText(/cannot be read now/, {}, { timeout: 10_000 })).toBeVisible()
+  expect(screen.queryByText('No conversation yet')).toBeNull()
+})
+
+it('an interrupted session with no conversation shows its Start again, not "No conversation yet"', async () => {
+  const base = wholeSession({ id: 'stopped', name: 'Plan the launch', cwd: '/work', interrupted_at: '2026-12-01T09:00:00Z' })
+  serve({ ...base, capabilities: { ...base.capabilities, screen: false, keys: [], conversation: false } })
+  openSession(addDaemon().id, 'stopped')
+  expect(await screen.findByText('Interrupted by a restart', {}, { timeout: 10_000 })).toBeVisible()
+  expect(screen.queryByText('No conversation yet')).toBeNull()
+})

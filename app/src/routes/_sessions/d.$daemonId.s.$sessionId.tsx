@@ -332,8 +332,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         <InterruptedState daemonId={daemonId} session={session} compact={hasConversation && !keptGone} gone={keptGone} />
       ) : null}
 
-      {!screen && !hasConversation && !session.offline && !session.interrupted_at ? (
-        // Archived (or a source's session) with no conversation kept: it never had one. Said, not left blank.
+      {session.archived_at && !screen && !hasConversation && !session.offline ? (
+        // Archived with no conversation kept: it never had one. Said, not left blank.
         <div className="flex-1 p-4">
           <EmptyState icon={<MessagesSquare />} title="No conversation yet">
             Nothing was said in this session.
@@ -376,7 +376,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     queued={{ note: now.note, action: nowAction, detail: nowLine }}
                     source={{ daemonId, sessionId: session.id }}
                     working={session.state === 'busy'}
-                    loaded={conversation.data !== undefined || conversation.error !== null}
+                    loaded={conversation.data !== undefined && conversation.error === null} // an error is said by its banner alone
                   />
                 </>
               ) : null}
