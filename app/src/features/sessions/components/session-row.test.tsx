@@ -200,6 +200,17 @@ describe('SessionRow', () => {
     })
   })
 
+  it('the concierge’s avatar is set apart (by its role, not its name or agent), still drawn as its agent', async () => {
+    await renderRow({ ...base, role: 'concierge' } as Session)
+    expect(document.querySelector('[data-avatar] [data-accent]')).not.toBeNull()
+    expect(document.querySelector('[data-avatar]')!.querySelector('svg, [role="img"]')).not.toBeNull()
+  })
+
+  it('any other session’s avatar is plain', async () => {
+    await renderRow({ ...base, name: 'Concierge' } as Session)
+    expect(document.querySelector('[data-avatar] [data-accent]')).toBeNull()
+  })
+
   it('names no agent and no source in code: its marks come from the runtime icons and the source registry', () => {
     expect(rowSource).not.toMatch(/claude|codex|gemini|aider|cursor|opencode/i)
     expect(rowSource).not.toMatch(/['"](?:muxtower|tmux|Headless|CLI|Desktop app|Web|SDK|IDE|Mobile app)['"]/)

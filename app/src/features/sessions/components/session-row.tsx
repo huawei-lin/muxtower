@@ -120,6 +120,7 @@ export function SessionRow({
           corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} />}
           bar={ring ? { value: ring.percent, tone: ring.tone, label: ring.label } : null}
           tip={session.context ? <UsageTip context={session.context} /> : null}
+          accent={isAssistant(session)} // the concierge: set apart, as its row was before the cards
         >
           <AgentMark agent={agentOf(session)} mark={markOf(entry)} className="size-4" />
         </AvatarTile>

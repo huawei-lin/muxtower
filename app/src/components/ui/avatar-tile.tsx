@@ -32,14 +32,19 @@ export interface TileBar {
  * rests on it (`TIP_HOVER_MS`, gone on leave), or after a finger holds it (`HOLD_MS`, for `TIP_OPEN_MS`); that
  * hold's click and long-press menu go no further (the row's link, its menu), a plain tap is as without a tip.
  * Drawn only while open (it may keep a clock). Never focusable: the keyboard has the row's card.
+ *
+ * `accent`: a tile set apart from the rest of the list (the concierge): its ground the accent's soft tint, ringed in
+ * the accent, its mark in the accent, so it stands out at rest, working or not, still drawn as its agent's mark.
  */
 export function AvatarTile({
   children,
   corner,
   bar,
   tip,
+  accent,
 }: {
   children: ReactNode
+  accent?: boolean
   corner?: ReactNode
   bar?: TileBar | null
   tip?: ReactNode
@@ -88,7 +93,10 @@ export function AvatarTile({
         className={cn(
           'relative flex size-10 items-center justify-center overflow-hidden rounded-md bg-surface-muted text-fg transition-colors group-hover/row:bg-border group-focus-visible/row:bg-border [&_svg]:size-4',
           bar && 'cursor-pointer',
+          accent &&
+            'bg-accent-soft text-accent ring-1 ring-accent/40 ring-inset group-hover/row:bg-accent-soft group-focus-visible/row:bg-accent-soft',
         )}
+        data-accent={accent ? '' : undefined}
       >
         {children}
         {bar ? (
