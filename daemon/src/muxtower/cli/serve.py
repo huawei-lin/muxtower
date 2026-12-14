@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import os
 import re
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ import uvicorn
 
 from muxtower.app import create_app
 from muxtower.config import Settings, load_settings
+from muxtower.infra.restart import RESTARTED_ENV, wait_for_port
 
 
 class RedactTokenFilter(logging.Filter):
@@ -59,6 +61,9 @@ def _settings(args: argparse.Namespace) -> Settings:
     return load_settings(config_file=args.config, overrides=overrides)
 
 
+GRACEFUL_SECONDS = 10  # open connections given this long when the daemon stops (an update's restart)
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     settings = _settings(args)
     exposed = settings.host not in ("127.0.0.1", "localhost", "::1")
@@ -72,7 +77,17 @@ def cmd_serve(args: argparse.Namespace) -> int:
     redact_logs()
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per Remote Control poll otherwise
     # Client addresses behind proxies are resolved by muxtower.net with its own trusted list.
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, proxy_headers=False)
+    if os.environ.pop(RESTARTED_ENV, None):  # started again by an update: the old socket may linger a moment
+        wait_for_port(settings.host, settings.port)
+    app = create_app(settings)
+    config = uvicorn.Config(
+        app, host=settings.host, port=settings.port, proxy_headers=False, timeout_graceful_shutdown=GRACEFUL_SECONDS
+    )
+    server = uvicorn.Server(config)
+    restarter = app.state.restarter
+    restarter.bind(lambda: setattr(server, "should_exit", True))
+    server.run()
+    restarter.after_serve()  # execs when an update asked for it; else returns
     return 0
 
 

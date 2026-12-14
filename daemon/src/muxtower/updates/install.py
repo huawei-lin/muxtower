@@ -10,7 +10,7 @@ import importlib.metadata
 import os
 import shlex
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from muxtower.updates.models import InstallKind
@@ -22,6 +22,8 @@ PACKAGE = "muxtower"
 class Install:
     kind: InstallKind
     commands: list[str]
+    prefix: str = field(default="", compare=False)  # the environment muxtower runs from (`sys.prefix`)
+    python: str = field(default="", compare=False)  # its interpreter (`sys.executable`)
 
 
 def _installer() -> str:
@@ -33,17 +35,19 @@ def _installer() -> str:
 
 def detect(prefix: str = sys.prefix, executable: str = sys.executable, installer: str | None = None) -> Install:
     env = Path(prefix)
+    where = {"prefix": prefix, "python": executable}
     if (env / "uv-receipt.toml").is_file():
-        return Install(InstallKind.UV_TOOL, [f"uv tool upgrade {PACKAGE}"])
+        return Install(InstallKind.UV_TOOL, [f"uv tool upgrade {PACKAGE}"], **where)
     if (env / "pipx_metadata.json").is_file() or os.path.basename(os.path.dirname(prefix)) == "venvs":
-        return Install(InstallKind.PIPX, [f"pipx upgrade {PACKAGE}"])
+        return Install(InstallKind.PIPX, [f"pipx upgrade {PACKAGE}"], **where)
     tool = _installer() if installer is None else installer
     python = shlex.quote(executable)
     if tool == "pip":
-        return Install(InstallKind.PIP, [f"{python} -m pip install --upgrade {PACKAGE}"])
+        return Install(InstallKind.PIP, [f"{python} -m pip install --upgrade {PACKAGE}"], **where)
     if tool == "uv":
-        return Install(InstallKind.UV_PIP, [f"uv pip install --python {python} --upgrade {PACKAGE}"])
+        return Install(InstallKind.UV_PIP, [f"uv pip install --python {python} --upgrade {PACKAGE}"], **where)
     return Install(
         InstallKind.UNKNOWN,
         [f"pipx upgrade {PACKAGE}", f"uv tool upgrade {PACKAGE}", f"pip install --upgrade {PACKAGE}"],
+        **where,
     )

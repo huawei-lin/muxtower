@@ -66,6 +66,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.infra.db import Database
 from muxtower.infra.login_tmux import LoginTmux
 from muxtower.infra.reaper import ProcfsReaper
+from muxtower.infra.restart import Restarter, sweep_children
 from muxtower.infra.tmux import TmuxCli
 from muxtower.infra.watchdog import LoopWatchdog
 from muxtower.listen.service import ListenService
@@ -149,7 +150,7 @@ from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
 from muxtower.triggers.tools import TriggerTools
 from muxtower.tts.service import TtsService
-from muxtower.updates.wiring import wire_update_check
+from muxtower.updates.wiring import wire_hub_installer, wire_update_check
 from muxtower.usage.sampler import UsageSampler
 from muxtower.writes.tracker import WriteTracker, Writing
 
@@ -353,6 +354,8 @@ def create_app(
         settings, daemon_name, hub, nodes, node_api, feature_settings, push, remote_control, accounts, specs
     )
     update_check = wire_update_check(settings, db, hub_store, feature_settings)
+    restarter = Restarter()
+    hub_installer = wire_hub_installer(settings, db, update_check, hub_store, audit, restarter.request)
     monitor.after_tick = [
         directory.deliver_held,  # the owner's messages held for a dialog go in after it
         terminal.submits.check,  # a message typed and not sent gets one more Enter, else says so
@@ -438,6 +441,7 @@ def create_app(
                 "inbox": inbox_schedule.run_loop(),
                 "plan-usage": plan_reader.run_loop(),
                 "update-check": update_check.run_loop(),
+                "update-runs": hub_installer.run_loop(),
             }
 
             def reply_of(session_id: str) -> str | None:
@@ -480,6 +484,8 @@ def create_app(
             await asyncio.to_thread(linker.close_all)
         for source in looped:
             source.close()
+        if restarter.requested.is_set():  # about to exec: none of its own subprocesses left behind
+            await asyncio.to_thread(sweep_children)
 
     app = FastAPI(title="muxtower", version="1", lifespan=lifespan)  # the API's (/v1): a release leaves the contract be
     joined = hub_store.load()
@@ -676,7 +682,8 @@ def create_app(
         placements=placements, archiver=archiver, launcher=launcher, nodes=nodes, hub=hub, summaries=summaries,
         concierge=concierge, teams=teams, remote_places=remote_places, team_tasks=team_tasks, usage=usage,
         plan_book=plan_book, plan_reader=plan_reader, recovery=recovery, writes=writes, continuer=continuer,
-        watches=watches, update_check=update_check, token_usage=token_usage,
+        watches=watches, update_check=update_check, hub_installer=hub_installer, restarter=restarter,
+        token_usage=token_usage,
         direct=DirectAccess(nodes, node_sessions.call), feature_settings=feature_settings,
         chip_groups=chip_groups, project_order=project_order, playbook=playbook,
         team_marks=team_marks, team_trust=team_trust,

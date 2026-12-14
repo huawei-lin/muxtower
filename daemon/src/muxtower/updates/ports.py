@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
+from muxtower.updates.models import UpdateRun
+
 
 class ReleasesPort(Protocol):
     """Plain GETs of public JSON, sending nothing about the user; Unavailable when there is no answer."""
@@ -11,6 +13,8 @@ class ReleasesPort(Protocol):
     def pypi(self) -> Any: ...
 
     def important(self) -> Any: ...
+
+    def release(self, version: str) -> Any: ...
 
 
 @dataclass
@@ -28,3 +32,9 @@ class KnownStore(Protocol):
     def load(self) -> Known: ...
 
     def save(self, known: Known) -> None: ...
+
+
+class RunStore(Protocol):
+    def load(self) -> UpdateRun | None: ...
+
+    def save(self, run: UpdateRun) -> None: ...

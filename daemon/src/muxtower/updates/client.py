@@ -8,6 +8,7 @@ import httpx
 from muxtower.errors import Unavailable
 
 PYPI_URL = "https://pypi.org/pypi/muxtower/json"
+RELEASE_URL = "https://pypi.org/pypi/muxtower/{version}/json"  # one release's files, with their sha256
 IMPORTANT_URL = "https://muxtower.dev/important-releases.json"
 USER_AGENT = "muxtower"
 TIMEOUT_SECONDS = 15.0
@@ -22,6 +23,9 @@ class ReleaseClient:
 
     def important(self) -> Any:
         return self._get(IMPORTANT_URL)
+
+    def release(self, version: str) -> Any:
+        return self._get(RELEASE_URL.format(version=version))
 
     def _get(self, url: str) -> Any:
         host = httpx.URL(url).host

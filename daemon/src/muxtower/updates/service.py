@@ -103,6 +103,13 @@ class UpdateCheck:
             return None
         return self.notice_from(self.store.load(), self.clock())
 
+    def latest(self) -> str | None:
+        """The newest final release newer than this one, whatever its age or a dismissal (the hub page's button)."""
+        if not self.enabled():
+            return None
+        later = [v for v in self.store.load().releases if newer(v, self.installed)]
+        return _newest(later) if later else None
+
     def notice_from(self, known: Known, now: datetime) -> UpdateNotice | None:
         later = [v for v in known.releases if newer(v, self.installed)]
         if not later:
