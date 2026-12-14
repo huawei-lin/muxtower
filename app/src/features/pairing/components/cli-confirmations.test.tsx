@@ -9,7 +9,7 @@ import { CliConfirmations } from './cli-confirmations'
 const ASKED: CliConfirmation = {
   id: 'c1',
   action: 'pair_code',
-  what: 'make the pairing code K7QM-3XPA',
+  what: "make a pairing code (the app shows it, to match the terminal's)",
   code: 'K7QM-3XPA',
   state: 'pending',
   created_at: '2026-10-27T01:00:00Z',
@@ -39,13 +39,13 @@ function show(waiting: CliConfirmation[]) {
   return decided
 }
 
-const card = () => screen.findByRole('listitem', { name: 'Allow: make the pairing code K7QM-3XPA' })
+const card = () => screen.findByRole('listitem', { name: /^Allow: make a pairing code/ })
 
 it('shows what the muxtower command asks, its code to match, and that only the owner at that terminal should allow it', async () => {
   show([ASKED])
   const shown = await card()
   expect(shown).toHaveTextContent('Allow the muxtower command on box?')
-  expect(shown).toHaveTextContent('It asks to make the pairing code K7QM-3XPA.')
+  expect(shown).toHaveTextContent("It asks to make a pairing code (the app shows it, to match the terminal's).")
   expect(screen.getByLabelText('Its code')).toHaveTextContent('K7QM-3XPA')
   expect(shown).toHaveTextContent("Allow it only if you are at that machine's terminal now and asked for it yourself")
   expect(shown).toHaveTextContent('an agent there can ask too')

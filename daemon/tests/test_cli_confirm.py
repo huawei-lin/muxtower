@@ -71,15 +71,27 @@ def test_once_latched_a_pairing_code_waits_for_a_device_and_works_once_allowed(
     app = make_app()
     client = TestClient(app)
     phone = _paired(app, client)
+    confirmations = app.state.cli_confirmations
+    pushed: list[str] = []
+    tell = confirmations.tell
+    confirmations.tell = lambda title, text: (pushed.append(f"{title} {text}"), tell(title, text))[1]
     asked = client.post("/v1/pair/codes", headers=_cli(app))
     assert asked.status_code == 202, asked.text
     waiting = asked.json()
     assert waiting["state"] == "pending" and waiting["action"] == "pair_code" and waiting["code"]
     assert _claim(client, waiting["code"], "laptop").status_code == 401  # not until allowed
     [told] = [t for t in _inbox(app) if "asks to" in t]
-    assert waiting["code"] in told and "only if you are at this machine's terminal now" in told
+    assert "only if you are at this machine's terminal now" in told
+    # The code is in the 202 to the command that asked, and on a device's read: never anywhere the command's token
+    # (an agent can read it) reads after, nor in the Inbox or a push, so none can claim it once the owner allows it.
+    code = waiting["code"]
+    for path in ("/v1/confirmations", f"/v1/confirmations/{waiting['id']}", "/v1/inbox"):
+        read = client.get(path, headers=_cli(app))
+        assert read.status_code == 200 and code not in read.text, (path, read.text)
+    assert code not in str(app.state.inbox.inbox().model_dump()) and pushed and code not in pushed[0]
     listed = client.get("/v1/confirmations", headers=phone).json()
-    assert [c["id"] for c in listed] == [waiting["id"]]
+    assert [(c["id"], c["code"]) for c in listed] == [(waiting["id"], code)]
+    assert client.get(f"/v1/confirmations/{waiting['id']}", headers=phone).json()["code"] == code
     # The command cannot allow what it asked.
     assert client.post(f"/v1/confirmations/{waiting['id']}/allow", headers=_cli(app)).status_code == 409
     allowed = client.post(f"/v1/confirmations/{waiting['id']}/allow", headers=phone)
@@ -104,6 +116,20 @@ def test_denied_or_unanswered_nothing_is_done(make_app: Callable[..., FastAPI]) 
     assert client.get(f"/v1/confirmations/{late['id']}", headers=_cli(app)).json()["state"] == "expired"
     assert client.post(f"/v1/confirmations/{late['id']}/allow", headers=phone).status_code == 409
     assert client.get("/v1/confirmations", headers=phone).json() == []
+
+
+def test_one_unanswered_leaves_no_allow_behind(make_app: Callable[..., FastAPI]) -> None:
+    """At its time it expires on its own (`sweep`, run by a timer): its Inbox item is done, though nobody reads it."""
+    app = make_app()
+    client = TestClient(app)
+    _paired(app, client)
+    client.post("/v1/pair/codes", headers=_cli(app))
+    assert [t for t in _inbox(app) if "asks to" in t]
+    confirmations = app.state.cli_confirmations
+    now = confirmations.clock()
+    confirmations.clock = lambda: now + timedelta(minutes=6)
+    confirmations.sweep()
+    assert not [t for t in _inbox(app) if "asks to" in t]
 
 
 def test_revoking_joining_and_leaving_wait_too_and_a_devices_own_never_does(make_app: Callable[..., FastAPI]) -> None:
@@ -200,7 +226,9 @@ def test_an_agents_script_fires_a_trigger_with_its_sessions_own_token(
     app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="watcher"))
     [pane] = tmux.panes.values()
     token = str(pane.env[MCP_TOKEN_ENV])
-    made = client.post("/v1/triggers", headers=auth, json={"name": "nightly", "action": {"kind": "notify"}})
+    watcher = next(iter(app.state.directory.list()))
+    action = {"kind": "deliver", "to": watcher.id}  # to the session itself: it may fire it (`may_fire`)
+    made = client.post("/v1/triggers", headers=auth, json={"name": "nightly", "action": action})
     assert made.status_code == 201, made.text
     fired = client.post("/v1/triggers/fire-by-name", headers={"Authorization": f"Bearer {token}"},
                         json={"name": "nightly"})  # fmt: skip
@@ -237,3 +265,31 @@ def test_an_agents_script_fires_a_trigger_with_its_sessions_own_token(
     daemon.request("POST", "/v1/triggers/fire-by-name", {"name": "nightly"}, as_session=True)
     cli = f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"
     assert sent == [f"Bearer {token}", cli, cli]
+
+
+def test_a_session_fires_only_its_projects_triggers_or_its_own(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    make = app.state.sessions.create
+    mine = make(CreateSession(runtime="claude", cwd=str(tmp_path), name="watcher"))
+    theirs = make(CreateSession(runtime="claude", cwd=str(tmp_path), name="elsewhere"))
+    panes = {p.info.session_name: p for p in tmux.panes.values()}
+    token = str(panes[mine.tmux_session].env[MCP_TOKEN_ENV])
+    other = str(panes[theirs.tmux_session].env[MCP_TOKEN_ENV])
+    assert not _tool(client, token, "set_project", project="acme/web").startswith("ERROR")
+    assert not _tool(client, other, "set_project", project="acme/shop").startswith("ERROR")
+    for name, to in (("web-nightly", "lead@acme/web"), ("shop-nightly", theirs.id), ("loose", "nobody@")):
+        made = client.post("/v1/triggers", headers=auth, json={"name": name, "action": {"kind": "deliver", "to": to}})
+        assert made.status_code == 201, made.text
+
+    def fire(name: str, bearer: str = f"Bearer {token}") -> Any:
+        return client.post("/v1/triggers/fire-by-name", headers={"Authorization": bearer}, json={"name": name})
+
+    assert fire("web-nightly").status_code == 200  # its project's
+    refused = fire("shop-nightly")
+    assert refused.status_code == 409 and "not a trigger of your project" in refused.text, refused.text
+    assert fire("loose").status_code == 409
+    assert not _tool(client, token, "create_trigger", name="my-feed", instruction="Read it.").startswith("ERROR")
+    assert fire("my-feed").status_code == 200  # its own (dropped until the owner approves it)
+    assert fire("web-nightly", f"Basic {token}").status_code == 401  # a bearer only, as for a device
+    assert client.post("/v1/triggers/fire-by-name", headers=_cli(app), json={"name": "shop-nightly"}).status_code == 200

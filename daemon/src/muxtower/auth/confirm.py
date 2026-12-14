@@ -44,7 +44,9 @@ class CliConfirmation(BaseModel):
     action: CliAction
     what: str = Field(description="what it does, said for the owner")
     code: str | None = Field(
-        default=None, description="a pairing code's: shown in the terminal and on the device, to match them"
+        default=None,
+        description="a pairing code's: in the 202 to the command that asked, and to a device (to match the "
+        "terminal's); never to the command's token after, nor in the Inbox or a push",
     )
     state: ConfirmationState
     created_at: datetime
@@ -60,6 +62,12 @@ class _Asked:
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
+def _timer(seconds: float, run: Callable[[], None]) -> None:
+    timer = threading.Timer(seconds, run)
+    timer.daemon = True
+    timer.start()
+
+
 class CliConfirmations:
     def __init__(
         self,
@@ -67,6 +75,7 @@ class CliConfirmations:
         settle: Callable[[int], None],
         changed: Callable[[], None] = lambda: None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        later: Callable[[float, Callable[[], None]], None] | None = None,
     ) -> None:
         self.tell = tell  # (title, text): the owner's Inbox item and push; its item id
         self.settle = settle  # its Inbox item is done
@@ -74,6 +83,17 @@ class CliConfirmations:
         self.clock = clock
         self._asked: dict[str, _Asked] = {}
         self._lock = threading.Lock()
+        # Runs `sweep` once it may have expired: its Inbox item is settled then, not left as an Allow that answers
+        # "expired" (the command that asked may be gone). A timer thread unless a test says otherwise.
+        self.later = later or _timer
+
+    def sweep(self) -> None:
+        """Expires what is past its time, settling its Inbox item."""
+        with self._lock:
+            every = list(self._asked.values())
+        for asked in every:
+            with asked.lock:
+                self._expire(asked)
 
     def ask(self, action: CliAction, what: str, do: Callable[[], object], code: str | None = None) -> CliConfirmation:
         now = self.clock()
@@ -93,6 +113,7 @@ class CliConfirmations:
             asked.item = self.tell(title, text)
         except Exception:
             logger.exception("could not tell the owner about the muxtower command's %s", action)
+        self.later(CONFIRM_SECONDS + 1, self.sweep)
         self.changed()
         return view
 

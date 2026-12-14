@@ -70,7 +70,10 @@ def create_pair_code(request: Request, device: CurrentDevice, pairing: Pairing, 
         pairing.create_code(device.name, code)
         audit.record(device.name, "pair-code", detail="confirmed on a device")
 
-    if (asked := waits(request, device, CliAction.PAIR_CODE, f"make the pairing code {code}", make, code)) is not None:
+    # The code is in the 202 to the command that asked, and on a device's read; never in the Inbox, a push, or a
+    # read with the command's token: an agent polling could claim it the moment the owner allows it.
+    what = "make a pairing code (the app shows it, to match the terminal's)"
+    if (asked := waits(request, device, CliAction.PAIR_CODE, what, make, code)) is not None:
         return asked
     audit.record(device.name, "pair-code")
     return pairing.create_code(device.name)
@@ -90,18 +93,23 @@ def claim_pair_code(body: ClaimRequest, request: Request, pairing: Pairing, audi
     return result
 
 
+def _shown(confirmation: CliConfirmation, device: DeviceToken) -> CliConfirmation:
+    """A pairing code's own code for a device only: the command's token (an agent can read it) never reads it."""
+    return confirmation.model_copy(update={"code": None}) if is_cli(device) else confirmation
+
+
 @router.get("/confirmations")
-def list_confirmations(request: Request, _: CurrentDevice) -> list[CliConfirmation]:
-    """What the muxtower command asks that waits for a device's confirmation, oldest first."""
+def list_confirmations(request: Request, device: CurrentDevice) -> list[CliConfirmation]:
+    """What the muxtower command asks that waits for a device's confirmation, oldest first (`code`: a device's)."""
     confirmations: CliConfirmations = request.app.state.cli_confirmations
-    return confirmations.pending()
+    return [_shown(c, device) for c in confirmations.pending()]
 
 
 @router.get("/confirmations/{confirmation_id}")
-def get_confirmation(confirmation_id: str, request: Request, _: CurrentDevice) -> CliConfirmation:
-    """How one went: the command reads it while it waits."""
+def get_confirmation(confirmation_id: str, request: Request, device: CurrentDevice) -> CliConfirmation:
+    """How one went: the command reads it while it waits (its `state`; `code` only for a device)."""
     confirmations: CliConfirmations = request.app.state.cli_confirmations
-    return confirmations.get(confirmation_id)
+    return _shown(confirmations.get(confirmation_id), device)
 
 
 def _decide(request: Request, device: DeviceToken, confirmation_id: str, allow: bool) -> CliConfirmation:

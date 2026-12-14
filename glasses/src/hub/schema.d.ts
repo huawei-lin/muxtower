@@ -188,7 +188,7 @@ export interface paths {
         };
         /**
          * List Confirmations
-         * @description What the muxtower command asks that waits for a device's confirmation, oldest first.
+         * @description What the muxtower command asks that waits for a device's confirmation, oldest first (`code`: a device's).
          */
         get: operations["list_confirmations_v1_confirmations_get"];
         put?: never;
@@ -208,7 +208,7 @@ export interface paths {
         };
         /**
          * Get Confirmation
-         * @description How one went: the command reads it while it waits.
+         * @description How one went: the command reads it while it waits (its `state`; `code` only for a device).
          */
         get: operations["get_confirmation_v1_confirmations__confirmation_id__get"];
         put?: never;
@@ -1967,8 +1967,8 @@ export interface paths {
         /**
          * Fire By Name
          * @description `muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this
-         *     machine's CLI's). One an agent made fires nothing until the owner approved it. On a node, fired by its hub,
-         *     which keeps the triggers.
+         *     machine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires
+         *     nothing until the owner approved it. On a node, fired by its hub, which keeps the triggers.
          */
         post: operations["fire_by_name_v1_triggers_fire_by_name_post"];
         delete?: never;
@@ -2724,7 +2724,7 @@ export interface components {
             action: components["schemas"]["CliAction"];
             /**
              * Code
-             * @description a pairing code's: shown in the terminal and on the device, to match them
+             * @description a pairing code's: in the 202 to the command that asked, and to a device (to match the terminal's); never to the command's token after, nor in the Inbox or a push
              */
             code?: string | null;
             /**

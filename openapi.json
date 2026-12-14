@@ -793,7 +793,7 @@
                 "type": "null"
               }
             ],
-            "description": "a pairing code's: shown in the terminal and on the device, to match them",
+            "description": "a pairing code's: in the 202 to the command that asked, and to a device (to match the terminal's); never to the command's token after, nor in the Inbox or a push",
             "title": "Code"
           },
           "created_at": {
@@ -9290,7 +9290,7 @@
     },
     "/v1/confirmations": {
       "get": {
-        "description": "What the muxtower command asks that waits for a device's confirmation, oldest first.",
+        "description": "What the muxtower command asks that waits for a device's confirmation, oldest first (`code`: a device's).",
         "operationId": "list_confirmations_v1_confirmations_get",
         "responses": {
           "200": {
@@ -9316,7 +9316,7 @@
     },
     "/v1/confirmations/{confirmation_id}": {
       "get": {
-        "description": "How one went: the command reads it while it waits.",
+        "description": "How one went: the command reads it while it waits (its `state`; `code` only for a device).",
         "operationId": "get_confirmation_v1_confirmations__confirmation_id__get",
         "parameters": [
           {
@@ -13856,7 +13856,7 @@
     },
     "/v1/triggers/fire-by-name": {
       "post": {
-        "description": "`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this\nmachine's CLI's). One an agent made fires nothing until the owner approved it. On a node, fired by its hub,\nwhich keeps the triggers.",
+        "description": "`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this\nmachine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires\nnothing until the owner approved it. On a node, fired by its hub, which keeps the triggers.",
         "operationId": "fire_by_name_v1_triggers_fire_by_name_post",
         "requestBody": {
           "content": {
