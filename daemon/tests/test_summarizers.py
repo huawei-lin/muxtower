@@ -79,6 +79,7 @@ def test_the_settings_choices_are_the_runtimes_that_summarize_installed_and_sign
     signed.clear()  # codex's login lapses: it stays set, and listed while it is
     view = next(v for v in service.views() if v.key == "summaries.provider")
     assert view.value == "codex" and view.choices == ["off", "codex"] and view.switch_on is None
+    service.change({"summaries.provider": "codex"}, "phone")  # saved again as it is: no 400
 
 
 def test_turning_summaries_on_or_off_from_the_app_applies_at_once(

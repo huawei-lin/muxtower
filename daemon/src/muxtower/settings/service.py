@@ -149,7 +149,14 @@ class SettingsService:
             if field.kind == "args" and value == []:
                 value = None
             checked[key] = None if value is None else self._valid(key, value)
-            if key in self.usable_of and checked[key] is not None and checked[key] not in self.usable_of[key]():
+            # One set before stays allowed (saved again unchanged while its login has lapsed).
+            usable = self.usable_of.get(key)
+            if (
+                usable
+                and checked[key] is not None
+                and checked[key] != _get(self.settings, key)
+                and checked[key] not in usable()
+            ):
                 raise Invalid(f"{key}: {checked[key]!r} cannot be used here now (not installed, or not signed in)")
         for key in list(checked):  # what goes back to its default with it, unless given too
             for cleared in self._field_of(key).clears:
