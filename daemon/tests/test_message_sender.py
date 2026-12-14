@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from muxtower.errors import Unavailable
 from muxtower.mcp.sender import headed, sender_label
 from muxtower.sessions.models import CreateSession
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_bearer
 from tests.test_teams import _tool
 
 
@@ -78,8 +78,7 @@ def test_the_concierge_is_its_session_also_one_started_before(
     app.state.concierge.ensure()
     concierge_id = app.state.concierge.session_id
     pane = next(iter(tmux.panes.values()))
-    config = Path(pane.argv[pane.argv.index("--mcp-config") + 1]).read_text()
-    token = config.split("Bearer ")[1].split('"')[0]  # its own device token, as an old concierge has too
+    token = mcp_bearer(pane)  # its own session's token: known as the concierge by its session alone
     client = TestClient(app)
     assert f"You: {concierge_id}" in _tool(client, token, "my_team")
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))

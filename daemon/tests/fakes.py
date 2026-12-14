@@ -138,9 +138,20 @@ class FakeTmux:
         self.panes.pop((pane.socket, pane.pane_id), None)
 
 
+def mcp_config(argv: list[str]) -> Path:
+    """The MCP config file a Claude Code command line gives: `--mcp-config=FILE` (muxtower's), or spaced."""
+    given = next((a.removeprefix("--mcp-config=") for a in argv if a.startswith("--mcp-config=")), None)
+    return Path(given if given is not None else argv[argv.index("--mcp-config") + 1])
+
+
+def is_concierge(pane: FakePane) -> bool:
+    """A pane started as the concierge: confined to muxtower's MCP server (its runtime's `confine_args`)."""
+    return "--strict-mcp-config" in pane.argv
+
+
 def mcp_bearer(pane: FakePane) -> str:
     """The token a Claude Code pane presents to muxtower's MCP server: its --mcp-config header, `${VAR}`s
     expanded from its environment as Claude Code does (the file itself holds no token)."""
-    config = json.loads(Path(pane.argv[pane.argv.index("--mcp-config") + 1]).read_text())
+    config = json.loads(mcp_config(pane.argv).read_text())
     header = str(config["mcpServers"]["muxtower"]["headers"]["Authorization"])
     return re.sub(r"\$\{(\w+)\}", lambda m: pane.env.get(m.group(1), m.group(0)), header).removeprefix("Bearer ")

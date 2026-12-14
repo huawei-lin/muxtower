@@ -68,7 +68,8 @@ src/muxtower/
               the link (`session_usage`); never plan usage
   summaries/  short versions of long replies: a Summarizer port (claude/codex CLI adapters), SQLite cache, background loop
   asr/        speech to text for voice replies: a Transcriber port (OpenAI-compatible adapter: Groq, OpenAI)
-  concierge/  the owner's assistant: a Claude Code session kept running, its MCP config, watched sessions
+  concierge/  the owner's assistant: a session kept running on a runtime that can host it (launch.py: its confined command
+              line; lifecycle.py: started, and started again in place of one before), watched sessions
   chips/      the app's groups of projects (`service.py`), order of projects (`project_order.py`) and their colours
               (`project_colours.py`: given as the hub first lists a project, under a lock), kept on the hub;
               a node asks its hub (HUB_METHODS)

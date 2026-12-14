@@ -128,15 +128,19 @@ class TtsSettings(BaseModel):
 
 
 class ConciergeSettings(BaseModel):
-    """An assistant: a Claude Code session muxtower keeps running, which the owner talks to instead of
-    each session. It reaches the other sessions through muxtower's MCP tools (/v1/mcp)."""
+    """An assistant: a session muxtower keeps running, which the owner talks to instead of each session, on a
+    runtime that can host it (its TOML's `[concierge]`). It reaches the other sessions through muxtower's MCP
+    tools (/v1/mcp), and has no other tool."""
 
     enabled: bool = False
+    runtime: str = ""  # which runtime it runs on; empty: the first here that can host it
     name: str = "Assistant"
-    model: str = "sonnet"
+    model: str = ""  # empty: its runtime's `default_model` (none: the agent's own)
     cwd: Path = Path("~")
-    remote_control: bool = True  # also reachable from the Claude apps
-    args: list[str] = Field(default_factory=list)  # extra `claude` arguments, e.g. a permission mode
+    remote_control: bool = True  # also reachable from the agent's own apps, where its runtime offers that
+    # Extra arguments for its agent, e.g. a permission mode. Holding an option its runtime reserves (what
+    # confines it to muxtower's tools: `reserved_args`), they are left out whole, logged.
+    args: list[str] = Field(default_factory=list)
 
 
 class HubSettings(BaseModel):

@@ -39,6 +39,8 @@ from muxtower.chips.project_colours import ProjectColourStore
 from muxtower.chips.project_order import ProjectOrderStore
 from muxtower.chips.service import ChipGroupStore
 from muxtower.concierge.events_repository import SqliteConciergeEvents
+from muxtower.concierge.launch import setting_hooks
+from muxtower.concierge.lifecycle import retire_token
 from muxtower.concierge.service import ConciergeService, overflow_text
 from muxtower.concierge.store import CONCIERGE_FILES, FileConciergeStore
 from muxtower.config import Settings
@@ -181,10 +183,13 @@ def create_app(
     labels = {name: rt.config.display_label for name, rt in runtimes.items()}
     shipped_triggers = shipped_start_modes({name: rt.config for name, rt in runtimes.items()})
     summarizers = {"off": "Off", **summarizing_runtimes(runtimes)}  # what summaries.provider may name
+    concierge_rows = setting_hooks(runtimes, settings.concierge)
     feature_settings = SettingsService(
         settings, db, modes=lambda: modes, labels=lambda: labels,
-        defaults={"triggers.start_mode": lambda: shipped_triggers}, choices={"summaries.provider": lambda: summarizers},
+        defaults={"triggers.start_mode": lambda: shipped_triggers},
+        choices={"summaries.provider": lambda: summarizers, **concierge_rows["choices"]},
         switch_on={"summaries.provider": lambda: first_installed(runtimes, summarizers)},
+        hidden=concierge_rows["hidden"], label_of=concierge_rows["label_of"],
     )  # fmt: skip
     daemon_name = settings.name or socket.gethostname()
     bus = EventBus()
@@ -294,11 +299,16 @@ def create_app(
     project_colours = ProjectColourStore(db)
     directory.listed = lambda found: None if hub_store.load() else project_colours.see_sessions(found)
     concierge: ConciergeService | None = None
+    concierge_store = FileConciergeStore(settings.state_dir / "concierge.json", settings.state_dir / CONCIERGE_FILES)
     if settings.concierge.enabled:
-        store = FileConciergeStore(settings.state_dir / "concierge.json", settings.state_dir / CONCIERGE_FILES)
-        mcp_url = f"{settings.local_url}/v1/mcp"
-        events = SqliteConciergeEvents(db)
-        concierge = ConciergeService(settings.concierge, sessions, directory, tokens, store, events, mcp_url)
+        concierge = ConciergeService(
+            settings.concierge, sessions, directory, tokens, concierge_store, SqliteConciergeEvents(db),
+            archiver.archive, __version__,
+            available=lambda runtime: sessions.tmux.finds(settings.tmux_socket, runtime.config.binary),
+        )  # fmt: skip
+        feature_settings.listeners.append(concierge.setting_changed)
+    else:  # off: the device token a concierge before had goes, once
+        retire_token(tokens, concierge_store, concierge_store.load())
     sender = WebPushSender(settings.state_dir, subject(settings.push_contact, settings.public_url))
     push = PushService(
         SqliteSubscriptionRepository(db), sender, directory, daemon_name, tokens.exists, SqliteShownStore(db)

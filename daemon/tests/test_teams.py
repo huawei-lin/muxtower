@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from muxtower.sessions.folder_paths import FolderPaths
 from muxtower.sessions.models import CreateSession
 from muxtower.teams.checkout import checkout, remote_name
-from tests.fakes import FakeTmux, mcp_bearer
+from tests.fakes import FakeTmux, mcp_bearer, mcp_config
 
 
 @contextmanager
@@ -146,11 +146,8 @@ def test_sessions_muxtower_starts_reach_it_as_themselves(
     research = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(work), name="research"))
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(work), name="worker"))
     pane = next(p for p in tmux.panes.values() if p.info.session_name == research.tmux_session)
-    config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-    assert (
-        config["url"].endswith("/v1/mcp")
-        and oct(os.stat(pane.argv[pane.argv.index("--mcp-config") + 1]).st_mode)[-3:] == "600"
-    )
+    config = json.load(open(mcp_config(pane.argv)))["mcpServers"]["muxtower"]
+    assert config["url"].endswith("/v1/mcp") and oct(os.stat(mcp_config(pane.argv)).st_mode)[-3:] == "600"
     token = mcp_bearer(pane)
     assert token.startswith(f"session.{research.id}.")
 

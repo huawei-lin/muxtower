@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator, model_valida
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.agents.plugins import PROCESS_PLUGINS
 from muxtower.matching import TIMED_OUT, Unfinished
+from muxtower.runtimes.concierge_config import ConciergeConfig, checked_concierge
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
@@ -414,6 +415,8 @@ class RuntimeConfig(BaseModel):
     # How its sessions' token usage and context pressure are read (`tokens/spec.py`): a reader of its logs, the
     # model windows and API prices (an estimate), where it keeps its auto-compact window. None: none shown.
     usage: Annotated[UsageConfig | None, SHIPPED] = None
+    # Whether, and how, it can host the concierge (`runtimes/concierge_config.py`). None: it cannot.
+    concierge: Annotated[ConciergeConfig | None, SHIPPED] = None
 
     @property
     def display_label(self) -> str:
@@ -1194,9 +1197,10 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     if continues and not config.resume:  # the conversation's id would be typed in as a first prompt
         logger.error("ignoring continues_remote_control in runtime file %s: it has no resume arguments", file)
         continues = False
-    if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin, transcript, continues, server) == (
+    concierge = checked_concierge(config.concierge, file)
+    if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin, transcript, continues, server, concierge) == (
         config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode, config.summarizer,
-        config.processes, config.transcript, config.continues_remote_control, config.server,
+        config.processes, config.transcript, config.continues_remote_control, config.server, config.concierge,
     ):  # fmt: skip
         return config
     return config.model_copy(
@@ -1210,6 +1214,7 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
             "transcript": transcript,
             "continues_remote_control": continues,
             "server": server,
+            "concierge": concierge,
         }
     )
 

@@ -13,6 +13,11 @@ class ConciergeState:
     # up to, so what happens while the daemon is down is told after it.
     seen: dict[str, list[str]] = field(default_factory=dict)
     cursors: dict[str, int] = field(default_factory=dict)
+    # How its session was started (`service.LAUNCH`): one from an earlier way (0: before it was kept) is
+    # started again the new way, once (`ConciergeService.ensure`).
+    launch: int = 0
+    # The device token concierges before `LAUNCH` reached MCP with is revoked, its file removed (`retire_token`).
+    token_retired: bool = False
 
 
 @dataclass(frozen=True)
@@ -39,5 +44,9 @@ class ConciergeStore(Protocol):
     def load(self) -> ConciergeState: ...
     def save(self, state: ConciergeState) -> None: ...
     def write_private(self, name: str, content: str) -> Path:
-        """A file only the owner can read (mode 0600), for the session's MCP config and instructions."""
+        """A file only the owner can read (mode 0600), for the session's instructions."""
+        ...
+
+    def remove_private(self, name: str) -> None:
+        """That file gone, if it was there."""
         ...

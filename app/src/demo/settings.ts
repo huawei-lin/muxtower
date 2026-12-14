@@ -6,7 +6,9 @@ const GROUP: Record<string, string> = {
   'notify.agent_started': 'notifications.agent_started',
   'recovery.mode': 'sessions.restart',
   'concierge.enabled': 'teams.concierge',
+  'concierge.runtime': 'teams.concierge',
   'concierge.model': 'teams.concierge',
+  'concierge.remote_control': 'teams.concierge',
   'summaries.provider': 'voice.read_aloud',
   'summaries.min_chars': 'voice.read_aloud',
   'asr.provider': 'voice.dictation',
@@ -34,7 +36,19 @@ const ROWS: Row[] = [
     help: 'ask: listed to start again; auto: started again at once; off: let go',
   }),
   row('concierge.enabled', 'Concierge', 'Concierge', 'bool', 'restart', false, { help: 'a session that watches the others for you' }),
-  row('concierge.model', 'Concierge', 'Model', 'text', 'restart', 'sonnet', { help: 'e.g. sonnet or opus' }),
+  row('concierge.runtime', 'Concierge', 'Runs on', 'choice', 'now', '', {
+    choices: ['', 'claude-code'],
+    choice_labels: ['Automatic', 'Claude Code'],
+    help: 'automatic: the first agent here that can host it. Applies at once: the concierge starts again.',
+    hidden: true,
+  }),
+  row('concierge.model', 'Concierge', 'Model', 'text', 'now', '', {
+    help: "e.g. sonnet or opus; empty: its agent's usual one. Applies at once: the concierge starts again.",
+  }),
+  row('concierge.remote_control', 'Concierge', 'Also reachable from the Claude apps', 'bool', 'now', true, {
+    help: 'Applies at once: the concierge starts again.',
+    more: true,
+  }),
   row('summaries.provider', 'Summaries', 'Summarize replies with', 'choice', 'restart', 'off', {
     choices: ['off', 'claude-code', 'codex'],
     choice_labels: ['Off', 'Claude Code', 'Codex'],

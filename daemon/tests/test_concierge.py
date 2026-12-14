@@ -1,10 +1,10 @@
-import json
 import os
 import stat
 import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -18,7 +18,13 @@ from muxtower.mcp.service import EventsArgs
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.live import HookState
 from muxtower.sessions.models import CreateSession, UpdateSession
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, is_concierge, mcp_bearer, mcp_config
+
+
+def _rpc(client: TestClient, token: str, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+    answer: dict[str, Any] = client.post("/v1/mcp", json=body, headers={"Authorization": f"Bearer {token}"}).json()
+    return answer
 
 
 def _concierge(make_app: Callable[..., FastAPI], tmp_path: Path) -> tuple[FastAPI, ConciergeService]:
@@ -27,7 +33,7 @@ def _concierge(make_app: Callable[..., FastAPI], tmp_path: Path) -> tuple[FastAP
     return app, concierge
 
 
-def test_starts_once_with_its_own_token_and_tools(
+def test_starts_once_confined_to_muxtowers_tools_with_its_session_token(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     app, concierge = _concierge(make_app, tmp_path)
@@ -35,19 +41,19 @@ def test_starts_once_with_its_own_token_and_tools(
     assert concierge.ensure() is False
     pane = next(p for p in tmux.panes.values() if p.info.session_name.startswith("mxt-"))
     argv = pane.argv
-    assert argv[argv.index("--model") + 1] == "sonnet"
-    assert argv[argv.index("--remote-control") + 1] == "Assistant"
-    assert "mcp__muxtower" in argv
-    mcp_file = argv[argv.index("--mcp-config") + 1]
-    assert stat.S_IMODE(os.stat(mcp_file).st_mode) == 0o600
-    server = json.load(open(mcp_file))["mcpServers"]["muxtower"]
-    token = server["headers"]["Authorization"].removeprefix("Bearer ")
-    assert app.state.tokens.verify(token).name == "concierge"
-    assert server["url"].endswith("/v1/mcp")
-
+    # Its runtime's [concierge], every value in its `=` form, what confines it last.
+    assert "--model=sonnet" in argv and "--remote-control=Assistant" in argv
+    assert any(a.startswith("--append-system-prompt-file=") for a in argv)
+    assert argv[-3:] == ["--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower"]
+    assert stat.S_IMODE(os.stat(mcp_config(argv)).st_mode) == 0o600
+    # No device token: its own session's, which REST refuses and MCP takes as the concierge.
+    token = mcp_bearer(pane)
+    assert token.startswith(f"session.{concierge.session_id}.")
+    assert all(d.name != "concierge" for d in app.state.tokens.list())
     client = TestClient(app)
-    listed = client.get("/v1/sessions", headers={"Authorization": f"Bearer {token}"}).json()
-    assert [s["role"] for s in listed] == ["concierge"]
+    assert client.get("/v1/sessions", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    listed = _rpc(client, token, "tools/list")["result"]["tools"]
+    assert {"update_inbox_item", "close_inbox_item"} <= {t["name"] for t in listed}  # the concierge's own
 
 
 def test_tells_the_concierge_about_watched_sessions(
@@ -85,7 +91,7 @@ def test_tells_the_concierge_about_watched_sessions(
 
     # Held while the concierge is busy or shows a prompt; sent once it is idle.
     concierge_live = app.state.sessions.live_of(concierge.session_id)
-    concierge_pane = next(p for p in tmux.panes.values() if "--mcp-config" in p.argv)
+    concierge_pane = next(p for p in tmux.panes.values() if is_concierge(p))
     for state in (AgentState.BUSY, AgentState.NEEDS_PERMISSION):
         concierge_live.hook = HookState(state, at=time.monotonic())
         concierge_live.effective = None
@@ -106,8 +112,9 @@ def test_tells_the_concierge_about_watched_sessions(
     # A restart: what happened while the daemon was down is told after it, numbered on.
     live.last_message = "Finished while muxtower was down."
     again = ConciergeService(
-        concierge.settings, concierge.sessions, concierge.directory, concierge.tokens,
-        FileConciergeStore(concierge.store.path, concierge.store.files_dir), concierge.events, concierge.mcp_url,
+        concierge.settings, concierge.sessions, concierge.directory, app.state.tokens,
+        FileConciergeStore(concierge.store.path, concierge.store.files_dir), concierge.events,
+        app.state.archiver.archive, "0.0.0",
     )  # fmt: skip
     monkeypatch.setattr(again, "_latest", lambda s: latest.get(s.id))
     [line] = again.updates()
@@ -122,7 +129,7 @@ def test_a_busy_concierge_gets_its_updates_after_a_while(
     concierge_live = app.state.sessions.live_of(concierge.session_id)
     concierge_live.hook = HookState(AgentState.BUSY, at=time.monotonic())
     concierge_live.effective = None
-    concierge_pane = next(p for p in tmux.panes.values() if "--mcp-config" in p.argv)
+    concierge_pane = next(p for p in tmux.panes.values() if is_concierge(p))
     concierge.events.add(1, datetime.now().astimezone(), "s1", "[muxtower event #1 · …] one")
     concierge.deliver()
     assert concierge_pane.sent == []
@@ -172,7 +179,7 @@ def test_a_long_backlog_is_sent_as_its_latest_events(
     for n in range(1, SEND_AT_MOST + 4):
         concierge.events.add(n, datetime.now().astimezone(), "s1", f"[muxtower event #{n} · …] e")
     concierge.deliver()
-    pane = next(p for p in tmux.panes.values() if "--mcp-config" in p.argv)
+    pane = next(p for p in tmux.panes.values() if is_concierge(p))
     [(_, text), _enter] = pane.sent
     first, *rest = text.split(" | ")
     assert first == "[muxtower events] 3 earlier: list_events(after=0) up to #3"

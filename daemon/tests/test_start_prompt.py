@@ -34,7 +34,7 @@ def test_the_first_prompt_is_the_last_argument_after_every_option(
     said = tools.start_session(StartArgs(cwd=str(tmp_path), prompt=PROMPT))
     created = next(s for s in app.state.directory.list() if s.id in said)
     argv = _argv(tmux, created.id)
-    assert "--mcp-config" in argv and argv[-2] == "--"
+    assert any(a.startswith("--mcp-config=") for a in argv) and argv[-2] == "--"
     # Whole, after the head that says which caller started it (an agent's words, not the owner's).
     head = read_head(argv[-1])
     assert head is not None and argv[-1][head.body_at :] == PROMPT

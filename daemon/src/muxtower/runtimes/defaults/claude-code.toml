@@ -64,6 +64,24 @@ busy_stale_seconds = 60
 # Without the box (its transcript view, ctrl+o, hides work; or it is gone to a shell): far longer, but not forever.
 busy_stale_hidden_seconds = 600
 
+# It can host the concierge (`runtimes/concierge_config.py`). Confined to muxtower's MCP tools: no built-in tool
+# (`--tools=`: none, as `--tools ""`), no MCP server but muxtower's (the one the hooks harness gives), and muxtower's
+# run without asking. Each in its `=` form, and the first prompt after `--`: `--tools`, `--allowedTools` and
+# `--mcp-config` take several values, and a spaced one would take the prompt too. Checked on Claude Code 2.1.346
+# (only muxtower's tools listed and callable, none other under any permission mode, the prompt delivered): check
+# again when the version moves.
+[concierge]
+confine_args = ["--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower"]
+reserved_args = [
+  "--tools", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--mcp-config",
+  "--strict-mcp-config", "--dangerously-*",
+]
+default_model = "sonnet"
+model_args = ["--model={model}"]
+instructions_args = ["--append-system-prompt-file={file}"]
+reachable_args = ["--remote-control={name}"]
+reachable_label = "Also reachable from the Claude apps"
+
 # Rules below that key on a dialog's footer match its key words in either case, (?i:…) on those words alone:
 # Claude Code wrote "Enter to confirm · Esc to cancel" up to 2.1.336, and 2.1.346 draws "enter to confirm · esc
 # to cancel". A footer missed reads the dialog as an idle agent, and what waits for idle is typed into it. Not

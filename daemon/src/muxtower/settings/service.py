@@ -20,23 +20,16 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from muxtower.config import OLD_LAUNCH_KEYS, Settings
+from muxtower.config import Settings
 from muxtower.errors import Conflict, Invalid
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
 from muxtower.settings.catalog import ARGS_PREFIX, BY_KEY, FIELDS, args_field
 from muxtower.settings.catalog import Field as CatalogField
 from muxtower.settings.models import SettingView, Source
+from muxtower.settings.old_keys import MODE_KEY, OLD_KEYS, aliased, folded, in_step
 
 logger = logging.getLogger("muxtower.settings")
-
-MODE_KEY = "launch.mode"
-# Each old key: (the new key it stands for, the runtime it names, "mode" or "args").
-OLD_KEYS = {
-    f"launch.{old}": (MODE_KEY if part == "mode" else f"{ARGS_PREFIX}{runtime}", runtime, part)
-    for runtime, keys in OLD_LAUNCH_KEYS.items()
-    for part, old in zip(("mode", "args"), keys, strict=True)
-}
 
 
 def _get(settings: Settings, key: str) -> Any:
@@ -67,6 +60,7 @@ class SettingsService:
         choices: dict[str, Callable[[], dict[str, str]]] | None = None,
         switch_on: dict[str, Callable[[], str | None]] | None = None,
         hidden: dict[str, Callable[[], bool]] | None = None,
+        label_of: dict[str, Callable[[], str | None]] | None = None,
     ) -> None:  # fmt: skip
         self.settings = settings
         self.modes = modes  # each runtime's permission mode ids, least to most permissive: a per_runtime's choices
@@ -75,6 +69,7 @@ class SettingsService:
         self.choices_of = choices or {}  # a choice's choices the runtimes give (value → label), by key
         self.switch_on_of = switch_on or {}  # what turning a switch_off choice on picks here, by key
         self.hidden_of = hidden or {}  # whether a setting has nothing to choose now, by key
+        self.label_of = label_of or {}  # a label the runtimes give (None: the catalog's), by key
         self.db = db
         self.audit = audit or AuditLog(db)
         self.defaults = Settings()
@@ -125,7 +120,7 @@ class SettingsService:
         """Sets each (None: back to its default), all or none: an unknown key, one the config file sets
         or a value it does not take changes nothing. An old launch key stands for its new one."""
         checked: dict[str, Any] = {}
-        for key, value in self._aliased(values).items():
+        for key, value in aliased(values, self.settings.launch.mode).items():
             field = self._field_of(key)
             if self.locked(key):
                 raise Conflict(f"{key} is set in the config file; change it there")
@@ -139,9 +134,11 @@ class SettingsService:
             if field.kind == "args" and value == []:
                 value = None
             checked[key] = None if value is None else self._valid(key, value)
+        for key in list(checked):  # what goes back to its default with it, unless given too
+            checked.update({c: None for c in self._field_of(key).clears if c not in checked and not self.locked(c)})
         now = datetime.now(UTC).isoformat()
         with self.db.connect() as conn:
-            for key, value in {**checked, **self._in_step(checked)}.items():
+            for key, value in {**checked, **in_step(checked)}.items():
                 if value is None:
                     conn.execute("DELETE FROM settings_values WHERE key = ?", (key,))
                 else:
@@ -160,34 +157,6 @@ class SettingsService:
                     listener(key, effective)
             self.audit.record(actor, "settings", None, f"{key}={json.dumps(value)}")
         return self.views()
-
-    def _aliased(self, values: dict[str, Any]) -> dict[str, Any]:
-        """`values` with each old launch key as its new one; where both are given, the new one."""
-        out: dict[str, Any] = {}
-        for key, value in values.items():
-            if key not in OLD_KEYS:
-                continue
-            new, runtime, part = OLD_KEYS[key]
-            if part == "args":
-                out[new] = value
-                continue
-            modes = dict(out.get(MODE_KEY) or self.settings.launch.mode)
-            if value is None or value == "agent":
-                modes.pop(runtime, None)
-            else:
-                modes[runtime] = value
-            out[MODE_KEY] = modes or None
-        out.update({key: value for key, value in values.items() if key not in OLD_KEYS})
-        return out
-
-    def _in_step(self, checked: dict[str, Any]) -> dict[str, Any]:
-        """The old keys, kept in step with what is saved (`config.OLD_LAUNCH_KEYS`)."""
-        old: dict[str, Any] = {}
-        for old_key, (new, runtime, part) in OLD_KEYS.items():
-            if new in checked:
-                value = checked[new]
-                old[old_key] = (value or {}).get(runtime) if part == "mode" else value
-        return old
 
     def _valid(self, key: str, value: Any, strict: bool = True) -> Any:
         """The value as the setting takes it (e.g. "30" for a number), or Invalid saying why not. `strict`
@@ -231,18 +200,7 @@ class SettingsService:
         with self.db.connect() as conn:
             rows = conn.execute("SELECT key, value, updated_at FROM settings_values").fetchall()
         found = {row["key"]: (json.loads(row["value"]), row["updated_at"]) for row in rows}
-        stored = {key: value for key, (value, _) in found.items() if key not in OLD_KEYS}
-        for old_key, (new, runtime, part) in OLD_KEYS.items():
-            if old_key not in found:
-                continue
-            value, at = found[old_key]
-            if new in found and found[new][1] >= at:
-                continue  # saved since (or with it, in step)
-            if part == "args":
-                stored[new] = value
-            else:
-                stored[new] = {**(stored.get(new) or {}), runtime: value}
-        return stored
+        return folded(found)
 
     def _view(self, field: CatalogField, stored: dict[str, Any]) -> SettingView:
         key = field.key
@@ -255,9 +213,10 @@ class SettingsService:
         else:
             source, value = "default", default
         per_runtime = field.kind == "per_runtime"
+        label = (self.label_of[key]() if key in self.label_of else None) or field.label
         given = self.choices_of[key]() if key in self.choices_of else None
         return SettingView(
-            key=key, section=field.section, label=field.label, help=field.help, kind=field.kind,
+            key=key, section=field.section, label=label, help=field.help, kind=field.kind,
             choices=list(given or field.choices), choice_labels=list(given.values() if given else field.labels),
             runtime_choices=self.modes() if per_runtime else {}, runtime_labels=self.labels() if per_runtime else {},
             value=value, default=default, source=source, applies=field.applies,

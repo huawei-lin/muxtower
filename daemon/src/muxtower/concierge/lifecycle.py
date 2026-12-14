@@ -1,0 +1,116 @@
+"""Starting the concierge, and starting it again in place of a running one: after an upgrade that changed how it
+is started (`LAUNCH`), and when a setting it starts with changes. A new one always starts first; only once it runs
+is the one before archived (end + keep: its conversation stays under Archived), so a start that fails (its agent
+not installed, its login lapsed) leaves the running one as it was, never none."""
+
+import logging
+from collections.abc import Callable
+from typing import Any
+
+from muxtower.auth.service import TokenService
+from muxtower.concierge.launch import choose, command, first_prompt, restarted
+from muxtower.concierge.ports import ConciergeState, ConciergeStore
+from muxtower.concierge.prompt import INSTRUCTIONS
+from muxtower.config import ConciergeSettings
+from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
+from muxtower.runtimes.spec import Runtime
+from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.models import Session
+from muxtower.sessions.service import SessionService
+
+logger = logging.getLogger("muxtower.concierge")
+
+LAUNCH = 2  # how it is started now: on its runtime's [concierge], with its own session token
+# The device token concierges reached MCP with before LAUNCH 2 (a device's name, not a secret), and the file that
+# held it: revoked and removed once (`retire_token`).
+OLD_TOKEN = "concierge"  # noqa: S105
+OLD_MCP_FILE = "mcp.json"
+RELAUNCH_KEYS = frozenset({"concierge.runtime", "concierge.model", "concierge.name", "concierge.remote_control"})
+FAILED = (Conflict, Invalid, NotFound, Unavailable)
+
+
+def retire_token(tokens: TokenService, store: ConciergeStore, state: ConciergeState) -> None:
+    """Revokes the device token concierges before LAUNCH 2 reached MCP with, and removes the file that held it,
+    once: when a concierge runs without it, or the concierge is off."""
+    if state.token_retired:
+        return
+    tokens.revoke(OLD_TOKEN)
+    store.remove_private(OLD_MCP_FILE)
+    state.token_retired = True
+    store.save(state)
+
+
+class ConciergeStarts:
+    def __init__(
+        self,
+        settings: ConciergeSettings,
+        sessions: SessionService,
+        directory: SessionDirectory,
+        tokens: TokenService,
+        store: ConciergeStore,
+        state: ConciergeState,
+        archive: Callable[[str], Any],
+        version: str,
+    ) -> None:
+        self.settings = settings  # the daemon's own: a `now` change is read at the next start
+        self.sessions = sessions
+        self.directory = directory
+        self.tokens = tokens
+        self.store = store
+        self.state = state  # the service's: saved whole
+        self.archive = archive  # archives a session (end + keep)
+        self.version = version
+        # Whether a runtime's agent is installed here: which runtime an automatic `concierge.runtime` picks.
+        self.available: Callable[[Runtime], bool] = lambda _runtime: True
+
+    def ensure(self) -> bool:
+        """Blocking. Starts the concierge if none runs (an interrupted one waits to be resumed: it is the owner's
+        to start again or let go); True when one started. One started before LAUNCH (with a device token) is
+        started again in its place, once, retried each time until it starts."""
+        running = self.state.session_id
+        if running and self.sessions.repo.get(running):
+            self.directory.concierge_id = running
+            return self.state.launch != LAUNCH and self.relaunch(f"the upgrade to v{self.version}")
+        self._started(self._start(None))
+        return True
+
+    def relaunch(self, why: str) -> bool:
+        """Blocking. Starts a new concierge, telling it `why` so that it tells the owner; only once it runs is the
+        one before archived and everything pointed at the new one. One that does not start leaves the running
+        one as it is, logged. True when it started."""
+        before = self.state.session_id
+        try:
+            session = self._start(restarted(why))
+        except FAILED as exc:
+            logger.warning("could not start the concierge again for %s; the one running stays: %s", why, exc)
+            return False
+        self._started(session)
+        if before and before != session.id:
+            try:
+                self.archive(before)
+            except FAILED as exc:
+                logger.warning("could not archive the concierge before %s: %s", session.id, exc)
+        return True
+
+    def _start(self, message: str | None) -> Session:
+        cfg = self.settings
+        runtime = choose(self.sessions.runtimes, cfg.runtime, self.available)
+        host = runtime.config.concierge
+        if host is None:  # `choose` picks only a runtime that has one
+            raise Conflict(f"{runtime.name} cannot host the concierge")
+        file = self.store.write_private("instructions.md", INSTRUCTIONS) if host.instructions_args else None
+        args = command(
+            host, model=cfg.model, instructions=file, name=cfg.name, reachable=cfg.remote_control, extra=cfg.args
+        )
+        cwd = cfg.cwd.expanduser()
+        cwd.mkdir(parents=True, exist_ok=True)
+        prompt = first_prompt(None if file else INSTRUCTIONS, message)
+        return self.sessions.start_concierge(runtime.name, str(cwd), cfg.name, args, prompt=prompt)
+
+    def _started(self, session: Session) -> None:
+        logger.info("concierge started as session %s", session.id)
+        self.state.session_id = session.id
+        self.state.launch = LAUNCH
+        self.store.save(self.state)
+        self.directory.concierge_id = session.id
+        retire_token(self.tokens, self.store, self.state)

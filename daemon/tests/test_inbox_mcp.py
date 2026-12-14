@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.sessions.models import CreateSession
-from tests.fakes import FakeTmux, mcp_bearer
+from tests.fakes import FakeTmux, is_concierge, mcp_bearer
 
 INBOX_TOOLS = {"read_inbox", "add_inbox_item", "update_inbox_item", "close_inbox_item", "hand_inbox_item"}
 
@@ -32,7 +32,7 @@ def _text(reply: Any) -> str:
 def _token_of(tmux: FakeTmux, tmux_session: str | None = None) -> str:
     pane = next(
         p for p in tmux.panes.values()
-        if (p.info.session_name == tmux_session if tmux_session else "--mcp-config" in p.argv)
+        if (p.info.session_name == tmux_session if tmux_session else is_concierge(p))
     )  # fmt: skip
     return mcp_bearer(pane)
 

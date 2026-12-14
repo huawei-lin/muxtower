@@ -9,7 +9,8 @@ CONCIERGE_FILES = "concierge"  # its private files' folder, in the state directo
 
 
 class FileConciergeStore:
-    """The concierge's session id and watch list (they survive restarts), and its private files."""
+    """The concierge's session id, how it was started and its watch list (they survive restarts), and its private
+    files."""
 
     def __init__(self, path: Path, files_dir: Path) -> None:
         self.path = path
@@ -18,6 +19,9 @@ class FileConciergeStore:
     def write_private(self, name: str, content: str) -> Path:
         """0600 from its first moment; one already there, however loose, is replaced (`hooks/relay.py`)."""
         return write_private(self.files_dir / name, content)
+
+    def remove_private(self, name: str) -> None:
+        (self.files_dir / name).unlink(missing_ok=True)
 
     def load(self) -> ConciergeState:
         try:
@@ -28,6 +32,8 @@ class FileConciergeStore:
                 names=dict(data.get("names") or {}),
                 seen={k: list(v) for k, v in (data.get("seen") or {}).items()},
                 cursors={k: int(v) for k, v in (data.get("cursors") or {}).items()},
+                launch=int(data.get("launch") or 0),
+                token_retired=bool(data.get("token_retired")),
             )
         except (OSError, ValueError, AttributeError, TypeError):
             return ConciergeState()

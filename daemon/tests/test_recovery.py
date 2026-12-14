@@ -16,7 +16,7 @@ from muxtower.sessions.live import HookState
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.terminal.ports import PaneRef
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_config
 
 SOCKET = "muxtower"
 AGENT = "4f1c2e8a-1b2c-4d3e-8f90-123456789abc"
@@ -212,7 +212,7 @@ def test_the_concierge_waits_to_be_resumed_rather_than_starting_anew(
     (again,) = fresh.state.recovery.recover([first])
     assert again.id == first
     pane = next(iter(tmux.panes.values()))
-    assert "--mcp-config" in pane.argv and "--model" in pane.argv  # its own MCP and model, as started
+    assert mcp_config(pane.argv).exists() and "--model=sonnet" in pane.argv  # its own MCP and model, as started
     assert fresh.state.directory.get(first).role == "concierge"
     fresh.state.sessions.forget(first)  # had the owner let it go instead: a new one starts
     assert fresh.state.concierge.ensure() is True and fresh.state.concierge.session_id != first

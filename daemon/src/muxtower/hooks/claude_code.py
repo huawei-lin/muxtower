@@ -55,7 +55,8 @@ class ClaudeCodeHooks:
             config = write_private(
                 launch.files / f"{launch.session_id}.mcp.json", json.dumps({"mcpServers": {MCP_SERVER: server}})
             )
-            args += ["--mcp-config", str(config)]
+            # `=`: the option takes several values, and would take a first prompt after it too.
+            args += [f"--mcp-config={config}"]
         return args
 
     def event(self, body: bytes) -> HookEvent:

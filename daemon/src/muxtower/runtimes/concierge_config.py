@@ -1,0 +1,52 @@
+"""A runtime that can host the concierge says how, in its TOML's `[concierge]` table: what confines the agent to
+muxtower's MCP tools, and how it is given its model, instructions and name (`concierge/launch.py` builds the
+command line). A table that does not confine is no table: the runtime is not offered, logged."""
+
+import logging
+
+from pydantic import BaseModel, Field
+
+logger = logging.getLogger("muxtower.runtimes")
+
+
+class ConciergeConfig(BaseModel):
+    # What leaves the agent muxtower's MCP tools alone: no shell, no files, no web, no MCP server but muxtower's.
+    # Required. Each in its `=` form: an option that takes several values would take what follows a spaced one.
+    confine_args: list[str] = Field(default_factory=list)
+    # Options the owner's `concierge.args` may not hold (as given, as `name=…`, or by a prefix ending in `*`):
+    # args holding one are dropped whole, logged, so nothing added there widens what the concierge may do.
+    reserved_args: list[str] = Field(default_factory=list)
+    # The model when `concierge.model` is empty. None: the agent's own default (no `model_args` given).
+    default_model: str | None = None
+    model_args: list[str] = Field(default_factory=list)  # "{model}" in them
+    # How it is given its instructions, a file muxtower writes ("{file}" in them). None: they go as its first prompt.
+    instructions_args: list[str] = Field(default_factory=list)
+    # What also makes it reachable from the agent's own apps, under its name ("{name}" in them): offers the
+    # `concierge.remote_control` switch, labelled `reachable_label`. None: no such switch.
+    reachable_args: list[str] = Field(default_factory=list)
+    reachable_label: str | None = Field(default=None, max_length=60)
+
+
+def _holds(args: list[str], placeholder: str, what: str, file: str) -> list[str]:
+    if args and not any(placeholder in arg for arg in args):
+        logger.error("ignoring concierge %s in runtime file %s: none of them holds %s", what, file, placeholder)
+        return []
+    return args
+
+
+def checked_concierge(table: ConciergeConfig | None, file: str) -> ConciergeConfig | None:
+    """`table` as the concierge can use it; None (logged) when it confines nothing. Arguments missing their
+    placeholder are left out, logged: no model given, instructions as the first prompt, no reachable switch."""
+    if table is None:
+        return None
+    if not table.confine_args:
+        logger.error("ignoring [concierge] in runtime file %s: it has no confine_args", file)
+        return None
+    checked = table.model_copy(
+        update={
+            "model_args": _holds(table.model_args, "{model}", "model_args", file),
+            "instructions_args": _holds(table.instructions_args, "{file}", "instructions_args", file),
+            "reachable_args": _holds(table.reachable_args, "{name}", "reachable_args", file),
+        }
+    )
+    return table if checked == table else checked

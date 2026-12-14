@@ -1,11 +1,11 @@
-"""The concierge: one Claude Code session muxtower keeps running for the owner to talk to. It reaches the
-other sessions through muxtower's MCP tools; muxtower tells it when sessions it watches finish a turn or
-start needing the owner, with a "[muxtower event #N · time] …" line per event (`events.py`), sent only
-while it is idle so the line does not land in the middle of its turn or answer its own prompt."""
+"""The concierge: one session muxtower keeps running for the owner to talk to, on a runtime that can host it
+(`launch.py`). It reaches the other sessions through muxtower's MCP tools, with its own session token, as any
+session; muxtower tells it when sessions it watches finish a turn or start needing the owner, with a
+"[muxtower event #N · time] …" line per event (`events.py`), sent only while it is idle so the line does not land
+in the middle of its turn or answer its own prompt."""
 
 import asyncio
 import hashlib
-import json
 import logging
 import time
 from collections.abc import Callable
@@ -14,14 +14,15 @@ from typing import Any
 
 from muxtower.auth.service import TokenService
 from muxtower.concierge.events import Event, render
+from muxtower.concierge.lifecycle import RELAUNCH_KEYS, ConciergeStarts
 from muxtower.concierge.ports import ConciergeEvents, ConciergeStore, RecordedEvent
-from muxtower.concierge.prompt import INSTRUCTIONS
 from muxtower.config import ConciergeSettings
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
+from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.directory import SessionDirectory
-from muxtower.sessions.models import CreateSession, Session
+from muxtower.sessions.models import Session
 from muxtower.sessions.service import SessionService
 from muxtower.teams.heads import events_head
 from muxtower.terminal.models import SendInput
@@ -37,10 +38,9 @@ def overflow_text(dropped: int) -> tuple[str, str]:
     )
 
 
-TOKEN_NAME = "concierge"  # noqa: S105 - a device name, not a secret
-MCP_SERVER = "muxtower"
+TOPIC = "concierge"  # the bus topic a settings change wakes its loop with
 ENSURE_SECONDS = 30
-SETTLE_SECONDS = 2.0  # let a burst of changes settle before telling the concierge
+SETTLE_SECONDS = 2.0  # let a burst of changes settle before telling the concierge (or starting it again)
 SEND_AT_MOST = 20  # events in one message; the concierge asks list_events for older ones
 HOLD_SECONDS = 120.0  # how long updates wait for a busy concierge before Claude Code queues them instead
 
@@ -59,21 +59,25 @@ class ConciergeService:
         tokens: TokenService,
         store: ConciergeStore,
         events: ConciergeEvents,
-        mcp_url: str,
+        archive: Callable[[str], Any],
+        version: str,
+        available: Callable[[Runtime], bool] = lambda _runtime: True,
     ) -> None:
         self.settings = settings
         self.sessions = sessions
         self.directory = directory
-        self.tokens = tokens
         self.store = store
         self.events = events
-        self.mcp_url = mcp_url
         self.state = store.load()
+        self.starts = ConciergeStarts(settings, sessions, directory, tokens, store, self.state, archive, version)
+        self.starts.available = available
         self._held_since: float | None = None  # since when updates wait for a busy concierge
         # The owner told that events were dropped untold (`events_repository.KEEP_UNTOLD`): once until it is told
         # again. Set by the app (a push); unset: logged only.
         self.overflowed: Callable[[str | None, int], None] = lambda session_id, dropped: None
         self._overflow_told = False
+        self._changed = False  # a setting it starts with changed: started again once they settle
+        self._bus: EventBus | None = None
 
     @property
     def session_id(self) -> str | None:
@@ -82,30 +86,23 @@ class ConciergeService:
     # --- the session --------------------------------------------------------------------------
 
     def ensure(self) -> bool:
-        """Blocking. Starts the concierge session if it is not running; True when it did."""
+        """Blocking. Starts the concierge session if it is not running; True when it did (`lifecycle.py`)."""
+        return self.starts.ensure()
+
+    def setting_changed(self, key: str, _value: object) -> None:
+        """A `now` setting changed (`SettingsService.listeners`): one it starts with starts it again, once a
+        burst of changes has settled."""
+        if key in RELAUNCH_KEYS:
+            self._changed = True
+            if self._bus is not None:
+                self._bus.publish(TOPIC, None)
+
+    def _apply_changes(self) -> None:
+        if not self._changed:
+            return
+        self._changed = False
         if self.state.session_id and self.sessions.repo.get(self.state.session_id):
-            self.directory.concierge_id = self.state.session_id
-            return False
-        # A fresh token per start: the old one dies with the old session.
-        self.tokens.revoke(TOKEN_NAME)
-        _, token = self.tokens.create(TOKEN_NAME)
-        server = {"type": "http", "url": self.mcp_url, "headers": {"Authorization": f"Bearer {token}"}}
-        mcp_config = self.store.write_private("mcp.json", json.dumps({"mcpServers": {MCP_SERVER: server}}))
-        prompt = self.store.write_private("instructions.md", INSTRUCTIONS)
-        cfg = self.settings
-        args = [
-            "--model", cfg.model, "--append-system-prompt-file", str(prompt), "--mcp-config", str(mcp_config),
-            "--allowedTools", f"mcp__{MCP_SERVER}", *cfg.args,
-            *(["--remote-control", cfg.name] if cfg.remote_control else []),
-        ]  # fmt: skip
-        cwd = cfg.cwd.expanduser()
-        cwd.mkdir(parents=True, exist_ok=True)
-        session = self.sessions.create(CreateSession(runtime="claude-code", cwd=str(cwd), name=cfg.name, args=args))
-        logger.info("concierge started as session %s", session.id)
-        self.state.session_id = session.id
-        self.store.save(self.state)
-        self.directory.concierge_id = session.id
-        return True
+            self.starts.relaunch("a settings change")
 
     # --- watching -----------------------------------------------------------------------------
 
@@ -234,11 +231,14 @@ class ConciergeService:
         self._overflow_told = False
 
     def _tell(self) -> None:
+        self._apply_changes()
         self.updates()
         self.deliver()
 
     async def run_loop(self, bus: EventBus) -> None:
+        self._bus = bus
         queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        bus.subscribe(TOPIC, queue)
         bus.subscribe("sessions", queue)
         bus.subscribe("attention:*", queue)
         while True:

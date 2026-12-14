@@ -32,6 +32,9 @@ class Field:
     # A choice one of whose values means off (`summaries.provider`: "off"): shown as a switch, and the choice
     # itself only while on; what turning it on picks is the daemon's to say (`SettingsService.switch_on`).
     switch_off: str | None = None
+    # Settings that go back to their defaults when this one changes, unless given in the same change
+    # (`concierge.runtime` clears the model: each runtime has its own default).
+    clears: tuple[str, ...] = ()
 
     @property
     def hub_only(self) -> bool:
@@ -40,6 +43,7 @@ class Field:
         return self.key.startswith(HUB_ONLY)
 
 
+RESTARTS = "Applies at once: the concierge starts again."
 HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.", "fresh_start.")
 
 FIELDS: tuple[Field, ...] = (
@@ -110,8 +114,14 @@ FIELDS: tuple[Field, ...] = (
           group="teams.together"),
     Field("concierge.enabled", "Concierge", "Concierge", "bool", "restart",
           "a session that watches the others for you", group="teams.concierge"),
-    Field("concierge.name", "Concierge", "Name", "text", "restart", group="teams.concierge", more=True),
-    Field("concierge.model", "Concierge", "Model", "text", "restart", "e.g. sonnet or opus", group="teams.concierge"),
+    Field("concierge.runtime", "Concierge", "Runs on", "choice", "now",
+          f"automatic: the first agent here that can host it. {RESTARTS}", group="teams.concierge",
+          clears=("concierge.model",)),
+    Field("concierge.name", "Concierge", "Name", "text", "now", RESTARTS, group="teams.concierge", more=True),
+    Field("concierge.model", "Concierge", "Model", "text", "now",
+          f"e.g. sonnet or opus; empty: its agent's usual one. {RESTARTS}", group="teams.concierge"),
+    Field("concierge.remote_control", "Concierge", "Also reachable from the agent's own apps", "bool", "now",
+          RESTARTS, group="teams.concierge", more=True),
     Field("summaries.provider", "Summaries", "Summarize replies with", "choice", "restart",
           "a long reply is shortened by this agent's CLI",
           group="voice.read_aloud", switch_off="off"),  # its choices: the runtimes that summarize
@@ -202,6 +212,8 @@ def check_fields(fields: tuple[Field, ...]) -> None:
             raise ValueError(f"{f.key}: {DEVICE_PREFIX}* keys are the app's own")
         if f.switch_off is not None and (f.kind != "choice" or (f.choices and f.switch_off not in f.choices)):
             raise ValueError(f"{f.key}: switch_off names one of its choices")
+        if any(c not in {g.key for g in fields} for c in f.clears):
+            raise ValueError(f"{f.key}: clears a setting the catalog does not have")
         kinds.setdefault(f.group, set()).add(f.hub_only)
     for group, seen in kinds.items():
         if groups[group].mixed != (len(seen) > 1):

@@ -222,6 +222,12 @@ class SessionService:
             resume=request.resume,
         )
 
+    def start_concierge(self, runtime: str, cwd: str, name: str, args: Sequence[str], prompt: str | None) -> Session:
+        """The concierge's session (`concierge/lifecycle.py`): `args` as given, none of New sessions' defaults
+        (`launch.mode`, `launch.args`: one there would reach it too), with its runtime's harness and its own
+        session token, as any session. Internal: no route or tool starts one."""
+        return self.launch(self.resolve_runtime(runtime), cwd, args, name, hooks=True, prompt=prompt)
+
     def _resume_binding(self, runtime: Runtime, agent: str, account_id: str | None) -> AccountBinding | None:
         matches = [
             record.account for record in self.repo.list() if record.runtime == runtime.name and record.agent_id == agent
