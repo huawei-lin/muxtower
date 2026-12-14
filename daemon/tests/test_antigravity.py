@@ -552,6 +552,108 @@ def test_antigravity_screen_rules() -> None:
     )
     assert rt.classify(idle).state == AgentState.IDLE
 
+    # Inline slash-command / mention autocomplete popups below the input box ("tab Complete") must NOT
+    # be misclassified as a `question` dialog (which would hold user input) or as `working`.
+    slash_popup = "\n".join(
+        [
+            "你想走哪一种？如果要选 1，说一声我就帮你装 Node。",
+            "",
+            "──────────────────────────────────────",
+            "> ",
+            "──────────────────────────────────────",
+            "> /browser   Invoke a browser agent for web tasks.",
+            "",
+            "  ↑/↓ Navigate · enter Select · tab Complete",
+            "  esc to cancel                 auto · Gemini 4 Neon · high",
+        ]
+    )
+    slash_res = rt.classify(slash_popup)
+    assert slash_res.state == AgentState.IDLE and not slash_res.box_missing
+
+    multi_slash_popup = "\n".join(
+        [
+            "──────────────────────────────────────",
+            "> /",
+            "──────────────────────────────────────",
+            "> /browser   Invoke a browser agent for web tasks.",
+            "  /compact   Compact conversation history.",
+            "  /goal      Run a long-running goal.",
+            "  /learn     Persist a rule or skill.",
+            "  /model     Switch active model.",
+            "  /plan      Enter plan mode.",
+            "",
+            "  ↑/↓ Navigate · enter Select · tab Complete",
+            "  esc to cancel                 auto · Gemini 4 Neon · high",
+        ]
+    )
+    multi_slash_res = rt.classify(multi_slash_popup)
+    assert multi_slash_res.state == AgentState.IDLE and not multi_slash_res.box_missing
+
+    mention_popup = "\n".join(
+        [
+            "──────────────────────────────────────",
+            "> check @src",
+            "──────────────────────────────────────",
+            "> src/app.ts",
+            "  src/index.ts",
+            "",
+            "  ↑/↓ Navigate · enter Select · tab Complete",
+            "  esc to cancel                 auto · Gemini 4 Neon · high",
+        ]
+    )
+    mention_res = rt.classify(mention_popup)
+    assert mention_res.state == AgentState.IDLE and not mention_res.box_missing
+
+    # Even when a tall multi-line draft pushes the top rule above prompt_last_lines, the "tab Complete"
+    # footer must not trigger `question` or `working`.
+    tall_draft_popup = "\n".join(
+        [
+            "──────────────────────────────────────",
+            "> line 1",
+            *(f"line {i}" for i in range(2, 30)),
+            "──────────────────────────────────────",
+            "> /browser   Invoke a browser agent for web tasks.",
+            "",
+            "  ↑/↓ Navigate · enter Select · tab Complete",
+            "  esc to cancel                 auto · Gemini 4 Neon · high",
+        ]
+    )
+    assert rt.classify(tall_draft_popup).state == AgentState.IDLE
+
+    # While actively working (Braille spinner above the box), an open autocomplete popup still classifies as BUSY.
+    busy_slash_popup = "\n".join(
+        [
+            "⣯  Generating...",
+            "──────────────────────────────────────",
+            "> /br",
+            "──────────────────────────────────────",
+            "> /browser   Invoke a browser agent for web tasks.",
+            "",
+            "  ↑/↓ Navigate · enter Select · tab Complete",
+            "  esc to cancel                 auto · Gemini 4 Neon · high",
+        ]
+    )
+    busy_slash_res = rt.classify(busy_slash_popup)
+    assert (busy_slash_res.state, busy_slash_res.rule) == (AgentState.BUSY, "working-spinner")
+    assert not busy_slash_res.box_missing
+
+    # Real interactive ask_question menus (no "tab Complete") still classify as needs_answer.
+    ask_question = "\n".join(
+        [
+            "Question",
+            "──────────────────────────────────────",
+            "",
+            "Question 1/1: Pick an option",
+            "> 1. Option A",
+            "  2. Option B",
+            "",
+            "  ↑/↓ Navigate · enter Submit · esc Skip",
+            "esc to cancel",
+        ]
+    )
+    ask_res = rt.classify(ask_question)
+    assert (ask_res.state, ask_res.rule) == (AgentState.NEEDS_ANSWER, "question")
+
 
 def test_hook_transcript_survives_restart_and_stop_extracts_last_reply(
     app: FastAPI,
@@ -1114,3 +1216,120 @@ def test_antigravity_multi_select_ask_question_toggles_with_space_and_submits_wi
     )
     assert submitted
     assert picked == [["Too many abstract symbols", "Where hooks attach in layers"], ["Layer-by-layer dataflow"]]
+
+
+@pytest.mark.parametrize(
+    ("runtime_name", "autocomplete_screen"),
+    [
+        (
+            "antigravity",
+            "\n".join(
+                [
+                    "你想走哪一种？如果要选 1，说一声我就帮你装 Node。",
+                    "",
+                    "──────────────────────────────────────",
+                    "> ",
+                    "──────────────────────────────────────",
+                    "> /browser   Invoke a browser agent for web tasks.",
+                    "",
+                    "  ↑/↓ Navigate · enter Select · tab Complete",
+                    "  esc to cancel                 auto · Gemini 4 Neon · high",
+                ]
+            ),
+        ),
+        (
+            "claude-code",
+            "\n".join(
+                [
+                    "──────────────────────────────────────",
+                    "❯ ",
+                    "──────────────────────────────────────",
+                    "  /compact  Clear conversation history but keep a summary",
+                    "  ? for shortcuts",
+                ]
+            ),
+        ),
+        (
+            "codex",
+            "\n".join(
+                [
+                    "› ",
+                    "",
+                    "  /model  choose what model and reasoning effort to use",
+                ]
+            ),
+        ),
+    ],
+)
+def test_slash_autocomplete_popup_sends_message_instead_of_holding(
+    app: FastAPI,
+    client: TestClient,
+    auth: dict[str, str],
+    tmux: FakeTmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    runtime_name: str,
+    autocomplete_screen: str,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    res = client.post("/v1/sessions", json={"runtime": runtime_name, "cwd": str(tmp_path)}, headers=auth)
+    assert res.status_code == 201, res.text
+    sid = res.json()["id"]
+    [pane] = tmux.panes.values()
+    pane.screen = autocomplete_screen
+    app.state.monitor.tick()
+
+    if runtime_name == "antigravity":
+        target = json.loads((app.state.sessions.hook_files / f"{sid}.antigravity.json").read_text())
+        assert (
+            client.post(
+                "/v1/hooks/antigravity",
+                json={
+                    "hookEventName": "Stop",
+                    "conversationId": "conv-1",
+                    "rootConversationId": "conv-1",
+                    "fullyIdle": True,
+                },
+                headers={"Authorization": f"Bearer {target['token']}", "X-Muxtower-Session": sid},
+            ).status_code
+            == 200
+        )
+
+    session = client.get(f"/v1/sessions/{sid}", headers=auth).json()
+    assert session["state"] == "idle"
+    assert session["pending"] is None
+
+    sent = client.post(
+        f"/v1/sessions/{sid}/input",
+        json={"text": "选 1，帮我装 Node", "enter": True},
+        headers=auth,
+    )
+    assert sent.status_code == 204, sent.text
+    assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"] == []
+    assert ("text", "选 1，帮我装 Node") in pane.sent
+
+    # A genuine ask_question dialog on Antigravity still holds text input.
+    if runtime_name == "antigravity":
+        pane.sent.clear()
+        pane.screen = "\n".join(
+            [
+                "Question",
+                "──────────────────────────────────────",
+                "",
+                "Question 1/1: Pick an option",
+                "> 1. Option A",
+                "  2. Option B",
+                "",
+                "  ↑/↓ Navigate · enter Submit · esc Skip",
+                "esc to cancel",
+            ]
+        )
+        app.state.monitor.tick()
+        held = client.post(
+            f"/v1/sessions/{sid}/input",
+            json={"text": "do not type into menu", "enter": True},
+            headers=auth,
+        )
+        assert held.status_code == 202, held.text
+        assert pane.sent == []
+        assert len(client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]) == 1
