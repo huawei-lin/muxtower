@@ -364,3 +364,17 @@ def test_a_nodes_conversation_news_reach_the_hub_with_their_thread(tmp_path: Pat
     topic, news = heard.get_nowait()
     assert topic == f"conversation:{view.id}" and news.thread == "t2" and news.items[0].text == "/clear"
     assert heard.get_nowait()[1].thread is None
+
+
+def test_a_session_resumed_on_its_node_is_listed_live_before_the_node_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    hub, source, _ = nodes(tmp_path)
+    name, _ = hub.claim("mac")
+    hub.on_event(name, "sessions", [report(id="a1", machine="mac", archived_at=datetime.now(UTC).isoformat())])
+    assert source.get("mac~a1").archived_at is not None
+    monkeypatch.setattr(source, "call", lambda *_: report(id="a1", machine="mac"))
+    source.resume_archived(name, "a1", None)
+    assert source.get("mac~a1").archived_at is None  # a task to it now goes, not undeliverable

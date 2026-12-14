@@ -359,7 +359,12 @@ class NodeSource(PaneInputSource):
             result = self.call(name, "resume_archived", {"session_id": session_id, "cwd": cwd}, CREATE_SECONDS)
         except Invalid as exc:
             raise Conflict(f"{name} cannot do this yet: update muxtower there ({exc})") from exc
-        return self.view(self.nodes.all()[name], Session.model_validate(result))
+        started = Session.model_validate(result)
+        node = self.nodes.node(name)
+        # Listed as it runs now, before its node's next report: until then the hub holds it archived, and a
+        # task queued to it (its prompt, `mcp/session_tools.py`) would be found so and not delivered.
+        self.nodes.remember(node, started)
+        return self.view(node, started)
 
     def claude_conversation(
         self, name: str, remote_id: str | None, agent_id: str | None, cwd: str | None = None
