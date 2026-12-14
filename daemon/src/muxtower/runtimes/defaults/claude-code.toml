@@ -84,6 +84,8 @@ confine_args = [
 ]
 # The owner's concierge.args may hold none of these (`*`: a prefix): what adds tools, servers, plugins or agents,
 # or changes how tools are allowed or asked, or turns off the hooks muxtower watches it with.
+# `--settings` and `--setting-sources` also keep muxtower's settings file (its guard, `disableSkillShellExecution`)
+# above every settings file but managed policy.
 reserved_args = [
   "--tools", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--mcp-config",
   "--strict-mcp-config", "--dangerously-*", "--allow-dangerously-*", "--settings", "--setting-sources",

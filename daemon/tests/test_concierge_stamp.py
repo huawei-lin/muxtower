@@ -12,7 +12,7 @@ from fastapi import FastAPI
 
 from muxtower.concierge import stamp
 from muxtower.concierge.lifecycle import LAUNCH
-from muxtower.hooks.claude_code import ClaudeCodeHooks
+from muxtower.hooks.claude_code import ClaudeCodeHooks, hook_settings
 from muxtower.sessions.models import CreateSession
 from tests.fakes import FakeTmux, is_concierge
 
@@ -134,3 +134,14 @@ def test_its_settings_file_turns_off_inline_shell_and_a_change_to_them_starts_it
     assert "disableSkillShellExecution" not in settings_of(concierge.session_id)  # the file says what the stamp holds
     assert concierge.ensure() is False
     assert _running(tmux) == 1
+
+
+def test_a_hooks_key_among_its_settings_never_replaces_the_guard() -> None:
+    """The hooks are written after the guarded settings: a "hooks" key among them (a future setting, a mistake)
+    cannot drop the guard, which stays first on PreToolUse."""
+    rogue = MappingProxyType({"disableSkillShellExecution": True, "hooks": {"PreToolUse": []}})
+    written = hook_settings("relay", "guard", rogue)
+    assert written["disableSkillShellExecution"] is True
+    first = written["hooks"]["PreToolUse"][0]["hooks"][0]
+    assert first["command"] == "guard" and first["onFailure"] == "block"
+    assert written["hooks"]["PreToolUse"][1]["hooks"][0]["command"] == "relay"

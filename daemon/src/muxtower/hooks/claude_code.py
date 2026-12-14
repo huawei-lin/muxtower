@@ -34,7 +34,12 @@ EVENTS = [
 # command's inline shell (!`…` and ```! blocks) is replaced by "[shell command execution disabled by policy]"
 # instead of run; it runs before any tool call, so the guard never sees it (settings-reference; checked by behaviour
 # on Claude Code 2.1.346 in print mode, with Bash allowed: off, a project command's and skill's inline shell ran; on,
-# neither did). Bundled skills and managed settings' are unaffected, as is the owner's "!" at its prompt.
+# neither did). Bundled skills and managed settings' are unaffected, as is the owner's "!" at its prompt. This
+# `--settings` file outranks the user, project and local settings files (only managed policy is above it: settings
+# docs, "Settings precedence"), so a `disableSkillShellExecution: false` in one of them cannot undo it; the
+# concierge's `--restricted` does not even load them, and its runtime reserves `--setting-sources` and `--settings`
+# (`reserved_args`), so the owner's `concierge.args` cannot bring them back. The hooks are written after these
+# settings: a "hooks" key among them never replaces the guard.
 GUARDED_SETTINGS: Mapping[str, object] = MappingProxyType({"disableSkillShellExecution": True})
 
 
