@@ -11,7 +11,7 @@ import { SessionActions, type SessionAction } from '@/features/sessions/componen
 import { belongingsOf, type Belonging } from '@/features/sessions/model/belongs'
 import { deviceOf, entryKey, isAssistant, roleNameOf, type SessionEntry } from '@/features/sessions/model/facets'
 import { presetForSession } from '@/features/sessions/model/new-here'
-import { useNewSessionRequest, useSessionViews } from '@/features/sessions/store'
+import { shownView, useNewSessionRequest, useSessionViews } from '@/features/sessions/store'
 import { toggleLive } from '@/features/voice/live/engine'
 import { LAYOUT_LABEL, layoutsFor, useLayoutPrefs } from '@/lib/layout-prefs'
 import { SIDEBAR_QUERY, SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
@@ -95,7 +95,7 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
   const toggleSessionOnly = useLayoutPrefs((s) => s.toggleSessionOnly)
   const layouts = layoutsFor({ dock: useMediaQuery(SIDEBAR_QUERY), split: useMediaQuery(SPLIT_QUERY) })
   const setView = useSessionViews((s) => s.setView)
-  const chosenView = useSessionViews((s) => (current ? (s.views[current.key] ?? s.last) : undefined))
+  const chosenView = useSessionViews((s) => (current ? s.views[current.key] : undefined))
   const hub = usePairedDaemons()[0]
   const nodes = useNodeNames(current?.daemon.id ?? '')
   const sessions = useMemo(() => (open ? paletteSessions(entries, query, recent) : []), [open, entries, query, recent])
@@ -136,7 +136,7 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
   if (current) {
     const { screen, conversation } = current.session.capabilities
     if (screen && conversation) {
-      const to = chosenView === 'conversation' ? 'terminal' : 'conversation'
+      const to = shownView(chosenView, { screen, conversation }) === 'conversation' ? 'terminal' : 'conversation'
       commands.push({ id: 'view', label: `Switch to the ${to}`, run: () => setView(current.key, to) })
     }
   }

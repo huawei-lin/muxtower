@@ -149,6 +149,7 @@ it('a full-screen app: a strip under the header says the earlier output is in th
   session = { ...session, alt_screen: true }
   screenIs(...DESKTOP)
   const header = await open('session')
+  fireEvent.click(within(header).getByRole('radio', { name: 'Terminal' })) // it opens on its conversation: the terminal's strip
   const strip = await screen.findByRole('button', { name: /^Full-screen app: earlier output is in the conversation/ })
   expect(header.contains(strip)).toBe(false)
   expect(within(header).getByRole('radio', { name: 'Terminal' })).toHaveAttribute('aria-checked', 'true')
@@ -156,9 +157,10 @@ it('a full-screen app: a strip under the header says the earlier output is in th
   expect(within(header).getByRole('radio', { name: 'Conversation' })).toHaveAttribute('aria-checked', 'true')
 })
 
-it('the conversation is the first page and the terminal the second, as the switch lists them', async () => {
+it('opens on the conversation, the first page; the terminal is the second, as the switch lists them', async () => {
   screenIs(...DESKTOP)
   const header = await open('session')
+  expect(within(header).getByRole('radio', { name: 'Conversation' })).toHaveAttribute('aria-checked', 'true') // never chosen
   const pages = await screen.findByRole('region', { name: 'Session views' })
   const first = () => pages.querySelector('[data-current]')
   fireEvent.click(within(header).getByRole('radio', { name: 'Terminal' }))

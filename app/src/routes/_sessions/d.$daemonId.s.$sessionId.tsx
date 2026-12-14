@@ -33,7 +33,7 @@ import { UnansweredNotice } from '@/features/sessions/components/unanswered'
 import { InterruptedState } from '@/features/sessions/components/interrupted'
 import { ApiError } from '@/lib/api/client'
 import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
-import { useSessionViews, type SessionView as View } from '@/features/sessions/store'
+import { shownView, useSessionViews, type SessionView as View } from '@/features/sessions/store'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
 import { HeldInputControls } from '@/features/terminal/components/held-input-controls'
 import { UnsentNotice } from '@/features/terminal/components/unsent-notice'
@@ -141,11 +141,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   useStreamSubscription(daemonId, liveOn && readAloud ? { type: 'subscribe', topic: 'spoken', session_id: session.id, history: 0 } : null)
   const [dictionaryWord, setDictionaryWord] = useState<string | null>(null)
   const key = entryKey(daemonId, session.id)
-  const chosen = useSessionViews((s) => s.views[key] ?? s.last)
+  const chosen = useSessionViews((s) => s.views[key])
   const choose = useSessionViews((s) => s.setView)
   const setView = (to: View) => choose(key, to)
   // The one chosen, where the session has it (a conversation can turn up after it opened).
-  const view: View = !screen || (chosen === 'conversation' && hasConversation) ? 'conversation' : 'terminal'
+  const view: View = shownView(chosen, { screen, conversation: hasConversation })
   // Both stay live while the session is open, so a swipe between them shows each as it is now (and the
   // pane keeps its fit, instead of being given back and fitted again).
   const terminal = useSessionTerminal(daemonId, session, screen)
