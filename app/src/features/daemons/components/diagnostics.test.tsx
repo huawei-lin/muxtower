@@ -11,7 +11,7 @@ beforeEach(() => {
   useDaemonsPagePrefs.setState({ diagnosticsOpen: false })
 })
 
-async function renderAt(path = '/daemons') {
+async function renderAt(path = '/settings/advanced') {
   const root = createRootRoute({
     component: () => <Diagnostics extra={<p>the push log</p>} extraAnchor="push-log" />,
   })
@@ -108,7 +108,7 @@ it.each(['diagnostics', 'push-log'])('opens for a link to #%s, and lands there',
     scrolled.push(this.id)
   }
   try {
-    const toggle = await renderAt(`/daemons#${hash}`)
+    const toggle = await renderAt(`/settings/advanced#${hash}`)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('the push log')).toBeInTheDocument()
     expect(scrolled).toContain(hash)

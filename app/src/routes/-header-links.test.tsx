@@ -20,7 +20,7 @@ vi.mock('@/lib/use-media-query', async (actual) => ({
 
 beforeEach(() => Object.assign(state, { look: null, needs: 0, touch: false }))
 
-/** `ui` at `/`, with the Inbox and Daemons routes beside it, the router at `path`. */
+/** `ui` at `/`, with the Inbox and Settings routes beside it, the router at `path`. */
 async function at(path: string, ui: ReactNode) {
   const root = createRootRoute({
     component: () => (
@@ -31,7 +31,7 @@ async function at(path: string, ui: ReactNode) {
     ),
   })
   const page = (p: string) => createRoute({ getParentRoute: () => root, path: p, component: () => null })
-  const routeTree = root.addChildren([page('/'), page('/inbox'), page('/daemons')])
+  const routeTree = root.addChildren([page('/'), page('/inbox'), page('/settings')])
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) })
   const Wrapper = wrapper()
   render(
@@ -43,33 +43,33 @@ async function at(path: string, ui: ReactNode) {
 }
 
 const inbox = () => screen.getByRole('link', { name: /^Inbox/ })
-const daemons = () => screen.getByRole('link', { name: /^Daemons/ })
+const daemons = () => screen.getByRole('link', { name: /^Settings/ })
 const mark = (el: HTMLElement) => el.querySelector('[data-component="corner mark"]')
 
-it('links to the Inbox and the Daemons page, marked while on it', async () => {
+it('links to the Inbox and the Settings page, marked while on it', async () => {
   await at('/inbox', <HeaderLinks />)
   expect(inbox()).toHaveAttribute('href', '/inbox')
-  expect(daemons()).toHaveAttribute('href', '/daemons')
+  expect(daemons()).toHaveAttribute('href', '/settings')
   expect(inbox()).toHaveAttribute('aria-current', 'page')
   expect(inbox()).toHaveAttribute('data-status', 'active')
   expect(daemons()).not.toHaveAttribute('aria-current')
 })
 
-it('the Inbox carries no count, whatever is open; no dot on Daemons while all is well', async () => {
+it('the Inbox carries no count, whatever is open; no dot on Settings while all is well', async () => {
   await at('/', <HeaderLinks />)
   expect(inbox()).toHaveAccessibleName('Inbox')
   expect(inbox()).toHaveAttribute('title', 'Inbox')
   expect(inbox()).not.toHaveAttribute('data-badge')
   expect(mark(inbox())).toBeNull()
-  expect(daemons()).toHaveAccessibleName('Daemons')
+  expect(daemons()).toHaveAccessibleName('Settings')
   expect(mark(daemons())).toBeNull()
 })
 
-it('Daemons has a dot when a daemon wants a look', async () => {
+it('Settings has a dot when a daemon wants a look', async () => {
   state.look = 'build-box is unreachable'
   await at('/', <HeaderLinks />)
-  expect(daemons()).toHaveAccessibleName('Daemons (build-box is unreachable)') // the reason, as the sidebar's Daemons entry gives it
-  expect(daemons()).toHaveAttribute('title', 'Daemons (build-box is unreachable)')
+  expect(daemons()).toHaveAccessibleName('Settings (build-box is unreachable)') // the reason, as the sidebar's Settings entry gives it
+  expect(daemons()).toHaveAttribute('title', 'Settings (build-box is unreachable)')
   expect(daemons()).toHaveAttribute('data-badge', 'dot')
   expect(mark(daemons())).toHaveTextContent('')
 })
@@ -92,7 +92,7 @@ it('one size with the panel-left beside them, the pointer’s: 32 px and a 16 px
   await at('/', row)
   expect(sizes()).toEqual(Array(3).fill('[&_svg]:size-4 size-8'))
   state.touch = true
-  await at('/daemons', row)
+  await at('/settings', row)
   expect(sizes()).toEqual(Array(3).fill('[&_svg]:size-5 size-10'))
 })
 
@@ -116,7 +116,7 @@ it('elsewhere (no links beside it), the panel-left still has the dot for a daemo
   expect(toggle).toHaveAttribute('data-badge', 'dot')
 })
 
-it('on a phone over a session, the list’s panel-left leaves the dot to the Daemons link', async () => {
+it('on a phone over a session, the list’s panel-left leaves the dot to the Settings link', async () => {
   state.look = 'build-box is unreachable'
   await at('/', <ShowSidebarOver />)
   const toggle = screen.getByRole('button', { name: 'Show the sidebar' })

@@ -36,7 +36,7 @@ export function SearchStatus({ daemonId }: { daemonId: string }) {
         <li key={n.node} className="flex items-center gap-2 py-1.5">
           <span className={`${ink.body} min-w-0 flex-1 truncate`}>{n.node}</span>
           <span className={ink.meta}>{said(n.status)}</span>
-          <Link to="/daemons/$daemonId/settings" params={{ daemonId }} search={{ node: n.node }} className={ink.link}>
+          <Link to="/settings/machines/$daemonId/$machine" params={{ daemonId, machine: n.node }} className={ink.link}>
             {n.status?.state === 'off' ? 'Turn on' : 'Settings'}
           </Link>
         </li>

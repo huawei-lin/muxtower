@@ -120,7 +120,7 @@ export const useNewSessionRequest = create<NewSessionRequest>()((set) => ({
 
 interface ChipSwitchPrefs {
   /** A sideways wheel over the list (a mouse's thumb wheel, Shift and the wheel) switches the chip of the
-   *  second row (Daemons page › Session list, this browser). */
+   *  second row (Settings › Sessions › Session list). */
   wheel: boolean
   setWheel: (on: boolean) => void
 }

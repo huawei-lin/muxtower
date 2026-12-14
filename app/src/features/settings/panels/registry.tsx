@@ -1,0 +1,112 @@
+import type { ComponentType } from 'react'
+import { Diagnostics } from '@/features/daemons/components/diagnostics'
+import { InstallApp } from '@/features/install/components/install-app'
+import { SearchStatus } from '@/features/palette/components/search-status'
+import { PlaybookSettings } from '@/features/playbook/components/playbook-settings'
+import { usePushClearAlert } from '@/features/push/api/use-push-log'
+import { PUSH_LOG_ANCHOR, PushLog } from '@/features/push/components/push-log'
+import { TriggersSettings } from '@/features/triggers/components/triggers-settings'
+import { DictionarySettings } from '@/features/voice/components/dictionary'
+import { TtsSettings } from '@/features/voice/components/tts-settings'
+import type { MachineSettings } from '@/lib/api/types'
+import type { Daemon } from '@/lib/daemons/types'
+import { Car } from './car'
+import { DaemonsHere } from './daemons-here'
+import { JoinPanel, MachinesPanel } from './machines'
+import { DevicesPanel, LockedPanel, UsagePanel } from './misc'
+import { PlanAccounts, usePlanAccountsSummary } from './plan-accounts'
+import { VoiceCommands, useVoiceCommandsSummary } from './voice-commands'
+
+/** What a panel is drawn with: the hubs this device drives (the first is the one whose settings the page shows),
+ *  that hub's settings, and a project (the playbook's). */
+export interface PanelProps {
+  hubs: Daemon[]
+  hub?: Daemon
+  settings?: MachineSettings
+  project?: string
+}
+
+/**
+ * A block the app draws itself in a group (`GroupView.panels`), by id: its title, the words a search finds it by,
+ * and either drawn in the group or (`page`) a sub-page of its own, behind a row with a summary. A panel reads and
+ * writes API resources of its own (the dictionary, the playbook, triggers), never a catalog key: only the catalog
+ * renderer draws those (the S1 split). An id the app does not know draws nothing.
+ */
+export interface Panel {
+  id: string
+  title: string
+  words: string
+  page?: boolean
+  /** It draws its own heading: alone in its group, it is drawn without the group's. */
+  titled?: boolean
+  Component: ComponentType<PanelProps>
+  Summary?: ComponentType
+}
+
+const withHub =
+  (Draw: ComponentType<{ daemonId: string }>): ComponentType<PanelProps> =>
+  ({ hub }) =>
+    hub ? <Draw daemonId={hub.id} /> : null
+
+function DiagnosticsPanel() {
+  const pushAlert = usePushClearAlert()
+  return <Diagnostics extra={<PushLog />} extraAnchor={PUSH_LOG_ANCHOR} extraAlerts={pushAlert ? [pushAlert] : []} />
+}
+
+const Summary = (use: () => string | undefined) => () => <>{use()}</>
+
+export const PANELS: Panel[] = [
+  {
+    id: 'plan-accounts',
+    title: 'Accounts',
+    words: 'plan usage accounts Claude Codex subscriptions limits windows',
+    page: true,
+    Component: PlanAccounts,
+    Summary: Summary(usePlanAccountsSummary),
+  },
+  { id: 'search-status', title: 'Search index', words: 'search index status conversations', Component: withHub(SearchStatus) },
+  { id: 'tts-status', title: 'Voice in use', words: 'voice speech key month characters preview', Component: withHub(TtsSettings) },
+  {
+    id: 'dictionary',
+    title: 'Dictionary',
+    words: 'dictionary words names spelling recognition',
+    page: true,
+    Component: withHub(DictionarySettings),
+  },
+  {
+    id: 'voice-commands',
+    title: 'Voice commands',
+    words: 'voice commands languages Live speech model',
+    page: true,
+    Component: VoiceCommands,
+    Summary: Summary(useVoiceCommandsSummary),
+  },
+  { id: 'car', title: 'In the car', words: 'car Bluetooth call audio voice processing next button', page: true, Component: Car },
+  {
+    id: 'playbook',
+    title: 'Team playbook',
+    words: 'team playbook instructions project shared',
+    page: true,
+    Component: ({ hub, project }) => (hub ? <PlaybookSettings daemonId={hub.id} project={project} /> : null),
+  },
+  {
+    id: 'triggers',
+    title: 'Triggers',
+    words: 'triggers scripts watch events start sessions',
+    page: true,
+    Component: ({ hub }) => (hub ? <TriggersSettings daemonId={hub.id} titled={false} /> : null),
+  },
+  { id: 'machines', title: 'Machines', words: 'machines hub nodes computers joined version update', Component: MachinesPanel },
+  { id: 'join', title: 'Join a computer', words: 'join computer node code pair', page: true, Component: JoinPanel },
+  { id: 'devices', title: 'Paired devices', words: 'devices phones browsers paired revoke QR code', Component: DevicesPanel },
+  { id: 'install', title: 'Install the app', words: 'install app home screen', Component: () => <InstallApp titled={false} /> },
+  { id: 'daemons-here', title: 'Daemons', words: 'daemons pair add forget address', Component: DaemonsHere },
+  { id: 'diagnostics', title: 'Diagnostics', words: 'diagnostics errors web usage memory', titled: true, Component: DiagnosticsPanel },
+  // Drawn with the diagnostics, in its fold; here for its words.
+  { id: 'push-log', title: 'Push log', words: 'push log notifications received', Component: () => null },
+  { id: 'usage', title: 'Machine usage', words: 'usage CPU memory screen capture', Component: UsagePanel },
+  { id: 'locked', title: 'Set by the config file', words: 'config file locked set', Component: LockedPanel },
+]
+
+export const PANEL_IDS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id))
+export const panel = (id: string) => PANELS.find((p) => p.id === id)

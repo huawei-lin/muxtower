@@ -64,7 +64,10 @@ it('opens every window with its exact reset, and a figure it does not have as "â
   expect(within(max).getByRole('meter', { name: 'Week, Sonnet' })).not.toHaveAttribute('aria-valuenow')
   expect(within(max).getByText('â€”')).toBeInTheDocument()
   expect(within(details).getByText('As of 12 min ago')).toBeInTheDocument()
-  expect(within(details).getByRole('link', { name: 'Plan usage settings' })).toHaveAttribute('href', '/daemons#plan-usage')
+  expect(within(details).getByRole('link', { name: 'Plan usage settings' })).toHaveAttribute(
+    'href',
+    '/settings/notifications/plan-accounts',
+  )
 })
 
 it('stays as it was with other accounts, which its details fold under "Other accounts"', async () => {

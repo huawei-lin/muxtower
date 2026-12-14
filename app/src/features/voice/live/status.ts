@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 /**
- * What Live's audio is doing right now, for the diagnostics line (Daemons page › Live in the car): the
+ * What Live's audio is doing right now, for the diagnostics line (Settings › Voice › Live › In the car): the
  * microphone in use (as the browser names it) and whether its voice processing is on, why the one chosen
  * is not in use, and whether the phone's media controls are held for Read aloud (handlers set, the silent
  * loop playing). Not kept: it says what is, while it is.

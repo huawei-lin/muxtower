@@ -1,4 +1,5 @@
 import type { MachineSettings, SettingView } from '@/lib/api/types'
+import { APP_LAYOUT } from '@/features/settings/model/app-layout'
 
 type Row = Omit<SettingView, 'source' | 'pending' | 'value'> & { value?: unknown; file?: boolean }
 // Each row's group on the page, as the daemon's catalog places it (`settings/catalog.py`).
@@ -99,7 +100,7 @@ export class DemoSettings {
       const now = file ? value : mine ? this.changed.get(r.key) : r.default
       return { ...r, value: now, source: file ? 'config_file' : mine ? 'app' : 'default', pending: r.applies === 'restart' && mine }
     })
-    return { machine, settings }
+    return { machine, settings, layout: APP_LAYOUT }
   }
 
   /** A setting's value now. */

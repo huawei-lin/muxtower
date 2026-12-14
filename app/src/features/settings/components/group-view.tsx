@@ -1,0 +1,100 @@
+import { Link } from '@tanstack/react-router'
+import { SettingGroup, SettingMore } from '@/components/ui/setting-group'
+import { SettingLink } from '@/components/ui/setting-link'
+import { SettingRow, type SettingScope } from '@/components/ui/setting-row'
+import type { SettingView } from '@/lib/api/types'
+import { useControlSize } from '@/lib/use-control-size'
+import { deviceRow } from '../model/device-rows'
+import { rowKey, rowLabel, type PageGroup, type PageRow } from '../model/page-model'
+import { panel, type PanelProps } from '../panels/registry'
+import { SettingControl, isWide } from './setting-control'
+
+/** How a group changes a hub's setting: the change (null: back to the default) and whether one is on its way. */
+export interface Changer {
+  set: (key: string, value: unknown) => void
+  busy: boolean
+}
+
+/** A hub's setting as a row: its control, Back to the default where it was set here, locked where the config file
+ *  sets it. */
+export function ServerRow({ view: s, change, scope }: { view: SettingView; change: Changer; scope?: SettingScope }) {
+  const size = useControlSize()
+  return (
+    <SettingRow
+      id={s.key}
+      label={s.label}
+      help={s.help}
+      wide={isWide(s)}
+      changed={s.source === 'app' ? { onReset: () => change.set(s.key, null) } : undefined}
+      locked={s.source === 'config_file' ? { configKey: s.key } : undefined}
+      scope={scope}
+      size={size}
+    >
+      <SettingControl setting={s} busy={change.busy} onChange={(value) => change.set(s.key, value)} />
+    </SettingRow>
+  )
+}
+
+function Row({ row, change, mixed }: { row: PageRow; change: Changer; mixed: boolean }) {
+  if (row.kind === 'server') return <ServerRow view={row.view} change={change} scope={mixed ? 'all' : undefined} />
+  const Device = deviceRow(row.row.key)?.Row
+  return Device ? <Device scope={mixed ? 'device' : undefined} /> : null
+}
+
+/**
+ * A group of the settings page: its rows (where it holds both this device's and every device's, each says which),
+ * those under More, its sub-pages' panels as rows that open them; its other panels drawn as they are, after its rows
+ * (or before its links, where it has no rows).
+ */
+export function GroupView({
+  group: g,
+  category,
+  change,
+  panelProps,
+}: {
+  group: PageGroup
+  category: string
+  change: Changer
+  panelProps: PanelProps
+}) {
+  const all = [...g.rows, ...g.more]
+  const mixed = all.some((r) => r.kind === 'server') && all.some((r) => r.kind === 'device')
+  const panels = g.panels.map(panel).filter((p) => p !== undefined)
+  const pages = panels.filter((p) => p.page)
+  const drawn = panels.filter((p) => !p.page)
+  // A group of one block that titles itself (Diagnostics, its fold's own heading): that block alone.
+  if (!all.length && !pages.length && drawn.length === 1 && drawn[0].titled) {
+    const { Component } = drawn[0]
+    return <Component {...panelProps} />
+  }
+  const blocks = drawn.length ? drawn.map(({ id, Component }) => <Component key={id} {...panelProps} />) : undefined
+  return (
+    <SettingGroup
+      title={g.title}
+      more={
+        g.more.length ? (
+          <SettingMore labels={g.more.map(rowLabel)}>
+            {g.more.map((r) => (
+              <Row key={rowKey(r)} row={r} change={change} mixed={mixed} />
+            ))}
+          </SettingMore>
+        ) : undefined
+      }
+      // With rows of its own, its blocks come after them; else first (Machines: the machines, then Join a computer).
+      before={all.length ? undefined : blocks}
+      after={all.length ? blocks : undefined}
+    >
+      {g.rows.map((r) => (
+        <Row key={rowKey(r)} row={r} change={change} mixed={mixed} />
+      ))}
+      {pages.map(({ id, title, Summary }) => (
+        <SettingLink
+          key={id}
+          label={title}
+          value={Summary ? <Summary /> : undefined}
+          link={<Link to="/settings/$category/$page" params={{ category, page: id }} aria-label={title} />}
+        />
+      ))}
+    </SettingGroup>
+  )
+}

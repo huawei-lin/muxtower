@@ -12,9 +12,14 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as SessionsRouteImport } from './routes/_sessions'
 import { Route as DaemonsRouteImport } from './routes/daemons'
 import { Route as PairRouteImport } from './routes/pair'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SessionsIndexRouteImport } from './routes/_sessions/index'
 import { Route as SessionsInboxRouteImport } from './routes/_sessions/inbox'
+import { Route as SettingsIndexRouteImport } from './routes/settings/index'
+import { Route as SettingsCategoryRouteImport } from './routes/settings/$category'
 import { Route as DaemonsDaemonIdSettingsRouteImport } from './routes/daemons_.$daemonId.settings'
+import { Route as SettingsCategoryPageRouteImport } from './routes/settings/$category_.$page'
+import { Route as SettingsMachinesDaemonIdMachineRouteImport } from './routes/settings/machines.$daemonId.$machine'
 import { Route as SessionsDDaemonIdSSessionIdRouteImport } from './routes/_sessions/d.$daemonId.s.$sessionId'
 
 const SessionsRoute = SessionsRouteImport.update({
@@ -31,6 +36,11 @@ const PairRoute = PairRouteImport.update({
   path: '/pair',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SessionsIndexRoute = SessionsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -41,11 +51,32 @@ const SessionsInboxRoute = SessionsInboxRouteImport.update({
   path: '/inbox',
   getParentRoute: () => SessionsRoute,
 } as any)
+const SettingsIndexRoute = SettingsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsCategoryRoute = SettingsCategoryRouteImport.update({
+  id: '/$category',
+  path: '/$category',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const DaemonsDaemonIdSettingsRoute = DaemonsDaemonIdSettingsRouteImport.update({
   id: '/daemons_/$daemonId/settings',
   path: '/daemons/$daemonId/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsCategoryPageRoute = SettingsCategoryPageRouteImport.update({
+  id: '/$category_/$page',
+  path: '/$category/$page',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsMachinesDaemonIdMachineRoute =
+  SettingsMachinesDaemonIdMachineRouteImport.update({
+    id: '/machines/$daemonId/$machine',
+    path: '/machines/$daemonId/$machine',
+    getParentRoute: () => SettingsRoute,
+  } as any)
 const SessionsDDaemonIdSSessionIdRoute =
   SessionsDDaemonIdSSessionIdRouteImport.update({
     id: '/d/$daemonId/s/$sessionId',
@@ -57,16 +88,25 @@ export interface FileRoutesByFullPath {
   '/': typeof SessionsIndexRoute
   '/daemons': typeof DaemonsRoute
   '/pair': typeof PairRoute
+  '/settings': typeof SettingsRouteWithChildren
   '/inbox': typeof SessionsInboxRoute
+  '/settings/$category': typeof SettingsCategoryRoute
+  '/settings/': typeof SettingsIndexRoute
   '/daemons/$daemonId/settings': typeof DaemonsDaemonIdSettingsRoute
+  '/settings/$category/$page': typeof SettingsCategoryPageRoute
+  '/settings/machines/$daemonId/$machine': typeof SettingsMachinesDaemonIdMachineRoute
   '/d/$daemonId/s/$sessionId': typeof SessionsDDaemonIdSSessionIdRoute
 }
 export interface FileRoutesByTo {
   '/daemons': typeof DaemonsRoute
   '/pair': typeof PairRoute
   '/inbox': typeof SessionsInboxRoute
+  '/settings/$category': typeof SettingsCategoryRoute
   '/': typeof SessionsIndexRoute
+  '/settings': typeof SettingsIndexRoute
   '/daemons/$daemonId/settings': typeof DaemonsDaemonIdSettingsRoute
+  '/settings/$category/$page': typeof SettingsCategoryPageRoute
+  '/settings/machines/$daemonId/$machine': typeof SettingsMachinesDaemonIdMachineRoute
   '/d/$daemonId/s/$sessionId': typeof SessionsDDaemonIdSSessionIdRoute
 }
 export interface FileRoutesById {
@@ -74,9 +114,14 @@ export interface FileRoutesById {
   '/_sessions': typeof SessionsRouteWithChildren
   '/daemons': typeof DaemonsRoute
   '/pair': typeof PairRoute
+  '/settings': typeof SettingsRouteWithChildren
   '/_sessions/inbox': typeof SessionsInboxRoute
+  '/settings/$category': typeof SettingsCategoryRoute
   '/_sessions/': typeof SessionsIndexRoute
+  '/settings/': typeof SettingsIndexRoute
   '/daemons_/$daemonId/settings': typeof DaemonsDaemonIdSettingsRoute
+  '/settings/$category_/$page': typeof SettingsCategoryPageRoute
+  '/settings/machines/$daemonId/$machine': typeof SettingsMachinesDaemonIdMachineRoute
   '/_sessions/d/$daemonId/s/$sessionId': typeof SessionsDDaemonIdSSessionIdRoute
 }
 export interface FileRouteTypes {
@@ -85,25 +130,39 @@ export interface FileRouteTypes {
     | '/'
     | '/daemons'
     | '/pair'
+    | '/settings'
     | '/inbox'
+    | '/settings/$category'
+    | '/settings/'
     | '/daemons/$daemonId/settings'
+    | '/settings/$category/$page'
+    | '/settings/machines/$daemonId/$machine'
     | '/d/$daemonId/s/$sessionId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/daemons'
     | '/pair'
     | '/inbox'
+    | '/settings/$category'
     | '/'
+    | '/settings'
     | '/daemons/$daemonId/settings'
+    | '/settings/$category/$page'
+    | '/settings/machines/$daemonId/$machine'
     | '/d/$daemonId/s/$sessionId'
   id:
     | '__root__'
     | '/_sessions'
     | '/daemons'
     | '/pair'
+    | '/settings'
     | '/_sessions/inbox'
+    | '/settings/$category'
     | '/_sessions/'
+    | '/settings/'
     | '/daemons_/$daemonId/settings'
+    | '/settings/$category_/$page'
+    | '/settings/machines/$daemonId/$machine'
     | '/_sessions/d/$daemonId/s/$sessionId'
   fileRoutesById: FileRoutesById
 }
@@ -111,6 +170,7 @@ export interface RootRouteChildren {
   SessionsRoute: typeof SessionsRouteWithChildren
   DaemonsRoute: typeof DaemonsRoute
   PairRoute: typeof PairRoute
+  SettingsRoute: typeof SettingsRouteWithChildren
   DaemonsDaemonIdSettingsRoute: typeof DaemonsDaemonIdSettingsRoute
 }
 
@@ -137,6 +197,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PairRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_sessions/': {
       id: '/_sessions/'
       path: '/'
@@ -151,12 +218,40 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SessionsInboxRouteImport
       parentRoute: typeof SessionsRoute
     }
+    '/settings/': {
+      id: '/settings/'
+      path: '/'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof SettingsIndexRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/$category': {
+      id: '/settings/$category'
+      path: '/$category'
+      fullPath: '/settings/$category'
+      preLoaderRoute: typeof SettingsCategoryRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/daemons_/$daemonId/settings': {
       id: '/daemons_/$daemonId/settings'
       path: '/daemons/$daemonId/settings'
       fullPath: '/daemons/$daemonId/settings'
       preLoaderRoute: typeof DaemonsDaemonIdSettingsRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/settings/$category_/$page': {
+      id: '/settings/$category_/$page'
+      path: '/$category/$page'
+      fullPath: '/settings/$category/$page'
+      preLoaderRoute: typeof SettingsCategoryPageRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/machines/$daemonId/$machine': {
+      id: '/settings/machines/$daemonId/$machine'
+      path: '/machines/$daemonId/$machine'
+      fullPath: '/settings/machines/$daemonId/$machine'
+      preLoaderRoute: typeof SettingsMachinesDaemonIdMachineRouteImport
+      parentRoute: typeof SettingsRoute
     }
     '/_sessions/d/$daemonId/s/$sessionId': {
       id: '/_sessions/d/$daemonId/s/$sessionId'
@@ -184,10 +279,29 @@ const SessionsRouteWithChildren = SessionsRoute._addFileChildren(
   SessionsRouteChildren,
 )
 
+interface SettingsRouteChildren {
+  SettingsCategoryRoute: typeof SettingsCategoryRoute
+  SettingsIndexRoute: typeof SettingsIndexRoute
+  SettingsCategoryPageRoute: typeof SettingsCategoryPageRoute
+  SettingsMachinesDaemonIdMachineRoute: typeof SettingsMachinesDaemonIdMachineRoute
+}
+
+const SettingsRouteChildren: SettingsRouteChildren = {
+  SettingsCategoryRoute: SettingsCategoryRoute,
+  SettingsIndexRoute: SettingsIndexRoute,
+  SettingsCategoryPageRoute: SettingsCategoryPageRoute,
+  SettingsMachinesDaemonIdMachineRoute: SettingsMachinesDaemonIdMachineRoute,
+}
+
+const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
+  SettingsRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   SessionsRoute: SessionsRouteWithChildren,
   DaemonsRoute: DaemonsRoute,
   PairRoute: PairRoute,
+  SettingsRoute: SettingsRouteWithChildren,
   DaemonsDaemonIdSettingsRoute: DaemonsDaemonIdSettingsRoute,
 }
 export const routeTree = rootRouteImport

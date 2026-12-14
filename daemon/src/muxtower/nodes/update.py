@@ -4,7 +4,7 @@ which version they run.
 On every link the hub says its version (event `hub`), before it refuses a node whose protocol it does
 not speak. Such a node must update: it installs the hub's version from PyPI (pipx, or pip outside
 pipx) and execs itself, the same pid, so a service manager sees no exit. A node that is only older is
-told so (`muxtower`, the app's Daemons page) and with `hub.update = "always"` updates itself too;
+told so (`muxtower`, the app's Settings › Machines) and with `hub.update = "always"` updates itself too;
 `"never"` only tells. A source checkout installs nothing, and a failed install (PyPI may serve a release
 minutes after it is published) is tried again RETRY_SECONDS later, while the hub still runs that version."""
 

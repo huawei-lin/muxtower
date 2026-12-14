@@ -14,7 +14,7 @@ export const WEB_LIMITS = {
   inputSlowCount: 3, // that many this slow in the window: it keeps happening
   blockedShare: 0.2, // of the last minute, in long frames
   growth: 2, // DOM nodes (outside bounded views) or heap since the page settled
-  // Severe (said by the mark by the app's name, not only in Daemons › Diagnostics): bad, and fixed by an action.
+  // Severe (said by the mark by the app's name, not only in Settings › Advanced › Diagnostics): bad, and fixed by an action.
   severeHeapMb: 1000, // a phone's browser drops a tab not far past this; a reload frees it
   severeGrowth: 3, // outside bounded views: no normal use triples the page's own elements; a reload resets it
 }

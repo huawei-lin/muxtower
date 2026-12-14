@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Inbox, Server } from 'lucide-react'
+import { Inbox, Settings } from 'lucide-react'
 import { useEffect, useRef, type ComponentProps } from 'react'
 import type { ControlSize } from '@/components/ui/button'
 import { HeaderLink } from '@/components/ui/header-link'
@@ -17,7 +17,7 @@ const PANES: Record<Layout, 1 | 2 | 3> = { full: 3, list: 2, session: 1 }
  *  one drawer. "Show sessions" when the list is hidden too (with the sidebar, from `md`), else "Show the
  *  sidebar". It carries how many sessions need the owner, and a dot when a daemon wants a look. Its size is
  *  the pointer's (`useControlSize`), as the header's other icon buttons; in the session header's lead zone always
- *  touch-sized (`size="md"`), and on a phone a back chevron (`variant="back"`): the list is one level up. `daemons: false` where the Daemons link beside it has the dot (`HeaderLinks`): one signal, once. */
+ *  touch-sized (`size="md"`), and on a phone a back chevron (`variant="back"`): the list is one level up. `daemons: false` where the Settings link beside it has the dot (`HeaderLinks`): one signal, once. */
 export function ShowPanes({
   list,
   variant,
@@ -54,7 +54,7 @@ export function ShowPanes({
 /** On a phone, in the list's drawer over a session: the panel-left that opens the sidebar over it, one
  *  level further left (a swipe right on the list does too). Closed again (Back, Esc, a swipe left, a tap
  *  outside), the focus comes back here rather than being lost with the inert list. The list's header has the
- *  Daemons link beside it (`HeaderLinks`), so the dot for a daemon is there, not here. */
+ *  Settings link beside it (`HeaderLinks`), so the dot for a daemon is there, not here. */
 export function ShowSidebarOver() {
   const open = useLayoutDrawer((s) => s.sidebarOpen)
   const setOpen = useLayoutDrawer((s) => s.setSidebarOpen)
@@ -98,8 +98,8 @@ export function PanesSwitch() {
 }
 
 /** In the list's header while the sidebar is not docked (a phone, a tablet): the Inbox (no count: it is the
- *  owner's notes, not a queue) and the Daemons page, with a dot when a daemon wants a look (as the sidebar's
- *  Daemons entry), one tap away instead of two. Docked, the sidebar has both. Touch-sized where the main
+ *  owner's notes, not a queue) and Settings, with a dot when a daemon wants a look (as the sidebar's
+ *  Settings entry), one tap away instead of two. Docked, the sidebar has both. Touch-sized where the main
  *  pointer is a finger. */
 export function HeaderLinks() {
   const look = useDaemonsNeedALook()
@@ -108,9 +108,9 @@ export function HeaderLinks() {
     <>
       <HeaderLink link={<Link to="/inbox" />} icon={<Inbox />} label="Inbox" size={size} />
       <HeaderLink
-        link={<Link to="/daemons" />}
-        icon={<Server />}
-        label={look ? `Daemons (${look})` : 'Daemons'}
+        link={<Link to="/settings" />}
+        icon={<Settings />}
+        label={look ? `Settings (${look})` : 'Settings'}
         alert={Boolean(look)}
         size={size}
       />

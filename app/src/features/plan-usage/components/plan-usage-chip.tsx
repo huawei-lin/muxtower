@@ -100,7 +100,7 @@ export function PlanUsageChip({ density }: { density: 'full' | 'compact' }) {
           now={now}
           threshold={threshold}
         />
-        <Link to="/daemons" hash="plan-usage" className={ink.link}>
+        <Link to="/settings/$category/$page" params={{ category: 'notifications', page: 'plan-accounts' }} className={ink.link}>
           Plan usage settings
         </Link>
       </div>

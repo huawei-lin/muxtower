@@ -271,7 +271,7 @@ function Onboarding({ unpairedName, unpairedUrl }: { unpairedName?: string; unpa
         ) : (
           <EmptyState icon={<Server />} title="No daemons yet">
             Run <code className={ink.code}>muxtower pair</code> on the machine where your agents run, then{' '}
-            <Link to="/daemons" className={ink.link}>
+            <Link to="/settings/$category" params={{ category: 'device' }} className={ink.link}>
               add it here
             </Link>
             .

@@ -25,7 +25,7 @@ import {
 export const toneInk: Record<Tone, string> = { normal: ink.strong, warning: ink.warning, danger: ink.danger }
 
 /** One account: its provider (a configured account's with its label: "Claude · work") and plan, its machines, then each window with its percent, a bar and its exact
- *  reset; the per-model limits after. `full` (Daemons › Plan usage) adds a short form of its key and lays the
+ *  reset; the per-model limits after. `full` (Settings › Notifications › Plan usage › Accounts) adds a short form of its key and lays the
  *  windows out in two columns from `sm`. */
 export function AccountUsage({
   account,

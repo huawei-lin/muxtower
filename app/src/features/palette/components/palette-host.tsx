@@ -1,3 +1,4 @@
+import { APP_LAYOUT } from '@/features/settings/model/app-layout'
 import { useMatch, useNavigate } from '@tanstack/react-router'
 import { chordMatches, overlayOpen, paletteKeys, SHORTCUTS } from '@/lib/shortcuts'
 import { useEffect, useMemo, useState } from 'react'
@@ -15,7 +16,6 @@ import { shownView, useNewSessionRequest, useSessionViews } from '@/features/ses
 import { toggleLive } from '@/features/voice/live/engine'
 import { LAYOUT_LABEL, layoutsFor, useLayoutPrefs } from '@/lib/layout-prefs'
 import { SIDEBAR_QUERY, SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
-import { usePairedDaemons } from '@/lib/daemons/store'
 import { useAttachPickers } from '@/lib/attach-picker'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { ago } from '@/lib/time'
@@ -96,7 +96,6 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
   const layouts = layoutsFor({ dock: useMediaQuery(SIDEBAR_QUERY), split: useMediaQuery(SPLIT_QUERY) })
   const setView = useSessionViews((s) => s.setView)
   const chosenView = useSessionViews((s) => (current ? s.views[current.key] : undefined))
-  const hub = usePairedDaemons()[0]
   const nodes = useNodeNames(current?.daemon.id ?? '')
   const sessions = useMemo(() => (open ? paletteSessions(entries, query, recent) : []), [open, entries, query, recent])
   const text = useTextSearch(query, open)
@@ -141,13 +140,12 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
     }
   }
   commands.push({ id: 'shortcuts', label: 'Keyboard shortcuts', keys: paletteKeys('cheatSheet'), run: () => openSheet(true) })
-  commands.push({ id: 'daemons', label: 'Open Daemons', run: () => void navigate({ to: '/daemons' }) })
-  const settingsOf = current?.daemon.id ?? hub?.id
-  if (settingsOf)
+  commands.push({ id: 'settings', label: 'Open Settings', run: () => void navigate({ to: '/settings' }) })
+  for (const c of APP_LAYOUT.categories)
     commands.push({
-      id: 'settings',
-      label: 'Open Settings',
-      run: () => void navigate({ to: '/daemons/$daemonId/settings', params: { daemonId: settingsOf } }),
+      id: `settings-${c.id}`,
+      label: `Settings: ${c.title}`,
+      run: () => void navigate({ to: '/settings/$category', params: { category: c.id } }),
     })
 
   const openSession = (e: SessionEntry) =>

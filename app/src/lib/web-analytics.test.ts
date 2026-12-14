@@ -7,6 +7,8 @@ describe('routePattern', () => {
   it('names the ids of each route and drops the query and hash', () => {
     expect(routePattern('/d/k3x9/s/sess-42?view=all#x')).toBe('/d/:daemon/s/:session')
     expect(routePattern('/daemons/k3x9/settings')).toBe('/daemons/:daemon/settings')
+    expect(routePattern('/settings/voice/dictionary')).toBe('/settings/voice/dictionary')
+    expect(routePattern('/settings/machines/k3x9/build-box')).toBe('/settings/machines/:daemon/:id')
     expect(routePattern('/pair?code=ABCD-1234')).toBe('/pair')
     expect(routePattern('/')).toBe('/')
     expect(routePattern('/something/new')).toBe('/:id/:id')

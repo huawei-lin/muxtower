@@ -355,7 +355,7 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
   'GET /v1/sessions': (world) => json(world.sessions()),
   'POST /v1/sessions': start,
   'GET /v1/runtimes': () => json(RUNTIMES),
-  // `?look=update`: the laptop runs an older version than the hub, so the Daemons page wants a look (its dot, e2e).
+  // `?look=update`: the laptop runs an older version than the hub, so Settings wants a look (its dot, e2e).
   // Each node's counts from its sessions in the demo, as a hub counts them (archived apart).
   'GET /v1/nodes': (world) => {
     const update = new URLSearchParams(location.search).get('look') === 'update'

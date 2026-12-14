@@ -9,7 +9,7 @@ import { Disclosure } from '@/components/ui/disclosure'
 import { ink } from '@/components/ui/intents'
 import { useDaemonsPagePrefs } from '../store'
 
-/** The section's anchor: `/daemons#diagnostics` opens it and lands on it. */
+/** The section's anchor: `/settings/advanced#diagnostics` opens it and lands on it. */
 export const DIAGNOSTICS_ANCHOR = 'diagnostics'
 /** How often the page's usage is read: open, to watch it move; folded, only for the warning beside the
  *  heading, as often as the mark by the app's name reads it. */

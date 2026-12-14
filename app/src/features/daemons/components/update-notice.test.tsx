@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 import type { UpdateNotice } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { DaemonsEntry } from './daemons-entry'
+import { SettingsEntry } from './settings-entry'
 import { UpdateNoticeLine } from './update-notice'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -87,11 +87,11 @@ it('× hides it, on the daemon (for every device)', async () => {
   expect(dismissed).toHaveBeenCalledOnce()
 })
 
-it('the Daemons entry carries a small quiet dot while a notice shows, and none without', async () => {
+it('the Settings entry carries a small quiet dot while a notice shows, and none without', async () => {
   serve({ enabled: true, notice: notice() })
   addDaemon()
-  const shown = render(<DaemonsEntry replace={false} />, { wrapper: wrapper() })
-  const link = shown.getByRole('link', { name: /Daemons/ })
+  const shown = render(<SettingsEntry replace={false} />, { wrapper: wrapper() })
+  const link = shown.getByRole('link', { name: /Settings/ })
   await waitFor(() => expect(link).toHaveAttribute('title', 'box: muxtower 0.1.229 is available'))
   const dot = link.querySelector('span[aria-hidden]')!
   expect(dot.className).toContain('size-2')
@@ -100,8 +100,8 @@ it('the Daemons entry carries a small quiet dot while a notice shows, and none w
 
   serve({ enabled: true, notice: null })
   addDaemon()
-  const quiet = render(<DaemonsEntry replace={false} />, { wrapper: wrapper() })
+  const quiet = render(<SettingsEntry replace={false} />, { wrapper: wrapper() })
   await new Promise((r) => setTimeout(r, 50))
-  expect(quiet.getByRole('link', { name: /Daemons/ }).querySelector('span[aria-hidden]')).toBeNull()
-  expect(quiet.getByRole('link', { name: /Daemons/ })).not.toHaveAttribute('title')
+  expect(quiet.getByRole('link', { name: /Settings/ }).querySelector('span[aria-hidden]')).toBeNull()
+  expect(quiet.getByRole('link', { name: /Settings/ })).not.toHaveAttribute('title')
 })

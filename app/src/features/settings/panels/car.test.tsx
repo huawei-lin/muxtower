@@ -1,9 +1,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
-import { useLiveAudio } from '../live/audio-prefs'
-import { useAudioStatus } from '../live/status'
-import { useCallRoute } from '../live/call-audio'
-import { LiveAudioSettings } from './live-audio-settings'
+import { useLiveAudio } from '@/features/voice/live/audio-prefs'
+import { useAudioStatus } from '@/features/voice/live/status'
+import { useCallRoute } from '@/features/voice/live/call-audio'
+import { deviceRow } from '../model/device-rows'
+import { Car } from './car'
+
+const Mic = deviceRow('device.live_mic')!.Row
 
 afterEach(() => {
   useLiveAudio.setState({ mic: 'default', processing: true, nextTrack: 'read', callAudio: 'auto' })
@@ -12,9 +15,14 @@ afterEach(() => {
 })
 
 it('sets the microphone, voice processing and the car’s ⏭, and says what is in use, as it changes', () => {
-  render(<LiveAudioSettings />)
+  render(
+    <>
+      <Mic />
+      <Car />
+    </>,
+  )
   fireEvent.change(screen.getByRole('combobox', { name: 'Microphone' }), { target: { value: 'bluetooth' } })
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Voice processing' }))
+  fireEvent.click(screen.getByRole('switch', { name: 'Voice processing' }))
   fireEvent.click(screen.getByRole('radio', { name: 'Send' }))
   expect(useLiveAudio.getState()).toMatchObject({ mic: 'bluetooth', processing: false, nextTrack: 'send' })
 
@@ -35,9 +43,9 @@ it('sets the microphone, voice processing and the car’s ⏭, and says what is 
 })
 
 it('read-aloud through the call audio is auto by default, on or off by choice; the line says which', () => {
-  render(<LiveAudioSettings />)
+  render(<Car />)
   expect(screen.getByRole('radio', { name: 'Auto' })).toBeChecked()
-  expect(screen.getByText(/Auto: on for a phone or tablet \(Android or iOS\), off elsewhere/)).toBeInTheDocument()
+  expect(screen.getByText(/Auto: on for a phone or tablet/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
   expect(useLiveAudio.getState().callAudio).toBe('off')
   fireEvent.click(screen.getByRole('radio', { name: 'On' }))

@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Inbox } from 'lucide-react'
 import { look, ink } from '@/components/ui/intents'
 import { navItemClass } from '@/components/ui/nav'
-import { DaemonsEntry } from '@/features/daemons/components/daemons-entry'
+import { SettingsEntry } from '@/features/daemons/components/settings-entry'
 import { WebUsageMark } from '@/features/daemons/components/web-usage-mark'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { SessionsNav } from '@/features/sessions/components/sessions-nav'
@@ -35,7 +35,7 @@ export function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
         <SessionsNav replace={inDrawer} />
       </div>
       <div className={`${look.rule.top} shrink-0 p-2`}>
-        <DaemonsEntry replace={inDrawer} />
+        <SettingsEntry replace={inDrawer} />
       </div>
     </>
   )

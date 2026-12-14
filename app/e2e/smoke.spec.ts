@@ -48,5 +48,5 @@ test('phone: the list opens in its drawer, and the sidebar over it', async ({ br
   await expect(list.locator('a[data-row-link]').first()).toBeInViewport()
   await list.getByRole('button', { name: /^Show the sidebar/ }).click()
   await expect(page.locator('[role="dialog"][aria-label="Navigation"]')).toHaveAttribute('aria-modal', 'true')
-  await expect(page.getByRole('link', { name: 'Daemons' })).toBeInViewport()
+  await expect(page.getByRole('link', { name: 'Settings' })).toBeInViewport()
 })

@@ -3,7 +3,7 @@ import type { Session } from '@/lib/api/types'
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-/** A machine's sessions on the Daemons page: those not archived (listed, hidden or interrupted: they are still
+/** A machine's sessions in Settings › Machines: those not archived (listed, hidden or interrupted: they are still
  *  on it), then the archived ones, left out when there are none. `archived` undefined or null: a daemon older
  *  than the split, whose count holds every session, said as it is given. */
 export const machineSessions = (sessions: number, archived?: number | null) =>

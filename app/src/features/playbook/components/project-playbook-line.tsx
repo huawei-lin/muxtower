@@ -5,7 +5,7 @@ import { usePlaybook } from '../api/use-playbook'
 import { scopeOf } from '../model/playbook'
 
 /** The last line of a project's Team dialog: which playbook its sessions read ("Playbook: shared · Edit"),
- *  and where to edit it (the hub's settings, opened on this project). Nothing from a daemon too old to keep
+ *  and where to edit it (Settings › Teams › Playbook, opened on this project). Nothing from a daemon too old to keep
  *  one. */
 export function ProjectPlaybookLine({ project }: { project: string }) {
   const hub = usePairedDaemons()[0]
@@ -17,7 +17,7 @@ export function ProjectPlaybookLine({ project }: { project: string }) {
   return (
     <p className={ink.meta}>
       Playbook: {which} ·{' '}
-      <Link to="/daemons/$daemonId/settings" params={{ daemonId: hub.id }} search={{ playbook: project }} className={ink.link}>
+      <Link to="/settings/$category/$page" params={{ category: 'teams', page: 'playbook' }} search={{ for: project }} className={ink.link}>
         Edit
       </Link>
     </p>

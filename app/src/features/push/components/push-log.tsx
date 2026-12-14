@@ -5,7 +5,7 @@ import { pushClearStatus, pushClearText } from '@/lib/push-clear-status'
 import type { PushLogRecord } from '@/lib/push-log'
 import { usePushLog } from '../api/use-push-log'
 
-/** Where the log is on the Daemons page: `/daemons#push-log` opens Diagnostics and lands on it. */
+/** Where the log is in Settings: `/settings/advanced#push-log` opens Diagnostics and lands on it. */
 export const PUSH_LOG_ANCHOR = 'push-log'
 
 const SHOWN = 40 // the newest; the daemon has them all (`push-clear` diagnostics)

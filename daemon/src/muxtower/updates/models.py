@@ -1,4 +1,4 @@
-"""What the app is told about a newer muxtower: at most one quiet line on the hub's row in Daemons."""
+"""What the app is told about a newer muxtower: at most one quiet line in Settings, by the hub."""
 
 from datetime import datetime
 from enum import StrEnum

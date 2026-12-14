@@ -54,7 +54,7 @@ def cmd_join(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     """This daemon reports to a hub: its sessions are listed and driven there too."""
     if args.leave:
         daemon.request("DELETE", "/v1/hub")
-        print("left the hub; remove this node there too (Daemons › Nodes) to drop its sessions")
+        print("left the hub; remove this node there too (Settings › Machines) to drop its sessions")
         return 0
     code = args.code or input("pairing code from the hub: ").strip()
     status = daemon.request("POST", "/v1/hub", {"url": args.join, "code": code})

@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware'
 import { mergeWithDefaults } from '@/lib/persist-merge'
 
 /**
- * How Live takes sound in and answers a car's controls, per browser (Daemons page › Live in the car):
+ * How Live takes sound in and answers a car's controls, per browser (Settings › Voice › Live › In the car):
  * - `mic`: which microphone Live listens on: the browser's default, the phone's own, or a Bluetooth one
  *   (a car's hands-free, a headset). Picked from the devices the browser lists (`mic.ts`).
  * - `processing`: the browser's voice processing (echo cancellation, noise suppression, auto gain). On, as

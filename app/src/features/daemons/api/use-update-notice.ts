@@ -31,7 +31,7 @@ export function useDismissUpdate(daemonId: string) {
   })
 }
 
-/** The first daemon of this device's own with something to say: the Daemons entry's small dot. */
+/** The first daemon of this device's own with something to say: the Settings entry's small dot. */
 export function useAnyUpdateNotice(): { name: string; notice: UpdateNotice } | null {
   const daemons = usePairedDaemons().filter((d) => !d.via)
   return useQueries({

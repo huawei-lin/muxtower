@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { Children, useId, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Button, TOUCH_MIN_HEIGHT } from './button'
 import { Fold } from './fold'
@@ -15,27 +15,53 @@ export function SettingGroup({
   title,
   picker,
   more,
+  before,
+  after,
   children,
 }: {
   title: string
   picker?: ReactNode
   more?: ReactNode
-  children: ReactNode
+  /** Over and under the list: blocks the group draws as they are (a list of machines), not rows. A group with
+   *  no list whose blocks draw nothing (nothing to say on this device) is not shown, title and all. */
+  before?: ReactNode
+  after?: ReactNode
+  children?: ReactNode
 }) {
   const titleId = useId()
+  const list = picker || hasRows(children) || more
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-1.5">
+    <section
+      aria-labelledby={titleId}
+      // No list, and its blocks drew nothing: no group to show.
+      className={cn('flex flex-col gap-1.5', !list && 'has-[>[data-blocks]:empty]:hidden')}
+    >
       <h2 id={titleId} className={cn(ink.eyebrow, 'px-1')}>
         {title}
       </h2>
-      <div className={cn(look.list, '@container flex flex-col')}>
-        {picker}
-        {children}
-        {more}
-      </div>
+      {before ? (
+        <div data-blocks className="flex flex-col gap-3 empty:hidden">
+          {before}
+        </div>
+      ) : null}
+      {list ? (
+        <div className={cn(look.list, '@container flex flex-col')}>
+          {picker}
+          {children}
+          {more}
+        </div>
+      ) : null}
+      {after ? (
+        <div data-blocks className="flex flex-col gap-3 empty:hidden">
+          {after}
+        </div>
+      ) : null}
     </section>
   )
 }
+
+/** Whether `children` draws any row (an empty list draws no outline). */
+const hasRows = (children: ReactNode) => Children.toArray(children).length > 0
 
 /** What a group's More row says it holds: "More: " and its rows' labels as written, the first `max` of them,
  *  then an ellipsis. */

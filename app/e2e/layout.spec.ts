@@ -127,7 +127,7 @@ for (const [width, height] of [
     // The button in the list's header.
     await list.getByRole('button', { name: /^Show the sidebar/ }).click()
     await expect(sidebarOver(page)).toHaveAttribute('aria-modal', 'true')
-    await expect(page.getByRole('link', { name: 'Daemons' })).toBeInViewport()
+    await expect(page.getByRole('link', { name: 'Settings' })).toBeInViewport()
     // Back closes the sidebar only; the list's drawer stays.
     await page.goBack()
     await expect(sidebarOver(page)).toHaveAttribute('inert', '')
@@ -142,7 +142,7 @@ for (const [width, height] of [
     const y = box.y + box.height * 0.6
     await drag(page, { x: 60, y }, { x: width - 40, y: y + 8 })
     await expect(sidebarOver(page)).toHaveAttribute('aria-modal', 'true')
-    await expect(page.getByRole('link', { name: 'Daemons' })).toBeInViewport()
+    await expect(page.getByRole('link', { name: 'Settings' })).toBeInViewport()
     await expect.poll(() => leftOf(sidebarOver(page))).toBe(0)
     await drag(page, { x: width * 0.6, y }, { x: 10, y: y + 8 })
     await expect(sidebarOver(page)).toHaveAttribute('inert', '')

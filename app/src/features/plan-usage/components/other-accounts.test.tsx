@@ -3,14 +3,14 @@ import { beforeEach, expect, it } from 'vitest'
 import { wrapper } from '@/test/render'
 import { usePlanUsagePrefs } from '../store'
 import { claude, fakeHub, minutes, win, workClaude } from '../test/hub'
-import { PlanUsageSection } from './plan-usage-section'
+import { PlanAccounts } from '@/features/settings/panels/plan-accounts'
 
 beforeEach(() => {
   localStorage.clear()
   usePlanUsagePrefs.setState({ threshold: 80, seen: [], othersOpen: false })
 })
 
-const section = () => render(<PlanUsageSection />, { wrapper: wrapper() })
+const section = () => render(<PlanAccounts />, { wrapper: wrapper() })
 const toggle = () => screen.findByRole('button', { name: 'Other accounts' })
 
 it('keeps the Default accounts as they were and folds the configured ones under "Other accounts"', async () => {
