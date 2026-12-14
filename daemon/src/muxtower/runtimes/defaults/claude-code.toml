@@ -142,6 +142,18 @@ name = "workspace-trust"
 state = "needs_trust"
 pattern = '\A(?=.*trust\s+this\s+folder).*(?i:Enter\s+to\s+confirm)[^\n]*\Z'
 last_lines = 40
+# The folder it asks about: its one line under "Accessing workspace:" (a path wrapped past it reads short, and
+# then matches no folder). muxtower may answer it for a folder of the team's own repository (`[trust]`).
+detail = ['(?m)^[ \t]*Accessing\s+workspace:[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
+team_trust = true
+# The choice that trusts it, which team trust picks (nothing recommends trusting).
+trust_option = '^Yes,\s+I\s+trust\s+this\s+folder\b'
+# Trusting the folder trusts its whole repository (2.1.346: "This directory is part of the repository at …
+# Trusting it trusts that whole repository, including its other worktrees and subdirectories", "Trust the whole
+# repository", "trust every listed worktree"): any word of a repository or worktree, so a wording not seen yet
+# counts too. Then every worktree is compared, at any depth; only a dialog with none of these words gets the
+# folder's own worktree compared.
+scope_repository = '(?i)\brepositor(?:y|ies)\b|\bworktrees?\b'
 
 [[rules]]
 # The first start, before any input box: the theme, then how to sign in. Both are the owner's to choose
@@ -247,6 +259,34 @@ name = "working-hint"
 state = "busy"
 pattern = 'esc\s+to\s+inter(?:rupt|…)'
 last_lines = 3
+
+# What a folder makes Claude Code run once it is trusted (2.1.346: "Skills and commands higher up in this repository
+# can't run shell commands, pre-approve tools, or set hooks until you trust the repository"). muxtower trusts a
+# folder of the team's repository for the owner only when these match a team folder's and run no command
+# (`teamtrust/compare.py`). Not here: CLAUDE.md, CLAUDE.local.md, .claude/rules and output-styles (instructions:
+# what they lead to still asks), .lsp.json (read only at a plugin's root), .claude/plugins (the user's, in ~).
+[trust]
+settings = [".claude/settings.json", ".claude/settings.local.json", ".mcp.json"]
+directories = [".claude/hooks", ".claude/skills", ".claude/commands", ".claude/agents", ".claude/workflows"]
+# hooks, a status line, file suggestions, a credential or header helper, plugins (which bring hooks and servers), every MCP server
+# started without its own dialog.
+command_keys = [
+  "hooks", "statusLine", "subagentStatusLine", "fileSuggestion", "*Helper", "awsAuthRefresh", "awsCredentialExport",
+  "gcpAuthRefresh", "enabledPlugins", "extraKnownMarketplaces", "enableAllProjectMcpServers", "enabledMcpjsonServers",
+]
+server_keys = ["mcpServers"]
+# Settings that pre-approve shell commands (`permissions.allow`: `Bash`, `Bash(…)`) also decline. What team trust
+# covers is only what runs once the folder is trusted and what the repository's own settings pre-approve: a
+# session in a permissive mode (bypassPermissions…) runs whatever a pull request's package.json or Makefile does,
+# as soon as its agent decides to. That is the permission mode's to stop, not trust's: team trust does not make
+# reviewing an untrusted pull request safe.
+allow_key = "permissions.allow"
+allow_rules = ["Bash"]
+# Never looked into when the repository is searched at any depth for these files: dependencies and build output.
+prune = [
+  "node_modules", ".venv", "venv", "__pycache__", ".tox", ".nox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+  "target", "dist", ".next", ".nuxt", ".gradle", ".terraform",
+]
 
 [context]
 # What a dialog asks about, for whoever approves it away from the screen (when no hook said). Only the

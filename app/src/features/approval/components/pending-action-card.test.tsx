@@ -74,3 +74,27 @@ it('a trust prompt with no recommended choice: no option stands out, and the lis
   }
   expect(screen.getByTestId('row')).toBeEmptyDOMElement()
 })
+
+it('a trust prompt muxtower left to the owner says why, with the choices as on screen', () => {
+  const trust: PendingAction = {
+    state: 'needs_trust',
+    detail: '/home/dev/trees/acme-web-fix',
+    tool_name: null,
+    recommended: null,
+    questions: [],
+    note: 'Not trusted for you: .claude/settings.json differs from the team folder’s',
+    options: [
+      { key: '1', label: 'No, exit' },
+      { key: '2', label: 'Yes, I trust this folder' },
+    ],
+  }
+  const { id } = addDaemon()
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <PendingActionCard daemonId={id} sessionId="s1" pending={trust} />
+    </Wrapper>,
+  )
+  expect(screen.getByText('Not trusted for you: .claude/settings.json differs from the team folder’s')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Yes, I trust this folder/ })).toBeInTheDocument()
+})

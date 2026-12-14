@@ -26,6 +26,9 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     eff = svc.effective(record)
     if eff.pending is not None and runtime is not None and eff.pending.options:
         eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options)
+    pending = eff.pending
+    if pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:
+        pending = pending.model_copy(update={"note": live.trust_note})
     return Session(
         id=record.id,
         name=chosen(record, live.title, as_seen(record, live.title, live.title_origin))[0],
@@ -70,10 +73,11 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         state_source=eff.source,
         matched_rule=eff.matched_rule,
         needs_attention=eff.state in ATTENTION_STATES,
-        pending=eff.pending,
+        pending=pending,
         last_message=live.last_message,
         auto_approve=record.auto_approve,
         can_auto_approve=bool(runtime and runtime.config.auto_approve_states),
         created_at=record.created_at,
         updated_at=live.updated_at,
+        conversed_at=record.conversed_at,
     )

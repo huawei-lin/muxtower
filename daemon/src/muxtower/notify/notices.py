@@ -13,6 +13,7 @@ notification to go, as a session's goes once it is seen or answered.
 - trigger_approval: the agent's trigger it asks about is approved or rejected, or gone (deleted or renamed).
 - fresh_start:<session>: TRIGGER_NEWS_SECONDS old, or the session is gone: news of a fresh start that failed.
 - ended:<session>: TRIGGER_NEWS_SECONDS old: news of a session that ended on its own (`notify/ended.py`).
+- team_trust:<session>: the same: news that muxtower trusted a folder of the team's repository for the owner.
 
 Each check is blocking (a database read at most) and runs in the push dispatcher's thread; one that
 raises counts as not settled (`PushService._is_settled`)."""

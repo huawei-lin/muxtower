@@ -26,7 +26,9 @@ NOTIFIED_KEPT = 64  # sessions remembered as notified about, for telling devices
 NOTIFIED_SECONDS = 86_400
 CLEAR_LOG_SECONDS = 600.0  # a device's clearing decision is logged when it changes, else this often
 
-NoticeKind = Literal["login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage", "fresh_start", "ended"]
+NoticeKind = Literal[
+    "login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage", "fresh_start", "ended", "team_trust"
+]
 NOTICES: frozenset[str] = frozenset(get_args(NoticeKind))
 # Whether a notice of the daemon's own is settled: (what it is about, after `kind:`; when it was shown, epoch s).
 NoticeSettled = Callable[[str, float], bool]
@@ -47,7 +49,7 @@ def notice_key(
         return f"{kind}:{trigger}"
     if kind == "plan_usage" and plan_account:
         return f"plan_usage:{plan_account}"
-    if kind in ("fresh_start", "ended") and session_id:
+    if kind in ("fresh_start", "ended", "team_trust") and session_id:
         return f"{kind}:{session_id}"
     return kind
 
@@ -222,6 +224,15 @@ class PushService:
         if self.sessions.find(session_id) is not None:
             return 0  # still there: archived (kept), or listed again
         return self._to_all("ended", title[:80], body[:300], session_id=session_id)
+
+    def notify_team_trusted(self, session_id: str, folder: str, project: str) -> int:
+        """muxtower trusted a folder of the team's own repository for the owner, answering the session's trust
+        dialog (`teamtrust/`): to every device, opening that session; one per session (`notices.team_trust`)."""
+        view = self.sessions.find(session_id)
+        name = view.name if view else session_id
+        return self._to_all(
+            "team_trust", f"{name}"[:80], f"Trusted {folder} (team {project}'s repo)"[:300], session_id=session_id
+        )
 
     def notify_login_expired(self) -> int:
         """The Claude login this daemon reads Remote Control with stopped working: to every device, once
@@ -405,6 +416,7 @@ class PushService:
         bus.subscribe("recovery:*", queue)
         bus.subscribe("fresh_start_failed:*", queue)
         bus.subscribe("ended:*", queue)
+        bus.subscribe("team_trusted:*", queue)
         waiting: set[asyncio.Task[None]] = set()  # finished turns waiting for their summary
         clearing = asyncio.create_task(self._clear_loop())  # noqa: F841, RUF006 - lives as long as this loop
         while True:
@@ -426,6 +438,15 @@ class PushService:
                 try:
                     title, body = payload
                     await asyncio.to_thread(self.notify_ended, session_id, str(title), str(body))
+                except Exception:
+                    logger.exception("push dispatch failed")
+                continue
+            if kind == "team_trusted":
+                told = payload if isinstance(payload, dict) else {}
+                try:
+                    await asyncio.to_thread(
+                        self.notify_team_trusted, session_id, str(told.get("folder")), str(told.get("project"))
+                    )
                 except Exception:
                     logger.exception("push dispatch failed")
                 continue

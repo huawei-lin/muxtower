@@ -72,4 +72,5 @@ def interrupted_view(record: SessionRecord) -> Session:
         state_source=StateSource.DEFAULT, matched_rule=None, needs_attention=False, pending=None, last_message=None,
         auto_approve=record.auto_approve, can_auto_approve=False, created_at=record.created_at,
         updated_at=record.interrupted_at or record.created_at, interrupted_at=record.interrupted_at,
+        conversed_at=record.conversed_at,
     )  # fmt: skip

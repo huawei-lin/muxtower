@@ -54,6 +54,9 @@ class SessionRecord:
     account: AccountBinding | None = None
     launch_home: str | None = None
     interrupted_at: datetime | None = None  # its machine restarted under it: kept to be resumed (`recovery/`)
+    # When its own transcript first held a message to its agent, written after it started: its agent got past its
+    # trust dialog (`teamtrust/conversed.py`). Written only by `note_conversed`.
+    conversed_at: datetime | None = None
 
 
 class SessionRepository(Protocol):
@@ -66,6 +69,7 @@ class SessionRepository(Protocol):
     def note_remote_ids(self, session_id: str, remote_ids: Iterable[str]) -> None: ...
     def remote_ids(self) -> dict[str, str]: ...
     def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None: ...
+    def note_conversed(self, session_id: str, at: datetime) -> None: ...
     def agent_ids_of(self, session_id: str) -> builtins.list[str]: ...
 
 

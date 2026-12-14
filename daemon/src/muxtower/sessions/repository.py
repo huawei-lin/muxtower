@@ -32,6 +32,7 @@ def _record(row: sqlite3.Row) -> SessionRecord:
         account=AccountBinding.model_validate_json(row["account_binding"]) if row["account_binding"] else None,
         launch_home=row["launch_home"],
         interrupted_at=datetime.fromisoformat(row["interrupted_at"]) if row["interrupted_at"] else None,
+        conversed_at=datetime.fromisoformat(row["conversed_at"]) if row["conversed_at"] else None,
     )
 
 
@@ -106,6 +107,14 @@ class SqliteSessionRepository:
         """Every Remote Control session a session's agent has run, to that session."""
         with self.db.connect() as conn:
             return {row["remote_id"]: row["session_id"] for row in conn.execute("SELECT * FROM session_remote_ids")}
+
+    def note_conversed(self, session_id: str, at: datetime) -> None:
+        """Its agent got past its trust dialog (`SessionRecord.conversed_at`): kept from the first time on."""
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET conversed_at = ? WHERE id = ? AND conversed_at IS NULL",
+                (at.isoformat(), session_id),
+            )
 
     def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None:
         """The agent's own conversations this session's pane showed, over its link or in its transcripts (a /clear's;

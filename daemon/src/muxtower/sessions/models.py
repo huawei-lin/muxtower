@@ -63,6 +63,11 @@ class PendingAction(BaseModel):
         "owner, no options; deny closes it (Esc), and what is typed waits until it closes",
     )
     sender: str | None = Field(default=None, description="peer_message: who sent it, as the dialog says")
+    note: str | None = Field(
+        default=None,
+        description="why muxtower did not answer it for the owner, where it could have (team trust: a folder of the "
+        "team's own repository, `teamtrust/`)",
+    )
     takes_text: bool | None = Field(default=None, description="the dialog has a focused text field")
     login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")
     request_id: str | None = Field(
@@ -368,6 +373,11 @@ class Session(BaseModel):
     )
     interrupted_at: datetime | None = Field(
         default=None, description="its machine restarted under it: kept to be resumed or removed (`/v1/recovery`)"
+    )
+    conversed_at: datetime | None = Field(
+        default=None,
+        description="when its own transcript first held a message to its agent, after it started: its agent got past "
+        "its trust dialog (set only for a runtime with one; null: not seen, or a daemon from before)",
     )
     team_role: str | None = Field(default=None, description="what it is for in its team (free text; `teams/`)")
     team_note: str | None = Field(default=None, description="one more line about its team role")

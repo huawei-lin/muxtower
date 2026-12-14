@@ -15,6 +15,7 @@ import { ArrowDown, ArrowUp, MoreHorizontal, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -24,6 +25,7 @@ import {
 import { ProjectHuePicker } from '@/components/ui/project-hue'
 import { sortLook, useDropClick, useReducedMotion, useSortSensors } from '@/components/ui/sortable'
 import { cn } from '@/lib/cn'
+import { useSaveTeamTrust, useTeamTrust } from '@/lib/team-trust'
 import { useProjectHue, useSaveProjectColour } from '../api/use-project-colours'
 import { movedTo } from '../model/project-order'
 import { HandoffRoleDialog } from './handoff-role-dialog'
@@ -171,16 +173,20 @@ export function SortableGroup({
 }
 
 /** A project header's "⋯": Move up and Move down, the way to put it in order without dragging (off where it
- *  has nowhere to go), its default hand-off role (whom its Inbox items go to), and its colour
- *  (`ProjectHuePicker`), kept on the hub and shown everywhere at once. */
+ *  has nowhere to go), its default hand-off role (whom its Inbox items go to), its team trust (muxtower trusts
+ *  the project's own repository for the owner; read when the menu opens) and its colour (`ProjectHuePicker`),
+ *  kept on the hub and shown everywhere at once. */
 export function ProjectMenu({ label, sort }: { label: string; sort?: HeaderSort }) {
   const hue = useProjectHue(label)
   const save = useSaveProjectColour()
   const [handoff, setHandoff] = useState(false)
+  const [open, setOpen] = useState(false)
+  const trust = useTeamTrust(label, open)
+  const saveTrust = useSaveTeamTrust()
   return (
     <>
       {handoff ? <HandoffRoleDialog project={label} onClose={() => setHandoff(false)} /> : null}
-      <DropdownMenu>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-xs" className="shrink-0" aria-label={`More for ${label}`} title={`More for ${label}`}>
             <MoreHorizontal />
@@ -197,6 +203,14 @@ export function ProjectMenu({ label, sort }: { label: string; sort?: HeaderSort 
           <DropdownMenuItem icon={Send} onSelect={() => setHandoff(true)}>
             Default hand-off role…
           </DropdownMenuItem>
+          <DropdownMenuCheckboxItem
+            checked={trust.data?.enabled ?? false}
+            disabled={!trust.data || saveTrust.isPending}
+            onCheckedChange={(enabled) => saveTrust.mutate({ project: label, enabled })}
+            title="Answer a session's folder trust prompt for you when the folder is in this project's own repository and runs nothing its other folders do not"
+          >
+            Trust the team’s repository
+          </DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
           <ProjectHuePicker hue={hue} onPick={(picked) => save.mutate({ project: label, hue: picked })} />
         </DropdownMenuContent>

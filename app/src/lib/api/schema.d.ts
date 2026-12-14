@@ -750,6 +750,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/team-trust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Team Trust
+         * @description Whether muxtower trusts the project's own folders for the owner (`teamtrust/`).
+         */
+        get: operations["get_team_trust_v1_projects__project__team_trust_get"];
+        /**
+         * Put Team Trust
+         * @description Turns team trust on or off for a project.
+         */
+        put: operations["put_team_trust_v1_projects__project__team_trust_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/push/key": {
         parameters: {
             query?: never;
@@ -3820,6 +3844,11 @@ export interface components {
              * @description the dialog belongs to an authentication flow
              */
             login?: boolean | null;
+            /**
+             * Note
+             * @description why muxtower did not answer it for the owner, where it could have (team trust: a folder of the team's own repository, `teamtrust/`)
+             */
+            note?: string | null;
             /** Options */
             options?: components["schemas"]["Option"][];
             /**
@@ -4477,6 +4506,11 @@ export interface components {
              * @description why it cannot be continued in a terminal now (`capabilities.continue_terminal`); its transcript is checked only when asked (GET /continue)
              */
             continue_blocked?: string | null;
+            /**
+             * Conversed At
+             * @description when its own transcript first held a message to its agent, after it started: its agent got past its trust dialog (set only for a runtime with one; null: not seen, or a daemon from before)
+             */
+            conversed_at?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -5392,6 +5426,14 @@ export interface components {
             text: string;
             /** To Id */
             to_id: string;
+        };
+        /** TeamTrustSwitch */
+        TeamTrustSwitch: {
+            /**
+             * Enabled
+             * @description muxtower answers a session's workspace trust dialog for the owner when the folder is in the project's own repository and runs nothing the team's folder does not (on unless turned off)
+             */
+            enabled: boolean;
         };
         /** TestFire */
         TestFire: {
@@ -7283,6 +7325,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HandoffTargets"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_trust_v1_projects__project__team_trust_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamTrustSwitch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_team_trust_v1_projects__project__team_trust_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamTrustSwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamTrustSwitch"];
                 };
             };
             /** @description Validation Error */

@@ -23,6 +23,8 @@ from muxtower.playbook import routes as playbook_routes
 from muxtower.playbook.service import PlaybookStore
 from muxtower.slash import routes as slash_routes
 from muxtower.slash.service import SlashMemory
+from muxtower.teamtrust import routes as team_trust_routes
+from muxtower.teamtrust.marks import TeamMarks
 
 logger = logging.getLogger("muxtower.nodes")
 
@@ -93,6 +95,7 @@ async def answer(
     playbook: PlaybookStore | None = None, triggers: TriggerAnswer | None = None,
     order: ProjectOrderStore | None = None, colours: ProjectColourStore | None = None,
     inbox: InboxService | None = None, slash: SlashMemory | None = None,
+    team_trust: tuple[TeamMarks, Callable[[str, Any], None]] | None = None,
 ) -> str:  # fmt: skip
     """The reply frame to a node's request."""
     method, params = frame.get("method"), frame.get("params") or {}
@@ -105,6 +108,10 @@ async def answer(
             return protocol.answer(frame["id"], await asyncio.to_thread(_triggers, triggers, node, params))
         if method == "inbox":
             return protocol.answer(frame["id"], await asyncio.to_thread(_inbox, inbox, node, params))
+        if method == "team_trust":
+            marks, publish = team_trust or (None, lambda topic, payload: None)
+            found = await asyncio.to_thread(team_trust_routes.answer, marks, publish, params, node)
+            return protocol.answer(frame["id"], found)
         if method == "slash_commands":
             return protocol.answer(frame["id"], await asyncio.to_thread(slash_routes.answer, slash, params))
         if method == "chip_groups":

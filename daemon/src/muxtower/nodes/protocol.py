@@ -92,10 +92,13 @@ def supports(version: int, method: str) -> bool:
 # What a node may ask of its hub (protocol 2): one of its sessions calls a team tool.
 # chip_groups, project_order, project_colours: the app's groups, order and colours of projects (`chips/`);
 # triggers: their list and `muxtower trigger` (`triggers/`); inbox: the owner's Inbox (`inbox/`);
-# slash_commands: the slash commands the owner sent, to suggest again (`slash/`)
-HUB_METHODS = frozenset(
-    {"team_tool", "chip_groups", "project_order", "project_colours", "playbook", "triggers", "inbox", "slash_commands"}
-)
+# slash_commands: the slash commands the owner sent, to suggest again (`slash/`); team_trust: a session's team
+# folders, that it trusted one, and the owner's per-project switch (`teamtrust/routes.py`). A hub from before
+# answers "unknown method": the node then trusts nothing for the owner, who answers.
+HUB_METHODS = frozenset({
+    "team_tool", "chip_groups", "project_order", "project_colours", "playbook", "triggers", "inbox", "slash_commands",
+    "team_trust",
+})  # fmt: skip
 TEAM_TOOLS = frozenset({"my_team", "set_role", "set_project", "send_task", "read_playbook"})
 # An agent's own triggers (`triggers/tools.py`), kept on the hub.
 TRIGGER_TOOLS = frozenset({"create_trigger", "list_triggers", "change_trigger"})

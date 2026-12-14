@@ -96,6 +96,17 @@ class RuleConfig(BaseModel):
     # The owner's text waits while it shows, even where the runtime sends text into its dialogs
     # (`hold_dialog_input = false`): one whose Enter would answer it (Codex's folder trust: Enter trusts).
     hold_input: StrictBool = False
+    # The agent's workspace-trust dialog, which muxtower may answer for a folder of the team's own repository
+    # (`teamtrust/`): a `needs_trust` dialog whose `detail` is the folder it asks about, never one that asks to
+    # trust an MCP server, bypass mode or hooks. Needs the runtime's `[trust]`.
+    team_trust: StrictBool = False
+    # With `team_trust`: the pattern of the choice that trusts the folder, which team trust picks itself (muxtower
+    # recommends no trust choice: [approve.prefer] lists none for needs_trust).
+    trust_option: str | None = None
+    # With `team_trust`: what the dialog says when trusting the folder trusts its whole repository (every worktree,
+    # every subfolder). Then, or when it cannot be told (no pattern), team trust compares all of that; only a dialog
+    # that surely asks about the folder alone gets the narrower comparison (`teamtrust/compare.py`).
+    scope_repository: str | None = None
 
     @model_validator(mode="after")
     def dialog_flags(self) -> "RuleConfig":
@@ -107,6 +118,12 @@ class RuleConfig(BaseModel):
             raise ValueError("text and login dialogs cannot deliver held input")
         if (self.deny is not None or self.hold_input) and self.state not in APPROVABLE_STATES:
             raise ValueError("deny and hold_input are for a dialog: give it a dialog state")
+        if self.team_trust and (self.state != AgentState.NEEDS_TRUST or not self.detail or not self.trust_option):
+            raise ValueError(
+                "team_trust is for a needs_trust dialog with a detail pattern (the folder it names) and a trust_option"
+            )
+        if (self.trust_option or self.scope_repository) and not self.team_trust:
+            raise ValueError("trust_option and scope_repository are for a team_trust rule")
         return self
 
     @field_validator("pattern")
@@ -228,6 +245,47 @@ class SubmitConfig(BaseModel):
     @classmethod
     def anchored_patterns(cls, pattern: str | None) -> str | None:
         return _anchored(pattern) if pattern else pattern
+
+
+class TrustConfig(BaseModel):
+    """What a folder makes its agent run once it is trusted, compared with a team folder's before muxtower
+    trusts it for the owner (`teamtrust/compare.py`). Paths are relative to a folder, looked up at every level from
+    the folder up to its work tree's root, and at any depth of every worktree the trust covers."""
+
+    # Files muxtower reads as settings: each absent in both, or byte-identical; and none may define a command.
+    settings: list[str] = Field(default_factory=list)
+    # Directories (skills, hooks…): each absent, or a byte-identical subset of the team folder's.
+    directories: list[str] = Field(default_factory=list)
+    # In a settings file (a JSON object), a key that runs commands once trusted (hooks, a helper, plugins), at
+    # its top level: present and not empty or false, the owner answers. One ending in `*` is a suffix match
+    # from the start (`*Helper`: any key ending in Helper).
+    command_keys: list[str] = Field(default_factory=list)
+    # In a settings file, an object of servers (`mcpServers`): any one with a `command` or `args` runs one.
+    server_keys: list[str] = Field(default_factory=list)
+    # In a settings file, the list of what the agent may run without asking (dotted: `permissions.allow`), and the
+    # tools whose rules there decline (`Bash`: the entry `Bash`, or `Bash(…)`): settings that pre-approve them.
+    allow_key: str = ""
+    allow_rules: list[str] = Field(default_factory=list)
+    # Folder names never looked into when every [trust] item of a repository is searched for at any depth
+    # (dependencies and build output, which the repository's own files do not hold): `node_modules`.
+    prune: list[str] = Field(default_factory=list)
+
+    @field_validator("settings", "directories")
+    @classmethod
+    def relative(cls, paths: list[str]) -> list[str]:
+        for path in paths:
+            parts = path.strip("/").split("/")
+            if path.startswith("/") or not path.strip("/") or ".." in parts or "." in parts:
+                raise ValueError(f"{path!r}: a path relative to a folder, inside it")
+        return [p.strip("/") for p in paths]
+
+    @field_validator("prune")
+    @classmethod
+    def names(cls, names: list[str]) -> list[str]:
+        for name in names:
+            if not name or "/" in name or name in (".", "..", ".git"):
+                raise ValueError(f"{name!r}: a folder's name")
+        return names
 
 
 class ContextConfig(BaseModel):
@@ -463,6 +521,8 @@ class RuntimeConfig(BaseModel):
     # dropped at load, logged: the runtime then runs unlinked (its screen rules), as without one.
     server: Annotated[ServerConfig | None, SHIPPED] = None
     rules: list[RuleConfig] = Field(default_factory=list)
+    # What runs once a folder is trusted, for a rule with `team_trust` (`TrustConfig`). The copy's own, as rules are.
+    trust: TrustConfig | None = None
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation
     # (followed by its id), and which options take a value, to tell them from a first prompt (never resent).
     resume: Annotated[list[str], SHIPPED] = Field(default_factory=list)
@@ -599,6 +659,14 @@ class Runtime:
         self.senders = {r.name: one(f"rule {r.name} sender", r.sender, MULTILINE) for r in config.rules if r.sender}
         self.details = {r.name: each(f"rule {r.name} detail", r.detail) for r in config.rules if r.detail is not None}
         self.deliver_after = frozenset(r.name for r, _ in self.rules if r.deliver_after)
+        self.trust_options = {
+            r.name: one(f"rule {r.name} trust_option", r.trust_option) for r in config.rules if r.trust_option
+        }
+        self.repository_scopes = {
+            r.name: one(f"rule {r.name} scope_repository", r.scope_repository, DOTALL)
+            for r in config.rules
+            if r.scope_repository
+        }
         self.prompt = maybe("prompt", config.prompt, MULTILINE)
         self.has_dialogs = self.prompt is not None or any(r.state in APPROVABLE_STATES for r, _ in self.rules)
         self.panel_rule = maybe("panel_rule", config.panel_rule)
@@ -918,6 +986,15 @@ class Runtime:
     def panel_close(self) -> list[Step]:
         """The keys that close the agent's own panel (`[panel] close`, else its deny keys)."""
         return self.config.panel.close if self.config.panel.close is not None else self.config.deny.send
+
+    def trusts_repository(self, rule: str, text: str) -> bool:
+        """Whether answering this trust dialog (`rule`, on `text`) trusts the folder's whole repository: what its
+        `scope_repository` says, and when that cannot be told (no pattern, the search ran out of time), it does."""
+        scope = self.repository_scopes.get(rule)
+        if scope is None:
+            return True
+        found = scope.search(text)
+        return found is TIMED_OUT or found is not None
 
     def choose_option(self, state: AgentState, options: list[Option]) -> str | None:
         """A state listed under [approve.prefer] uses only its own patterns (an empty list means a

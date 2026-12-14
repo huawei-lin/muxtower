@@ -245,6 +245,15 @@ it('a session that ended on its own: a notification of its own, apart from its a
   expect(pushUrl('/app/', 'd1', data)).toBe('/app/') // it is no longer listed: its page would say so
 })
 
+it('a folder muxtower trusted for the owner: one notification per session, apart from its own, opening that session', () => {
+  const data = { kind: 'team_trust' as const, session_id: 'build-box~5a6b' }
+  const trusted = pushTag('d1', data)
+  expect(trusted).toBe('d1:team_trust:build-box~5a6b') // the daemon's notice key, after its ref
+  expect(trusted).not.toBe(pushTag('d1', { kind: 'attention', session_id: 'build-box~5a6b' }))
+  expect(isSessionTag(trusted)).toBe(false)
+  expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
+})
+
 it("an agent's trigger waiting for approval: one notification per trigger, apart from its news and its session's, opening that session", () => {
   const data = { kind: 'trigger_approval' as const, trigger: 'acme-web-releases', session_id: 'build-box~5a6b' }
   const asks = pushTag('d1', data)

@@ -36,6 +36,7 @@ from muxtower.subscriptions.routes import router as plan_usage_router
 from muxtower.summaries.routes import router as summaries_router
 from muxtower.system.routes import router as system_router
 from muxtower.teams.routes import router as teams_router
+from muxtower.teamtrust.routes import router as team_trust_router
 from muxtower.terminal.stream import router as stream_router
 from muxtower.tokens.routes import router as tokens_router
 from muxtower.triggers.routes import router as triggers_router
@@ -74,7 +75,7 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
 
     routers = (system_router, auth_router, sessions_router, summaries_router, asr_router, mcp_router, stream_router,
                push_router, hooks_router, nodes_router, teams_router, usage_router, recovery_router,
-               settings_router, chips_router, diagnostics_router, playbook_router, search_router,
+               settings_router, chips_router, diagnostics_router, playbook_router, team_trust_router, search_router,
                listen_router, tts_router, triggers_router, attachments_router, continue_router,
                inbox_router, shared_router, plan_usage_router, media_router, update_router,
                account_login_router, slash_router, tokens_router)  # fmt: skip

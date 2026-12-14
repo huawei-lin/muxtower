@@ -3600,6 +3600,18 @@
             "description": "the dialog belongs to an authentication flow",
             "title": "Login"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why muxtower did not answer it for the owner, where it could have (team trust: a folder of the team's own repository, `teamtrust/`)",
+            "title": "Note"
+          },
           "options": {
             "items": {
               "$ref": "#/components/schemas/Option"
@@ -5026,6 +5038,19 @@
             ],
             "description": "why it cannot be continued in a terminal now (`capabilities.continue_terminal`); its transcript is checked only when asked (GET /continue)",
             "title": "Continue Blocked"
+          },
+          "conversed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when its own transcript first held a message to its agent, after it started: its agent got past its trust dialog (set only for a runtime with one; null: not seen, or a daemon from before)",
+            "title": "Conversed At"
           },
           "created_at": {
             "format": "date-time",
@@ -6947,6 +6972,20 @@
           "status"
         ],
         "title": "TeamTask",
+        "type": "object"
+      },
+      "TeamTrustSwitch": {
+        "properties": {
+          "enabled": {
+            "description": "muxtower answers a session's workspace trust dialog for the owner when the folder is in the project's own repository and runs nothing the team's folder does not (on unless turned off)",
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "TeamTrustSwitch",
         "type": "object"
       },
       "TestFire": {
@@ -10127,6 +10166,100 @@
         "summary": "Handoff Targets",
         "tags": [
           "inbox"
+        ]
+      }
+    },
+    "/v1/projects/{project}/team-trust": {
+      "get": {
+        "description": "Whether muxtower trusts the project's own folders for the owner (`teamtrust/`).",
+        "operationId": "get_team_trust_v1_projects__project__team_trust_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamTrustSwitch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Team Trust",
+        "tags": [
+          "teams"
+        ]
+      },
+      "put": {
+        "description": "Turns team trust on or off for a project.",
+        "operationId": "put_team_trust_v1_projects__project__team_trust_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamTrustSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamTrustSwitch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Team Trust",
+        "tags": [
+          "teams"
         ]
       }
     },

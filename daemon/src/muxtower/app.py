@@ -7,6 +7,7 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI
 
@@ -124,6 +125,9 @@ from muxtower.teams.renaming import ProjectRenames
 from muxtower.teams.repository import SqliteTaskRepository, SqliteTeamRepository
 from muxtower.teams.service import TeamService
 from muxtower.teams.tasks import TaskService
+from muxtower.teamtrust.conversed import ConversedWatch
+from muxtower.teamtrust.marks import TeamFolders, TeamMarks
+from muxtower.teamtrust.service import TeamTrust
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.ports import TmuxPort
 from muxtower.terminal.service import TerminalService
@@ -139,6 +143,7 @@ from muxtower.usage.sampler import UsageSampler
 from muxtower.writes.tracker import WriteTracker, Writing
 
 logger = logging.getLogger("muxtower")
+TEAM_TRUST_ASK_SECONDS = 2.0  # a node waits this long for its hub to say a session's team folders
 
 
 async def _indexing(indexer: Indexer) -> None:
@@ -354,6 +359,9 @@ def create_app(
                 "turns": TurnWatcher(directory.turn_finished).run_loop(bus, directory.list),
                 "transcripts": transcripts.run_loop(bus, directory.transcript_paths),
                 "auto-approve": AutoApprover(approvals, audit).run_loop(bus),
+                "team-trust": team_trust.run_loop(bus),
+                "conversed": ConversedWatch(sessions).run_loop(),
+                "team-folders": team_marks.run_loop(),
                 "team-tasks": team_tasks.run_loop(bus),
                 "team-places": placing.run_loop(teams, bus),
                 "remote-places": remote_places.run_loop(bus),
@@ -475,6 +483,7 @@ def create_app(
         "trigger_approval": notices.trigger_approval(triggers.by_name),
         "fresh_start": notices.fresh_start(lambda sid: directory.find(sid) is not None),
         "ended": notices.ended(),
+        "team_trust": notices.fresh_start(lambda sid: directory.find(sid) is not None),  # news, as a fresh start's
     }
     if remote_control is not None:
         push.notices["login"] = notices.login(lambda: remote_control.login_expired)
@@ -487,10 +496,31 @@ def create_app(
     flags = FlagTools(directory, lambda: bus.publish("sessions", None))
     mcp.concierge_tools = {t.name: t for t in [*InboxTools(inbox).tools(), *flags.tools()]}
     mcp.is_node = lambda: hub_store.load() is not None
+    # Team trust (`teamtrust/`): the hub keeps the team folders; the daemon that runs a session decides on its dialog.
+    team_folders = TeamFolders(db)
+    team_marks = TeamMarks(
+        team_folders, directory, lambda session: teams.member(session).project, sessions.runtimes.get, archive.repo,
+        sessions.transcript_key, active=lambda: hub_store.load() is None,
+    )  # fmt: skip
+
+    def team_trust_folders(session_id: str) -> dict[str, Any] | None:
+        if hub_store.load() is None:
+            return team_marks.answer(session_id)
+        found = hub.ask("team_trust", {"op": "folders", "session_id": session_id}, TEAM_TRUST_ASK_SECONDS)
+        return found if isinstance(found, dict) else None
+
+    def team_trusted(session_id: str, folder: str, project: str) -> None:
+        told = {"folder": folder, "project": project}
+        if hub_store.load() is None:
+            bus.publish(f"team_trusted:{session_id}", told)
+        else:
+            hub.ask("team_trust", {"op": "trusted", "session_id": session_id, **told}, TEAM_TRUST_ASK_SECONDS)
+
+    team_trust = TeamTrust(approvals, audit, team_trust_folders, team_trusted, lambda topic: bus.publish(topic, None))
     teams.renames = ProjectRenames(
         db,
         {"chip-groups": chip_groups, "project-order": project_order, "project-colours": project_colours,
-         "playbook": playbook, "triggers": triggers, "inbox": inbox},
+         "playbook": playbook, "triggers": triggers, "inbox": inbox, "team-trust": team_folders},
         lambda topic: bus.publish(topic, None),
     )  # fmt: skip
     resumes_with = continuing_runtime(sessions.runtimes, log=True)  # None: Continue in terminal is off
@@ -578,6 +608,7 @@ def create_app(
         watches=watches, update_check=update_check, token_usage=token_usage,
         direct=DirectAccess(nodes, node_sessions.call), feature_settings=feature_settings,
         chip_groups=chip_groups, project_order=project_order, playbook=playbook,
+        team_marks=team_marks, team_trust=team_trust,
         project_colours=project_colours, inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
         slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
         search=search, indexer=indexer, listen=listen, tts=tts,

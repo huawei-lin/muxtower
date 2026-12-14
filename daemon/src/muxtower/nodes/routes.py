@@ -99,6 +99,7 @@ async def _reply(ws: WebSocket, tools: McpTools, name: str, frame: dict[str, Any
             state.project_colours,
             state.inbox,
             state.slash_memory,
+            (state.team_marks, state.bus.publish),
         )
         await ws.send_text(await answer)
     except (WebSocketDisconnect, RuntimeError):

@@ -21,6 +21,8 @@ import type { World } from './world'
 type Me = components['schemas']['Me']
 type Handler = (world: World, id: string, body: Record<string, unknown>) => Response
 
+/** Projects whose team trust the demo's owner turned off. */
+const teamTrustOff = new Set<string>()
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 const empty = () => new Response(null, { status: 204 })
@@ -435,6 +437,17 @@ export async function respond(world: World, request: Request): Promise<Response>
     }
     const answer = triggers(world, method, pathname, body)
     if (answer) return answer
+  }
+  // Team trust: on, as it ships; the demo keeps a project the owner turned off until it reloads.
+  const trusted = /^\/v1\/projects\/(.+)\/team-trust$/.exec(pathname)
+  if (trusted) {
+    const project = decodeURIComponent(trusted[1]!)
+    if (method === 'PUT') {
+      const body = (await request.json()) as { enabled?: boolean }
+      if (body.enabled === false) teamTrustOff.add(project)
+      else teamTrustOff.delete(project)
+    }
+    return json({ enabled: !teamTrustOff.has(project) })
   }
   const slash = pathname.startsWith('/v1/slash-commands') ? slashRoute(world, method, pathname, url) : null
   if (slash) return slash

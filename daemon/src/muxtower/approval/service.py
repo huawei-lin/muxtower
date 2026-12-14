@@ -1,11 +1,12 @@
 """Approve/deny. Keys are sent only after re-reading the live screen, never on cached state alone."""
 
 import logging
+import os
 import time
 
 from muxtower.approval.answers import TerminalAnswers, check_answers
 from muxtower.approval.models import ApprovalResult
-from muxtower.errors import Conflict, Invalid
+from muxtower.errors import Conflict, Invalid, Unavailable
 from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
 from muxtower.runtimes.spec import Runtime, Step
 from muxtower.sessions.live import ScreenState, merge
@@ -74,11 +75,56 @@ class ApprovalService:
     def _send(self, record: SessionRecord, steps: list[Step]) -> None:
         send_steps(self.sessions.tmux, record.pane, steps)
 
+    def pane_folder(self, record: SessionRecord) -> str | None:
+        """Where tmux says the session's pane is now (its process's folder), or None."""
+        for pane in self.sessions.tmux.list_panes(record.pane.socket):
+            if pane.pane_id == record.pane.pane_id:
+                return pane.cwd or None
+        return None
+
+    def _team_folder(
+        self, record: SessionRecord, runtime: Runtime, screen: ScreenState, folder: str, wide: bool
+    ) -> str:
+        """Team trust answers only the workspace dialog naming exactly `folder` (a real path), on this capture, with
+        the pane in it, trusting no more than was compared (`wide`: the whole repository): the key of its rule's
+        `trust_option` there, picked explicitly (nothing recommends trusting). Unavailable otherwise: nothing is
+        typed, and the owner answers."""
+        rule = next((r for r in runtime.config.rules if r.name == screen.classification.rule), None)
+        if rule is None or not rule.team_trust:
+            raise Unavailable("the dialog on screen is not the workspace trust dialog")
+        detail = (screen.classification.detail or "").strip()
+        if not detail or "…" in detail or "\n" in detail or not detail.startswith(("/", "~")):
+            raise Unavailable("the dialog does not name the whole folder")
+        if os.path.realpath(os.path.expanduser(detail)) != folder:
+            raise Unavailable("the dialog names another folder")
+        pane = self.pane_folder(record)
+        if pane is None or os.path.realpath(pane) != folder:
+            raise Unavailable("the pane is in another folder")
+        if not wide and runtime.trusts_repository(rule.name, screen.text):
+            raise Unavailable("the dialog trusts the whole repository, and only the folder's worktree was compared")
+        menu = screen.classification.menu or runtime.parse_menu(screen.text)
+        trusting = runtime.trust_options.get(rule.name)
+        options = menu.options if menu is not None and trusting is not None else []
+        found = [o.key for o in options if trusting is not None and trusting.search(o.label)]  # a timeout is no match
+        if len(found) != 1:
+            raise Unavailable("the dialog shows no one choice that trusts the folder")
+        return found[0]
+
     def approve(
-        self, session_id: str, option: str | None, strict: bool = False, answers: list[list[str]] | None = None
+        self,
+        session_id: str,
+        option: str | None,
+        strict: bool = False,
+        answers: list[list[str]] | None = None,
+        team_folder: str | None = None,
+        team_wide: bool = True,
     ) -> ApprovalResult:
+        """`team_folder`: team trust answers (`teamtrust/`), only the workspace dialog naming that folder;
+        `team_wide`: what it compared covers the whole repository (else only a dialog about the folder alone)."""
         record = self.sessions.record(session_id)
         runtime, state, screen = self._check(record, strict)
+        if team_folder is not None:
+            option = self._team_folder(record, runtime, screen, team_folder, team_wide)
         if screen.classification.takes_text:
             raise Conflict("the dialog takes a typed answer")
         if answers is not None:

@@ -49,6 +49,7 @@ export function PendingActionCard({
           ) : null}
         </div>
       ) : null}
+      {pending.note ? <p className={ink.hint}>{pending.note}</p> : null}
       {pending.takes_text ? (
         <p className={ink.hint}>
           {pending.login ? 'Type the code in the message box and send' : 'Type your answer in the message box and send'}
