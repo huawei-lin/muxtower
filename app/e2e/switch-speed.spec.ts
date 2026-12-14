@@ -362,7 +362,9 @@ const sessionSwitch: Kind = {
     const row: Locator = rows.nth((i * 7 + 3) % count)
     if ((await row.getAttribute('aria-current')) === 'page') return null
     const key = await row.evaluate((a) => a.closest('[data-row]')?.getAttribute('data-row') ?? '')
-    const name = (await row.locator('span').first().textContent()) ?? ''
+    // The session's name as its row says it (`data-row-name`): what its header's title must then say.
+    const name = (await row.locator('[data-row-name]').textContent()) ?? ''
+    if (!name) throw new Error(`row ${key} has no name to wait for`)
     await row.scrollIntoViewIfNeeded()
     return {
       act: () => row.click(),

@@ -57,6 +57,7 @@ describe('SessionRow', () => {
     await renderRow()
     const name = line('name')
     expect(name.children[0]).toHaveTextContent(/^Upload worker$/)
+    expect(name.querySelector('[data-row-name]')).toHaveTextContent(/^Upload worker$/) // the speed spec reads it
     // The marks stand over the line's end (an unseen closed copy keeps their room in it).
     const strip = name.querySelector('[data-mark-strip]')!
     expect(name.querySelector('[data-mark-spacer]')).toHaveAttribute('aria-hidden', 'true')

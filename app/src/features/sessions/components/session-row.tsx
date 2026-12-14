@@ -123,7 +123,7 @@ export function SessionRow({
         </AvatarTile>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div data-row-line="name" className="relative flex h-5 items-center gap-1">
-            <span className={cn('min-w-0 flex-1 truncate', session.unread || needsYou(session) ? ink.emphasis : ink.strong)}>
+            <span data-row-name className={cn('min-w-0 flex-1 truncate', session.unread || needsYou(session) ? ink.emphasis : ink.strong)}>
               {session.name}
             </span>
             {context.projectTag && context.places ? (
