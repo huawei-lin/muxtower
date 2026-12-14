@@ -240,7 +240,7 @@ export function SessionsNav({ replace = false }: { replace?: boolean }) {
             <NavSection title="Agents">
               {facets.agents.map((a) => (
                 <ScopeLink key={a.label} search={search} scope={{ agent: a.label }} className={navItemClass}>
-                  <AgentMark decorative agent={a.label} className="size-4" />
+                  <AgentMark decorative agent={a.label} mark={a.mark} className="size-4" />
                   <span className="truncate">{a.label}</span>
                   <NavCount count={a.needs || a.count} alert={a.needs > 0} />
                 </ScopeLink>

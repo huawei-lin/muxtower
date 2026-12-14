@@ -4557,6 +4557,18 @@
             "title": "Headless",
             "type": "boolean"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its mark, a single-colour SVG: GET /v1/runtimes/icons/{icon} (named by its content, so it never changes); none: a generic mark",
+            "title": "Icon"
+          },
           "label": {
             "default": "",
             "description": "its name as people read it (\"Claude Code\"); the source of truth for it",
@@ -5417,6 +5429,18 @@
           "runtime": {
             "title": "Runtime",
             "type": "string"
+          },
+          "runtime_icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its runtime's mark (RuntimeInfo.icon), copied like runtime_label: GET /v1/runtimes/icons/{id} on the daemon that listed it; none: a generic mark",
+            "title": "Runtime Icon"
           },
           "runtime_label": {
             "anyOf": [
@@ -10459,6 +10483,48 @@
         "summary": "List Runtimes",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/v1/runtimes/icons/{icon_id}": {
+      "get": {
+        "description": "A runtime's mark: a single-colour SVG (`RuntimeInfo.icon`, `Session.runtime_icon`), as `image/svg+xml`\nwith `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and `nosniff`; immutable.",
+        "operationId": "get_runtime_icon_v1_runtimes_icons__icon_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "icon_id",
+            "required": true,
+            "schema": {
+              "title": "Icon Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/svg+xml": {}
+            },
+            "description": "the mark"
+          },
+          "404": {
+            "description": "no such mark here"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Runtime Icon",
+        "tags": [
+          "runtimes"
         ]
       }
     },

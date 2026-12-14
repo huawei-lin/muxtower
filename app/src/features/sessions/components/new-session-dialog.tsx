@@ -11,7 +11,6 @@ import { Switch } from '@/components/ui/switch'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { useNodes } from '@/lib/daemons/use-nodes'
 import { useCreateSession, useRuntimes } from '../api/use-session-mutations'
-import { agentName } from '../model/facets'
 import { useNewSessionPrefs } from '../store'
 import { AgentMark } from './agent-mark'
 import { NewSessionDirectory, useNewSessionDirectory } from './new-session-directory'
@@ -198,8 +197,8 @@ export function NewSessionDialog({
                     setRuntime(r.name)
                   }}
                 >
-                  <AgentMark decorative agent={agentName(r.name)} />
-                  {agentName(r.name)}
+                  <AgentMark decorative agent={r.label || r.name} mark={r.icon ? { daemonId: current.id, id: r.icon } : null} />
+                  {r.label || r.name}
                 </Button>
               ))}
             </div>

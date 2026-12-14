@@ -31,6 +31,9 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
     # What a node sent is its own (it knows its runtimes); an older node sends none: this daemon's, if it knows it.
     if session.runtime_label is None and (runtime := d.local.runtimes.get(session.runtime)):
         update["runtime_label"] = runtime.config.display_label
+    # A node's session without a mark of its node's own: this daemon's for that runtime, if it has one.
+    if session.runtime_icon is None and (runtime := d.local.runtimes.get(session.runtime)) and runtime.icon:
+        update["runtime_icon"] = runtime.icon.id
     sent = session.capabilities
     older: dict[str, object] = {}
     if session.node is not None and session.source in AGENT_HISTORY_SOURCES:

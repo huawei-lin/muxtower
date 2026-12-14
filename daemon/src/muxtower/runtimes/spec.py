@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator, model_valida
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.agents.plugins import PROCESS_PLUGINS
 from muxtower.matching import TIMED_OUT, Unfinished
+from muxtower.runtimes.icons import Icon, read_icon
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
@@ -370,6 +371,10 @@ class RuntimeConfig(BaseModel):
     name: str
     # Its name as people read it ("Claude Code"): what the app and the agents' tools show. None: `name`.
     label: Annotated[str | None, SHIPPED] = Field(default=None, max_length=LABEL_CHARS)
+    # Its mark: a single-colour SVG file beside this TOML ("claude.svg"), checked at load (`runtimes/icons.py`;
+    # one that cannot be used is no mark, logged). An override leaving it out keeps the shipped file's mark.
+    # None: the app's generic mark. Shipped: its file is read beside the shipped TOML, not the copy (`_load_dir`).
+    icon: Annotated[str | None, SHIPPED] = None
     binary: str
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
     # An agent can connect to the team without reporting hook events. Its inline configuration
@@ -642,9 +647,10 @@ CHOSEN = "✔"  # marks the choice in effect (Claude Code's theme), next to the 
 class Runtime:
     """A runtime with its screen rules compiled."""
 
-    def __init__(self, config: RuntimeConfig, source: str) -> None:
+    def __init__(self, config: RuntimeConfig, source: str, icon: Icon | None = None) -> None:
         self.config = config
         self.source = source
+        self.icon = icon  # `config.icon`, read and checked
 
         def one(field: str, pattern: str, flags: int = 0) -> ScreenPattern:
             return ScreenPattern(f"{config.name}: {field}", pattern, flags)
@@ -1078,11 +1084,17 @@ def _load_dir(
                 data["label"] = None  # its name, not the shipped label: the owner's file meant something else
             named = data.get("name")
             default = shipped.get(named) if shipped and isinstance(named, str) else None
+            # Its own mark, read beside it (a bad one is no mark, not the shipped one); else the shipped file's.
+            icon = read_icon(directory, data["icon"], entry.name) if "icon" in data else None
+            if "icon" in data and icon is None:
+                data["icon"] = None
+            elif "icon" not in data and default is not None:
+                icon = default.icon
             if default is not None:
                 for name in inherited_fields():
                     data.setdefault(name, getattr(default.config, name))
             config = _checked_launch(RuntimeConfig.model_validate(data), entry.name)
-            found[config.name] = Runtime(config, f"{source}:{entry.name}")
+            found[config.name] = Runtime(config, f"{source}:{entry.name}", icon)
         except ValueError as exc:
             # A broken user file must not take the daemon down; log and keep the shipped default.
             logger.error("ignoring runtime file %s: %s", entry.name, exc)

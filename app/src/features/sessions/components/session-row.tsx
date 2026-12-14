@@ -8,6 +8,7 @@ import type { Belongings } from '../model/belongs'
 import {
   NO_ENVIRONMENT,
   agentOf,
+  markOf,
   deviceOf,
   folderName,
   folderOf,
@@ -160,7 +161,7 @@ export function SessionRow({
             </time>
           </div>
           <p className={`${ink.meta} flex items-center gap-1`}>
-            {context.showAgent ? <AgentMark agent={agentOf(session)} className={ink.normal} /> : null}
+            {context.showAgent ? <AgentMark agent={agentOf(session)} mark={markOf(entry)} className={ink.normal} /> : null}
             <span className="min-w-0 truncate">
               {session.offline ? <span className={ink.strong}>Offline · </span> : null}
               {where.join(' · ')}

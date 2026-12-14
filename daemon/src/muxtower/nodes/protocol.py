@@ -116,6 +116,13 @@ ERRORS: dict[int, type[Exception]] = {
 }  # fmt: skip
 
 
+class IconFrame(BaseModel):
+    """A runtime's mark, for the hub to serve (`runtimes/icons.py`): checked again there, and named by its
+    content there, so a node cannot put one under another's id."""
+
+    svg: str  # its size is checked on the hub, as each one alone: one too large never fails the hello
+
+
 class Hello(BaseModel):
     protocol: int
     name: str = Field(description="the node's own name for itself (the hub names it as it was joined)")
@@ -127,6 +134,7 @@ class Hello(BaseModel):
     default_folder: str | None = Field(default=None, description="where a new session starts there when given none")
     accounts: list[AccountInfo] | None = None
     home_folder: str | None = Field(default=None, description="the home directory on this machine")
+    icons: list[IconFrame] = Field(default_factory=list, description="its runtimes' marks (RuntimeInfo.icon)")
 
 
 class CreateRequest(BaseModel):

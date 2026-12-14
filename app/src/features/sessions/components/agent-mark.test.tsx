@@ -1,6 +1,15 @@
-import { render, screen } from '@testing-library/react'
-import { expect, it } from 'vitest'
-import { AgentMark, agentIcon } from './agent-mark'
+import { render, screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { addDaemon, wrapper } from '@/test/render'
+import { DAEMON_URL, server } from '@/test/server'
+import { AgentMark } from './agent-mark'
+
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2 22 12 12 22 2 12Z"/></svg>'
+
+beforeEach(() => {
+  URL.createObjectURL = vi.fn(() => 'blob:http://app.example/mark')
+})
 
 it('names the agent, unless its name is written beside it', () => {
   const { container } = render(
@@ -8,13 +17,42 @@ it('names the agent, unless its name is written beside it', () => {
       <AgentMark agent="Codex" />
       <AgentMark agent="Claude Code" decorative />
     </>,
+    { wrapper: wrapper() },
   )
   expect(screen.getByRole('img', { name: 'Codex' })).toHaveAttribute('title', 'Codex')
   expect(screen.queryByRole('img', { name: 'Claude Code' })).toBeNull()
-  expect(container.querySelectorAll('svg')).toHaveLength(2)
+  expect(container.querySelectorAll('svg')).toHaveLength(2) // no mark: the generic one
 })
 
-it('gives each agent its own shape, and an agent it does not know a generic one', () => {
-  expect(agentIcon('Codex')).not.toBe(agentIcon('Claude Code'))
-  expect(agentIcon('aider')).toBe(agentIcon('something else'))
+it("draws its runtime's mark as a mask in the same box, never the SVG's markup, asked once for every row", async () => {
+  const daemon = addDaemon()
+  const asked: string[] = []
+  server.use(
+    http.get(`${DAEMON_URL}/v1/runtimes/icons/:id`, ({ params }) => {
+      asked.push(String(params.id))
+      return new HttpResponse(SVG, { headers: { 'Content-Type': 'image/svg+xml' } })
+    }),
+  )
+  const mark = { daemonId: daemon.id, id: 'abc' }
+  const { container } = render(
+    <>
+      <AgentMark agent="Claude Code" mark={mark} />
+      <AgentMark agent="Claude Code" mark={mark} decorative />
+    </>,
+    { wrapper: wrapper() },
+  )
+  await waitFor(() => expect(container.querySelectorAll('[data-mask-icon]')).toHaveLength(2))
+  const box = screen.getByRole('img', { name: 'Claude Code' })
+  expect(box).toHaveClass('size-3.5', 'shrink-0')
+  expect(box.firstElementChild).toHaveClass('size-full')
+  expect(container.querySelector('svg, img')).toBeNull()
+  expect(asked).toEqual(['abc'])
+})
+
+it('shows the generic mark when its mark cannot be had', async () => {
+  const daemon = addDaemon()
+  server.use(http.get(`${DAEMON_URL}/v1/runtimes/icons/:id`, () => HttpResponse.json({ detail: 'no' }, { status: 404 })))
+  const { container } = render(<AgentMark agent="Codex" mark={{ daemonId: daemon.id, id: 'gone' }} />, { wrapper: wrapper() })
+  await waitFor(() => expect(container.querySelector('svg')).not.toBeNull())
+  expect(container.querySelector('[data-mask-icon]')).toBeNull()
 })

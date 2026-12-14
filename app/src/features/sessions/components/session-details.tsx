@@ -9,7 +9,7 @@ import type { Session } from '@/lib/api/types'
 import { useSession } from '../api/use-sessions'
 import { sessionDetails } from '../model/details'
 import { agentOf } from '../model/facets'
-import { agentIcon } from './agent-mark'
+import { AgentMark } from './agent-mark'
 import { UsageDialog } from './usage-dialog'
 import { ringOf, tokens } from '../model/usage'
 
@@ -41,7 +41,7 @@ export function SessionDetails({ daemonId, session }: { daemonId: string; sessio
 
 function DetailsBody({ daemonId, session }: { daemonId: string; session: Session }) {
   const parent = useSession(daemonId, session.fork_of ?? '').session
-  const AgentIcon = agentIcon(agentOf(session))
+  const mark = session.runtime_icon ? { daemonId, id: session.runtime_icon } : null
   return (
     <DetailList>
       {session.fork_of ? (
@@ -55,7 +55,7 @@ function DetailsBody({ daemonId, session }: { daemonId: string; session: Session
         <DetailItem key={d.label} label={d.label} code={d.code} copy={d.copy} copyLabel={`Copy the ${d.label.toLowerCase()}`}>
           {d.label === 'Agent' ? (
             <span className="inline-flex items-center gap-1.5">
-              <AgentIcon aria-hidden className="size-3.5 shrink-0" />
+              <AgentMark decorative agent={agentOf(session)} mark={mark} />
               {d.value}
             </span>
           ) : (

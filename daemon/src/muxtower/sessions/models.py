@@ -263,6 +263,11 @@ class Session(BaseModel):
         description="a display convenience: its runtime's label (RuntimeInfo.label, the source of truth), copied "
         "so a client needs no runtimes call; absent from an older daemon: show `runtime`",
     )
+    runtime_icon: str | None = Field(
+        default=None,
+        description="its runtime's mark (RuntimeInfo.icon), copied like runtime_label: GET /v1/runtimes/icons/{id} "
+        "on the daemon that listed it; none: a generic mark",
+    )
     cwd: str = Field(description="the working directory as reported by the agent or its source, used for operations")
     folder_cwd: str | None = Field(
         default=None, description="the folder spelling for display and grouping, otherwise cwd"

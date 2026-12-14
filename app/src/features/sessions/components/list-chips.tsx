@@ -71,7 +71,7 @@ export function ListChips({
         {facets.agents.length ? <Divider vertical /> : null}
         {facets.agents.map((a) => (
           <Chip key={a.label} search={search} scope={{ agent: a.label }} current={agentOnly && query.agent === a.label} count={a.count}>
-            <AgentMark decorative agent={a.label} />
+            <AgentMark decorative agent={a.label} mark={a.mark} />
             <span className="max-w-32 truncate">{a.label}</span>
           </Chip>
         ))}

@@ -870,6 +870,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/runtimes/icons/{icon_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Runtime Icon
+         * @description A runtime's mark: a single-colour SVG (`RuntimeInfo.icon`, `Session.runtime_icon`), as `image/svg+xml`
+         *     with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and `nosniff`; immutable.
+         */
+        get: operations["get_runtime_icon_v1_runtimes_icons__icon_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/search": {
         parameters: {
             query?: never;
@@ -4288,6 +4309,11 @@ export interface components {
              */
             headless: boolean;
             /**
+             * Icon
+             * @description its mark, a single-colour SVG: GET /v1/runtimes/icons/{icon} (named by its content, so it never changes); none: a generic mark
+             */
+            icon?: string | null;
+            /**
              * Label
              * @description its name as people read it ("Claude Code"); the source of truth for it
              * @default
@@ -4676,6 +4702,11 @@ export interface components {
             role?: components["schemas"]["SessionRole"] | null;
             /** Runtime */
             runtime: string;
+            /**
+             * Runtime Icon
+             * @description its runtime's mark (RuntimeInfo.icon), copied like runtime_label: GET /v1/runtimes/icons/{id} on the daemon that listed it; none: a generic mark
+             */
+            runtime_icon?: string | null;
             /**
              * Runtime Label
              * @description a display convenience: its runtime's label (RuntimeInfo.label, the source of truth), copied so a client needs no runtimes call; absent from an older daemon: show `runtime`
@@ -7564,6 +7595,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuntimeInfo"][];
+                };
+            };
+        };
+    };
+    get_runtime_icon_v1_runtimes_icons__icon_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                icon_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the mark */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": unknown;
+                };
+            };
+            /** @description no such mark here */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

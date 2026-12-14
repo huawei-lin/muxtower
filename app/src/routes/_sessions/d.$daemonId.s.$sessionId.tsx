@@ -28,7 +28,6 @@ import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
 import { SessionHeader } from '@/features/sessions/components/session-header'
-import { AGENTS } from '@/features/sessions/model/facets'
 import { UnansweredNotice } from '@/features/sessions/components/unanswered'
 import { InterruptedState } from '@/features/sessions/components/interrupted'
 import { ApiError } from '@/lib/api/client'
@@ -239,7 +238,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // empty; the screen cannot tell reliably).
   const guardKey = (key: string) =>
     key === 'Left' && session.capabilities.left_backgrounds && !dialogShown
-      ? `On an empty prompt, ← moves this conversation to the background in ${AGENTS[session.runtime] ?? 'its agent'}. Tap again to send.`
+      ? `On an empty prompt, ← moves this conversation to the background in ${session.runtime_label || 'its agent'}. Tap again to send.`
       : null
   const termItems = view === 'terminal' && !!screen
   // The header (and the message box) show at once; the views, the costly part (a terminal's lines, a

@@ -3,6 +3,7 @@
 # Override by copying this file to ~/.config/muxtower/runtimes/claude-code.toml.
 name = "claude-code"
 label = "Claude Code"
+icon = "asterisk.svg"  # a generic shape, not a vendor's mark (docs/agents.md › Marks)
 # A trigger's session starts in auto: it acts, a classifier holding back what is risky (one of permission_modes)
 trigger_start_mode = "auto"
 # Summarizes long replies with `claude -p` when summaries.provider names this runtime

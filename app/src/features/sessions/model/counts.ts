@@ -10,8 +10,10 @@ import {
   compareAgents,
   folderPath,
   isAssistant,
+  markAmong,
   placeOf,
   statusOf,
+  type RuntimeMark,
   type SessionEntry,
 } from './facets'
 import { OTHER_PLACE, belongingsOf } from './belongs'
@@ -35,6 +37,8 @@ export interface Facet {
   at?: string
   /** Listed after the others under its parent (a workspace's "Other"). */
   last?: boolean
+  /** An agent: its runtime's mark, from one of its sessions. */
+  mark?: RuntimeMark | null
 }
 
 export interface DeviceFacet extends Facet {
@@ -137,7 +141,9 @@ function countFacets(entries: SessionEntry[]): Facets {
       return { ...device, folders: folders.length === 1 && folders[0].label === UNKNOWN_FOLDER ? [] : folders }
     }),
     agents: agentsDiffer(counted.map((e) => e.session))
-      ? facet(counted, agentLabel, '').sort((a, b) => compareAgents(a.label, b.label))
+      ? facet(counted, agentLabel, '')
+          .sort((a, b) => compareAgents(a.label, b.label))
+          .map((f) => ({ ...f, mark: markAmong(counted.filter((e) => agentLabel(e) === f.label)) }))
       : [],
     sources: facet(counted, sourceLabel, '').sort((a, b) => orderBy(SOURCE_ORDER)(a.label, b.label)),
     accounts: accountsDiffer(counted.map((e) => e.session)) ? facet(counted, accountLabel, UNKNOWN_ACCOUNT) : [],

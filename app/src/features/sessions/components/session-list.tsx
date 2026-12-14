@@ -156,7 +156,7 @@ const GroupHeader = memo(
           ) : node.placeKind === 'folder' ? (
             <Folder aria-hidden />
           ) : node.implies.agent ? (
-            <AgentMark decorative agent={node.label} />
+            <AgentMark decorative agent={node.label} mark={node.mark} />
           ) : null}
           <span className="truncate" title={node.title}>
             {node.label}
@@ -193,6 +193,8 @@ const GroupHeader = memo(
     a.toggle === b.toggle &&
     (['key', 'id', 'label', 'sectioned', 'folded', 'foldable', 'count', 'needs'] as const).every((k) => a.node[k] === b.node[k]) &&
     a.node.implies.agent === b.node.implies.agent &&
+    a.node.mark?.id === b.node.mark?.id &&
+    a.node.mark?.daemonId === b.node.mark?.daemonId &&
     a.node.implies.project === b.node.implies.project &&
     a.node.placeKind === b.node.placeKind &&
     a.node.title === b.node.title,

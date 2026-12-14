@@ -84,6 +84,7 @@ from muxtower.origins import OriginPolicy
 from muxtower.playbook.service import PlaybookStore
 from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
+from muxtower.runtimes.icons import RuntimeIcons
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.search.index import SearchIndex
 from muxtower.search.indexer import Indexer
@@ -234,6 +235,8 @@ def create_app(
     audit = AuditLog(db)
     # Daemons joined to this one (nodes): their sessions are one more source.
     nodes = Nodes(SqliteNodeRepository(db), bus)
+    icons = [rt.icon for rt in runtimes.values() if rt.icon]
+    runtime_icons = nodes.icons = RuntimeIcons(icons)  # this daemon's runtimes' marks, and its nodes'
     node_sessions = NodeSource(nodes, lambda name: sessions.resolve_runtime(name).config.resume)
     node_processes = NodeProcesses(nodes)  # where the Remote Control sessions listed here run, if on a node
     processes.plugins.append(node_processes)
@@ -279,6 +282,7 @@ def create_app(
             runtimes=launcher.runtimes(), platform=sys.platform, url=direct_url,
             default_folder=settings.sessions.folder(), home_folder=directory.folder_paths.home,
             accounts=sessions.account_infos(),
+            icons=[node_protocol.IconFrame(svg=icon.svg.decode()) for icon in icons],
         ),
         Updater(settings.hub.update),
     )  # fmt: skip
@@ -615,7 +619,8 @@ def create_app(
         direct=DirectAccess(nodes, node_sessions.call), feature_settings=feature_settings,
         chip_groups=chip_groups, project_order=project_order, playbook=playbook,
         team_marks=team_marks, team_trust=team_trust,
-        project_colours=project_colours, inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
+        project_colours=project_colours, runtime_icons=runtime_icons,
+        inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
         slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service,

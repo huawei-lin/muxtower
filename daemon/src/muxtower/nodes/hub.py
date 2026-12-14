@@ -30,6 +30,7 @@ from muxtower.nodes.models import NodeInfo
 from muxtower.nodes.protocol import CLOSE_REVOKED, OLDEST, Hello, agree
 from muxtower.nodes.repository import NodeRecord, NodeRepository
 from muxtower.nodes.update import newer
+from muxtower.runtimes.icons import RuntimeIcons, checked_icon
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
 from muxtower.terminal.patches import ScreenFeed
@@ -97,6 +98,7 @@ class Nodes:
         self.removed: list[Callable[[str], None]] = []  # told a node's name when it is removed
         # A node's session that it no longer lists, as it was listed here (`notify/ended.py`; event loop).
         self.vanished: Callable[[Session], None] = lambda _: None
+        self.icons: RuntimeIcons | None = None  # where the marks its nodes' runtimes have go, to be served here
 
         # --- membership ---------------------------------------------------------------------------
         self.screen_feed = ScreenFeed()  # the monitor's, set by the app
@@ -250,6 +252,9 @@ class Nodes:
             node.home_folder = hello.home_folder
             link.accounts = hello.accounts
             link.protocol_version = agree(hello.protocol, hello.oldest) or OLDEST
+            for frame in hello.icons:
+                if self.icons is not None and (icon := checked_icon(frame.svg.encode(), f"from node {name}")):
+                    self.icons.add(icon)
             node.record.last_seen = datetime.now(UTC)
             watched = {sid: list(h) for sid, h in node.screens.items()}
         if old is not None:

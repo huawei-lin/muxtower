@@ -32,6 +32,7 @@ class Launcher:
             RuntimeInfo(
                 name=rt.name,
                 label=rt.config.display_label,
+                icon=rt.icon.id if rt.icon else None,
                 binary=rt.config.binary,
                 available=shutil.which(rt.config.binary) is not None,
                 has_hooks=rt.config.hooks is not None,

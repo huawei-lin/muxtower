@@ -3,16 +3,15 @@
 
 Fails on a comparison with a shipped runtime's name (the `name` of runtimes/defaults/*.toml, read by
 runtime_names.py) in daemon/src (==, !=, is, in a literal tuple/list/set, match/case) and app/src and glasses/src
-(==, ===, !=, !==, switch/case, .includes), and on such a name given to a module's or class's constant
+(==, ===, !=, !==, switch/case, .includes; and an object literal keyed by a runtime's name or label, as
+`{ 'Claude Code': Asterisk }`, outside test data: tests, src/test, src/fixtures, src/demo), and on such a name given to a module's or class's constant
 (`X = "codex"`, `const X = 'codex'`), which would hide the comparisons made through it. In daemon/src also on
 the name as a call's argument (`specs.get("codex")`, `runtime="codex"`), in `Literal[...]`, as a dict
 display's key (a registry keyed by runtime belongs in its TOML), and as part of a field's name in the
 settings and API models (`codex_mode`).
 
 Not checked yet (backlog): function names after a plan family (plan-usage adapters: their naming needs a
-design); TypeScript object literals keyed by a runtime's name (a trial run found demo data, fixtures and tests
-keyed so, and the app's own AGENTS and ICONS maps: those want `runtime_label` and an exemption for test data
-first); a runtime's label in TypeScript string literals (demo data and fixtures say it: they need an
+design); a runtime's label in TypeScript string literals (demo data and fixtures say it: they need an
 exemption); readers that tell a file's kind by its name (`basename(…).startswith(…)`: a review item); and the
 `[codex]` settings section, to become a shared-server one. Python is read with `ast`,
 TypeScript with the app's own `typescript` (check-runtime-names.mjs): one parser per language, so two scripts.
@@ -145,8 +144,14 @@ const RUNTIME = {name!r}
 export const KIND = {name!r} as const
 class Spec {{ runtime = {name!r} }}
 function f() {{ const local = {name!r} }}
+const ICONS = {{ {name!r}: Hexagon, other: Bot }}
+const LABELS = {{
+  {name.replace("-", "_")}: 'x', ['{name}']: 'y', "Some Label": 'z',
+}}
+f({{ runtime: {name!r} }})
 """
-    assert typescript_findings({name}, set(), typescript) == {"fixture.ts": [1, 2, 3, 4, 5, 7, 9, 10, 13, 14, 15]}
+    found = typescript_findings({name, name.replace("-", "_")}, {"Some Label"}, typescript)
+    assert found == {"fixture.ts": [1, 2, 3, 4, 5, 7, 9, 10, 11, 13, 14, 15, 17, 19]}
 
 
 def main() -> int:

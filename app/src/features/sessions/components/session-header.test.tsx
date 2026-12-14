@@ -11,6 +11,7 @@ const base = {
   name: 'Plan the launch',
   state: 'idle',
   runtime: 'claude-code',
+  runtime_label: 'Claude Code',
   source: 'launched',
   cwd: '/home/me/projects/shop',
   machine: 'build-box',

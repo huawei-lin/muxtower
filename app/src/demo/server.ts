@@ -17,6 +17,7 @@ import { mediaRoute } from './media'
 import { keptSpoken, speakLatest } from './spoken'
 import { withAttachments } from './upload'
 import type { World } from './world'
+import { RUNTIME_ICONS, runtimeIconSvg } from '@/fixtures/runtime-icons'
 
 type Me = components['schemas']['Me']
 type Handler = (world: World, id: string, body: Record<string, unknown>) => Response
@@ -42,7 +43,7 @@ const ME: Me = {
 }
 const RUNTIMES: RuntimeInfo[] = [
   {
-    name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, has_hooks: true, headless: false, default_mode: 'agent',
+    name: 'claude-code', label: 'Claude Code', icon: RUNTIME_ICONS['claude-code']!.id, binary: 'claude', available: true, has_hooks: true, headless: false, default_mode: 'agent',
     permission_modes: [
       { id: 'plan', label: 'Plan first', dangerous: false },
       { id: 'default', label: 'Ask before acting', dangerous: false },
@@ -52,7 +53,7 @@ const RUNTIMES: RuntimeInfo[] = [
     ],
   }, // prettier-ignore
   {
-    name: 'codex', label: 'Codex', binary: 'codex', available: true, has_hooks: true, headless: false, default_mode: 'agent',
+    name: 'codex', label: 'Codex', icon: RUNTIME_ICONS.codex!.id, binary: 'codex', available: true, has_hooks: true, headless: false, default_mode: 'agent',
     permission_modes: [
       { id: 'untrusted', label: 'Ask for all but safe reads', dangerous: false },
       { id: 'on-request', label: 'Ask when it wants to', dangerous: false },
@@ -407,6 +408,11 @@ export async function respond(world: World, request: Request): Promise<Response>
   const method = request.method.toUpperCase()
   const media = method === 'GET' ? mediaRoute(world, pathname, url) : null
   if (media) return media
+  const mark = method === 'GET' ? /^\/v1\/runtimes\/icons\/([^/]+)$/.exec(pathname) : null
+  if (mark) {
+    const svg = runtimeIconSvg(mark[1]!)
+    return svg ? new Response(svg, { headers: { 'Content-Type': 'image/svg+xml' } }) : refuse(404, 'no such mark')
+  }
   const activity = method === 'GET' ? /^\/v1\/projects\/(.+)\/activity$/.exec(pathname) : null
   if (activity) return json(projectActivity(world, decodeURIComponent(activity[1]!)))
   const book = /^\/v1\/playbook\/(.+?)(\/versions|\/revert)?$/.exec(pathname)

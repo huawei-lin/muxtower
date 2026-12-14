@@ -1,0 +1,147 @@
+"""A runtime's mark: named in its TOML (`icon`), checked at load, served by its content's id, carried to the
+hub by a node's hello (`runtimes/icons.py`)."""
+
+import asyncio
+import logging
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from muxtower.nodes.link import NodeLink
+from muxtower.nodes.protocol import PROTOCOL, Hello, IconFrame
+from muxtower.runtimes.icons import MAX_BYTES, checked_icon
+from muxtower.runtimes.spec import load_runtimes
+from tests.fakes import FakeTmux
+
+MARK = Path(__file__).parent / "fixtures" / "mark.svg"
+SVG = MARK.read_bytes()
+
+
+def _owner_dir(tmp_path: Path, toml: str, files: dict[str, bytes] | None = None) -> Path:
+    folder = tmp_path / "config" / "runtimes"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "claude-code.toml").write_text(toml)
+    for name, data in (files or {}).items():
+        (folder / name).write_bytes(data)
+    return folder
+
+
+def test_an_owner_file_names_a_mark_beside_it_and_keeps_the_rest_of_the_shipped_runtime(tmp_path: Path) -> None:
+    folder = _owner_dir(tmp_path, 'name = "claude-code"\nbinary = "claude"\nicon = "mark.svg"\n', {"mark.svg": SVG})
+    runtime = load_runtimes(folder)["claude-code"]
+    assert runtime.icon is not None and runtime.icon.svg == SVG
+    assert runtime.config.icon == "mark.svg"
+    assert runtime.config.label == load_runtimes(None)["claude-code"].config.label  # still the shipped one's
+
+
+def test_each_shipped_runtime_has_a_shape_of_its_own_and_no_vendors_mark() -> None:
+    """The shipped marks are generic shapes (Lucide's, ISC, LICENSE-lucide.txt beside them), one per runtime so
+    the list tells them apart; no vendor's logo is in the repository (its brand terms)."""
+    shipped = load_runtimes(None)
+    icons = {name: rt.icon for name, rt in shipped.items()}
+    assert all(icons.values())
+    assert len({icon.id for icon in icons.values() if icon}) == len(icons)
+    assert {rt.config.icon for rt in shipped.values()} == {"asterisk.svg", "hexagon.svg", "braces.svg"}
+
+
+def test_an_owner_copy_without_icon_keeps_the_shipped_mark(tmp_path: Path) -> None:
+    folder = _owner_dir(tmp_path, 'name = "claude-code"\nbinary = "claude"\n')
+    assert load_runtimes(folder)["claude-code"].icon == load_runtimes(None)["claude-code"].icon
+
+
+@pytest.mark.parametrize(
+    ("name", "files", "said"),
+    [
+        ("missing.svg", {}, "no such file"),
+        ("../mark.svg", {}, "a file name ending in .svg"),
+        ("mark.png", {"mark.png": SVG}, "a file name ending in .svg"),
+        ("big.svg", {"big.svg": SVG[:-7] + b" " * MAX_BYTES + b"</svg>"}, "larger than"),
+        ("html.svg", {"html.svg": b"<html><script>alert(1)</script></html>"}, "not an <svg>"),
+        ("plain.svg", {"plain.svg": b"<svg><path/></svg>"}, "not an <svg>"),  # no SVG namespace
+        ("broken.svg", {"broken.svg": b"<svg xmlns='http://www.w3.org/2000/svg'>"}, "not XML"),
+        ("lol.svg", {"lol.svg": b'<!DOCTYPE svg [<!ENTITY a "a">]><svg/>'}, "DOCTYPE"),
+    ],
+)
+def test_a_bad_mark_is_no_mark_logged_and_the_runtime_stays(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str, files: dict[str, bytes], said: str
+) -> None:
+    folder = _owner_dir(tmp_path, f'name = "claude-code"\nbinary = "claude"\nicon = "{name}"\n', files)
+    with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
+        runtime = load_runtimes(folder)["claude-code"]
+    assert runtime.icon is None and runtime.config.icon is None
+    assert said in caplog.text
+
+
+def test_a_mark_that_is_not_text_is_no_mark(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    folder = _owner_dir(tmp_path, 'name = "claude-code"\nbinary = "claude"\nicon = 3\n')
+    assert load_runtimes(folder)["claude-code"].icon is None
+    assert "a file name ending in .svg" in caplog.text
+
+
+def test_a_mark_is_named_by_its_content() -> None:
+    one, other = checked_icon(SVG, "a"), checked_icon(SVG.replace(b"22", b"21"), "b")
+    assert one is not None and other is not None
+    assert one.id != other.id and one.id == checked_icon(SVG, "c").id  # type: ignore[union-attr]
+
+
+def _app_with_mark(make_app: Callable[..., FastAPI], tmp_path: Path, folder: str) -> FastAPI:
+    config = tmp_path / folder
+    (config / "runtimes").mkdir(parents=True)
+    (config / "runtimes" / "claude-code.toml").write_text('name = "claude-code"\nbinary = "claude"\nicon = "m.svg"\n')
+    shutil.copy(MARK, config / "runtimes" / "m.svg")
+    return make_app(state_dir=tmp_path / folder / "state", config_dir=config)
+
+
+def test_the_runtimes_and_their_sessions_name_the_mark_served_safely_and_for_good(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = _app_with_mark(make_app, tmp_path, "here")
+    _, token = app.state.tokens.create("phone")
+    client, auth = TestClient(app), {"Authorization": f"Bearer {token}"}
+    tmux.add_pane("default", "work", "claude")
+    app.state.monitor.tick()
+    [claude] = [r for r in client.get("/v1/runtimes", headers=auth).json() if r["name"] == "claude-code"]
+    assert claude["icon"] == checked_icon(SVG, "").id  # type: ignore[union-attr]
+    [session] = client.get("/v1/sessions", headers=auth).json()
+    assert session["runtime_icon"] == claude["icon"]
+
+    served = client.get(f"/v1/runtimes/icons/{claude['icon']}", headers=auth)
+    assert served.status_code == 200 and served.content == SVG
+    assert served.headers["content-type"] == "image/svg+xml"
+    assert served.headers["content-security-policy"] == "default-src 'none'; style-src 'unsafe-inline'"
+    assert served.headers["x-content-type-options"] == "nosniff"
+    assert "immutable" in served.headers["cache-control"]
+    assert client.get(f"/v1/runtimes/icons/{claude['icon']}").status_code == 401
+    assert client.get("/v1/runtimes/icons/0123", headers=auth).status_code == 404
+
+
+def test_a_nodes_marks_reach_its_hub_with_its_hello_each_checked_there(
+    make_app: Callable[..., FastAPI], tmp_path: Path
+) -> None:
+    node = _app_with_mark(make_app, tmp_path, "node")
+    hub = make_app(state_dir=tmp_path / "hub")
+    name, _ = hub.state.nodes.claim("build-box")
+    hello = node.state.hub.hello()
+    assert SVG in [f.svg.encode() for f in hello.icons]
+    [icon] = [r.icon for r in hello.runtimes if r.name == "claude-code"]
+
+    async def take() -> None:
+        async def send(_: str) -> None:
+            pass
+
+        async def hangup(_: int) -> None:
+            pass
+
+        bad = IconFrame(svg="<html/>")
+        frames = Hello(protocol=PROTOCOL, name=name, version="1", runtimes=hello.runtimes, icons=[bad, *hello.icons])
+        hub.state.nodes.take(name, NodeLink(name, send, hangup), frames)
+
+    asyncio.run(take())
+    _, token = hub.state.tokens.create("phone")
+    client = TestClient(hub)
+    served = client.get(f"/v1/runtimes/icons/{icon}", headers={"Authorization": f"Bearer {token}"})
+    assert served.status_code == 200 and served.content == SVG

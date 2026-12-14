@@ -1,5 +1,6 @@
 import { listingFrom } from '@/lib/api/listing'
 import type { Session } from '@/lib/api/types'
+import { RUNTIME_ICONS } from './runtime-icons'
 
 /** What each shipped runtime's spec gives its tmux sessions (runtimes/defaults/*.toml). */
 const BY_RUNTIME: Record<string, Partial<Session['capabilities']>> = {
@@ -17,6 +18,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
   return {
     runtime: 'claude-code',
     runtime_label: LABELS[fields.runtime ?? 'claude-code'] ?? null,
+    runtime_icon: RUNTIME_ICONS[fields.runtime ?? 'claude-code']?.id ?? null,
     source: 'launched',
     machine: 'build-box',
     origin: null,

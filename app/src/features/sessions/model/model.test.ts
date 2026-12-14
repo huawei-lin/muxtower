@@ -231,25 +231,35 @@ describe('accounts', () => {
 })
 
 describe('agents', () => {
-  const claude = entry('c')
-  const codex = entry('x', { runtime: 'codex', source: 'launched' })
-  const shared = entry('s', { runtime: 'codex', source: 'codex_shared', origin: 'codex_cli' })
+  const claude = entry('c', { runtime_label: 'Claude Code', runtime_icon: 'star' })
+  const codex = entry('x', { runtime: 'codex', runtime_label: 'Codex', source: 'launched' })
+  const shared = entry('s', { runtime: 'codex', runtime_label: 'Codex', runtime_icon: 'hex', source: 'codex_shared', origin: 'codex_cli' })
   const own = entry('o', { runtime: 'aider' })
 
-  it('are named as people call them; a runtime of the owner goes by its own name', () => {
+  it("are named as their runtime labels them; without a label (an older daemon) by the runtime's name", () => {
     expect([claude, codex, own].map((e) => agentOf(e.session))).toEqual(['Claude Code', 'Codex', 'aider'])
+  })
+
+  it("carry their runtime's mark, from any of their sessions that has one, served by its daemon", () => {
+    const facets = facetsOf([own, codex, shared, claude])
+    expect(facets.agents.map((a) => [a.label, a.mark?.id ?? null])).toEqual([
+      ['aider', null],
+      ['Claude Code', 'star'],
+      ['Codex', 'hex'],
+    ])
+    expect(facets.agents[1].mark?.daemonId).toBe(claude.daemon.id)
   })
 
   it('are a facet, a filter and a grouping only when the sessions are more than one agent', () => {
     expect(facetsOf([claude, entry('c2')]).agents).toEqual([])
     expect(agentsDiffer([claude.session, entry('c2').session])).toBe(false)
     expect(agentsDiffer([claude.session, codex.session])).toBe(true)
-    // known agents in their order whatever the counts, then the owner's own
+    // by name, whatever the counts
     const facets = facetsOf([own, codex, shared, claude])
     expect(facets.agents.map((a) => [a.label, a.count])).toEqual([
+      ['aider', 1],
       ['Claude Code', 1],
       ['Codex', 2],
-      ['aider', 1],
     ])
     const ids = (q: Parameters<typeof filterEntries>[1]) => filterEntries([claude, codex, shared], q).map((e) => e.session.id)
     expect(ids({ view: 'all', group: 'status', agent: 'Codex' })).toEqual(['x', 's'])

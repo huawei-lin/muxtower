@@ -211,20 +211,31 @@ export function sourceOf(session: Session): string {
 
 // --- agent --------------------------------------------------------------------------------------
 
-/** The agents muxtower ships runtimes for, by runtime name, in the order they are listed. A runtime the
- *  owner defined goes by its own name, after these. */
-export const AGENTS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'opencode' }
-const AGENT_ORDER = Object.values(AGENTS)
+/** Which agent the session is (Claude Code, Codex…), as its runtime's TOML names it (`runtime_label`); an
+ *  older daemon sends none: the runtime's name. */
+export const agentOf = (session: Session): string => session.runtime_label || session.runtime
 
-/** The agent a runtime runs, as people call it. */
-export const agentName = (runtime: string) => AGENTS[runtime] ?? runtime
+/** Agents by name. */
+export const compareAgents = (a: string, b: string) => a.localeCompare(b)
 
-/** Which agent the session is (Claude Code, Codex…): what it can do and how it asks follows from it. */
-export const agentOf = (session: Session): string => agentName(session.runtime)
+/** A runtime's mark (`RuntimeInfo.icon`, `Session.runtime_icon`) and the daemon that serves it. */
+export interface RuntimeMark {
+  daemonId: string
+  id: string
+}
 
-/** Known agents in their order, then the rest by name. */
-export const compareAgents = (a: string, b: string) =>
-  (AGENT_ORDER.indexOf(a) + 1 || 99) - (AGENT_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b)
+/** The mark of a session's runtime, if its daemon has one. */
+export const markOf = (entry: SessionEntry): RuntimeMark | null =>
+  entry.session.runtime_icon ? { daemonId: entry.daemon.id, id: entry.session.runtime_icon } : null
+
+/** The mark of the first of these sessions that has one (they run one agent: a group or a filter of it). */
+export const markAmong = (entries: SessionEntry[]): RuntimeMark | null => {
+  for (const entry of entries) {
+    const mark = markOf(entry)
+    if (mark) return mark
+  }
+  return null
+}
 
 /** Whether agents are worth showing on every row: only when the sessions are not all the same agent. */
 export const agentsDiffer = (sessions: Session[]) => new Set(sessions.map((s) => s.runtime)).size > 1

@@ -4,6 +4,7 @@
 # Override by copying this file to ~/.config/muxtower/runtimes/opencode.toml.
 name = "opencode"
 label = "OpenCode"
+icon = "braces.svg"  # a generic shape, not a vendor's mark (docs/agents.md › Marks)
 binary = "opencode"
 prompt_args = ["--prompt={prompt}"]
 # Its conversations, once a pane has ended: read from its own database (sessions/transcript_formats.py)

@@ -76,6 +76,11 @@ class ModeInfo(BaseModel):
 class RuntimeInfo(BaseModel):
     name: str
     label: str = Field(default="", description='its name as people read it ("Claude Code"); the source of truth for it')
+    icon: str | None = Field(
+        default=None,
+        description="its mark, a single-colour SVG: GET /v1/runtimes/icons/{icon} (named by its content, so it never "
+        "changes); none: a generic mark",
+    )
     binary: str
     available: bool
     has_hooks: bool
