@@ -216,8 +216,12 @@ class SessionArchive:
     ) -> None:  # fmt: skip
         """Keeps an ended session: its view, and its transcript or else its conversation items; `relaunch`,
         what starts it again (`recovery/`)."""
+        # Its held messages are not kept: an archived session takes no input, and one resumed runs a new turn of its
+        # agent, where text meant for a dialog of the old one would be sent blindly. The owner is told how many.
         if session.held_inputs and session.pending and session.pending.login:
             session = session.model_copy(update={"login_input_notice_id": uuid4().hex})
+        elif session.held_inputs:
+            session = session.model_copy(update={"held_not_sent": len(session.held_inputs)})
         if session.held_inputs:
             session = session.model_copy(update={"held_inputs": []})
         record = ArchiveRecord(

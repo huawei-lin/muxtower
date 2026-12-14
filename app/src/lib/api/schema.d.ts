@@ -4607,6 +4607,12 @@ export interface components {
              */
             held_inputs?: components["schemas"]["HeldInputView"][];
             /**
+             * Held Not Sent
+             * @description an archived session's: how many of the owner's held messages (`held_inputs`) were waiting when it was archived, never sent (an archived session takes no input); 0 for one archived with none
+             * @default 0
+             */
+            held_not_sent: number;
+            /**
              * Hidden
              * @description the owner hid it: kept out of the lists and done notifications
              * @default false

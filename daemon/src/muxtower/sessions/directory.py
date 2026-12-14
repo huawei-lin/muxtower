@@ -10,7 +10,6 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
@@ -30,6 +29,7 @@ from muxtower.sessions.decorate import decorate
 from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
 from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role, without_playbook
+from muxtower.sessions.held import HeldInput, HeldInputStore, HeldState
 from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.linking import Linker, NoConversation
 from muxtower.sessions.marks import SessionMarks
@@ -125,12 +125,6 @@ def at_prompt(session: Session) -> bool:
     return session.state in PROMPT_STATES or bool(session.pending and session.pending.kind == PANEL)
 
 
-@dataclass
-class HeldInput:
-    body: SendInput
-    deliver_after: bool
-
-
 class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def __init__(
         self,
@@ -186,6 +180,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self._login_dropped: dict[str, str] = {}
         self._input_locks = [threading.Lock() for _ in range(32)]  # serialize sends and edits for a pane
         self._held_lock = threading.Lock()
+        # Where held input is kept (`held.py`), set by the app before anything sends (`load_held`); a session's whole
+        # state written after each change, one write at a time (`_keep_held`), so the last one written is the latest.
+        self.held_store: HeldInputStore | None = None
+        self._keeping_held = threading.Lock()
         # A linked pane's held message whose send was tried and failed: said as `Session.unsent` (its Send sends
         # it again, as it was), under `_held_lock`.
         self._linked_unsent: dict[str, tuple[UnsentInput, SendInput]] = {}
@@ -774,6 +772,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             if failed is not None and failed[0].id == unsent_id:
                 del self._linked_unsent[session_id]
         if failed is not None and failed[0].id == unsent_id:  # a linked pane's: sent again (it may have gone)
+            self._keep_held(session_id)
             self.terminal.monitor.sessions_changed()
             if send:
                 self.send_or_hold(session_id, failed[1])
@@ -824,13 +823,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                         automatic = False
                     with self._held_lock:
                         waiting = self._held.get(session_id, {})
-                        if dialog or any(item.deliver_after for item in waiting.values()):
+                        held = dialog or any(item.deliver_after for item in waiting.values())
+                        if held:
                             waiting[uuid4().hex] = HeldInput(body, automatic)
                             self._held[session_id] = waiting
                             if (shown and shown.login) or (session.pending and session.pending.login):
                                 self._held_login.add(session_id)
-                            self.terminal.monitor.sessions_changed()
-                            return True
+                    if held:
+                        self._keep_held(session_id)
+                        self.terminal.monitor.sessions_changed()
+                        return True
             elif self.held(session_id):
                 self._observe_held_login(session_id)
             self.send_input(session_id, body)
@@ -849,11 +851,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict("that text dialog is no longer open")
         with self._held_lock:
             waiting = self._held.get(session_id, {})
-            if session.state != AgentState.IDLE or waiting or not self._takes_message(session_id):
+            held = session.state != AgentState.IDLE or bool(waiting) or not self._takes_message(session_id)
+            if held:
                 waiting[uuid4().hex] = HeldInput(body, True)
                 self._held[session_id] = waiting
-                self.terminal.monitor.sessions_changed()
-                return True
+        if held:
+            self._keep_held(session_id)
+            self.terminal.monitor.sessions_changed()
+            return True
         self.send_input(session_id, body)
         return False
 
@@ -868,19 +873,69 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             with self._held_lock:
                 waiting = self._held.get(session_id, {})
                 self._held[session_id] = {key: HeldInput(body, True), **waiting}
+            self._keep_held(session_id)
             self.terminal.monitor.sessions_changed()
         except Exception:  # noqa: BLE001 - its text is not logged
             logger.warning("a held message to %s could not be sent: said as unsent", session_id)
             with self._held_lock:
                 self._linked_unsent[session_id] = (UnsentInput(id=uuid4().hex, at=datetime.now(UTC)), body)
+            self._keep_held(session_id)
             self.terminal.monitor.sessions_changed()
 
     def forget_input(self, session_id: str) -> None:
+        """Its session is gone (deleted, or archived: what was held then is counted into its archived view's notice,
+        `SessionArchive.keep`)."""
         with self._held_lock:
             self._linked_unsent.pop(session_id, None)
             self._held.pop(session_id, None)
             self._held_login.discard(session_id)
             self._login_dropped.pop(session_id, None)
+        self._keep_held(session_id)
+
+    def input_ended(self, session_id: str) -> None:
+        """Its agent stopped running here: ended for good (its record gone, or archived), what it held is let go
+        (`forget_input`); interrupted (its machine restarted under it), its held messages stay, each now waiting for
+        the owner: what was meant to go in by itself after a dialog would land in another run of its agent."""
+        record = self.local.repo.get(session_id)
+        if record is not None and record.interrupted_at is not None:
+            self._require_owner(session_id)
+        else:
+            self.forget_input(session_id)
+
+    def load_held(self, store: HeldInputStore) -> None:
+        """What was held when the daemon last stopped, read back before anything sends: kept here from now on."""
+        found = store.load()
+        with self._held_lock:
+            for session_id, state in found.items():
+                if state.items:
+                    self._held[session_id] = dict(state.items)
+                if state.login:
+                    self._held_login.add(session_id)
+                if state.login_notice:
+                    self._login_dropped[session_id] = state.login_notice
+                if state.unsent:
+                    self._linked_unsent[session_id] = state.unsent
+            self.held_store = store
+        if found:
+            logger.info("held input read back for %d session(s)", len(found))
+
+    def _keep_held(self, session_id: str) -> None:
+        """Writes the session's held input as it is now (call it after each change, outside `_held_lock`). A write
+        that fails is logged; what is held stays held here, only a restart would lose it."""
+        if self.held_store is None:
+            return
+        with self._keeping_held:
+            with self._held_lock:
+                state = HeldState(
+                    items=[(k, HeldInput(i.body, i.deliver_after)) for k, i in self._held.get(session_id, {}).items()],
+                    login=session_id in self._held_login,
+                    login_notice=self._login_dropped.get(session_id),
+                    unsent=self._linked_unsent.get(session_id),
+                )
+            try:
+                self.held_store.save(session_id, state)
+            except Exception:  # noqa: BLE001 - never its text
+                logger.exception("session %s: its held input could not be kept", session_id)
 
     def _require_owner(self, session_id: str) -> None:
         with self._held_lock:
@@ -890,18 +945,23 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     item.deliver_after = False
                     changed = True
         if changed:
+            self._keep_held(session_id)
             self.terminal.monitor.sessions_changed()
 
     def _clear_login_notice(self, session_id: str) -> None:
         with self._held_lock:
             cleared = self._login_dropped.pop(session_id, None)
         if cleared:
+            self._keep_held(session_id)
             self.terminal.monitor.sessions_changed()
 
     def _mark_login(self, session_id: str) -> None:
         with self._held_lock:
-            if session_id in self._held:
+            marked = session_id in self._held and session_id not in self._held_login
+            if marked:
                 self._held_login.add(session_id)
+        if marked:
+            self._keep_held(session_id)
 
     def _observe_held_login(self, session_id: str) -> None:
         self._input_screen(session_id)
@@ -918,6 +978,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             if not waiting:
                 del self._held[session_id]
                 self._held_login.discard(session_id)
+        self._keep_held(session_id)
         self.terminal.monitor.sessions_changed()
         return body
 
@@ -954,8 +1015,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _deliver_session_input(self, session_id: str) -> None:
         session = self.find(session_id)
-        if session is None or session.archived_at or session.interrupted_at:
+        if session is None or session.archived_at:
             self.forget_input(session_id)
+            return
+        if session.interrupted_at:  # kept for the owner (`input_ended`), and for its archived view's notice
+            self._require_owner(session_id)
             return
         if self._linker(session_id) is not None:
             if session.state == AgentState.IDLE and self._takes_message(session_id):  # one turn per message
@@ -987,6 +1051,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     (key for key, item in self._held.get(session_id, {}).items() if item.deliver_after), None
                 )
             if login:
+                self._keep_held(session_id)
                 self.terminal.monitor.sessions_changed()
                 return
             if automatic is None or shown_is_dialog(shown) or self._at_prompt(session):
@@ -998,6 +1063,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 logger.warning("a held message to %s could not be sent", session_id)
                 with self._held_lock:  # back first, for the owner to send or drop: never lost unsaid
                     self._held[session_id] = {automatic: HeldInput(body, False), **self._held.get(session_id, {})}
+                self._keep_held(session_id)
                 self.terminal.monitor.sessions_changed()
                 return
             self._clear_login_notice(session_id)

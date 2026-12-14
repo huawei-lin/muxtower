@@ -313,7 +313,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </div>
       ) : null}
 
-      {session.held_inputs?.length || session.login_input_notice_id ? <HeldInputControls daemonId={daemonId} session={session} /> : null}
+      {session.held_inputs?.length || session.login_input_notice_id || session.held_not_sent ? (
+        <HeldInputControls daemonId={daemonId} session={session} />
+      ) : null}
 
       {!session.needs_attention && session.pending?.kind === PANEL_KIND ? (
         // The agent's own panel the owner opened (/config…): nothing asked, only a way to close it.

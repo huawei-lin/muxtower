@@ -152,4 +152,10 @@ it('shows held inputs, types one into the dialog, and cancels the other', async 
   expect(screen.queryByText('A message held during a login was not sent')).toBeNull()
   rerender(view([], 'another-discard'))
   expect(screen.getByText('A message held during a login was not sent')).toBeInTheDocument()
+  rerender(
+    <Wrapper>
+      <HeldInputControls daemonId={id} session={{ ...session, held_inputs: [], held_not_sent: 2 }} />
+    </Wrapper>,
+  )
+  expect(screen.getByText('2 held messages were not sent: the session was archived first')).toBeInTheDocument()
 })

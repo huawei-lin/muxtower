@@ -307,6 +307,11 @@ class Session(BaseModel):
     held_inputs: list[HeldInputView] = Field(default_factory=list, description="the owner's messages held for a dialog")
 
     login_input_notice_id: str | None = Field(default=None, description="identifies a login discard notice")
+    held_not_sent: int = Field(
+        default=0,
+        description="an archived session's: how many of the owner's held messages (`held_inputs`) were waiting when "
+        "it was archived, never sent (an archived session takes no input); 0 for one archived with none",
+    )
     unsent: UnsentInput | None = Field(
         default=None,
         description="the owner's last message sits in its agent's input box, typed but not sent (its Enter was not "

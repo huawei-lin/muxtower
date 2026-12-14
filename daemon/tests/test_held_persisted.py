@@ -1,0 +1,113 @@
+"""The owner's held messages are kept in the database: a restart loses none and keeps their order; each row goes once
+its message is sent or let go; archiving a session with some waiting tells the owner how many were not sent."""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from muxtower.infra.db import Database
+from muxtower.sessions.held import HeldInput, HeldState
+from muxtower.sessions.held_repository import SqliteHeldInputs
+from muxtower.sessions.models import UnsentInput
+from muxtower.terminal.models import ImageInput, SendInput
+from tests import screens
+from tests.fakes import FakeTmux
+
+
+def _client(app: FastAPI) -> tuple[TestClient, dict[str, str]]:
+    _, token = app.state.tokens.create(f"phone-{uuid4().hex[:6]}")
+    return TestClient(app), {"Authorization": f"Bearer {token}"}
+
+
+def _kept(app: FastAPI) -> dict[str, HeldState]:
+    store = app.state.directory.held_store
+    assert store is not None
+    return store.load()  # type: ignore[no-any-return]
+
+
+def _held_on_a_dialog(app: FastAPI, tmux: FakeTmux, *messages: str) -> str:
+    client, auth = _client(app)
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.PERMISSION
+    app.state.monitor.tick()
+    sid: str = client.get("/v1/sessions", headers=auth).json()[0]["id"]
+    for text in messages:
+        sent = client.post(f"/v1/sessions/{sid}/input", headers=auth, json={"text": text, "enter": True})
+        assert sent.status_code == 202
+    return sid
+
+
+def test_held_messages_survive_a_restart_in_order_and_go_once_sent(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux
+) -> None:
+    sid = _held_on_a_dialog(make_app(), tmux, "first", "second")
+
+    again = make_app()  # the daemon restarted; the pane ran on
+    client, auth = _client(again)
+    shown = client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]
+    assert [item["delivery"] for item in shown] == ["auto", "auto"]
+    [pane] = tmux.panes.values()
+    pane.screen = screens.IDLE
+    again.state.monitor.tick()
+    assert pane.sent == [("text", "first"), ("key", "Enter"), ("text", "second"), ("key", "Enter")]
+    assert _kept(again) == {}
+
+
+def test_a_held_message_the_owner_lets_go_is_no_longer_kept(make_app: Callable[..., FastAPI], tmux: FakeTmux) -> None:
+    app = make_app()
+    sid = _held_on_a_dialog(app, tmux, "let go", "keep")
+    client, auth = _client(app)
+    let_go, keep = (item["id"] for item in client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"])
+    assert client.delete(f"/v1/sessions/{sid}/held-inputs/{let_go}", headers=auth).status_code == 204
+    [(key, item)] = _kept(app)[sid].items
+    assert key == keep and item.body.text == "keep"
+
+
+def test_archiving_with_held_messages_says_how_many_were_not_sent(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux
+) -> None:
+    app = make_app()
+    sid = _held_on_a_dialog(app, tmux, "one", "two")
+    client, auth = _client(app)
+    assert client.post(f"/v1/sessions/{sid}/archive", headers=auth).status_code in (200, 204)
+    shown = client.get(f"/v1/sessions/{sid}", headers=auth).json()
+    assert shown["archived_at"] and shown["held_inputs"] == [] and shown["held_not_sent"] == 2
+    assert _kept(app) == {}  # the texts go with the session: only the count is kept
+
+
+def test_an_interrupted_session_keeps_its_held_messages_for_the_owner(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux
+) -> None:
+    app = make_app()
+    sid = _held_on_a_dialog(app, tmux, "after the dialog")
+    record = app.state.directory.local.repo.get(sid)
+    record.interrupted_at = datetime.now(UTC)
+    app.state.directory.local.repo.upsert(record)
+    app.state.directory.input_ended(sid)
+    [(_, item)] = _kept(app)[sid].items
+    assert item.body.text == "after the dialog" and not item.deliver_after  # never sent by itself into a new run
+
+
+def test_the_store_keeps_every_part_of_a_sessions_held_input(tmp_path: Path) -> None:
+    db = Database(tmp_path / "state.db")
+    db.migrate()
+    store = SqliteHeldInputs(db)
+    image = ImageInput(media_type="image/png", data="aGVsbG8=")
+    state = HeldState(
+        items=[
+            ("b", HeldInput(SendInput(text="second", enter=True, images=[image]), True)),
+            ("a", HeldInput(SendInput(text="first"), False)),
+        ],
+        login=True,
+        login_notice="notice",
+        unsent=(UnsentInput(id="u", at=datetime(2026, 1, 2, tzinfo=UTC)), SendInput(text="again", enter=True)),
+    )
+    store.save("s1", state)
+    store.save("s2", HeldState(items=[("c", HeldInput(SendInput(text="other"), True))]))
+    assert store.load() == {"s1": state, "s2": HeldState(items=[("c", HeldInput(SendInput(text="other"), True))])}
+    store.save("s1", HeldState())
+    assert list(store.load()) == ["s2"]

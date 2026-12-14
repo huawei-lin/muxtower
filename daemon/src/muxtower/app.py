@@ -98,6 +98,7 @@ from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.former_bridges import FormerBridges
 from muxtower.sessions.fresh_start import FreshStartRepository, FreshStarts
+from muxtower.sessions.held_repository import SqliteHeldInputs
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.marks import SessionMarks, SqliteMarksRepository
@@ -246,6 +247,7 @@ def create_app(
         sessions, terminal, approvals, every_source, summaries, daemon_name, processes,
         marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
+    directory.load_held(SqliteHeldInputs(db))  # the owner's held messages, read back before anything sends
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions
     launcher = Launcher(directory, [s for s in looped if isinstance(s, HeadlessStarter) and s.headless], node_sessions)
@@ -323,7 +325,7 @@ def create_app(
     watches = SessionWatches(directory)  # sessions watching sessions (MCP watch_session)
 
     def gone(session_id: str) -> None:
-        directory.forget_input(session_id)
+        directory.input_ended(session_id)  # interrupted: its held messages stay for the owner
         writes.forget(session_id)
         watches.forget(session_id)
 
