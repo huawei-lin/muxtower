@@ -1,3 +1,5 @@
+import logging
+from importlib import resources
 from pathlib import Path
 
 from pytest import LogCaptureFixture
@@ -113,6 +115,36 @@ def test_user_file_replaces_builtin_and_bad_rule_is_ignored(tmp_path: Path, capl
     assert rt.source == "user:claude-code.toml"
     assert rt.classify("WORKING").rule == "custom"
     assert rt.classify(screens.PERMISSION).state == AgentState.UNKNOWN  # builtin rules are gone
+
+
+def test_a_user_file_replacing_a_shipped_runtime_says_so_once_with_what_it_leaves_out(
+    tmp_path: Path, caplog: LogCaptureFixture
+) -> None:
+    (tmp_path / "claude-code.toml").write_text(
+        'name = "claude-code"\nbinary = "claude"\n[[rules]]\nname = "workspace-trust"\nstate = "needs_trust"\n'
+        'pattern = "trust"\n'
+    )
+    (tmp_path / "aider.toml").write_text('name = "aider"\nbinary = "aider"\n')
+    with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
+        load_runtimes(tmp_path)
+    [warning] = [r.getMessage() for r in caplog.records if "replaces the shipped runtime" in r.getMessage()]
+    assert warning.startswith("claude-code.toml replaces the shipped runtime claude-code: it no longer gets")
+    left_out = warning.split("left out, so off or default: ")[1].split(";")[0].split(", ")
+    assert {"hooks", "approve", "context", "panel"} <= set(left_out)
+    assert "rules" not in left_out and "label" not in left_out and "binary" not in left_out  # given, inherited
+    lacks = warning.split("shipped rules it lacks: ")[1].split(", ")
+    assert "tool-permission" in lacks and "workspace-trust" not in lacks
+
+
+def test_a_full_copy_of_a_shipped_runtime_is_only_told_it_gets_no_updates(
+    tmp_path: Path, caplog: LogCaptureFixture
+) -> None:
+    shipped = resources.files("muxtower.runtimes") / "defaults" / "codex.toml"
+    (tmp_path / "codex.toml").write_text(shipped.read_text())
+    with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
+        load_runtimes(tmp_path)
+    [warning] = [r.getMessage() for r in caplog.records if "replaces the shipped runtime" in r.getMessage()]
+    assert warning == "codex.toml replaces the shipped runtime codex: it no longer gets the shipped file's updates"
 
 
 def test_new_runtime_can_be_added(tmp_path: Path) -> None:

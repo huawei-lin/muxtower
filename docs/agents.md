@@ -36,9 +36,9 @@ mkdir -p ~/.config/muxtower/marks
 cp my-mark.svg ~/.config/muxtower/marks/claude-code.svg
 ```
 
-A mark there wins over the one a runtime file names. A file named for no runtime is ignored, and so is a symbolic link (it is never followed): both are named in the log.
+A mark there wins over the one a runtime file names. A file named for no runtime is ignored, and so is a symbolic link (it is never followed): both are named in the log. Hidden files (`.DS_Store`, an editor's `.claude-code.svg.swp`) are passed over without a word.
 
-A runtime file can name its mark too, with `icon = "<file>.svg"`, an SVG file in the same folder as the TOML: for a new runtime of your own, or a full copy of a shipped one. Remember that a file in `~/.config/muxtower/runtimes/` replaces the shipped runtime of that name, rules and all: only some fields (its label, its mark, how it is launched and read) are taken from the shipped file when yours leaves them out, never its screen rules, menu or approve settings. So start from a full copy of the shipped file and change it; a copy that leaves `icon` out keeps the shipped mark. Either way, the mark file must:
+A runtime file can name its mark too, with `icon = "<file>.svg"`, an SVG file in the same folder as the TOML: for a new runtime of your own, or a full copy of a shipped one. Remember that a file in `~/.config/muxtower/runtimes/` replaces the shipped runtime of that name, rules and all: only some fields (its label, its mark, how it is launched and read) are taken from the shipped file when yours leaves them out, never its screen rules, menu or approve settings. So start from a full copy of the shipped file and change it; a copy that leaves `icon` out keeps the shipped mark. At each start the log warns once about each such file: it names what the file leaves out and the shipped rules it lacks, and says that it no longer gets the shipped file's updates. Either way, the mark file must be a regular file (a symbolic link is not followed) and must:
 - end in `.svg`, with no folder in its name;
 - be at most 32 KB, UTF-8;
 - have an `<svg>` root in the SVG namespace (`xmlns="http://www.w3.org/2000/svg"`);

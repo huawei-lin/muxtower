@@ -3,6 +3,7 @@ hub by a node's hello (`runtimes/icons.py`)."""
 
 import asyncio
 import logging
+import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -271,3 +272,55 @@ def test_a_nodes_marks_folder_reaches_its_hub_with_its_hello(make_app: Callable[
     assert SVG in [f.svg.encode() for f in hello.icons]
     [icon] = [r.icon for r in hello.runtimes if r.name == "claude-code"]
     assert icon == checked_icon(SVG, "").id  # type: ignore[union-attr]
+
+
+def test_hidden_files_in_the_marks_folder_are_passed_over_in_silence(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    marks = _marks(tmp_path, {".DS_Store": b"x", ".claude-code.svg.swp": b"x", "claude-code.svg": SVG})
+    with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
+        runtimes = load_runtimes(None, marks)
+    assert runtimes["claude-code"].icon == checked_icon(SVG, "")
+    assert caplog.text == ""
+
+
+def test_a_mark_files_descriptor_is_closed_even_when_reading_it_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marks = _marks(tmp_path, {"claude-code.svg": SVG})
+    shipped = load_runtimes(None)["claude-code"].icon
+    opened: list[int] = []
+    closed: list[int] = []
+    real_open, real_close = os.open, os.close
+
+    def track_open(*args: object) -> int:
+        opened.append(fd := real_open(*args))  # type: ignore[arg-type]
+        return fd
+
+    def failing_fstat(fd: int) -> object:
+        raise OSError(5, "I/O error")
+
+    def track_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    monkeypatch.setattr(os, "open", track_open)
+    monkeypatch.setattr(os, "fstat", failing_fstat)
+    monkeypatch.setattr(os, "close", track_close)
+    runtimes = load_runtimes(None, marks)
+    monkeypatch.undo()
+    assert runtimes["claude-code"].icon != checked_icon(SVG, "") and shipped is not None
+    assert opened and opened == closed  # the folder's mark and the shipped ones: each closed
+
+
+def test_a_runtime_files_mark_is_never_read_through_a_symbolic_link(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    outside = tmp_path / "elsewhere.svg"
+    outside.write_bytes(SVG)
+    folder = _owner_dir(tmp_path, 'name = "claude-code"\nbinary = "claude"\nicon = "mark.svg"\n')
+    (folder / "mark.svg").symlink_to(outside)
+    with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
+        runtime = load_runtimes(folder)["claude-code"]
+    assert runtime.icon is None
+    assert "not a regular file (a symbolic link is not followed)" in caplog.text

@@ -112,10 +112,18 @@ def read_icon(directory: Path | Traversable, name: object, runtime_file: str) ->
         return None
     entry = directory / name
     try:
-        if not entry.is_file():
-            logger.error("ignoring icon %s: no such file", where)
-            return None
-        svg = entry.read_bytes()
+        if isinstance(entry, Path):  # the owner's folder (and the shipped one, installed as files)
+            svg = _read_plain(entry)
+            if svg is None:
+                logger.error("ignoring icon %s: not a regular file (a symbolic link is not followed)", where)
+                return None
+        elif entry.is_file():  # shipped inside an archive
+            svg = entry.read_bytes()
+        else:
+            raise FileNotFoundError
+    except FileNotFoundError:
+        logger.error("ignoring icon %s: no such file", where)
+        return None
     except OSError as exc:
         logger.error("ignoring icon %s: %s", where, exc)
         return None
@@ -124,7 +132,8 @@ def read_icon(directory: Path | Traversable, name: object, runtime_file: str) ->
 
 def read_marks(directory: Path, runtimes: set[str]) -> dict[str, Icon]:
     """The owner's marks folder (`~/.config/muxtower/marks/<runtime>.svg`): each file named for a runtime in
-    `runtimes`, checked as a runtime file's mark is, by that runtime's name. A file named for no runtime, a
+    `runtimes`, checked as a runtime file's mark is, by that runtime's name. Hidden files (".…") are passed
+    over in silence; a visible file named for no runtime, a
     symbolic link (never followed: it could lead out of the folder), anything but a regular file, or a mark that
     cannot be used gives no mark, logged; the runtime keeps the one it had."""
     found: dict[str, Icon] = {}
@@ -134,6 +143,8 @@ def read_marks(directory: Path, runtimes: set[str]) -> dict[str, Icon]:
         logger.error("ignoring the marks folder %s: %s", directory, exc)
         return found
     for entry in entries:
+        if entry.name.startswith("."):  # an editor's or a file manager's (.DS_Store, .x.svg.swp): not the owner's
+            continue
         runtime = entry.name.removesuffix(".svg")
         where = f"{entry.name!r} in the marks folder"
         if not entry.name.endswith(".svg") or runtime not in runtimes:
@@ -161,11 +172,17 @@ def _read_plain(path: Path) -> bytes | None:
         if path.is_symlink():
             return None
         raise
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        chunks: list[bytes] = []
+        left = MAX_BYTES + 1
+        while left > 0 and (chunk := os.read(fd, left)):
+            chunks.append(chunk)
+            left -= len(chunk)
+        return b"".join(chunks)
+    finally:
         os.close(fd)
-        return None
-    with os.fdopen(fd, "rb") as file:
-        return file.read(MAX_BYTES + 1)
 
 
 NODE_ICONS = 32  # the most marks a hub keeps of one node (a node has a handful: one per runtime)

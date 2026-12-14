@@ -1029,6 +1029,30 @@ def inherited_fields() -> list[str]:
     return [name for name, info in RuntimeConfig.model_fields.items() if SHIPPED in info.metadata]
 
 
+def _warn_replaced(shipped: RuntimeConfig, data: dict[str, object], file: str) -> None:
+    """One warning, as the owner's `file` replaces a shipped runtime: it no longer gets the shipped file's
+    updates, and what it leaves out that is not inherited (`Shipped`) is gone: those fields, and the shipped
+    rules it does not name."""
+    inherited = set(inherited_fields())
+    left_out = [
+        name
+        for name, info in RuntimeConfig.model_fields.items()
+        if name not in inherited and name not in data
+        and getattr(shipped, name) != info.get_default(call_default_factory=True)
+    ]  # fmt: skip
+    if "rules" in data and isinstance(rules := data["rules"], list):
+        named = {rule.name for rule in rules if isinstance(rule, RuleConfig)}
+        missing = [rule.name for rule in shipped.rules if rule.name not in named]
+    else:
+        missing = []
+    parts = [f"{file} replaces the shipped runtime {shipped.name}: it no longer gets the shipped file's updates"]
+    if left_out:
+        parts.append(f"left out, so off or default: {', '.join(left_out)}")
+    if missing:
+        parts.append(f"shipped rules it lacks: {', '.join(missing)}")
+    logger.warning("; ".join(parts))
+
+
 def _load_dir(
     directory: Path | resources.abc.Traversable, source: str, shipped: dict[str, Runtime] | None = None
 ) -> dict[str, Runtime]:
@@ -1092,6 +1116,7 @@ def _load_dir(
             elif "icon" not in data and default is not None:
                 icon = default.icon
             if default is not None:
+                _warn_replaced(default.config, data, entry.name)
                 for name in inherited_fields():
                     data.setdefault(name, getattr(default.config, name))
             config = _checked_launch(RuntimeConfig.model_validate(data), entry.name)
