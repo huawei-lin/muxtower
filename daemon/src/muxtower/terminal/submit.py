@@ -65,6 +65,10 @@ class SubmitChecks:
         self._typed: dict[str, Typed] = {}
         self._lock = threading.Lock()
         self._seq = 0
+        # The message each thread typed last, as (seq, session, its Typed or None when nothing is checked): a send
+        # runs in its sender's thread, so `outcome` waits on that sender's own message, never on a later one typed
+        # into the same pane by another sender meanwhile.
+        self._mine = threading.local()
         # Whether a verdict can come: only while the capture loop ticks (a test drives the ticks itself).
         self.verdicts: Callable[[], bool] = lambda: self.monitor.looping
 
@@ -79,8 +83,10 @@ class SubmitChecks:
         with self._lock:
             before = self._typed.pop(session_id, None)
             self._seq += 1
-            if checked:
-                self._typed[session_id] = Typed(pane, expected, images, self.clock(), seq=self._seq)
+            typed = Typed(pane, expected, images, self.clock(), seq=self._seq) if checked else None
+            if typed is not None:
+                self._typed[session_id] = typed
+        self._mine.last = (self._seq, session_id, typed)
         if before is not None:
             self._tell(before, None if before.unsent is None else before.went)  # let go: no longer known
             if before.unsent is not None:
@@ -92,12 +98,12 @@ class SubmitChecks:
             return self._seq
 
     def outcome(self, session_id: str, after: int, timeout: float) -> bool | None:
-        """Blocking, up to `timeout`. Whether the message typed into it since `after` went: True (proved, or
-        nothing to check: none was typed since, or its runtime says no way to tell), False (typed but not sent:
-        `Session.unsent`), None (not known in time, or let go)."""
-        with self._lock:
-            typed = self._typed.get(session_id)
-        if typed is None or typed.seq <= after:
+        """Blocking, up to `timeout`. Whether the message this thread typed into it since `after` went: True
+        (proved, or nothing to check: none typed since, or its runtime says no way to tell), False (typed but not
+        sent: `Session.unsent`), None (not known in time, or let go: another message typed after it there)."""
+        last: tuple[int, str | None, Typed | None] = getattr(self._mine, "last", (0, None, None))
+        seq, typed_into, typed = last
+        if seq <= after or typed_into != session_id or typed is None:
             return True
         if not self.verdicts() or not typed.told.wait(timeout):
             return None

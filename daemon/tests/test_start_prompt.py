@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from muxtower.errors import Conflict
 from muxtower.infra.tmux import literal
 from muxtower.mcp.session_tools import StartArgs
+from muxtower.sessions.models import CreateSession
 from muxtower.teams.heads import read_head
 from tests.fakes import FakeTmux
 
@@ -76,3 +77,24 @@ def test_the_hub_forwards_the_prompt_to_the_node() -> None:
 
     body = CreateSession(runtime="claude", cwd="/w", prompt=PROMPT, node="mac").model_copy(update={"node": None})
     assert body.model_dump(mode="json")["prompt"] == PROMPT  # what `NodeSource.create` sends
+
+
+def test_nothing_follows_the_prompt_args_of_any_shipped_runtime(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    """Its first prompt is the last thing on its command line, as its `prompt_args` say it, with its harness,
+    hooks, MCP and a resume in front: an argument after `--` would be read as the prompt, or lost."""
+    from muxtower.runtimes.spec import load_runtimes
+
+    resumed = "0f0e0d0c-0000-4000-8000-00000000abcd"
+    app = make_app()
+    app.state.sessions.account_readers = None  # whether its transcript is there is not this test's
+    for name, runtime in load_runtimes(None).items():
+        prompt = "Plan the launch -- --fast"
+        asked = CreateSession(runtime=name, cwd=str(tmp_path), prompt=prompt, resume=resumed)
+        session = app.state.sessions.create(asked)
+        argv = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session).argv
+        given = [arg.replace("{prompt}", prompt) for arg in runtime.config.prompt_args]
+        assert given, f"{name} says how it takes a prompt"
+        assert argv[-len(given) :] == given, (name, argv)
+        assert resumed in argv[: -len(given)] and len(argv) > len(given) + 2, (name, argv)  # resume, hooks in front

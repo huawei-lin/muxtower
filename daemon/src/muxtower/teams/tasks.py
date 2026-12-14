@@ -54,7 +54,10 @@ PREFIX = TASK
 TEXT_CHARS = 20000
 CONCIERGE = "concierge"  # the `to` that reaches the concierge, whatever it is named
 RETRY_SECONDS = 30.0  # held tasks are tried again this often, besides on a new task and every change of state
-ANSWER_SECONDS = 3.0  # how long `send` waits for the loop to say what became of its task
+# How long `send` waits for the loop to say what became of its task: past the longest wait for a typed message's
+# verdict with the shipped runtimes (`SessionDirectory.sent_after`: retry_after + give_up_after + 3 s, 8 s for
+# Codex), so a task that goes is said delivered, not queued. A loop busy with other receivers can still take longer.
+ANSWER_SECONDS = 10.0
 MISSING_SECONDS = 120.0  # a receiver not found is waited for this long before its task is undeliverable
 EXCERPT_CHARS = 200  # how much of a task not delivered is quoted back
 BOUNCE_LABEL = "muxtower event"  # who a task back about one not delivered is from (`bounce`)
@@ -282,14 +285,16 @@ class TaskService:
                 task,
                 f"it was typed into {session.name}'s input box, but its Enter was not taken: it waits there "
                 "unsent, for the owner to send",
+                " Do not send it again: it is in the box, and the owner's Send delivers it.",
             )
         task.status, task.delivered_at, task.held_reason = "delivered", datetime.now(UTC), None
         self.repo.update(task)
         self.changed()
         return "delivered"
 
-    def _undeliverable(self, task: Task, why: str) -> str:
-        """Marked so, and said: to its sender, a session still there (a task back), else to the owner."""
+    def _undeliverable(self, task: Task, why: str, then: str = "") -> str:
+        """Marked so, and said: to its sender, a session still there (a task back), else to the owner. `then`:
+        what the sender should do about it, said after the task's words."""
         self._missing.pop(task.id, None)
         said = excerpt(task.text)
         task.status = "undeliverable"
@@ -298,7 +303,8 @@ class TaskService:
         sender = self.directory.find(task.from_id) if task.from_id else None
         try:
             if sender is not None and not sender.archived_at and sender.id != task.to_id:
-                self.bounce(sender.id, f"Your task {task.id} to {task.to_id} was not delivered: {why}. It said: {said}")
+                told = f"Your task {task.id} to {task.to_id} was not delivered: {why}. It said: {said}{then}"
+                self.bounce(sender.id, told)
             else:
                 self.undelivered(task, why)
         except Exception:  # noqa: BLE001 - the loop must go on; the task's status says it
