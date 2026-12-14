@@ -6,9 +6,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel, Field
 
 from muxtower.approval.models import ApprovalResult, Approve, Deny
-from muxtower.auth.deps import CurrentDevice
+from muxtower.auth.deps import CurrentDevice, is_cli
 from muxtower.auth.routes import Audit
-from muxtower.errors import Conflict, ConflictResponse, status_of
+from muxtower.errors import Conflict, ConflictResponse, Forbidden, status_of
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
@@ -85,6 +85,9 @@ def list_sessions(_: CurrentDevice, directory: Directory) -> list[Session]:
 
 @router.post("/sessions", status_code=201, responses={409: {"model": ConflictResponse}})
 async def create_session(body: CreateSession, device: CurrentDevice, launcher: LauncherDep, audit: Audit) -> Session:
+    if is_cli(device) and (body.node is not None or body.prompt):
+        # `muxtower run` starts one here, without a prompt: its token (an agent can read it) does no more.
+        raise Forbidden("the muxtower command's token starts a session only here and without a prompt")
     session = await asyncio.to_thread(launcher.create, body)
     headless = " headless" if body.headless else ""
     detail = f"runtime={session.runtime} cwd={session.cwd}{headless}"

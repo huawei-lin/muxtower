@@ -9,6 +9,7 @@ from pathlib import Path
 from muxtower.agents.accounts import signed_in
 from muxtower.asr.openai_compatible import OpenAICompatibleTranscriber
 from muxtower.asr.service import AsrService
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.repository import SqliteTokenRepository
 from muxtower.auth.service import CLI_TOKEN_NAME, TokenService
 from muxtower.concierge.default import VERSION as CONCIERGE_VERSION
