@@ -8,7 +8,8 @@ logger = logging.getLogger("muxtower.concierge")
 
 KEEP = 200  # the latest events kept once told; older told ones are dropped as new ones come
 # Events not told yet are kept until told (the concierge down, or on a prompt, for long), up to this many: past
-# it the oldest go, logged (a concierge that never runs must not grow the database for ever).
+# it the oldest go, logged, and the owner is told once (`ConciergeService.overflowed`): a concierge that never runs
+# must not grow the database for ever.
 KEEP_UNTOLD = 5000
 
 
@@ -20,7 +21,7 @@ class SqliteConciergeEvents:
         with self.db.connect() as conn:
             return int(conn.execute("SELECT COALESCE(MAX(number), 0) FROM concierge_events").fetchone()[0]) + 1
 
-    def add(self, number: int, at: datetime, session_id: str, line: str) -> None:
+    def add(self, number: int, at: datetime, session_id: str, line: str) -> int:
         with self.db.connect() as conn:
             conn.execute(
                 "INSERT INTO concierge_events (number, at, session_id, line) VALUES (?, ?, ?, ?)",
@@ -30,6 +31,7 @@ class SqliteConciergeEvents:
             gone = conn.execute("DELETE FROM concierge_events WHERE number <= ?", (number - KEEP_UNTOLD,)).rowcount
         if gone:
             logger.warning("%d concierge events dropped untold: over %d waited for it", gone, KEEP_UNTOLD)
+        return int(gone or 0)
 
     def after(self, number: int, limit: int) -> list[RecordedEvent]:
         with self.db.connect() as conn:

@@ -236,8 +236,9 @@ class PushService:
 
     def notify_undelivered(self, session_id: str, title: str, body: str) -> int:
         """A team task to this session could not be delivered and its sender cannot be told (the owner's own: a
-        device, a trigger, the Inbox; or a session gone): to every device, opening that session (`teams/tasks.py`)."""
-        return self._to_all("undelivered", title[:80], body[:300], session_id=session_id)
+        device, a trigger, the Inbox; or a session gone): to every device, opening that session (`teams/tasks.py`);
+        or events the concierge was never told were dropped (`concierge/`; no session: its own, when it has one)."""
+        return self._to_all("undelivered", title[:80], body[:300], session_id=session_id or None)
 
     def notify_team_trusted(self, session_id: str, folder: str, project: str) -> int:
         """muxtower trusted a folder of the team's own repository for the owner, answering the session's trust

@@ -39,7 +39,7 @@ from muxtower.chips.project_colours import ProjectColourStore
 from muxtower.chips.project_order import ProjectOrderStore
 from muxtower.chips.service import ChipGroupStore
 from muxtower.concierge.events_repository import SqliteConciergeEvents
-from muxtower.concierge.service import ConciergeService
+from muxtower.concierge.service import ConciergeService, overflow_text
 from muxtower.concierge.store import CONCIERGE_FILES, FileConciergeStore
 from muxtower.config import Settings
 from muxtower.continuing.carry import CarryOver
@@ -439,6 +439,8 @@ def create_app(
     teams.changed = lambda: bus.publish("sessions", None)
     team_tasks.changed = lambda: bus.publish("sessions", None)  # the team diagram follows (activity)
     team_tasks.undelivered = lambda task, why: bus.publish(f"undelivered:{task.to_id}", undelivered_text(task, why))
+    if concierge is not None:  # events it was never told, dropped past KEEP_UNTOLD: the owner told, once an episode
+        concierge.overflowed = lambda sid, dropped: bus.publish(f"undelivered:{sid or ''}", overflow_text(dropped))
     mcp = McpTools(
         directory, launcher, concierge, daemon_name, lambda: list(nodes.all()), teams, team_tasks, archiver,
         forward=hub.team_tool, watches=watches,

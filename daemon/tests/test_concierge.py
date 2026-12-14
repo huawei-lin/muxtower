@@ -190,3 +190,30 @@ def test_a_concierge_file_left_looser_is_replaced_at_0600(tmp_path: Path) -> Non
     old.chmod(0o644)  # left by an older version, or by someone else
     assert store.write_private("mcp.json", '{"a": 1}') == old
     assert oct(old.stat().st_mode)[-3:] == "600" and old.read_text() == '{"a": 1}'
+
+
+def test_events_dropped_untold_are_told_to_the_owner_once_an_episode(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from muxtower.concierge import events_repository
+    from muxtower.concierge.service import overflow_text
+
+    monkeypatch.setattr(events_repository, "KEEP_UNTOLD", 3)
+    app, concierge = _concierge(make_app, tmp_path)
+    told: list[tuple[str | None, int]] = []
+    wired = concierge.overflowed
+    concierge.overflowed = lambda sid, dropped: told.append((sid, dropped))
+    for _ in range(6):  # the concierge not running: they wait, the oldest dropped past 3
+        concierge._record(concierge._event("s1", "api", "ended"))
+    assert told == [(None, 1)]  # told once, not at every drop
+    concierge.ensure()
+    concierge.deliver()  # told again: the next overflow is news
+    for _ in range(4):
+        concierge._record(concierge._event("s1", "api", "ended"))
+    assert told == [(None, 1), (concierge.session_id, 1)]
+    title, body = overflow_text(1)
+    assert title == "Concierge events dropped" and body.startswith("1 event waited so long")
+    published: list[tuple[str, object]] = []
+    monkeypatch.setattr(app.state.bus, "publish", lambda topic, payload: published.append((topic, payload)))
+    wired("c1", 2)  # the app's: a push of kind `undelivered`, opening the concierge
+    assert published == [("undelivered:c1", overflow_text(2))]

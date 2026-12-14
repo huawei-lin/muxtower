@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import time
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -26,6 +27,15 @@ from muxtower.teams.heads import events_head
 from muxtower.terminal.models import SendInput
 
 logger = logging.getLogger("muxtower.concierge")
+
+
+def overflow_text(dropped: int) -> tuple[str, str]:
+    """The owner's push when events waiting for the concierge were dropped untold: its title and body."""
+    return "Concierge events dropped", (
+        f"{dropped} event{'s' if dropped != 1 else ''} waited so long for the concierge (not running, or on a "
+        "prompt) that the oldest were dropped untold. Newer ones are kept until it is told."
+    )
+
 
 TOKEN_NAME = "concierge"  # noqa: S105 - a device name, not a secret
 MCP_SERVER = "muxtower"
@@ -60,6 +70,10 @@ class ConciergeService:
         self.mcp_url = mcp_url
         self.state = store.load()
         self._held_since: float | None = None  # since when updates wait for a busy concierge
+        # The owner told that events were dropped untold (`events_repository.KEEP_UNTOLD`): once until it is told
+        # again. Set by the app (a push); unset: logged only.
+        self.overflowed: Callable[[str | None, int], None] = lambda session_id, dropped: None
+        self._overflow_told = False
 
     @property
     def session_id(self) -> str | None:
@@ -141,7 +155,13 @@ class ConciergeService:
 
     def _record(self, event: Event) -> str:
         line = render(event)
-        self.events.add(event.number, event.at, event.session_id, line)
+        dropped = self.events.add(event.number, event.at, event.session_id, line)
+        if dropped and not self._overflow_told:  # once per episode: until the concierge is told again
+            self._overflow_told = True
+            try:
+                self.overflowed(self.state.session_id, dropped)
+            except Exception:  # noqa: BLE001 - the event is kept; the log says what was dropped
+                logger.exception("could not tell the owner concierge events were dropped")
         return line
 
     def updates(self) -> list[str]:
@@ -211,6 +231,7 @@ class ConciergeService:
             return
         self.events.mark_delivered(waiting[-1].number)
         self._held_since = None
+        self._overflow_told = False
 
     def _tell(self) -> None:
         self.updates()
