@@ -64,7 +64,7 @@ pattern = 'Hooks\s+need\s+review'
 # line is the footer; with the composer up no dialog is (a reply quoting these words).
 name = "first-start-sign-in"
 state = "needs_answer"
-pattern = 'Choose\s+how\s+you\s+want\s+to\s+use\s+Codex\..*Press\s+enter\s+to\s+continue[^\n]*\Z'
+pattern = 'Choose\s+how\s+you\s+want\s+to\s+use\s+Codex\..*(?i:Press\s+enter\s+to\s+continue)[^\n]*\Z'
 last_lines = 30
 
 [[rules]]
@@ -114,7 +114,8 @@ pattern = 'Do\s+you\s+want\s+to\s+approve\s+network\s+access'
 [[rules]]
 name = "question"
 state = "needs_answer"
-pattern = 'Question\s+\d+/\d+.*\n(?s:.*)enter\s+to\s+submit\s+answer'
+# Its footer, in either case, with or without "to" (0.177 words other footers "enter continue").
+pattern = 'Question\s+\d+/\d+.*\n(?s:.*)(?i:enter\s+(?:to\s+)?submit\s+answer)'
 
 [[rules]]
 # Codex offers a cheaper model near the limit and waits for the answer.
