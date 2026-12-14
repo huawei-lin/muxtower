@@ -50,3 +50,49 @@ test('phone: the list opens in its drawer, and the sidebar over it', async ({ br
   await expect(page.locator('[role="dialog"][aria-label="Navigation"]')).toHaveAttribute('aria-modal', 'true')
   await expect(page.getByRole('link', { name: 'Settings' })).toBeInViewport()
 })
+
+test('desktop: Settings closes back to the session it was opened from, with its view; opened directly, to the list', async ({
+  browser,
+}) => {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage()
+  await page.goto(DEMO)
+  const list = page.locator('section[aria-label="Sessions"]')
+  await expect(list).toBeVisible({ timeout: 30_000 })
+  await list.locator('a[data-row-link][href$="/s/web-app"]').click()
+  await expect(page).toHaveURL(/\/s\/web-app$/)
+  await page.getByRole('radio', { name: 'Conversation' }).click()
+
+  // Settings › Voice › a page of it; Back steps within Settings.
+  const enter = async () => {
+    await page.locator('a[href$="/settings"]').first().click()
+    await expect(page).toHaveURL(/#\/settings/)
+    await page.locator('a[href$="/settings/voice"]').first().click()
+    await expect(page).toHaveURL(/\/settings\/voice$/)
+    await page.locator('main a[href*="/settings/voice/"], [aria-label="Settings"] a[href*="/settings/voice/"]').first().click()
+    await expect(page).toHaveURL(/\/settings\/voice\/[^/]+$/)
+  }
+  await enter()
+  await page.goBack()
+  await expect(page).toHaveURL(/\/settings\/voice$/)
+  await page.goForward()
+  await expect(page).toHaveURL(/\/settings\/voice\/[^/]+$/)
+
+  // ✕: back to the session, its view as it was.
+  await page.getByRole('button', { name: 'Close settings' }).click()
+  await expect(page).toHaveURL(/\/s\/web-app$/)
+  await expect(page.getByRole('radio', { name: 'Conversation' })).toBeChecked()
+
+  // Escape does the same (with nothing else to take it).
+  await enter()
+  await page.locator('body').click({ position: { x: 5, y: 790 } }) // the focus on no field
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/s\/web-app$/)
+  await expect(page.getByRole('radio', { name: 'Conversation' })).toBeChecked()
+
+  // Opened directly: the list.
+  const direct = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage()
+  await direct.goto(`${DEMO}#/settings/voice`)
+  await direct.getByRole('button', { name: 'Close settings' }).click()
+  await expect(direct).toHaveURL(/#\/$/)
+  await expect(direct.locator('section[aria-label="Sessions"]')).toBeVisible()
+})

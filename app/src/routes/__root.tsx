@@ -23,6 +23,7 @@ import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
 import { useLayoutShortcut, usePanes } from '@/lib/layout-prefs'
 import { look } from '@/components/ui/intents'
 import { PlanUsageIsland } from '@/features/plan-usage/components/plan-usage-island'
+import { useWatchSettingsReturn } from '@/features/settings/model/return-to'
 
 import { Sidebar } from './-sidebar'
 
@@ -69,6 +70,7 @@ function RootLayout() {
   useNotificationClicks()
   useReportPushLog()
   useForgetRemovedScreens()
+  useWatchSettingsReturn()
   // A boolean: the shell draws again only when a session opens or closes, not on each switch between two.
   const sessionOpen = Boolean(useMatch({ from: '/_sessions/d/$daemonId/s/$sessionId', shouldThrow: false, select: () => true }))
   const panes = usePanes(sessionOpen)

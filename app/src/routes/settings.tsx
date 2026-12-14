@@ -1,5 +1,6 @@
 import { Link, Outlet, createFileRoute, useParams } from '@tanstack/react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, X } from 'lucide-react'
+import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
 import { SlidePage } from '@/components/ui/slide-page'
@@ -13,6 +14,7 @@ import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { ICON_BUTTON_SIZE } from '@/components/ui/button'
 import { useDaemon } from '@/lib/daemons/store'
 import { ShowPanes } from './-panes'
+import { escapeTakenElsewhere, useCloseSettings } from '@/features/settings/model/return-to'
 
 export const Route = createFileRoute('/settings')({ component: SettingsLayout })
 
@@ -55,6 +57,18 @@ function SettingsLayout() {
   const trail = useTrail()
   // From `md` the categories are always beside the page: only a sub-page or a machine has somewhere to go back to.
   const back = trail.back && (!wide || trail.back.to !== '/settings') ? trail.back : undefined
+  // Closing goes back to where Settings was entered from (Back still steps within it): the ✕, or Escape when
+  // nothing else takes it (a field, a dialog, a menu).
+  const close = useCloseSettings()
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || escapeTakenElsewhere(e)) return
+      e.preventDefault()
+      close()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [close])
   return (
     <Pane className="flex-1" aria-label="Settings">
       <PaneHeader
@@ -71,6 +85,11 @@ function SettingsLayout() {
         }
         title={<h1>{trail.title}</h1>}
         subtitle={trail.subtitle}
+        actions={
+          <Button variant="ghost" size={ICON_BUTTON_SIZE[size]} aria-label="Close settings" title="Close settings (Esc)" onClick={close}>
+            <X />
+          </Button>
+        }
       />
       <PaneBody>
         <div className="mx-auto flex w-full max-w-4xl gap-4 p-4">
