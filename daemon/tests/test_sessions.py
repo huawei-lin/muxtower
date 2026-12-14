@@ -293,6 +293,7 @@ def test_text_held_for_an_unknown_dialog_waits_for_the_owner(
     runtimes.mkdir(parents=True)
     (runtimes / "claude-code.toml").write_text(
         """
+replace = true
 name = "claude-code"
 binary = "claude"
 default_state = "idle"

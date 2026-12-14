@@ -102,7 +102,8 @@ def test_full_width_line_that_ends_on_a_word_keeps_the_space() -> None:
 
 def test_user_file_replaces_builtin_and_bad_rule_is_ignored(tmp_path: Path, caplog: LogCaptureFixture) -> None:
     (tmp_path / "claude-code.toml").write_text(
-        'name = "claude-code"\nbinary = "claude"\n[[rules]]\nname = "custom"\nstate = "busy"\npattern = "WORKING"\n'
+        'replace = true\nname = "claude-code"\nbinary = "claude"\n[[rules]]\nname = "custom"\nstate = "busy"\n'
+        'pattern = "WORKING"\n'
     )
     (tmp_path / "broken.toml").write_text(
         'name = "broken"\nbinary = "x"\n[[rules]]\nname="r"\nstate="busy"\npattern="("\n'
@@ -121,8 +122,8 @@ def test_a_user_file_replacing_a_shipped_runtime_says_so_once_with_what_it_leave
     tmp_path: Path, caplog: LogCaptureFixture
 ) -> None:
     (tmp_path / "claude-code.toml").write_text(
-        'name = "claude-code"\nbinary = "claude"\n[[rules]]\nname = "workspace-trust"\nstate = "needs_trust"\n'
-        'pattern = "trust"\n'
+        'replace = true\nname = "claude-code"\nbinary = "claude"\n[[rules]]\nname = "workspace-trust"\n'
+        'state = "needs_trust"\npattern = "trust"\n'
     )
     (tmp_path / "aider.toml").write_text('name = "aider"\nbinary = "aider"\n')
     with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
@@ -136,11 +137,11 @@ def test_a_user_file_replacing_a_shipped_runtime_says_so_once_with_what_it_leave
     assert "tool-permission" in lacks and "workspace-trust" not in lacks
 
 
-def test_a_full_copy_of_a_shipped_runtime_is_only_told_it_gets_no_updates(
+def test_a_full_copy_that_replaces_a_shipped_runtime_is_only_told_it_gets_no_updates(
     tmp_path: Path, caplog: LogCaptureFixture
 ) -> None:
     shipped = resources.files("muxtower.runtimes") / "defaults" / "codex.toml"
-    (tmp_path / "codex.toml").write_text(shipped.read_text())
+    (tmp_path / "codex.toml").write_text("replace = true\n" + shipped.read_text())
     with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
         load_runtimes(tmp_path)
     [warning] = [r.getMessage() for r in caplog.records if "replaces the shipped runtime" in r.getMessage()]
@@ -324,8 +325,10 @@ def test_an_mcp_env_template_that_cannot_be_merged_is_turned_off_and_the_rest_ke
         '[mcp_env_merge]\nBROKEN = "mcp"\nFLAT = "mcp"\nMISSING = "mcp"\n'
     )
     config = load_runtimes(tmp_path)["opencode"].config
-    assert config.mcp_env == {"GOOD": "{mcp_url}"} and config.mcp_env_merge == {}
-    assert config.prompt_args == ["--prompt={prompt}"]  # the shipped one, inherited
+    shipped = load_runtimes(None)["opencode"].config
+    assert config.mcp_env == {**shipped.mcp_env, "GOOD": "{mcp_url}"}  # merged per variable, the bad ones gone
+    assert config.mcp_env_merge == shipped.mcp_env_merge
+    assert config.prompt_args == ["--prompt={prompt}"]  # the shipped one
     for key in ("BROKEN", "FLAT", "MISSING"):
         assert f"ignoring mcp_env {key} in runtime file opencode.toml" in caplog.text
 

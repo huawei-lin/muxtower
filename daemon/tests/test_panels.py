@@ -219,5 +219,6 @@ def test_a_runtime_says_how_its_panel_closes(tmp_path: Path) -> None:
     own.write_text(shipped.replace('close = [{ key = "Escape" }]', 'close = [{ key = "q" }]'))
     assert [s.key for s in load_runtimes(tmp_path)["claude-code"].panel_close] == ["q"]
     no_section = shipped.replace("[panel]\n", "").replace('close = [{ key = "Escape" }]\n', "")
-    own.write_text(no_section.replace('send = [{ key = "Escape" }]', 'send = [{ key = "C-c" }]'))
+    replaced = 'replace = ["panel.close"]\n' + no_section  # left out, an overlay keeps the shipped close keys
+    own.write_text(replaced.replace('send = [{ key = "Escape" }]', 'send = [{ key = "C-c" }]'))
     assert [s.key for s in load_runtimes(tmp_path)["claude-code"].panel_close] == ["C-c"]  # its deny keys

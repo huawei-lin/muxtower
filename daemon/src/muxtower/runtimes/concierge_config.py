@@ -3,8 +3,11 @@ muxtower's MCP tools, and how it is given its model, instructions and name (`con
 command line). A table that does not confine is no table: the runtime is not offered, logged."""
 
 import logging
+from typing import Annotated
 
 from pydantic import BaseModel, Field
+
+from muxtower.runtimes.kinds import ATOMIC, SHIPPED_ONLY
 
 logger = logging.getLogger("muxtower.runtimes")
 
@@ -12,28 +15,28 @@ logger = logging.getLogger("muxtower.runtimes")
 class ConciergeConfig(BaseModel):
     # What leaves the agent muxtower's MCP tools alone: no shell, no files, no web, no MCP server but muxtower's.
     # Required. Each in its `=` form: an option that takes several values would take what follows a spaced one.
-    confine_args: list[str] = Field(default_factory=list)
+    confine_args: Annotated[list[str], ATOMIC, SHIPPED_ONLY] = Field(default_factory=list)
     # Options the owner's `concierge.args` may not hold (as given, as `name=…`, or by a prefix ending in `*`):
     # args holding one are dropped whole, logged, so nothing added there widens what the concierge may do.
-    reserved_args: list[str] = Field(default_factory=list)
+    reserved_args: Annotated[list[str], ATOMIC, SHIPPED_ONLY] = Field(default_factory=list)
     # The model when `concierge.model` is empty. None: the agent's own default (no `model_args` given).
     default_model: str | None = None
-    model_args: list[str] = Field(default_factory=list)  # "{model}" in them
+    model_args: Annotated[list[str], ATOMIC] = Field(default_factory=list)  # "{model}" in them
     # How it is given its instructions, a file muxtower writes ("{file}" in them). None: they go as its first prompt.
-    instructions_args: list[str] = Field(default_factory=list)
+    instructions_args: Annotated[list[str], ATOMIC] = Field(default_factory=list)
     # What also makes it reachable from the agent's own apps, under its name ("{name}" in them): offers the
     # `concierge.remote_control` switch, labelled `reachable_label`. None: no such switch.
-    reachable_args: list[str] = Field(default_factory=list)
+    reachable_args: Annotated[list[str], ATOMIC] = Field(default_factory=list)
     reachable_label: str | None = Field(default=None, max_length=60)
     # How its harness keeps it to `allowed_tools` whatever the agent was given (its hooks' `guards`:
     # "pre_tool_use"). Required: one its harness cannot wire, and the table is dropped.
-    guard: str | None = None
+    guard: Annotated[str | None, SHIPPED_ONLY] = None
     # The only tools it may use: names, or prefixes ending in "*". Required, muxtower's among them.
-    allowed_tools: list[str] = Field(default_factory=list)
+    allowed_tools: Annotated[list[str], ATOMIC, SHIPPED_ONLY] = Field(default_factory=list)
     # The agent's version its confinement was checked on, and how to ask the installed one its version: on
     # another, a warning and one owner Inbox item per version (`concierge/verified.py`); nothing is blocked.
     verified: str | None = Field(default=None, max_length=40)
-    version_args: list[str] = Field(default_factory=list)
+    version_args: Annotated[list[str], ATOMIC] = Field(default_factory=list)
 
 
 def _holds(args: list[str], placeholder: str, what: str, file: str) -> list[str]:

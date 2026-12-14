@@ -67,7 +67,9 @@ def test_a_runtime_that_reads_no_usage_shows_nothing(
 ) -> None:
     runtimes = tmp_path / "config" / "runtimes"
     runtimes.mkdir(parents=True)
-    (runtimes / "claude-code.toml").write_text('name = "claude-code"\nbinary = "claude"\n[usage]\nreader = "nope"\n')
+    (runtimes / "claude-code.toml").write_text(
+        'replace = true\nname = "claude-code"\nbinary = "claude"\n[usage]\nreader = "nope"\n'
+    )
     app = make_app()
     sid, _ = _session_with_transcript(app, tmux, tmp_path)
     client, auth = TestClient(app), _auth(app)

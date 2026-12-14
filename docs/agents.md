@@ -20,14 +20,75 @@ machine's configured accounts and their IDs.
 
 **Codex without a terminal.** Codex keeps an app-server for the Codex clients on a machine (`codex` in a terminal, the desktop app, editors). With `codex.shared = true` muxtower joins it as one more client: every thread it has loaded is listed, with its conversation, its approvals and questions answered from the phone, and messages sent to it, as Remote Control does for Claude Code. A `codex` in tmux that runs there is listed once, as its tmux session. A request Codex made before muxtower looked is only flagged ("waiting where it runs"); muxtower never starts that app-server and never archives its threads. With `codex.headless = true` muxtower also runs an app-server of its own for threads started from the app's New session dialog (no tmux).
 
-Screen rules are plain TOML. Copy the shipped file to change it, for example after an agent update or with a custom theme:
+Screen rules are plain TOML. To read the shipped file of an agent, for example after an agent update or with a custom theme:
 
 ```sh
-mkdir -p ~/.config/muxtower/runtimes
 python -c "import muxtower, pathlib; print(pathlib.Path(muxtower.__file__).parent / 'runtimes/defaults/claude-code.toml')"
 ```
 
-A file in `~/.config/muxtower/runtimes/` replaces the shipped one with the same name; a new file adds an agent. Each rule maps a regex to a state (`needs_permission`, `needs_answer`, `needs_trust`, `plan_review`, `error`, `busy`, `idle`). The `[menu]` section sets the cursor glyph that marks the highlighted choice (`other_cursors` for a dialog that draws another one), `[approve.prefer]` sets which choice "approve" picks, and `[context]` reads what a dialog asks about off the screen (its tool and command, for approving it from elsewhere when no hook said). The session page shows which rule matched. A pattern that takes too long on a screen (over 0.25 s) counts as no match and is left alone for a moment (1 s, up to a minute while it keeps happening); the log names it once.
+A file in `~/.config/muxtower/runtimes/` with a shipped agent's `name` changes that agent: write only what you change (see Runtime files below); a file with a new name adds an agent. Each rule maps a regex to a state (`needs_permission`, `needs_answer`, `needs_trust`, `plan_review`, `error`, `busy`, `idle`). The `[menu]` section sets the cursor glyph that marks the highlighted choice (`other_cursors` for a dialog that draws another one), `[approve.prefer]` sets which choice "approve" picks, and `[context]` reads what a dialog asks about off the screen (its tool and command, for approving it from elsewhere when no hook said). The session page shows which rule matched. A pattern that takes too long on a screen (over 0.25 s) counts as no match and is left alone for a moment (1 s, up to a minute while it keeps happening); the log names it once.
+
+### Runtime files
+
+A file named for a shipped runtime **overlays** it: everything it leaves out is the shipped file's, so it keeps getting the shipped rules' fixes. Its own values are merged over the shipped ones and the result is checked like any runtime. Write only what you change:
+
+```toml
+# ~/.config/muxtower/runtimes/claude-code.toml
+name = "claude-code"
+
+[[rules]]                 # a shipped rule, by name: only the keys given change
+name = "working"
+pattern = 'esc\s+to\s+interrupt|Working…'
+
+[[rules]]                 # a new rule: added
+name = "my-dialog"
+state = "needs_answer"
+pattern = 'Pick a theme'
+
+[[rules]]                 # a shipped rule dropped
+name = "teach-auto-mode"
+disabled = true
+
+[menu]                    # a table merges key by key; this list adds one pattern to the shipped ones
+not_choices = ['^\(press n for more\)']
+```
+
+How each field merges:
+
+| kind | fields | merge |
+|---|---|---|
+| atomic | text, numbers, switches; a list whose order is meaning (an argv: `prompt_args`, `resume`, `name_args`; key steps: `interrupt`, `[deny] send`; patterns tried in order: `[context] detail`, `[menu] other_cursors`, a rule's `detail`; each state's list in `[approve.prefer]`) | yours wins whole |
+| table | `[menu]`, `[context]`, `[approve]` (and `[approve.prefer]` per state), `[submit]`, `[stop]`, `[server]`, `[trust]`, `[usage]`, `[concierge]`, `mcp_env`, … | key by key, each by its kind |
+| keyed list | `[[rules]]` by `name`, `[[permission_modes]]` by `id`, `[[usage.models]]` by `match` | an entry with a shipped key merges into it, a new one is added, `disabled = true` drops a shipped one |
+| set | `auto_approve_states`, `auth_overrides`, `cleared_sources`, `[menu] not_choices`, `[submit] hook_events`, the `[trust]` lists | the shipped entries, then yours; removing one takes `replace` |
+
+**Where a new rule goes.** Rules are tried in order, the first match wins. A new rule goes right after the last *guard rule*: a shipped dialog whose answer must never be a usual approval (a trust dialog, or one with its own `deny`, `hold_input` or `team_trust`: Claude Code's `mcp-server-trust`, `bypass-mode-confirm`, `workspace-trust`; Codex's `hooks-review`, `workspace-trust`). So it still comes before the catch-alls (`dialog-menu`, `working`), but never takes a trust dialog. In a file that also names shipped rules, a run of new rules sits next to the shipped rule that follows it in the file (else the one before it), never above a guard rule unless the file names that guard rule too. `before = "<rule>"` or `after = "<rule>"` puts a rule exactly there. A rule placed above a guard rule, and a guard rule changed or disabled, is warned about in the log at each start, naming both rules.
+
+**`replace`.** At the top of the file:
+- `replace = ["rules", "menu.not_choices"]`: those fields (or keys of a table) are yours alone, not merged; one the file does not give is empty. With `replace = ["rules"]`, `disabled`, `before` and `after` mean nothing and are dropped, logged.
+- `replace = true`: the whole file replaces the shipped runtime, as every file did before overlays (only what says what the agent and its CLI are, marked `Shipped` in `runtimes/spec.py`, is taken from the shipped file when the file leaves it out). Such a file no longer gets the shipped rules' fixes, and the log says so at each start.
+
+**Bad entries.** A value that fails its checks is dropped, logged, and the shipped one kept: a rule (an override keeps the shipped rule, a new one is left out), a `[submit]`, `[stop]`, `[server]` or `[usage]` table, a label or mark, a value of the wrong type. The runtime never goes down for it. `needs_trust` in `auto_approve_states` is always refused: a trust dialog is never auto-approved, whatever a file says (`replace = true` too). What confines the concierge (`[concierge]`'s `confine_args`, `reserved_args`, `allowed_tools`, `guard`) is always the shipped file's: a runtime file's values for them are ignored, logged, and `replace` cannot name them; a runtime file cannot make a shipped runtime that does not host the concierge host it, or change the hooks of one that does; and its `model_args`, `instructions_args` and `reachable_args` may hold no reserved option. Two files with one runtime's `name`: the last in file-name order is used (`claude-code.toml` after `claude-code.old.toml`), the other is refused, logged.
+
+**At each start** the log says, per file, what it changed (`claude-code.toml overlays the shipped claude-code: rules changed working (shipped+user), added my-dialog (user, after workspace-trust), disabled teach-auto-mode; fields menu.not_choices (+1)`).
+
+**A full copy from an earlier release** keeps working: it overlays too, and a copy that is current reads exactly as before. One that is out of date now gets what it lacks from the shipped file. The log then says, once per start, how it reads differently than before, by code, and that `replace = true` keeps the old result:
+
+| code | the copy | before | now |
+|---|---|---|---|
+| D1 | lacks a field, table key or rule key | its default | the shipped value |
+| D2 | lacks a shipped rule (or permission mode, usage model) | gone | back (`disabled = true` keeps it out) |
+| D3 | lacks an entry of a set | gone | back (`replace = [path]` keeps it out) |
+| D4 | has a rule under a name since renamed | one rule | both |
+| D5 | has a bad rule overriding a shipped one | the rule dropped | the shipped rule |
+| D6 | has a bad `[submit]`, `[stop]`, `[server]` or `[usage]` | off | the shipped table |
+| D7 | has a bad label or mark | none | the shipped one |
+| D8 | reorders the rules and lacks some | its order | its order, the missing ones next to their shipped neighbours |
+| D9 | is one of several files with one name, not the last | dropped silently | refused, logged |
+| D10 | has a value that fails the whole runtime (`enter_delay = "x"`) | the whole file ignored | only that value |
+| D11 | has `needs_trust` in `auto_approve_states` | auto-approved | refused (`replace = true` too) |
+
+No file is ever rewritten by muxtower.
 
 **First prompt.** A runtime file says how its CLI takes a first prompt with `prompt_args`, `{prompt}` in one of them (`["--prompt={prompt}"]`, `["-p", "{prompt}"]`; the shipped Claude Code and Codex files: `["--", "{prompt}"]`). A file that says none still gets the prompt, as its last argument after `--`, but its CLI may not read it: the daemon logs a warning when it loads such a file, and `start_session` with a prompt says so in its answer.
 
@@ -40,14 +101,14 @@ cp my-mark.svg ~/.config/muxtower/marks/claude-code.svg
 
 A mark there wins over the one a runtime file names. A file named for no runtime is ignored, and so is a symbolic link (it is never followed): both are named in the log. Hidden files (`.DS_Store`, an editor's `.claude-code.svg.swp`) are passed over without a word.
 
-A runtime file can name its mark too, with `icon = "<file>.svg"`, an SVG file in the same folder as the TOML: for a new runtime of your own, or a full copy of a shipped one. Remember that a file in `~/.config/muxtower/runtimes/` replaces the shipped runtime of that name, rules and all: only some fields (its label, its mark, how it is launched and read) are taken from the shipped file when yours leaves them out, never its screen rules, menu or approve settings. So start from a full copy of the shipped file and change it; a copy that leaves `icon` out keeps the shipped mark. At each start the log warns once about each such file: it names what the file leaves out and the shipped rules it lacks, and says that it no longer gets the shipped file's updates. Either way, the mark file must be a regular file (a symbolic link is not followed) and must:
+A runtime file can name its mark too, with `icon = "<file>.svg"`, an SVG file in the same folder as the TOML: for a new runtime of your own, or over a shipped one (a two-line file, `name` and `icon`, keeps everything else of the shipped runtime). Either way, the mark file must be a regular file (a symbolic link is not followed) and must:
 - end in `.svg`, with no folder in its name;
 - be at most 32 KB, UTF-8;
 - have an `<svg>` root in the SVG namespace (`xmlns="http://www.w3.org/2000/svg"`);
 - have no DOCTYPE;
 - have nothing active: no `<script>` or `<foreignObject>`, no `on…` attribute, no link (`href`) but to a part of itself (`#…`).
 
-Only its shape counts. The app draws it as a mask in the text colour, so it follows the light and dark themes, and its own colours are ignored. A file that cannot be used is named in the log and gives no mark: one in the marks folder leaves the runtime the mark it had otherwise, one a runtime file names means none (a generic robot); the runtime itself still loads. The marks folder and the runtime files are read when the daemon starts, so restart it after a change. A node's marks, its own marks folder's included, reach its hub when it connects, so its sessions show the node's marks.
+Only its shape counts. The app draws it as a mask in the text colour, so it follows the light and dark themes, and its own colours are ignored. A file that cannot be used is named in the log and gives no mark: one in the marks folder leaves the runtime the mark it had otherwise, one a runtime file names leaves a shipped runtime its shipped mark, and means none (a generic robot) for a new runtime or a `replace = true` file; the runtime itself still loads. The marks folder and the runtime files are read when the daemon starts, so restart it after a change. A node's marks, its own marks folder's included, reach its hub when it connects, so its sessions show the node's marks.
 
 Sessions that muxtower did not start (found in your own tmux) can be watched, answered and approved, but never killed.
 

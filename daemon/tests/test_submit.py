@@ -267,7 +267,9 @@ def test_an_owners_copy_without_submit_takes_the_shipped_one_and_a_bad_one_turns
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     (tmp_path / "claude-code.toml").write_text('name = "claude-code"\nbinary = "claude"\n')  # an old copy
-    (tmp_path / "codex.toml").write_text('name = "codex"\nbinary = "codex"\n[submit]\nbox = "(unclosed"\n')
+    (tmp_path / "codex.toml").write_text(
+        'replace = true\nname = "codex"\nbinary = "codex"\n[submit]\nbox = "(unclosed"\n'
+    )  # replacing; an overlay keeps the shipped [submit] (D6)
     runtimes = load_runtimes(tmp_path)
     claude = runtimes["claude-code"].config.submit
     assert claude is not None and claude.hook_events == ["UserPromptSubmit"]

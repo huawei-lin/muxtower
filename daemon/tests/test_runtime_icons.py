@@ -86,12 +86,21 @@ def test_a_bad_mark_is_no_mark_logged_and_the_runtime_stays(
     folder = _owner_dir(tmp_path, f'name = "claude-code"\nbinary = "claude"\nicon = "{name}"\n', files)
     with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
         runtime = load_runtimes(folder)["claude-code"]
-    assert runtime.icon is None and runtime.config.icon is None
-    assert said in caplog.text
+    shipped = load_runtimes(None)["claude-code"]
+    assert runtime.icon == shipped.icon and runtime.config.icon == shipped.config.icon  # the shipped mark (D7)
+    assert (
+        said in caplog.text
+        and "ignoring icon in runtime file claude-code.toml: the shipped mark is kept" in caplog.text
+    )
+    (folder / "claude-code.toml").write_text(
+        f'replace = true\nname = "claude-code"\nbinary = "claude"\nicon = "{name}"\n'
+    )
+    runtime = load_runtimes(folder)["claude-code"]
+    assert runtime.icon is None and runtime.config.icon is None  # replacing: no mark, as before
 
 
 def test_a_mark_that_is_not_text_is_no_mark(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    folder = _owner_dir(tmp_path, 'name = "claude-code"\nbinary = "claude"\nicon = 3\n')
+    folder = _owner_dir(tmp_path, 'replace = true\nname = "claude-code"\nbinary = "claude"\nicon = 3\n')
     assert load_runtimes(folder)["claude-code"].icon is None
     assert "a file name ending in .svg" in caplog.text
 
@@ -322,5 +331,5 @@ def test_a_runtime_files_mark_is_never_read_through_a_symbolic_link(
     (folder / "mark.svg").symlink_to(outside)
     with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
         runtime = load_runtimes(folder)["claude-code"]
-    assert runtime.icon is None
+    assert runtime.icon == load_runtimes(None)["claude-code"].icon  # never the linked file: the shipped mark
     assert "not a regular file (a symbolic link is not followed)" in caplog.text

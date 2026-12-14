@@ -192,7 +192,7 @@ def test_a_capitalised_working_line_is_no_dialog(line: str) -> None:
         assert found.kind is None and found.state != AgentState.NEEDS_ANSWER, drawn
 
 
-def test_auto_approve_never_answers_a_trust_prompt_unless_the_owners_copy_says_so(
+def test_auto_approve_never_answers_a_trust_prompt_even_when_the_owners_copy_says_so(
     app: FastAPI, tmux: FakeTmux, tmp_path: Path
 ) -> None:
     pane = tmux.add_pane("default", "work", "claude")
@@ -206,10 +206,11 @@ def test_auto_approve_never_answers_a_trust_prompt_unless_the_owners_copy_says_s
     pane.screen = screens.PERMISSION
     app.state.monitor.tick()
     assert auto._eligible(session.id)  # a tool's permission: auto-approve's, as before
-    for name in ("claude-code", "codex"):  # neither runtime trusts on its own; an owner's copy can say so
+    for name in ("claude-code", "codex"):  # neither runtime trusts on its own; nor can an owner's file (S1)
         assert AgentState.NEEDS_TRUST not in load_runtimes(None)[name].config.auto_approve_states
     shipped = (Path(muxtower.__file__).parent / "runtimes" / "defaults" / "claude-code.toml").read_text()
     copy = shipped.replace('auto_approve_states = ["needs_permission"]',
                            'auto_approve_states = ["needs_permission", "needs_trust"]')  # fmt: skip
-    (tmp_path / "claude-code.toml").write_text(copy)
-    assert AgentState.NEEDS_TRUST in load_runtimes(tmp_path)["claude-code"].config.auto_approve_states
+    for text in (copy, "replace = true\n" + copy):
+        (tmp_path / "claude-code.toml").write_text(text)
+        assert AgentState.NEEDS_TRUST not in load_runtimes(tmp_path)["claude-code"].config.auto_approve_states

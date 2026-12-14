@@ -54,9 +54,11 @@ def test_a_label_too_long_in_a_copy_drops_only_the_label(tmp_path: Path, caplog:
     long = "x" * 41
     (tmp_path / "codex.toml").write_text(f'name = "codex"\nbinary = "codex"\nlabel = "{long}"\nenter_delay = 0.5\n')
     codex = load_runtimes(tmp_path)["codex"]
-    assert codex.source.startswith("user:")  # the owner's file, kept
-    assert codex.config.enter_delay == 0.5 and codex.config.label is None and codex.config.display_label == "codex"
+    assert codex.source.endswith("+user:codex.toml")  # the owner's file, kept
+    assert codex.config.enter_delay == 0.5 and codex.config.display_label == "Codex"  # the shipped label (D7)
     assert "ignoring label in runtime file codex.toml" in caplog.text and long not in caplog.text
+    (tmp_path / "codex.toml").write_text(f'replace = true\nname = "codex"\nbinary = "codex"\nlabel = "{long}"\n')
+    assert load_runtimes(tmp_path)["codex"].config.label is None  # replacing: no label, as before
 
 
 def test_display_label_is_the_label_else_the_name(tmp_path: Path) -> None:

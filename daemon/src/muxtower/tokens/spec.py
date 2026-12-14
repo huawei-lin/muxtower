@@ -5,10 +5,11 @@ alone, a bad `[usage.compact]` alone (the model windows then serve), an unknown 
 sessions then show no usage)."""
 
 import logging
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from muxtower.runtimes.kinds import ATOMIC, MERGE_KEYED, MERGE_TABLE
 from muxtower.tokens.readers import USAGE_READERS
 
 logger = logging.getLogger("muxtower.tokens")
@@ -44,7 +45,7 @@ class CompactSetting(BaseModel):
     `key` within one file. A number of at least `min_tokens` is the window; anything else (`"auto"`) is not."""
 
     format: str
-    files: list[str] = Field(min_length=1)
+    files: Annotated[list[str], ATOMIC] = Field(min_length=1)
     key: str | None = None
     model_key: str | None = None
     min_tokens: int = Field(default=0, ge=0)
@@ -68,11 +69,11 @@ class CompactSetting(BaseModel):
 class UsageConfig(BaseModel):
     reader: str  # a format of USAGE_READERS
     context_window: int | None = Field(default=None, ge=1000)  # for a model no entry names, unless its log says
-    compact: CompactSetting | None = None
+    compact: Annotated[CompactSetting | None, MERGE_TABLE] = None
     # Writing its prompt cache costs more than plain input (Claude's): advice on when to compact or start fresh is
     # worth giving. Without it the cache's state is shown where its log says it, without advice.
     cache_write_premium: bool = False
-    models: list[ModelUsage] = Field(default_factory=list)
+    models: Annotated[list[ModelUsage], MERGE_KEYED("match")] = Field(default_factory=list)
 
     def model(self, model_id: str | None) -> ModelUsage | None:
         """The entry for `model_id`: the longest `match` it equals or starts with."""

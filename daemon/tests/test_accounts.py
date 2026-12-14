@@ -102,9 +102,9 @@ def test_a_copy_that_turns_accounts_off_still_reads_the_login_where_the_files_ar
     config = tmp_path / "runtimes"
     config.mkdir()
     (config / "claude-code.toml").write_text(
-        'name = "claude-code"\nbinary = "claude"\naccount_home_env = ""\naccount_default_folder = ""\n'
+        'replace = ["auth_overrides"]\nname = "claude-code"\naccount_home_env = ""\naccount_default_folder = ""\n'
         'auth_overrides = []\nlogin_command = ""\nlogin_check = ""\n'
-    )
+    )  # a set merges: emptying one takes `replace`
     blanked = load_runtimes(config)["claude-code"].config
     assert blanked.account_home_env is None and runtime_home(blanked, tmp_path, {}) is None  # accounts off
     assert agent_home(blanked, tmp_path, {}) == tmp_path / ".claude"
