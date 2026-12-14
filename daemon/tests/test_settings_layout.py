@@ -83,6 +83,8 @@ def test_the_hub_places_a_nodes_settings_only_where_the_node_says_nothing(
         {**view, "key": "recovery.mode", "section": "After a restart"},  # an older node: no place
         {**view, "key": "codex.model", "section": "Codex", "group": "sessions.attachments", "more": False},
         {**view, "key": "newer.thing", "section": "Newer"},  # a key this hub does not know
+        {**view, "key": "archive.hide_after_days", "section": "Archive", "group": "sessions.newer_group"},
+        {**view, "key": "newest.thing", "section": "Newest", "group": "sessions.newest_group"},
         {
             **view,
             "key": "summaries.provider",
@@ -99,5 +101,8 @@ def test_the_hub_places_a_nodes_settings_only_where_the_node_says_nothing(
     assert (rows["recovery.mode"]["group"], rows["recovery.mode"]["more"]) == ("sessions.restart", False)
     assert rows["codex.model"]["group"] == "sessions.attachments"  # the node's own, kept
     assert rows["newer.thing"]["group"] == OTHER_GROUP
+    # A group this hub's app has never heard of (a newer node's): placed by the hub's catalog, else under Other.
+    assert rows["archive.hide_after_days"]["group"] == "sessions.archive"
+    assert rows["newest.thing"]["group"] == OTHER_GROUP
     assert rows["summaries.provider"]["switch_on"] is None  # the node's to say: none of its runtimes summarize
     assert "tts.voice" not in rows
