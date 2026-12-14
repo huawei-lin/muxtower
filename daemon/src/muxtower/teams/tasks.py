@@ -261,6 +261,7 @@ class TaskService:
         if self._still_loading(session):  # typed now, it could land in an agent not yet drawn
             self._held(task, None)
             return "waiting"
+        mark = self.directory.typed_mark()
         try:
             body = SendInput(text=message, enter=True)
             if _by_remote_control(session):
@@ -275,6 +276,13 @@ class TaskService:
             logger.warning("task %s to %s not delivered yet: %s", task.id, session.id, exc)
             self._held(task, None)  # the box (or a prompt) was not what held it this time: nothing known now
             return "failed"
+        if not _by_remote_control(session) and self.directory.sent_after(session.id, mark) is False:
+            # Not typed again: once the owner sends it from the box, a second copy would go too.
+            return self._undeliverable(
+                task,
+                f"it was typed into {session.name}'s input box, but its Enter was not taken: it waits there "
+                "unsent, for the owner to send",
+            )
         task.status, task.delivered_at, task.held_reason = "delivered", datetime.now(UTC), None
         self.repo.update(task)
         self.changed()

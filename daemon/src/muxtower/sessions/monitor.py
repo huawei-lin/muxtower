@@ -82,6 +82,11 @@ class Monitor(Reconciler):
         self.screen_feed = ScreenFeed()  # shared with the hub's node screens (app.py)
         self.cwds = TranscriptCwds()  # where each agent works now, read once per version of its transcript
 
+    @property
+    def looping(self) -> bool:
+        """Whether its loop runs (`run_loop`): the checks after each tick (`terminal/submit.py`) come only then."""
+        return self._loop is not None
+
     def wake(self) -> None:
         """From any thread: look again soon instead of at the next interval (input was just sent, a hook
         said the state changed), so what was typed shows at once."""

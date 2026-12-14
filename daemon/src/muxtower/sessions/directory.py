@@ -85,6 +85,7 @@ WHAT = {
 }  # fmt: skip
 
 IMAGE_ITEMS = 2000  # how far back in a conversation its images can be read
+VERDICT_SLACK = 3.0  # past a runtime's own submit timings (`SubmitConfig`): the capture loop's ticks that check them
 PICTURES_ONLY = "this session takes pictures only"  # no pane here to paste a file's path into
 
 
@@ -666,6 +667,27 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def _at_prompt(self, session: Session) -> bool:
         runtime = self._dialog_runtime(session)
         return bool(runtime and runtime.holds_input(session.matched_rule) and at_prompt(session))
+
+    def typed_mark(self) -> int:
+        """Before a send whose sender must know it went: `sent_after` then looks at that message only."""
+        return self.terminal.submits.mark()
+
+    def sent_after(self, session_id: str, mark: int) -> bool | None:
+        """Blocking, a few seconds at most. Whether what was typed into this pane since `mark` went: False when
+        it stayed in the input box, its Enter not taken (`Session.unsent`); None when that cannot be told (another
+        source's, a node's, or no verdict in time). Never called under the pane's input lock."""
+        if self.source_of(session_id) is not None:
+            return None
+        try:
+            record = self.local.record(session_id)
+        except NotFound:
+            return None
+        runtime = self.local.runtime_of(record)
+        config = runtime.config.submit if runtime else None
+        if config is None:
+            return True
+        wait = config.retry_after + config.give_up_after + VERDICT_SLACK
+        return self.terminal.submits.outcome(session_id, mark, wait)
 
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
         """Send a teammate's message only after checking the pane under the same lock as owner input."""

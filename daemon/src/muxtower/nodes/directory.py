@@ -110,6 +110,11 @@ class HubDirectory(SessionDirectory):
         self.send_input(session_id, body)
         return False
 
+    def sent_after(self, session_id: str, mark: int) -> bool | None:
+        if self._on_node(session_id):
+            return None  # its node checks what it types: not known here
+        return super().sent_after(session_id, mark)
+
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
         if not self._on_node(session_id):
             return super().send_if_no_dialog(session_id, body)

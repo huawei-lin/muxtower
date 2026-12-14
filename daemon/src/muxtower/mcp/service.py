@@ -223,7 +223,13 @@ class McpTools:
         self._not_a_trust_prompt(s)  # typed in, its Enter could trust a folder
         label = caller_label(CALLER.get(), self.directory, self.teams)
         text = headed(args.text, label, s.needs_attention, self._offered(s))
+        mark = self.directory.typed_mark()
         self.directory.send_input(s.id, SendInput(text=text, enter=True))
+        if self.directory.sent_after(s.id, mark) is False:
+            raise Conflict(
+                f"Typed into {s.name}'s input box, but its Enter was not taken: the message waits there unsent "
+                "(the owner can send it). Not delivered."
+            )
         said = f"Typed into {s.name} directly" + (
             "." if text.startswith(HEAD) else ", as it is (it answers what it asks, or is a command)."
         )
