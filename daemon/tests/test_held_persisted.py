@@ -166,3 +166,14 @@ def test_one_sessions_slow_write_holds_up_no_other_session(app: FastAPI) -> None
     store.go_on.set()
     writing.join(5)
     assert store.saved == [other, slow]
+
+
+def test_held_input_of_a_session_no_longer_known_is_deleted_at_start(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux
+) -> None:
+    first = make_app()
+    sid = _held_on_a_dialog(first, tmux, "kept")
+    first.state.directory.held_store.save("gone-session", HeldState(login_notice="notice"))
+    assert sorted(_kept(first)) == sorted(["gone-session", sid])
+    again = make_app()
+    assert list(_kept(again)) == [sid]

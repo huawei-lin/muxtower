@@ -905,8 +905,17 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             self.forget_input(session_id)
 
     def load_held(self, store: HeldInputStore) -> None:
-        """What was held when the daemon last stopped, read back before anything sends: kept here from now on."""
+        """What was held when the daemon last stopped, read back before anything sends: kept here from now on. That
+        of a session no longer known here (its record gone, and no source's) is deleted: nothing would reach it."""
         found = store.load()
+        for session_id in [sid for sid in found if self.local.repo.get(sid) is None and self.source_of(sid) is None]:
+            del found[session_id]
+            try:
+                store.save(session_id, HeldState())
+            except Exception:  # noqa: BLE001 - tried again at the next start
+                logger.exception("session %s: its held input could not be deleted", session_id)
+            else:
+                logger.info("session %s: held input of a session no longer known deleted", session_id)
         with self._held_lock:
             for session_id, state in found.items():
                 if state.items:
