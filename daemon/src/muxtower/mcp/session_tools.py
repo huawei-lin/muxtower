@@ -6,6 +6,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -89,6 +90,9 @@ class SessionTools:
         self.audit: AuditLog | None = None  # set by the app: every start is recorded, however it ends
         # An archived muxtower session started again (`RecoveryService.resume`), set by the app.
         self.resume_archived: Callable[[str], Session] | None = None
+        # Holds the alerts of sessions new since it began until a start has set their pushes (`PushService.
+        # starting`); set by the app.
+        self.starting: Callable[[], AbstractContextManager[None]] = nullcontext
         self.clock: Callable[[], float] = time.monotonic
         # Pushes of a session another session starts (`notify.agent_started`), set by the app; unset: as any.
         self.agent_started: Callable[[], str] = lambda: "all"
@@ -230,21 +234,23 @@ class SessionTools:
             runtime=args.runtime, cwd=args.cwd, name=args.name, resume=args.resume, prompt=args.prompt, node=node,
             permission_mode=args.permission_mode, account_id=args.account_id,
         )  # fmt: skip
-        try:
-            created = self.launcher.create(request)
-        except (Conflict, Unavailable) as exc:
-            if node is None:
-                raise
-            detail = f"could not start it on {node}: {exc}"
-            if isinstance(exc, Conflict):
-                raise Conflict(detail, code=exc.response.code, login=exc.response.login) from exc
-            raise type(exc)(detail) from exc
-        # It runs: from here nothing fails the call (a caller told it failed starts it again: a duplicate).
         notes: list[str] = []
-        try:
-            self._quiet(created.id, starter, args.notify)
-        except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
-            notes.append(f"its notifications were not set ({exc})")
+        # Its pushes are set once it runs, and it may show a prompt before that: its alert waits for them.
+        with self.starting():
+            try:
+                created = self.launcher.create(request)
+            except (Conflict, Unavailable) as exc:
+                if node is None:
+                    raise
+                detail = f"could not start it on {node}: {exc}"
+                if isinstance(exc, Conflict):
+                    raise Conflict(detail, code=exc.response.code, login=exc.response.login) from exc
+                raise type(exc)(detail) from exc
+            # It runs: from here nothing fails the call (a caller told it failed starts it again: a duplicate).
+            try:
+                self._quiet(created.id, starter, args.notify)
+            except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
+                notes.append(f"its notifications were not set ({exc})")
         if args.name:  # a name an agent chose for a teammate: kept like a rename (`sessions/naming.py`)
             try:
                 created = self.directory.update(created.id, UpdateSession(name=args.name))

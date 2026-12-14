@@ -95,6 +95,8 @@ class Nodes:
         self.linked: list[Callable[[str], None]] = []  # told a node's name each time it connects (event loop)
         self.plans: Callable[[str, Any], None] | None = None  # a node's `plan_usage` event (event loop)
         self.removed: list[Callable[[str], None]] = []  # told a node's name when it is removed
+        # A node's session that it no longer lists, as it was listed here (`notify/ended.py`; event loop).
+        self.vanished: Callable[[Session], None] = lambda _: None
 
         # --- membership ---------------------------------------------------------------------------
         self.screen_feed = ScreenFeed()  # the monitor's, set by the app
@@ -343,6 +345,15 @@ class Nodes:
         fresh = _parse(raw, name)
         with self._lock:
             node = self.nodes.get(name)
+            earlier = dict(node.sessions) if node is not None else {}
+        # Under the ids listed here, while they are still listed.
+        gone = [
+            s.model_copy(update={"id": listed})
+            for sid, s in earlier.items()
+            if sid not in fresh and (listed := self.listed_as(name, s)) is not None
+        ]
+        with self._lock:
+            node = self.nodes.get(name)
             if node is None:
                 return
             before, node.sessions = node.sessions, fresh
@@ -355,6 +366,11 @@ class Nodes:
             listed = self.listed_as(name, session)
             if listed and session.needs_attention and prior is not None and prior.state != session.state:
                 self.bus.publish(f"attention:{listed}", None)
+        for last in gone:
+            try:
+                self.vanished(last)
+            except Exception:
+                logger.exception("after %s let go of a session", name)
         self.bus.publish("sessions", None)
 
     def _fresh_start_failed(self, name: str, data: dict[str, Any]) -> None:

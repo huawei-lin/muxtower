@@ -129,7 +129,9 @@ class Reconciler:
                 svc.interrupt(record)
             elif not svc.ended_early(record):  # a start that failed is put back where it was
                 logger.info("session %s (%s) is gone", record.id, record.name)
+                last = svc.view(record)
                 svc.forget(record.id)
+                svc.vanished(last)
 
         binaries = {rt.config.binary: rt.name for rt in svc.runtimes.values()}
         # Re-read before adopting: a session started meanwhile owns its pane already.

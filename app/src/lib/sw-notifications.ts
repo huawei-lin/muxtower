@@ -17,10 +17,11 @@ export interface NotificationRegistration {
 export const sessionTag = (ref: string, sessionId: string) => `${ref}:${sessionId}`
 
 /** The daemon's own notices (`PushPayload.kind` on the daemon): shown under `${ref}:${kind}`, or for an Inbox
- *  item, a trigger, a trigger waiting for approval, a plan's account or a session's failed fresh start
- *  `${ref}:inbox:<id>`, `${ref}:trigger:<name>`, `${ref}:trigger_approval:<name>`,
- *  `${ref}:plan_usage:<provider>:<key>`, `${ref}:fresh_start:<session>`; cleared only when the daemon names them. */
-export const NOTICE_KINDS = ['login', 'recovery', 'trigger', 'trigger_approval', 'inbox', 'plan_usage', 'fresh_start'] as const
+ *  item, a trigger, a trigger waiting for approval, a plan's account, a session's failed fresh start or a session
+ *  that ended on its own (`ended`: told no at its trust prompt) `${ref}:inbox:<id>`, `${ref}:trigger:<name>`,
+ *  `${ref}:trigger_approval:<name>`, `${ref}:plan_usage:<provider>:<key>`, `${ref}:fresh_start:<session>`,
+ *  `${ref}:ended:<session>`; cleared only when the daemon names them. */
+export const NOTICE_KINDS = ['login', 'recovery', 'trigger', 'trigger_approval', 'inbox', 'plan_usage', 'fresh_start', 'ended'] as const
 export type NoticeKind = (typeof NOTICE_KINDS)[number]
 /** A push's kind: a session's (`attention`, `done`), a notice of the daemon's own, or a clear. */
 export type PushKind = 'attention' | 'done' | NoticeKind | 'clear'
@@ -54,7 +55,7 @@ export function pushTag(ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
   // A trigger's, before its session's: an approval names the session that made it, and is no news of that session.
   if ((data.kind === 'trigger' || data.kind === 'trigger_approval') && data.trigger) return `${ref}:${data.kind}:${data.trigger}`
-  if (data.kind === 'fresh_start' && data.session_id) return `${ref}:fresh_start:${data.session_id}`
+  if ((data.kind === 'fresh_start' || data.kind === 'ended') && data.session_id) return `${ref}:${data.kind}:${data.session_id}`
   if (data.session_id) return sessionTag(ref, data.session_id)
   if (item !== null) return `${ref}:inbox:${item}`
   if (data.kind === 'plan_usage' && data.plan_account) return `${ref}:plan_usage:${data.plan_account}`
@@ -63,9 +64,10 @@ export function pushTag(ref: string, data: PushRef): string {
 
 /** Where a tap on it goes, under the app's base path: the session (for a trigger waiting for approval, the session
  *  that made it, where its card is); the Inbox, with that item shown; a plan's limit, Daemons › Plan usage; else
- *  the app. */
+ *  the app (a session that ended on its own is no longer there to open). */
 export function pushUrl(base: string, ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
+  if (data.kind === 'ended') return base
   if (data.session_id) return `${base}d/${encodeURIComponent(ref)}/s/${encodeURIComponent(data.session_id)}`
   if (item !== null) return `${base}inbox?item=${item}`
   if (data.kind === 'plan_usage') return `${base}daemons#plan-usage`

@@ -97,6 +97,8 @@ class SessionService:
         self.archived_accounts: Callable[[str, str], list[AccountBinding | None]] = lambda _runtime, _agent: []
         self.live: dict[str, LiveSession] = {}
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
+        # Its pane closed on its own and it was let go: as it was last seen (`notify/ended.py`).
+        self.vanished: Callable[[Session], None] = lambda _: None
         # Its record went (closed, lost, or not recovered): what else is kept of it goes unless archived (`tokens/`).
         self.forgotten: Callable[[str], None] = lambda _: None
         self.fresh_starts: FreshStarts | None = None  # set by the app (`sessions/fresh_start.py`)

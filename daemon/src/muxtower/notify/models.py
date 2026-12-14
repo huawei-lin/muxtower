@@ -56,13 +56,15 @@ class PushPayload(BaseModel):
         "inbox",
         "plan_usage",
         "fresh_start",
+        "ended",
         "clear",
     ] = Field(
         description="a session needs the owner, or finished a turn; the daemon's Claude login expired; a "
         "restart interrupted sessions there; a trigger's news (`trigger`: its name); an agent's trigger waits for "
         "the owner's approval (`trigger_approval`, `trigger`: its name); an Inbox item fell due "
         "(`inbox_item`); a Claude or Codex plan is rate-limited; a fresh start of a session failed (`fresh_start`, "
-        "`session_id`); clear: only `settled` (the device clears them by "
+        "`session_id`); a session ended on its own just after the owner declined its prompt, or at its trust "
+        "prompt (`ended`, `session_id`: no longer listed); clear: only `settled` (the device clears them by "
         "showing a quiet notice under each tag and closing it, and keeps one where none of its own would stay)"
     )
     trigger: str | None = Field(

@@ -40,16 +40,20 @@ def _with_place(what: str, session: Session) -> str:
 
 
 def attention_text(session: Session) -> tuple[str, str]:
+    return session.name, _with_place(_wanted(session), session)
+
+
+def _wanted(session: Session) -> str:
+    """What it waits on the owner for: "Approve Bash: npm test"."""
     pending = session.pending
     detail = one_line(pending.detail) if pending and pending.detail else ""
     tool = pending.tool_name if pending else None
     if pending and pending.kind == "peer_message":
         sender = pending.sender or "another session"
-        return session.name, _with_place(f"{session.name} received a message from {sender}: deliver?", session)
+        return f"{session.name} received a message from {sender}: deliver?"
     if pending and pending.kind == DIALOG:  # a dialog known only as one: its title, when it has one
         reason = dialog_reason(session.runtime_label or session.runtime)  # an older node's: its runtime's name
-        what = f"{reason}: {detail}" if detail else reason
-        return session.name, _with_place(what, session)
+        return f"{reason}: {detail}" if detail else reason
     match session.state:
         case AgentState.NEEDS_PERMISSION:
             what = f"Approve {tool}: {detail}" if tool and detail else f"Approve {tool or 'a tool call'}"
@@ -63,7 +67,19 @@ def attention_text(session: Session) -> tuple[str, str]:
             what = f"Error: {detail}" if detail else "Stopped with an error"
         case _:
             what = "Needs you"
-    return session.name, _with_place(what, session)
+    return what
+
+
+def ended_text(last: Session, declined: bool) -> tuple[str, str]:
+    """A session that ended on its own (`notify/ended.py`), `last` as it was then: at its trust prompt, it
+    never started; else after the owner said no to what it asked."""
+    if last.state == AgentState.NEEDS_TRUST:
+        what = "Not started: you didn't trust this folder" if declined else "Not started: its folder was not trusted"
+    elif last.needs_attention:
+        what = f"Ended after you declined. {_wanted(last)}"
+    else:
+        what = "Ended after you declined its prompt"
+    return last.name, _with_place(one_line(what), last)
 
 
 def done_text(session: Session) -> tuple[str, str]:

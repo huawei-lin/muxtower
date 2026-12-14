@@ -3,7 +3,9 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from itertools import count
 from typing import Any, Literal, cast, get_args
 
 from muxtower.infra.bus import EventBus
@@ -24,7 +26,7 @@ NOTIFIED_KEPT = 64  # sessions remembered as notified about, for telling devices
 NOTIFIED_SECONDS = 86_400
 CLEAR_LOG_SECONDS = 600.0  # a device's clearing decision is logged when it changes, else this often
 
-NoticeKind = Literal["login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage", "fresh_start"]
+NoticeKind = Literal["login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage", "fresh_start", "ended"]
 NOTICES: frozenset[str] = frozenset(get_args(NoticeKind))
 # Whether a notice of the daemon's own is settled: (what it is about, after `kind:`; when it was shown, epoch s).
 NoticeSettled = Callable[[str, float], bool]
@@ -45,8 +47,8 @@ def notice_key(
         return f"{kind}:{trigger}"
     if kind == "plan_usage" and plan_account:
         return f"plan_usage:{plan_account}"
-    if kind == "fresh_start" and session_id:
-        return f"fresh_start:{session_id}"
+    if kind in ("fresh_start", "ended") and session_id:
+        return f"{kind}:{session_id}"
     return kind
 
 
@@ -78,6 +80,11 @@ class PushService:
         self._clear_logged: dict[str, tuple[str, float]] = {}  # per subscription: what was last logged, when
         # When each kind of the daemon's own notices is settled (set by the app); a kind without one never is.
         self.notices: dict[NoticeKind, NoticeSettled] = {}
+        # Starts in flight (`starting`): per start, the sessions there when it began; and the sessions whose
+        # alert waits for those starts to end.
+        self._starts: dict[int, set[str]] = {}
+        self._start_ids = count()
+        self._parked: set[str] = set()
 
     def subscribe(self, body: Subscribe, device: str) -> Subscription:
         sub_id = hashlib.sha256(body.endpoint.encode()).hexdigest()[:24]
@@ -87,8 +94,39 @@ class PushService:
     def unsubscribe(self, sub_id: str) -> bool:
         return self.repo.delete(sub_id)
 
+    @contextmanager
+    def starting(self) -> Iterator[None]:
+        """A start that sets its session's pushes only once it runs (`mcp/session_tools.py`): its session
+        can show a prompt (a folder to trust) before that, and its alert would go by the default level. Until
+        the start ends, the alert of a session that was not there when it began waits; then it is decided by
+        the level set meanwhile. Any session's: a node's is known here only once its start answers."""
+        known = {s.id for s in self.sessions.list()}
+        with self._lock:
+            start = next(self._start_ids)
+            self._starts[start] = known
+        try:
+            yield
+        finally:
+            with self._lock:
+                del self._starts[start]
+                free = {sid for sid in self._parked if not self._held(sid)}
+                self._parked -= free
+            for sid in sorted(free):
+                try:
+                    self.notify(sid)
+                except Exception:
+                    logger.exception("push dispatch failed")
+
+    def _held(self, session_id: str) -> bool:
+        """Under the lock: a start in flight began before this session was there."""
+        return any(session_id not in known for known in self._starts.values())
+
     def notify(self, session_id: str) -> int:
         """A session entered a state that needs the owner."""
+        with self._lock:
+            if self._held(session_id):
+                self._parked.add(session_id)
+                return 0
         view = self.sessions.find(session_id)
         if view is None or not view.needs_attention or view.notify == NotifyLevel.OFF:
             return 0
@@ -174,6 +212,16 @@ class PushService:
         view = self.sessions.find(session_id)
         name = view.name if view else session_id
         return self._to_all("fresh_start", f"Fresh start: {name}"[:80], why[:300], session_id=session_id)
+
+    def notify_ended(self, session_id: str, title: str, body: str) -> int:
+        """A session ended on its own for a reason the owner would not see (`notify/ended.py`): to every
+        device, unless its pushes are off, or the owner archived it meanwhile (then it is no news)."""
+        marks = getattr(self.sessions, "marks", None)
+        if marks is not None and marks.get(session_id).notify == NotifyLevel.OFF:
+            return 0
+        if self.sessions.find(session_id) is not None:
+            return 0  # still there: archived (kept), or listed again
+        return self._to_all("ended", title[:80], body[:300], session_id=session_id)
 
     def notify_login_expired(self) -> int:
         """The Claude login this daemon reads Remote Control with stopped working: to every device, once
@@ -356,6 +404,7 @@ class PushService:
         bus.subscribe("claude-login:*", queue)
         bus.subscribe("recovery:*", queue)
         bus.subscribe("fresh_start_failed:*", queue)
+        bus.subscribe("ended:*", queue)
         waiting: set[asyncio.Task[None]] = set()  # finished turns waiting for their summary
         clearing = asyncio.create_task(self._clear_loop())  # noqa: F841, RUF006 - lives as long as this loop
         while True:
@@ -370,6 +419,13 @@ class PushService:
             if kind == "fresh_start_failed":
                 try:
                     await asyncio.to_thread(self.notify_fresh_start_failed, session_id, str(payload or ""))
+                except Exception:
+                    logger.exception("push dispatch failed")
+                continue
+            if kind == "ended":
+                try:
+                    title, body = payload
+                    await asyncio.to_thread(self.notify_ended, session_id, str(title), str(body))
                 except Exception:
                     logger.exception("push dispatch failed")
                 continue

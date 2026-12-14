@@ -170,6 +170,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
         self.fresh_start_message: Callable[[], str] = lambda: DEFAULT_MESSAGE  # set by the app: the owner's setting
+        # The owner said no to a session's prompt, given as it was then (`notify/ended.py`); set by the app.
+        self.declined: Callable[[Session], None] = lambda _: None
         # Whether a project has a team playbook (the hub knows); True where it is not known: the line naming
         # read_playbook is then kept, and read_playbook says there is none.
         self.has_playbook: Callable[[str | None], bool] = lambda _: True
@@ -1043,6 +1045,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return session.state
 
     def deny(self, session_id: str, expected: str | None = None) -> ApprovalResult:
+        asked = self.find(session_id)
+        result = self._deny(session_id, expected)
+        if asked is not None:
+            try:
+                self.declined(asked)
+            except Exception:  # denied all the same: only what it would tell later is lost
+                logger.exception("after denying %s", session_id)
+        return result
+
+    def _deny(self, session_id: str, expected: str | None) -> ApprovalResult:
         source = self.source_of(session_id)
         if source is None and (linker := self._linker(session_id)) and linker.answers_for(session_id):
             linker.deny(session_id, expected)

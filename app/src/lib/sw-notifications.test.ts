@@ -236,6 +236,15 @@ it("a session's failed fresh start: one notification per session, apart from its
   expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
 })
 
+it('a session that ended on its own: a notification of its own, apart from its alerts, opening the app', () => {
+  const data = { kind: 'ended' as const, session_id: 'build-box~5a6b' }
+  const ended = pushTag('d1', data)
+  expect(ended).toBe('d1:ended:build-box~5a6b') // the daemon's notice key, after its ref
+  expect(ended).not.toBe(pushTag('d1', { kind: 'attention', session_id: 'build-box~5a6b' }))
+  expect(isSessionTag(ended)).toBe(false)
+  expect(pushUrl('/app/', 'd1', data)).toBe('/app/') // it is no longer listed: its page would say so
+})
+
 it("an agent's trigger waiting for approval: one notification per trigger, apart from its news and its session's, opening that session", () => {
   const data = { kind: 'trigger_approval' as const, trigger: 'acme-web-releases', session_id: 'build-box~5a6b' }
   const asks = pushTag('d1', data)

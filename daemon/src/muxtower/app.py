@@ -75,6 +75,7 @@ from muxtower.nodes.source import NodeSource
 from muxtower.nodes.store import HubStore
 from muxtower.nodes.update import Updater
 from muxtower.notify import notices
+from muxtower.notify.ended import EndedWatch
 from muxtower.notify.repository import SqliteShownStore, SqliteSubscriptionRepository
 from muxtower.notify.service import PushService
 from muxtower.notify.webpush_sender import WebPushSender, subject
@@ -424,6 +425,11 @@ def create_app(
     mcp.session_tools.may_escalate = lambda: settings.launch.agents_may_escalate
     mcp.session_tools.agent_started = lambda: settings.notify.agent_started
     mcp.session_tools.audit = audit
+    mcp.session_tools.starting = push.starting
+    # Sessions that end on their own just after the owner said no, or at a trust prompt: the owner is told.
+    ended = EndedWatch(bus.publish)
+    directory.declined = ended.declined
+    sessions.vanished = nodes.vanished = ended.vanished
     mcp.share.audit = audit
     mcp.share.changed = lambda _: bus.publish("sessions", None)  # unread now, as after a finished reply
     mcp.session_tools.resume_archived = recovery.resume
@@ -468,6 +474,7 @@ def create_app(
         "trigger": notices.trigger(triggers.by_name),
         "trigger_approval": notices.trigger_approval(triggers.by_name),
         "fresh_start": notices.fresh_start(lambda sid: directory.find(sid) is not None),
+        "ended": notices.ended(),
     }
     if remote_control is not None:
         push.notices["login"] = notices.login(lambda: remote_control.login_expired)
