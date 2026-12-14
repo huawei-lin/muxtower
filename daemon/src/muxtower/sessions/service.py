@@ -79,17 +79,24 @@ def named(config: RuntimeConfig, name: str | None, args: Sequence[str]) -> list[
     return [] if given else [a.replace("{name}", name) for a in config.name_args]
 
 
-def guarded_tools(runtime: Runtime, concierge: bool) -> tuple[str, ...] | None:
+def guarded_tools(
+    runtime: Runtime, concierge: bool, ours: Callable[[], list[str]] | None = None
+) -> tuple[str, ...] | None:
     """The only tools a session may use, for its hooks' guard: the concierge's, from its runtime's [concierge]
-    (muxtower's alone if that table is gone); None for any other session. Conflict when its harness has no
-    guard: the concierge never runs unguarded."""
+    (muxtower's alone if that table is gone), muxtower's by their exact names when `ours` lists them (its MCP
+    tools: a tool added later is blocked until it starts again); None for any other session. Conflict when its
+    harness has no guard: the concierge never runs unguarded."""
     if not concierge:
         return None
     table = runtime.config.concierge
     harnessed = harness(runtime.config.hooks)
     if harnessed is None or not harnessed.guards:
         raise Conflict(f"{runtime.name} cannot keep the concierge to muxtower's tools")
-    return tuple(table.allowed_tools) if table is not None else (MUXTOWER_TOOLS,)
+    allowed = list(table.allowed_tools) if table is not None else [MUXTOWER_TOOLS]
+    if ours is not None and MUXTOWER_TOOLS in allowed:
+        exact = [f"mcp__{MCP_SERVER}__{name}" for name in ours()]
+        allowed = [*exact, *(a for a in allowed if a != MUXTOWER_TOOLS)]
+    return tuple(allowed)
 
 
 class SessionService:
@@ -130,6 +137,8 @@ class SessionService:
         # Whether a session is the concierge (set by the app): its hooks then keep it to its runtime's
         # [concierge] allowed_tools, however it is started (again after an interruption, restored).
         self.is_concierge: Callable[[str], bool] = lambda _: False
+        # The names of muxtower's MCP tools (set by the app): the concierge's guard allows those exactly.
+        self.muxtower_tools: Callable[[], list[str]] | None = None
         self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
 
@@ -330,7 +339,9 @@ class SessionService:
         if hooks:
             harnessed = harness(runtime.config.hooks)
             mcp = None if brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
-            allowed = guarded_tools(runtime, concierge or self.is_concierge(session_id))  # before anything starts
+            allowed = guarded_tools(
+                runtime, concierge or self.is_concierge(session_id), self.muxtower_tools
+            )  # before anything starts
             if harnessed:
                 url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
                 argv += harnessed.launch_args(HookLaunch(session_id, hook_token, url, self.hook_files, mcp, allowed))
@@ -482,7 +493,7 @@ class SessionService:
             if harnessed := harness(runtime.config.hooks):
                 url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
                 mcp_url = f"{self.config.local_url}/v1/mcp" if mcp else None
-                allowed = guarded_tools(runtime, self.is_concierge(record.id))
+                allowed = guarded_tools(runtime, self.is_concierge(record.id), self.muxtower_tools)
                 harnessed.launch_args(HookLaunch(record.id, hook_token, url, self.hook_files, mcp_url, allowed))
         self.repo.upsert(record)
 

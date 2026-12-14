@@ -504,6 +504,7 @@ def create_app(
     if concierge is not None:  # its hooks keep it to muxtower's tools however it is started
         guarded = concierge
         sessions.is_concierge = lambda sid: guarded.session_id == sid
+        sessions.muxtower_tools = lambda: [*mcp.tools, *mcp.concierge_tools]  # its guard allows exactly these
         # Its agent not the version its confinement was checked on: one Inbox item for the owner, a version.
         guarded.starts.unverified = lambda text: inbox.add(NewInboxItem(text=text), "muxtower")
     inbox_schedule = InboxSchedule(inbox_work, lambda: hub_store.load() is None)

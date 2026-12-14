@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.errors import Conflict
-from muxtower.hooks.guard import BLOCK, GUARD, decide, guard_command
+from muxtower.hooks.guard import BLOCK, GUARD, GUARD_COPY, decide, guard_command, install_guard
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.service import guarded_tools
@@ -26,6 +26,7 @@ DENIED = ["mcp__claude-in-chrome__navigate", "mcp__claude_ai_Gmail__x", "Bash", 
 
 
 def _target(tmp_path: Path, allowed: list[str] = ALLOWED) -> Path:
+    install_guard(tmp_path)
     target = tmp_path / "s1.guard.json"
     target.write_text(json.dumps({"allowed": allowed}))
     return target
@@ -35,9 +36,12 @@ def _event(tool: str) -> bytes:
     return json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {}}).encode()
 
 
-def _run(command: str, tool: str) -> subprocess.CompletedProcess[bytes]:
+def _run(command: str, tool: str, path: str | None = None) -> subprocess.CompletedProcess[bytes]:
     """The guard as Claude Code runs it: its command line in a shell, the event on stdin."""
-    return subprocess.run(["/bin/sh", "-c", command], input=_event(tool), capture_output=True, timeout=30)  # noqa: S603
+    env = {"PATH": path} if path is not None else None
+    return subprocess.run(  # noqa: S603
+        ["/bin/sh", "-c", command], input=_event(tool), capture_output=True, timeout=30, env=env
+    )
 
 
 def test_muxtowers_tools_go_on_and_every_other_is_blocked(tmp_path: Path) -> None:
@@ -65,9 +69,24 @@ def test_it_fails_closed(tmp_path: Path) -> None:
     assert decide(str(tmp_path / "bad.json"), _event("mcp__muxtower__approve")) is not None
     assert decide(str(_target(tmp_path)), b"not json") is not None
     assert decide(str(_target(tmp_path)), b'{"tool_name": 3}') is not None
-    gone = guard_command(_target(tmp_path)).replace(sys.executable, str(tmp_path / "no-python"), 1)
-    assert _run(gone, "mcp__muxtower__approve").returncode == BLOCK
-    assert GUARD.name == "guard.py"
+    command = guard_command(_target(tmp_path))
+    no_python = command.replace(sys.executable, str(tmp_path / "no-python"), 1)
+    assert _run(no_python, "mcp__muxtower__approve", path=str(tmp_path)).returncode == BLOCK  # nor python3
+    (tmp_path / GUARD_COPY).unlink()
+    assert _run(command, "mcp__muxtower__approve").returncode == BLOCK  # its copy gone
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell command line")
+def test_it_runs_from_its_own_copy_and_outlives_an_upgrade_that_moves_python(tmp_path: Path) -> None:
+    """The command names neither this install's guard.py nor needs this daemon's Python: its copy among the hook
+    files (0600), run by `python3` once the daemon's Python is gone (a new Python, a rebuilt environment)."""
+    command = guard_command(_target(tmp_path))
+    copy = tmp_path / GUARD_COPY
+    assert str(GUARD) not in command and str(copy) in command
+    assert copy.read_text() == GUARD.read_text() and copy.stat().st_mode & 0o777 == 0o600
+    moved = command.replace(sys.executable, str(tmp_path / "old-python"), 1)
+    assert _run(moved, "mcp__muxtower__approve").returncode == 0  # python3 from PATH
+    assert _run(moved, "mcp__claude-in-chrome__navigate").returncode == BLOCK
 
 
 def _settings(pane: FakePane) -> dict[str, list[dict[str, object]]]:
@@ -94,8 +113,14 @@ def test_the_concierges_hooks_guard_it_and_no_other_sessions(
     hooks = _settings(_pane(tmux, str(app.state.concierge.session_id)))
     first = hooks["PreToolUse"][0]["hooks"][0]  # type: ignore[index]
     assert "guard.py" in first["command"] and first["onFailure"] == "block" and "matcher" not in hooks["PreToolUse"][0]
-    target = Path(first["command"].split(" || ")[0].split()[-1].strip("'"))
-    assert json.loads(target.read_text()) == {"allowed": ALLOWED}  # the runtime's [concierge] allowed_tools
+    target = Path(first["command"].rsplit(" || ", 1)[0].split()[-1].strip("'"))
+    assert (target.parent / GUARD_COPY).exists()
+    allowed = json.loads(target.read_text())["allowed"]  # the runtime's [concierge] allowed_tools, muxtower's exact
+    assert "mcp__muxtower__*" not in allowed and "ToolSearch" in allowed
+    assert {"mcp__muxtower__approve", "mcp__muxtower__list_sessions", "mcp__muxtower__update_inbox_item"} <= set(
+        allowed
+    )
+    assert all(a.startswith("mcp__muxtower__") for a in allowed if a != "ToolSearch")
     assert target.stat().st_mode & 0o777 == 0o600
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
     other = _settings(_pane(tmux, worker.id))
