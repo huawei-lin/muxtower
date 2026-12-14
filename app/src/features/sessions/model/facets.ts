@@ -186,26 +186,53 @@ export function roleLabels(sessions: Session[]): Map<string, string> {
 
 export const SOURCES = ['muxtower', 'tmux', 'Headless', 'CLI', 'Desktop app', 'IDE', 'Mobile app', 'Web', 'SDK'] as const
 
-const ORIGINS: [RegExp, string][] = [
-  [/desktop/, 'Desktop app'],
-  [/android|ios|mobile/, 'Mobile app'],
-  [/vscode|jetbrains|ide\b/, 'IDE'],
-  [/sdk/, 'SDK'],
-  [/web|claude_ai/, 'Web'],
-  [/cli/, 'CLI'],
+/** A source's kind, as code tells them apart (its words, `sourceOf`, are for people and may change). */
+export type SourceKindId = 'launched' | 'adopted' | 'headless' | 'cli' | 'desktop' | 'ide' | 'mobile' | 'web' | 'sdk' | 'remote_control'
+
+/** How each kind is said (the list's source filter and grouping, the sidebar's Sources). */
+export const SOURCE_LABEL: Record<SourceKindId, string> = {
+  launched: 'muxtower',
+  adopted: 'tmux',
+  headless: 'Headless',
+  cli: 'CLI',
+  desktop: 'Desktop app',
+  ide: 'IDE',
+  mobile: 'Mobile app',
+  web: 'Web',
+  sdk: 'SDK',
+  remote_control: 'Remote Control',
+}
+
+/** The kind said as `label`, if it is one (the sidebar knows sources by their words). */
+export const kindOfLabel = (label: string): SourceKindId | null =>
+  (Object.keys(SOURCE_LABEL) as SourceKindId[]).find((k) => SOURCE_LABEL[k] === label) ?? null
+
+const ORIGINS: [RegExp, SourceKindId][] = [
+  [/desktop/, 'desktop'],
+  [/android|ios|mobile/, 'mobile'],
+  [/vscode|jetbrains|ide\b/, 'ide'],
+  [/sdk/, 'sdk'],
+  [/web|claude_ai/, 'web'],
+  [/cli/, 'cli'],
 ]
 
-/** How the session was started: by muxtower (in tmux, or headless: no terminal), found in tmux, or (Remote
- *  Control) from which app. A tmux session that also runs Remote Control counts as tmux: that is where
- *  you find it. */
-export function sourceOf(session: Session): string {
-  if (session.source === 'launched') return 'muxtower'
-  if (session.source === 'adopted') return 'tmux'
+/** How the session was started, as a kind: by muxtower (in tmux, or headless: no terminal), found in tmux,
+ *  or (Remote Control) from which app. A tmux session that also runs Remote Control counts as tmux: that is
+ *  where you find it. Null: a Remote Control origin the app does not know yet (`sourceOf` says it as given). */
+export function sourceKindOf(session: Session): SourceKindId | null {
+  if (session.source === 'launched') return 'launched'
+  if (session.source === 'adopted') return 'adopted'
   // Headless as its source says (`capabilities.headless`; the hub sets it for an older node's headless threads).
-  if (session.capabilities?.headless) return 'Headless'
+  if (session.capabilities?.headless) return 'headless'
   const origin = session.origin?.toLowerCase()
-  const match = origin ? ORIGINS.find(([pattern]) => pattern.test(origin)) : undefined
-  return match?.[1] ?? origin ?? 'Remote Control'
+  if (!origin) return 'remote_control'
+  return ORIGINS.find(([pattern]) => pattern.test(origin))?.[1] ?? null
+}
+
+/** How the session was started, in words (`sourceKindOf`); an origin the app does not know, as given. */
+export function sourceOf(session: Session): string {
+  const kind = sourceKindOf(session)
+  return kind ? SOURCE_LABEL[kind] : session.origin!.toLowerCase()
 }
 
 // --- agent --------------------------------------------------------------------------------------

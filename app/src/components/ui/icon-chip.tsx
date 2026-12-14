@@ -7,12 +7,13 @@ import { HOLD_MS, useHold } from './press'
 export const CHIP_OPEN_MS = 2500
 
 /**
- * A small mark in a row (16 px, muted) that says what it means by growing in place into a capsule with its
- * words: while a mouse points at it or the keyboard focuses it, or after a finger holds it (`HOLD_MS`; it
+ * A small mark in a row (16 px, muted) that says what it means by growing into a capsule with its words
+ * before it: while a mouse points at it, or after a finger holds it (it is no stop of its own: its row's
+ * focus shows every mark of the row open, `MarkStrip`) (`HOLD_MS`; it
  * closes again after `CHIP_OPEN_MS`). The hold is the chip's: the click it ends with and the long-press menu
  * the browser would open go no further (a row's link, its menu); a plain tap or click is the row's. It is
- * part of the row's text for screen readers (`role="img"`, named by its label). The capsule grows with a
- * spring (`ease-spring`), at once under reduced motion. `icon` is drawn at 16 px; `mark` stands in for it (a
+ * part of the row's text for screen readers (`role="img"`, named by its label). In a `MarkStrip`, so it
+ * grows over what is beside it instead of moving it. The capsule grows with a spring (`ease-spring`), at once under reduced motion. `icon` is drawn at 16 px; `mark` stands in for it (a
  * mask icon).
  */
 export function IconChip({
@@ -45,13 +46,12 @@ export function IconChip({
       role="img"
       aria-label={label}
       title={detail}
-      tabIndex={0}
       data-icon-chip=""
       data-open={held ? '' : undefined}
       className={cn(
-        'group/chip inline-flex h-5 shrink-0 items-center rounded-sm px-0.5 text-fg-muted outline-none select-none [-webkit-touch-callout:none] [&_svg]:size-4 [&_svg]:shrink-0',
+        'group/chip inline-flex h-5 min-w-0 shrink items-center rounded-sm px-0.5 text-fg-muted outline-none select-none [-webkit-touch-callout:none] [&_svg]:size-4 [&_svg]:shrink-0',
         'transition-[padding,background-color,box-shadow] duration-400 ease-spring motion-reduce:transition-none',
-        'hover:bg-surface hover:px-1.5 hover:ring-1 hover:ring-border focus-visible:bg-surface focus-visible:px-1.5 focus-visible:ring-1 focus-visible:ring-accent data-open:bg-surface data-open:px-1.5 data-open:ring-1 data-open:ring-border',
+        'hover:bg-surface hover:px-1.5 hover:shadow-sm hover:ring-1 hover:ring-border data-open:bg-surface data-open:px-1.5 data-open:shadow-sm data-open:ring-1 data-open:ring-border',
       )}
       {...hold.props}
       onClickCapture={swallow}
@@ -65,17 +65,18 @@ export function IconChip({
         hold.props.onPointerDown(e)
       }}
     >
-      {Icon ? <Icon aria-hidden /> : <span className="inline-flex size-4 shrink-0">{mark}</span>}
       <span
         aria-hidden
+        data-chip-label=""
         className={cn(
-          'inline-block max-w-0 overflow-hidden text-xs font-medium whitespace-nowrap text-fg opacity-0',
+          'inline-block max-w-0 min-w-0 truncate text-xs font-medium text-fg opacity-0',
           'transition-[max-width,opacity,margin] duration-400 ease-spring motion-reduce:transition-none',
-          'group-hover/chip:ml-1 group-hover/chip:max-w-56 group-hover/chip:opacity-100 group-focus-visible/chip:ml-1 group-focus-visible/chip:max-w-56 group-focus-visible/chip:opacity-100 group-data-open/chip:ml-1 group-data-open/chip:max-w-56 group-data-open/chip:opacity-100',
+          'group-hover/chip:mr-1 group-hover/chip:max-w-56 group-hover/chip:opacity-100 group-data-open/chip:mr-1 group-data-open/chip:max-w-56 group-data-open/chip:opacity-100',
         )}
       >
         {label}
       </span>
+      {Icon ? <Icon aria-hidden /> : <span className="inline-flex size-4 shrink-0">{mark}</span>}
     </span>
   )
 }
@@ -92,5 +93,43 @@ export function IconTag({ icon: Icon, children, label }: { icon: LucideIcon; chi
       <Icon aria-hidden />
       <span className="min-w-0 truncate">{children}</span>
     </span>
+  )
+}
+
+/**
+ * A row's marks at the end of a line (`IconChip`s, an `IconTag`), opening over the line instead of in it: the
+ * line keeps their closed width (an unseen copy, kept closed), and the marks themselves stand over its end,
+ * on the row's ground (`--row-ground`), so a mark opening grows to the left over the name and what is beside
+ * it, and nothing under it moves; it leaves the name's first 5rem in view, its label cut with an ellipsis
+ * past that. While the row has the keyboard's focus (`group/row`), every mark shows open at once in a small
+ * card under the line, over the lines below (they would not fit in one): the words a mouse gets one by one.
+ * Its parent is the line, `relative`.
+ */
+export function MarkStrip({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <span
+        aria-hidden
+        inert
+        data-mark-spacer=""
+        className="invisible flex shrink-0 items-center gap-1 [&_[data-chip-label]]:hidden! [&_[data-icon-chip]]:px-0.5!"
+      >
+        {children}
+      </span>
+      <span
+        data-mark-strip=""
+        className="absolute inset-y-0 right-0 z-20 flex max-w-[calc(100%-5rem)] items-center justify-end gap-1 overflow-hidden bg-(--row-ground,var(--color-bg)) py-0.5 pl-1"
+      >
+        {children}
+      </span>
+      <span
+        aria-hidden
+        inert
+        data-mark-card=""
+        className="absolute top-full right-0 z-30 mt-1 hidden max-w-full flex-wrap items-center justify-end gap-1 rounded-md bg-surface p-1 shadow-card ring-1 ring-border group-focus-visible/row:flex [&_[data-chip-label]]:mr-1! [&_[data-chip-label]]:max-w-56! [&_[data-chip-label]]:opacity-100! [&_[data-chip-label]]:transition-none!"
+      >
+        {children}
+      </span>
+    </>
   )
 }

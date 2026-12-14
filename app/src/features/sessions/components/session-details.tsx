@@ -6,6 +6,7 @@ import { DetailItem, DetailList } from '@/components/ui/detail-list'
 import { ink } from '@/components/ui/intents'
 import { Popover } from '@/components/ui/popover'
 import type { Session } from '@/lib/api/types'
+import { useDaemon, useOwnDaemons } from '@/lib/daemons/store'
 import { useSession } from '../api/use-sessions'
 import { sessionDetails } from '../model/details'
 import { agentOf } from '../model/facets'
@@ -42,6 +43,10 @@ export function SessionDetails({ daemonId, session }: { daemonId: string; sessio
 function DetailsBody({ daemonId, session }: { daemonId: string; session: Session }) {
   const parent = useSession(daemonId, session.fork_of ?? '').session
   const mark = session.runtime_icon ? { daemonId, id: session.runtime_icon } : null
+  // Which daemon reported it, where this device pairs with more than one of its own (a hub's node reached
+  // directly is no daemon of its own): the list's rows leave it to this page.
+  const daemon = useDaemon(daemonId)
+  const several = useOwnDaemons().length > 1
   return (
     <DetailList>
       {session.fork_of ? (
@@ -51,6 +56,7 @@ function DetailsBody({ daemonId, session }: { daemonId: string; session: Session
           </Link>
         </DetailItem>
       ) : null}
+      {several && daemon ? <DetailItem label="Daemon">{daemon.name}</DetailItem> : null}
       {sessionDetails(session).map((d) => (
         <DetailItem key={d.label} label={d.label} code={d.code} copy={d.copy} copyLabel={`Copy the ${d.label.toLowerCase()}`}>
           {d.label === 'Agent' ? (

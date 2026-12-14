@@ -1,31 +1,32 @@
 import { AppWindow, Boxes, Code, Globe, Radio, Server, Smartphone, SquareCode, SquareTerminal, type LucideIcon } from 'lucide-react'
-import type { SOURCES } from '../model/facets'
+import { kindOfLabel, type SourceKindId } from '../model/facets'
 
-/** What a source (`sourceOf`) is drawn as and said as where it is only an icon (a row's last mark): the
- *  registry of the kinds `sourceOf` gives. A source it does not list (an origin the app does not know yet)
- *  keeps its own words, under a generic icon. */
+/** What a source is drawn as and said as where it is only an icon (a row's last mark). */
 export interface SourceKind {
   icon: LucideIcon
   /** What the source means, in words, for an icon that stands alone. */
   label: string
 }
 
-const KINDS: Record<(typeof SOURCES)[number] | 'Remote Control', SourceKind> = {
-  muxtower: { icon: Boxes, label: 'Started by muxtower' },
-  tmux: { icon: SquareTerminal, label: 'Found in tmux' },
-  Headless: { icon: Server, label: 'Headless, no terminal' },
-  CLI: { icon: SquareTerminal, label: 'Remote Control: CLI' },
-  'Desktop app': { icon: AppWindow, label: 'Remote Control: desktop app' },
-  IDE: { icon: SquareCode, label: 'Remote Control: IDE' },
-  'Mobile app': { icon: Smartphone, label: 'Remote Control: mobile app' },
-  Web: { icon: Globe, label: 'Remote Control: web' },
-  SDK: { icon: Code, label: 'Remote Control: SDK' },
-  'Remote Control': { icon: Radio, label: 'Remote Control' },
+/** The registry of source kinds (`sourceKindOf`), by their stable ids. */
+const KINDS: Record<SourceKindId, SourceKind> = {
+  launched: { icon: Boxes, label: 'Started by muxtower' },
+  adopted: { icon: SquareTerminal, label: 'Found in tmux' },
+  headless: { icon: Server, label: 'Headless, no terminal' },
+  cli: { icon: SquareTerminal, label: 'Remote Control: CLI' },
+  desktop: { icon: AppWindow, label: 'Remote Control: desktop app' },
+  ide: { icon: SquareCode, label: 'Remote Control: IDE' },
+  mobile: { icon: Smartphone, label: 'Remote Control: mobile app' },
+  web: { icon: Globe, label: 'Remote Control: web' },
+  sdk: { icon: Code, label: 'Remote Control: SDK' },
+  remote_control: { icon: Radio, label: 'Remote Control' },
 }
 
-/** The kind of a source label (`sourceOf`): its icon and its words. */
-export const sourceKind = (source: string): SourceKind =>
-  Object.hasOwn(KINDS, source) ? KINDS[source as keyof typeof KINDS] : { icon: Radio, label: `Remote Control: ${source}` }
+/** A source's icon and words: its kind's, or, for a kind of null, the source said as given (`sourceOf`)
+ *  under Remote Control's icon: only Remote Control carries an origin, so only its origins can be new to the
+ *  app. */
+export const sourceKind = (kind: SourceKindId | null, source: string): SourceKind =>
+  kind ? KINDS[kind] : { icon: Radio, label: `Remote Control: ${source}` }
 
-/** The icon of a source label (`sourceOf`). */
-export const sourceIcon = (source: string): LucideIcon => sourceKind(source).icon
+/** The icon of a source by its words (`sourceOf`: the sidebar knows sources so). */
+export const sourceIcon = (source: string): LucideIcon => sourceKind(kindOfLabel(source), source).icon

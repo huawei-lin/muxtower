@@ -147,6 +147,32 @@ describe('the session header', () => {
     expect(values['Last activity']).toContain('2026')
   })
 
+  it('names the daemon in the ⓘ only where this device pairs with more than one of its own', async () => {
+    const { useDaemonsStore } = await import('@/lib/daemons/store')
+    useDaemonsStore.setState({ daemons: [] })
+    const one = useDaemonsStore.getState().add({ name: 'build-box hub', url: 'http://one.test', token: 't' })
+    const daemonOf = async (id: string) => {
+      const root = createRootRoute({ component: () => <SessionHeader daemonId={id} session={base} /> })
+      const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+      const Wrapper = wrapper()
+      const view = render(
+        <Wrapper>
+          <RouterProvider router={router} />
+        </Wrapper>,
+      )
+      fireEvent.click(await screen.findByRole('button', { name: 'Session details' }))
+      const details = await screen.findByRole('dialog', { name: 'Session details' })
+      const label = [...details.querySelectorAll('dt')].find((dt) => dt.textContent === 'Daemon')
+      const shown = label?.nextElementSibling?.textContent ?? null
+      view.unmount()
+      return shown
+    }
+    expect(await daemonOf(one.id)).toBeNull()
+    useDaemonsStore.getState().add({ name: 'laptop', url: 'http://two.test', token: 't' })
+    expect(await daemonOf(one.id)).toBe('build-box hub')
+    useDaemonsStore.setState({ daemons: [] })
+  })
+
   it('copies the folder, the session id and the remote id', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })

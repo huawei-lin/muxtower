@@ -210,7 +210,7 @@ for (const [width, touch] of [
   }) => {
     const page = await (await browser.newContext({ viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch })).newPage()
     await page.goto(DEMO)
-    const bar = page.getByRole('button', { name: /^Context \d+% of/ }).first()
+    const bar = page.getByRole('img', { name: /^Context \d+% of/ }).first()
     await expect(bar).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
     const rows = await page.locator('a[data-row-link]').evaluateAll((links) =>
       links
@@ -228,3 +228,40 @@ for (const [width, touch] of [
     for (const height of withBar) expect(height).toBe([...without][0])
     for (const row of rows) for (const right of row.marks) expect(right).toBeLessThanOrEqual(row.right + 0.5)
   })
+
+// A mark opening (a mouse on it, or its row focused from the keyboard: all of the row's marks) grows over the
+// name line's start instead of in it: the name keeps its width, nothing under the marks moves.
+test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing in its line', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 844 } })).newPage()
+  await page.goto(DEMO)
+  const row = page
+    .locator('a[data-row-link]')
+    .filter({ has: page.getByRole('img', { name: 'Remote Control: desktop app' }) })
+    .first()
+  await expect(row).toBeVisible({ timeout: 20_000 })
+  const measure = () =>
+    row.evaluate((link) => {
+      const line = link.querySelector('[data-row-line="name"]')!
+      const name = line.children[0]!.getBoundingClientRect()
+      const strip = line.querySelector('[data-mark-strip]')!.getBoundingClientRect()
+      const labels = [...line.querySelectorAll('[data-mark-strip] [data-chip-label]')].map((l) => l.getBoundingClientRect().width)
+      const card = [...line.querySelectorAll('[data-mark-card] [data-chip-label]')].map((l) => l.getBoundingClientRect().width)
+      return { name: name.width, nameLeft: name.left, line: line.getBoundingClientRect().height, strip: strip.width, labels, card }
+    })
+  const closed = await measure()
+  expect(closed.labels.every((w) => w === 0)).toBe(true)
+  await row.locator('[data-mark-strip]').getByRole('img', { name: 'Remote Control: desktop app' }).hover()
+  await expect.poll(async () => (await measure()).labels.at(-1)).toBeGreaterThan(100) // open, its spring settled
+  await page.waitForTimeout(500) // the spring's overshoot back
+  const hovered = await measure()
+  expect(hovered.strip).toBeGreaterThan(closed.strip)
+  expect([hovered.name, hovered.nameLeft, hovered.line]).toEqual([closed.name, closed.nameLeft, closed.line])
+  // From the keyboard: the row focused, every mark open in a card under the line, and still nothing moves.
+  await page.mouse.move(1270, 5)
+  await page.keyboard.press('Shift+Tab') // a key pressed: focus now shows as the keyboard's
+  await row.focus()
+  await expect.poll(async () => (await measure()).card).toEqual(closed.labels.map(() => expect.any(Number)))
+  await expect.poll(async () => (await measure()).card.every((w) => w > 10)).toBe(true)
+  const focused = await measure()
+  expect([focused.name, focused.nameLeft, focused.line]).toEqual([closed.name, closed.nameLeft, closed.line])
+})

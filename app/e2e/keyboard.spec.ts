@@ -92,3 +92,29 @@ for (const played of SCENES)
       await page.context().close()
     })
   })
+
+// The list from the keyboard: a row is one stop (its link; nothing inside it takes the focus, its marks open
+// with it), and the ⋯ that shows beside it with a mouse the only other.
+test('desktop: Tab stops once on each row link, never inside it', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
+  await page.goto(DEMO)
+  await expect(page.locator('a[data-row-link]').first()).toBeVisible({ timeout: 20_000 })
+  await page.locator('a[data-row-link]').first().focus()
+  const stops: { row: string | null; link: boolean; inside: boolean }[] = []
+  for (let i = 0; i < 24; i++) {
+    stops.push(
+      await page.evaluate(() => {
+        const el = document.activeElement!
+        const link = el.closest('[data-row-link]')
+        return { row: el.closest('[data-row]')?.getAttribute('data-row') ?? null, link: el === link, inside: link !== null && el !== link }
+      }),
+    )
+    await page.keyboard.press('Tab')
+  }
+  expect(stops.filter((s) => s.inside)).toEqual([])
+  const rows = stops.filter((s) => s.row !== null)
+  expect(rows.filter((s) => s.link).length).toBeGreaterThan(5)
+  const perRow = new Map<string, number>()
+  for (const s of rows) if (s.link) perRow.set(s.row!, (perRow.get(s.row!) ?? 0) + 1)
+  for (const [row, n] of perRow) expect(n, row).toBe(1)
+})

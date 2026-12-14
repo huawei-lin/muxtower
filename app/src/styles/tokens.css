@@ -69,6 +69,9 @@
   --color-state-permission: oklch(0.72 0.16 70);
   /* The warning tone as a thin mark on the page (the context ring): 3:1 against it, as a non-text mark needs. */
   --color-state-permission-mark: oklch(0.65 0.16 65);
+  /* A glyph drawn on a state's colour (the row's state square): white here, dark in the dark theme, where the
+     state colours are light; at least 3:1 on each (the permission square takes its `-mark`). */
+  --color-state-fg: oklch(0.99 0 0);
   --color-state-question: oklch(0.6 0.16 300);
   --color-state-error: oklch(0.58 0.2 27);
   --color-state-busy: oklch(0.6 0.13 230);
@@ -160,6 +163,7 @@
     --color-success-fg: oklch(0.16 0.01 260);
     --color-state-permission: oklch(0.8 0.14 75);
     --color-state-permission-mark: var(--color-state-permission);
+    --color-state-fg: oklch(0.16 0.01 260);
     --color-state-question: oklch(0.75 0.13 300);
     --color-state-error: oklch(0.7 0.17 27);
     --color-state-busy: oklch(0.74 0.11 230);

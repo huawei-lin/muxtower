@@ -199,20 +199,20 @@ describe('the context ring', () => {
     return router
   }
 
-  it('shows only near the threshold: below it the avatar is no button of its own', async () => {
+  it('shows only near the threshold: below it the avatar is no target of its own', async () => {
     await routed(near(200_000))
-    expect(screen.queryByRole('button', { name: /^Context/ })).toBeNull()
+    expect(screen.queryByRole('img', { name: /^Context/ })).toBeNull()
     expect(document.querySelector('[data-tile-bar]')).toBeNull()
   })
 
   it('hides on a stale reading', async () => {
     await routed(near(380_000, true))
-    expect(screen.queryByRole('button', { name: /^Context/ })).toBeNull()
+    expect(screen.queryByRole('img', { name: /^Context/ })).toBeNull()
   })
 
   it('a bar along the avatar: a tap on the avatar opens the usage, not the session; a tap elsewhere opens the session', async () => {
     const router = await routed(near(344_000))
-    const avatar = screen.getByRole('button', { name: 'Context 86% of 400k (approximate)' })
+    const avatar = screen.getByRole('img', { name: 'Context 86% of 400k (approximate)' })
     expect(avatar.querySelector('[data-tile-bar]')).not.toBeNull()
     fireEvent.click(avatar)
     expect(await screen.findByRole('dialog', { name: 'Context & usage' })).toBeInTheDocument()

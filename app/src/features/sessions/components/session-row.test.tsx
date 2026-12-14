@@ -40,19 +40,28 @@ async function renderRow(session: Session = base) {
   return router
 }
 
+const near = {
+  tokens: 344_000,
+  threshold: 400_000,
+  threshold_source: 'model_default',
+  window: 1_000_000,
+  model: 'm',
+  read_at: '2026-10-25T10:00:00Z',
+  stale: false,
+}
+
 const line = (name: string) => document.querySelector<HTMLElement>(`[data-row-line="${name}"]`)!
 
 describe('SessionRow', () => {
   it('line 1: the name, its marks, the device, the source last; line 2: the role as stored and the folder; line 3: what it asks and when', async () => {
     await renderRow()
-    const first = [...line('name').children].map((el) => el.getAttribute('aria-label') ?? el.textContent)
-    expect(first).toEqual([
-      'Upload worker',
-      'Notifications: Only when it needs me',
-      'Mark read automatically',
-      'build-box',
-      'Started by muxtower',
-    ])
+    const name = line('name')
+    expect(name.children[0]).toHaveTextContent(/^Upload worker$/)
+    // The marks stand over the line's end (an unseen closed copy keeps their room in it).
+    const strip = name.querySelector('[data-mark-strip]')!
+    expect(name.querySelector('[data-mark-spacer]')).toHaveAttribute('aria-hidden', 'true')
+    const first = [...strip.children].map((el) => el.getAttribute('aria-label') ?? el.textContent)
+    expect(first).toEqual(['Notifications: Only when it needs me', 'Mark read automatically', 'build-box', 'Started by muxtower'])
     const second = line('place')
     expect(second.children[0]).toHaveTextContent(/^worker — uploads: keeps the queue moving$/) // whole, unparsed
     expect(second.children[1]).toHaveTextContent('photo-album')
@@ -68,14 +77,21 @@ describe('SessionRow', () => {
     expect(line('place').children[0]).toHaveTextContent('No role')
   })
 
-  it('the avatar is a button only while the usage bar shows', async () => {
-    await renderRow()
-    expect(screen.queryByRole('button')).toBeNull()
+  it('holds nothing focusable inside its link: one stop per row', async () => {
+    await renderRow({ ...base, context: near } as Session)
+    expect(document.querySelector('[data-row-link]')!.querySelectorAll('button, [tabindex], a')).toHaveLength(0)
+  })
+
+  it('without the usage bar, a click on the avatar opens the session', async () => {
+    const router = await renderRow()
+    expect(document.querySelector('[data-avatar-target]')).toBeNull()
+    fireEvent.click(document.querySelector('[data-avatar]')!)
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/d/d1/s/s1'))
   })
 
   it('a finger held on a mark opens its words and does not open the session; a tap opens the session', async () => {
     const router = await renderRow()
-    const chip = within(line('name')).getByRole('img', { name: 'Started by muxtower' })
+    const chip = within(line('name')).getByRole('img', { name: 'Started by muxtower' }) // the strip's; the spacer is hidden
     fireEvent.pointerDown(chip, { pointerType: 'touch', clientX: 5, clientY: 5 })
     await new Promise((r) => setTimeout(r, HOLD_MS + 50))
     expect(chip).toHaveAttribute('data-open')

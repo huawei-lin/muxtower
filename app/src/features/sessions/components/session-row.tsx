@@ -5,14 +5,25 @@ import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { DIALOG_KIND, dialogReason, runtimeLabel } from '@/lib/agent-state'
 import type { Belongings } from '../model/belongs'
-import { NO_ENVIRONMENT, agentOf, markOf, deviceOf, folderName, folderOf, isAssistant, sourceOf, type SessionEntry } from '../model/facets'
+import {
+  NO_ENVIRONMENT,
+  agentOf,
+  markOf,
+  deviceOf,
+  folderName,
+  folderOf,
+  isAssistant,
+  sourceKindOf,
+  sourceOf,
+  type SessionEntry,
+} from '../model/facets'
 import { alsoWritingText } from '../model/writes'
 import { AgentMark } from './agent-mark'
 import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
 import { sourceKind } from './source-icon'
 import { StatusSquare } from '@/components/ui/status-icon'
-import { AvatarTile } from '@/components/ui/avatar-tile'
-import { IconChip, IconTag } from '@/components/ui/icon-chip'
+import { AvatarTile, isAvatarPress } from '@/components/ui/avatar-tile'
+import { IconChip, IconTag, MarkStrip } from '@/components/ui/icon-chip'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
 import { needsYou } from '@/lib/needs-you'
@@ -83,7 +94,7 @@ export function SessionRow({
   const ring = ringOf(session.context)
   const [usage, setUsage] = useState(false)
   const source = sourceOf(session)
-  const kind = sourceKind(source)
+  const kind = sourceKind(sourceKindOf(session), source)
 
   return (
     <div className={listItem({ selected, dim: session.offline })}>
@@ -95,25 +106,31 @@ export function SessionRow({
         aria-current={selected ? 'page' : undefined}
         data-row-link
         className={listRow()}
+        onClick={(e) => {
+          if (!ring || !isAvatarPress(e.target)) return
+          e.preventDefault()
+          setUsage(true)
+        }}
       >
         <AvatarTile
           corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} />}
           bar={ring ? { value: ring.percent, tone: ring.tone, label: ring.label } : null}
-          onPress={() => setUsage(true)}
         >
           <AgentMark agent={agentOf(session)} mark={markOf(entry)} className="size-4" />
         </AvatarTile>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div data-row-line="name" className="flex h-5 items-center gap-1">
+          <div data-row-line="name" className="relative flex h-5 items-center gap-1">
             <span className={cn('min-w-0 flex-1 truncate', session.unread || needsYou(session) ? ink.emphasis : ink.strong)}>
               {session.name}
             </span>
             {context.projectTag && context.places ? (
               <span className={`${look.tag} max-w-40 shrink-0 truncate`}>{context.places(entry).name}</span>
             ) : null}
-            <RowMarks entry={entry} context={context} />
-            {context.hideDevice ? null : <IconTag icon={Monitor}>{deviceOf(session) ?? NO_ENVIRONMENT}</IconTag>}
-            {context.hideSource ? null : <IconChip icon={kind.icon} label={kind.label} />}
+            <MarkStrip>
+              <RowMarks entry={entry} context={context} />
+              {context.hideDevice ? null : <IconTag icon={Monitor}>{deviceOf(session) ?? NO_ENVIRONMENT}</IconTag>}
+              {context.hideSource ? null : <IconChip icon={kind.icon} label={kind.label} />}
+            </MarkStrip>
           </div>
           <div data-row-line="place" className="flex h-5 items-center gap-2">
             <span className={cn('min-w-0 flex-1 truncate', role ? ink.hint : ink.faint)}>{role || 'No role'}</span>

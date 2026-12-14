@@ -1,14 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { Bell, Monitor } from 'lucide-react'
 import { expect, it, vi } from 'vitest'
-import { AvatarTile } from './avatar-tile'
+import { AvatarTile, isAvatarPress } from './avatar-tile'
 import { IconChip, IconTag } from './icon-chip'
 import { StatusSquare } from './status-icon'
 
-it('IconChip: an icon named by its words, which it holds to open into, and focusable', () => {
+it('IconChip: an icon named by its words, which it holds to open into, and no stop of its own', () => {
   render(<IconChip icon={Bell} label="Only when it needs me" />)
   const chip = screen.getByRole('img', { name: 'Only when it needs me' })
-  expect(chip).toHaveAttribute('tabindex', '0')
+  expect(chip).not.toHaveAttribute('tabindex')
   expect(chip).toHaveTextContent('Only when it needs me')
   expect(chip).not.toHaveAttribute('data-open')
 })
@@ -30,25 +30,36 @@ it('IconTag: its word, with an icon', () => {
   expect(screen.getByText('build-box')).toBeInTheDocument()
 })
 
-it('AvatarTile: a picture without a bar; with one, a button named by it whose press stays its own', () => {
+it('AvatarTile: a picture without a bar; with one, a target named by it (never focusable), told apart by isAvatarPress', () => {
   const { rerender } = render(<AvatarTile corner={<StatusSquare state="busy" />}>A</AvatarTile>)
-  expect(screen.queryByRole('button')).toBeNull()
   expect(screen.getByRole('img', { name: 'Working' })).toBeInTheDocument()
-  const around = vi.fn()
-  const press = vi.fn()
+  expect(document.querySelector('[data-avatar-target]')).toBeNull()
   rerender(
-    <div onClick={around}>
-      <AvatarTile
-        corner={<StatusSquare state="idle" unread />}
-        bar={{ value: 86, tone: 'warning', label: 'Context 86% of 400k' }}
-        onPress={press}
-      >
-        A
-      </AvatarTile>
-    </div>,
+    <AvatarTile corner={<StatusSquare state="idle" unread />} bar={{ value: 86, tone: 'warning', label: 'Context 86% of 400k' }}>
+      <span data-testid="mark">A</span>
+    </AvatarTile>,
   )
   expect(screen.getByRole('img', { name: 'Finished, unread' })).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Context 86% of 400k' }))
-  expect(press).toHaveBeenCalledOnce()
-  expect(around).not.toHaveBeenCalled()
+  const target = screen.getByRole('img', { name: 'Context 86% of 400k' })
+  expect(target).not.toHaveAttribute('tabindex')
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(isAvatarPress(screen.getByTestId('mark'))).toBe(true)
+  expect(isAvatarPress(document.body)).toBe(false)
+})
+
+it('StatusSquare: a glyph only where the state needs you; busy pulses', () => {
+  const { rerender } = render(<StatusSquare state="idle" />)
+  expect(screen.getByRole('img', { name: 'Idle' }).querySelector('svg')).toBeNull()
+  for (const [state, name] of [
+    ['needs_permission', 'Needs approval'],
+    ['needs_answer', 'Has a question'],
+    ['error', 'Error'],
+  ] as const) {
+    rerender(<StatusSquare state={state} />)
+    expect(screen.getByRole('img', { name }).querySelector('svg')).not.toBeNull()
+  }
+  rerender(<StatusSquare state="busy" />)
+  const busy = screen.getByRole('img', { name: 'Working' })
+  expect(busy.querySelector('svg')).toBeNull()
+  expect(busy.className).toContain('motion-safe:animate-pulse')
 })
