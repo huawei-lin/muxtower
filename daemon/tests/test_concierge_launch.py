@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from muxtower.concierge.launch import command, first_prompt, owner_args
 from muxtower.concierge.lifecycle import LAUNCH
 from muxtower.runtimes.concierge_config import ConciergeConfig, checked_concierge
+from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import CreateSession
 from tests.fakes import FakePane, FakeTmux, is_concierge, mcp_bearer
 
@@ -218,3 +219,26 @@ def test_the_runtime_row(make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_p
         "/v1/settings", json={"values": {"concierge.runtime": "codex"}}, headers={"Authorization": f"Bearer {token}"}
     )
     assert refused.status_code == 400
+
+
+def test_claude_codes_reserved_options_are_dropped_from_concierge_args() -> None:
+    host = load_runtimes(None)["claude-code"].config.concierge
+    assert host is not None
+    for given in (["--settings", "x.json"], ["--plugin-dir=p"], ["--agents", "{}"], ["--tools=Bash"]):
+        assert owner_args(["--permission-mode", "plan", *given], host) == []
+    assert owner_args(["--permission-mode", "plan"], host) == ["--permission-mode", "plan"]
+
+
+def test_the_runtime_is_fixed_while_the_file_sets_its_model(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = _app(make_app, tmp_path, **{"concierge.model": "opus"})  # an override counts as the file's
+    _, token = app.state.tokens.create("phone")
+    refused = TestClient(app).patch(
+        "/v1/settings",
+        json={"values": {"concierge.runtime": "claude-code"}},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert refused.status_code == 409
+    assert "concierge.model is set in the config file" in refused.json()["detail"]
+    assert app.state.feature_settings.settings.concierge.runtime == ""  # nothing changed

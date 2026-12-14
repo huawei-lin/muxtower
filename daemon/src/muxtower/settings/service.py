@@ -135,7 +135,13 @@ class SettingsService:
                 value = None
             checked[key] = None if value is None else self._valid(key, value)
         for key in list(checked):  # what goes back to its default with it, unless given too
-            checked.update({c: None for c in self._field_of(key).clears if c not in checked and not self.locked(c)})
+            for cleared in self._field_of(key).clears:
+                if cleared not in checked and self.locked(cleared):
+                    raise Conflict(
+                        f"{key} cannot change while {cleared} is set in the config file (it would keep that "
+                        f"value on the new one): change or remove {cleared} there first"
+                    )
+                checked.setdefault(cleared, None)
         now = datetime.now(UTC).isoformat()
         with self.db.connect() as conn:
             for key, value in {**checked, **in_step(checked)}.items():

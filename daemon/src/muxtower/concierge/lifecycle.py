@@ -64,9 +64,10 @@ class ConciergeStarts:
         self.available: Callable[[Runtime], bool] = lambda _runtime: True
 
     def ensure(self) -> bool:
-        """Blocking. Starts the concierge if none runs (an interrupted one waits to be resumed: it is the owner's
-        to start again or let go); True when one started. One started before LAUNCH (with a device token) is
-        started again in its place, once, retried each time until it starts."""
+        """Blocking. Starts the concierge if none runs; True when one started. An interrupted one waits to be
+        resumed (the owner's to start again or let go), unless it was started before LAUNCH (with a device token):
+        that one, running or interrupted, is replaced, once, by a new one (`relaunch`: it is archived, not
+        resumed), tried again each time until the new one starts."""
         running = self.state.session_id
         if running and self.sessions.repo.get(running):
             self.directory.concierge_id = running

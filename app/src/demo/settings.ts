@@ -39,7 +39,9 @@ const ROWS: Row[] = [
   row('concierge.runtime', 'Concierge', 'Runs on', 'choice', 'now', '', {
     choices: ['', 'claude-code'],
     choice_labels: ['Automatic', 'Claude Code'],
-    help: 'automatic: the first agent here that can host it. Applies at once: the concierge starts again.',
+    help:
+      'automatic: the first agent here that can host it. Fixed while its model is set in the config file. ' +
+      'Applies at once: the concierge starts again.',
     hidden: true,
   }),
   row('concierge.model', 'Concierge', 'Model', 'text', 'now', '', {

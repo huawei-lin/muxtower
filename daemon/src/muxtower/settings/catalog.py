@@ -115,7 +115,8 @@ FIELDS: tuple[Field, ...] = (
     Field("concierge.enabled", "Concierge", "Concierge", "bool", "restart",
           "a session that watches the others for you", group="teams.concierge"),
     Field("concierge.runtime", "Concierge", "Runs on", "choice", "now",
-          f"automatic: the first agent here that can host it. {RESTARTS}", group="teams.concierge",
+          f"automatic: the first agent here that can host it. Fixed while its model is set in the config file. "
+          f"{RESTARTS}", group="teams.concierge",
           clears=("concierge.model",)),
     Field("concierge.name", "Concierge", "Name", "text", "now", RESTARTS, group="teams.concierge", more=True),
     Field("concierge.model", "Concierge", "Model", "text", "now",
