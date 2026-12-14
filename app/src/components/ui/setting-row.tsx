@@ -16,7 +16,7 @@ const SCOPE_WORDS: Record<SettingScope, string> = { device: 'this device', all: 
  * Its states: `changed` (set here, not the default) offers ↺ "Back to the default", while the control can be used; `locked` (set by the config
  * file) shows a lock and that key, and disables the control, which still shows the value; `scope` says where it
  * applies; `disabled` disables the control and says why under the help. `id` names the row
- * (`data-setting`), where a search lands. Not `ListRow`'s look: a session's row is picked; this one holds a
+ * (`data-setting`, and the element id `setting-<id>` a link's hash lands on), where a search lands. Not `ListRow`'s look: a session's row is picked; this one holds a
  * control.
  */
 export function SettingRow({
@@ -54,6 +54,7 @@ export function SettingRow({
   const whyId = lockedWords || disabled ? `${idBase}-why` : undefined
   return (
     <div
+      id={id ? `setting-${id}` : undefined}
       data-setting={id}
       data-changed={changed && !off ? '' : undefined}
       data-locked={locked ? '' : undefined}

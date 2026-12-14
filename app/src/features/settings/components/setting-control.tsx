@@ -32,7 +32,7 @@ export function SettingControl({ setting: s, busy, onChange }: { setting: Settin
   if (s.kind === 'per_runtime') return <PerRuntimeControl setting={s} busy={busy} onChange={onChange} />
   if (s.kind === 'multiline') return <LongTextControl key={String(s.value)} setting={s} busy={busy} onChange={onChange} />
   if (s.kind === 'choice') return <ChoiceControl setting={s} choices={s.choices} busy={busy} onChange={onChange} />
-  return <TextControl key={String(s.value)} setting={s} busy={busy} onChange={onChange} />
+  return <TextControl key={JSON.stringify(s.value)} setting={s} busy={busy} onChange={onChange} />
 }
 
 function ChoiceControl({
@@ -141,9 +141,14 @@ function LongTextControl({ setting: s, busy, onChange }: { setting: SettingView;
   )
 }
 
+/** Arguments as a shell line (the daemon splits what is sent back as a shell would): one with a space or a quote
+ *  in single quotes. */
+export const argsLine = (args: unknown[]) =>
+  args.map((a) => (/[\s'"\\]/.test(String(a)) ? `'${String(a).replaceAll("'", "'\\''")}'` : String(a))).join(' ')
+
 /** A number or a text, sent once typed (Enter or leaving the box), not on every key. */
 function TextControl({ setting: s, busy, onChange }: { setting: SettingView; busy: boolean; onChange: Change }) {
-  const shown = s.value === null || s.value === undefined ? '' : String(s.value)
+  const shown = s.value === null || s.value === undefined ? '' : Array.isArray(s.value) ? argsLine(s.value) : String(s.value)
   const [draft, setDraft] = useState(shown)
   const commit = () => {
     if (draft.trim() === shown) return
@@ -154,7 +159,13 @@ function TextControl({ setting: s, busy, onChange }: { setting: SettingView; bus
       className="h-8 w-40"
       inputMode={s.kind === 'number' ? 'decimal' : undefined}
       value={draft}
-      placeholder={s.default === null || s.default === undefined ? 'default' : String(s.default)}
+      placeholder={
+        s.default == null || (Array.isArray(s.default) && !s.default.length)
+          ? 'default'
+          : Array.isArray(s.default)
+            ? argsLine(s.default)
+            : String(s.default)
+      }
       disabled={busy}
       aria-label={s.label}
       onChange={(e) => setDraft(e.target.value)}

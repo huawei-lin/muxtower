@@ -1,3 +1,4 @@
+import { useNavigate } from '@tanstack/react-router'
 import type { ComponentType } from 'react'
 import { Diagnostics } from '@/features/daemons/components/diagnostics'
 import { InstallApp } from '@/features/install/components/install-app'
@@ -5,11 +6,13 @@ import { SearchStatus } from '@/features/palette/components/search-status'
 import { PlaybookSettings } from '@/features/playbook/components/playbook-settings'
 import { usePushClearAlert } from '@/features/push/api/use-push-log'
 import { PUSH_LOG_ANCHOR, PushLog } from '@/features/push/components/push-log'
-import { TriggersSettings } from '@/features/triggers/components/triggers-settings'
+import { START_MODE_SETTING, TriggersSettings } from '@/features/triggers/components/triggers-settings'
 import { DictionarySettings } from '@/features/voice/components/dictionary'
 import { TtsSettings } from '@/features/voice/components/tts-settings'
 import type { MachineSettings } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
+import { findRow } from '../model/page-model'
+import { useSettingsPage } from '../model/use-settings-page'
 import { Car } from './car'
 import { DaemonsHere } from './daemons-here'
 import { JoinPanel, MachinesPanel } from './machines'
@@ -19,6 +22,9 @@ import { VoiceCommands, useVoiceCommandsSummary } from './voice-commands'
 
 /** What a panel is drawn with: the hubs this device drives (the first is the one whose settings the page shows),
  *  that hub's settings, and a project (the playbook's). */
+/** The start mode's catalog key, which the triggers panel shows the way to. */
+const START_MODE_KEY = 'triggers.start_mode'
+
 export interface PanelProps {
   hubs: Daemon[]
   hub?: Daemon
@@ -51,6 +57,18 @@ const withHub =
 function DiagnosticsPanel() {
   const pushAlert = usePushClearAlert()
   return <Diagnostics extra={<PushLog />} extraAnchor={PUSH_LOG_ANCHOR} extraAlerts={pushAlert ? [pushAlert] : []} />
+}
+
+/** Triggers, on a page of their own: "the setting" a start action follows is a row of another page, opened there. */
+function TriggersPanel({ hub }: PanelProps) {
+  const navigate = useNavigate()
+  const { categories } = useSettingsPage()
+  if (!hub) return null
+  const at = findRow(categories, START_MODE_KEY)
+  const show = at
+    ? () => void navigate({ to: '/settings/$category', params: { category: at.category }, hash: START_MODE_SETTING })
+    : undefined
+  return <TriggersSettings daemonId={hub.id} titled={false} onShowSetting={show} />
 }
 
 const Summary = (use: () => string | undefined) => () => <>{use()}</>
@@ -94,7 +112,7 @@ export const PANELS: Panel[] = [
     title: 'Triggers',
     words: 'triggers scripts watch events start sessions',
     page: true,
-    Component: ({ hub }) => (hub ? <TriggersSettings daemonId={hub.id} titled={false} /> : null),
+    Component: TriggersPanel,
   },
   { id: 'machines', title: 'Machines', words: 'machines hub nodes computers joined version update', Component: MachinesPanel },
   { id: 'join', title: 'Join a computer', words: 'join computer node code pair', page: true, Component: JoinPanel },

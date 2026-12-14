@@ -10,7 +10,7 @@ import { TriggerApprovals } from './approval-card'
 import { NewTriggerDialog, TriggerDialog } from './trigger-dialog'
 import { TriggerRow } from './trigger-row'
 
-/** The settings row a start action's mode comes from (`SettingsForm` gives each row `setting-<key>`). */
+/** The settings row a start action's mode comes from (`SettingRow` gives each row the id `setting-<key>`). */
 export const START_MODE_SETTING = 'setting-triggers.start_mode'
 
 /**
@@ -18,14 +18,24 @@ export const START_MODE_SETTING = 'setting-triggers.start_mode'
  * reach a session, start one, or notify. Each with its last firing; a tap opens its settings, a test and
  * its log.
  */
-/** `titled`: with its own heading; without, it goes under the settings' Triggers section. */
-export function TriggersSettings({ daemonId, titled = true }: { daemonId: string; titled?: boolean }) {
+/** `titled`: with its own heading; without, it goes under the settings' Triggers section. `onShowSetting`: how to
+ *  reach the start mode's row where it is on another page (else it is scrolled to on this one). */
+export function TriggersSettings({
+  daemonId,
+  titled = true,
+  onShowSetting,
+}: {
+  daemonId: string
+  titled?: boolean
+  onShowSetting?: () => void
+}) {
   const triggers = useTriggers(daemonId)
   const toggle = useUpdateTrigger(daemonId)
   const [open, setOpen] = useState<string | 'new' | null>(null)
   const shown = open && open !== 'new' ? triggers.data?.find((t) => t.id === open) : undefined
   const showSetting = () => {
     setOpen(null)
+    if (onShowSetting) return onShowSetting()
     // Once the dialog has closed and given the focus back.
     setTimeout(() => document.getElementById(START_MODE_SETTING)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0)
   }

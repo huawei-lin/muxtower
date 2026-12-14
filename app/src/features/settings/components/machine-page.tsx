@@ -65,6 +65,7 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
   if (!isHubMachine && !node) return <p className={ink.hint}>No machine named {machine} is joined to this hub.</p>
   const online = isHubMachine || Boolean(node?.online)
   const version = isHubMachine ? me.data?.version : node?.version
+  const folder = isHubMachine ? me.data?.default_folder : node?.default_folder
   return (
     <div className="flex flex-col gap-4">
       <SettingGroup title="About">
@@ -77,6 +78,11 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
         <SettingRow label="Version">
           <span className={ink.body}>{version ? `v${version}` : 'unknown'}</span>
         </SettingRow>
+        {folder ? (
+          <SettingRow label="New sessions in">
+            <code className={`${ink.codeMeta} break-all`}>{folder}</code>
+          </SettingRow>
+        ) : null}
       </SettingGroup>
       {isHubMachine ? (
         <div className="empty:hidden">
