@@ -40,10 +40,12 @@ MESSAGES = "SELECT id, data, time_created FROM message WHERE session_id = ? ORDE
 PARTS = "SELECT id, message_id, data FROM part WHERE session_id = ? ORDER BY message_id, id"
 KEPT = "SELECT id FROM session WHERE id = ?"
 # The top-level sessions (no parent: a subagent's has one) started in one of two folders within a time range (ms).
+# Only those last written to by a time: one still going on after a session ended is another's.
 FOUND = (
     "SELECT id FROM session WHERE directory IN (?, ?) AND parent_id IS NULL AND time_created BETWEEN ? AND ? "
-    "ORDER BY time_created, id"
+    "AND time_updated <= ? ORDER BY time_created, id"
 )
+OLDER = "an older OpenCode store (no session.parent_id): never-linked sessions are not looked for in it"
 # Usage (`tokens/readers.py`, `opencode-store`): a session's parts after a cursor, in the order they were first
 # written (`time_created`, then the id within one millisecond), a bounded batch; the messages they belong to; how
 # many parts it has.
@@ -102,12 +104,19 @@ def has_session(db: Path, session_id: str) -> bool:
         connection.close()
 
 
-def sessions_in(db: Path, directories: tuple[str, str], since: int, until: int) -> list[str]:
+def sessions_in(db: Path, directories: tuple[str, str], since: int, until: int, updated_by: int) -> list[str]:
     """Blocking. The top-level sessions OpenCode started in either folder (as it stores it: the resolved path)
-    between `since` and `until` (ms). Unavailable when the file cannot be opened or read, logged once per file."""
+    between `since` and `until` (ms), last written to by `updated_by`. Unavailable when the file cannot be opened
+    or read, logged once per file; an older schema without `parent_id` is told as such, once per file."""
     connection = _open(db)
     try:
-        rows = connection.execute(FOUND, (*directories, since, until)).fetchall()
+        rows = connection.execute(FOUND, (*directories, since, until, updated_by)).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such column" not in str(exc):
+            raise _unreadable(db, exc) from None
+        if _first_warning(f"older:{db}"):
+            logger.warning("OpenCode store %s: %s", db, OLDER)
+        raise Unavailable(UNREADABLE) from None
     except sqlite3.Error as exc:
         raise _unreadable(db, exc) from None
     finally:
@@ -213,14 +222,18 @@ def _json(data: Any) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
-def _unreadable(db: Path, exc: BaseException) -> Unavailable:
-    key = str(db)
+def _first_warning(key: str) -> bool:
+    """Whether `key` is told for the first time (then it is remembered)."""
     with _warned_lock:
-        first = key not in _warned
-        if first:
-            if len(_warned) >= WARNED_KEPT:
-                _warned.clear()
-            _warned.add(key)
-    if first:
+        if key in _warned:
+            return False
+        if len(_warned) >= WARNED_KEPT:
+            _warned.clear()
+        _warned.add(key)
+        return True
+
+
+def _unreadable(db: Path, exc: BaseException) -> Unavailable:
+    if _first_warning(str(db)):
         logger.warning("OpenCode store %s cannot be read: %s", db, type(exc).__name__)
     return Unavailable(UNREADABLE)

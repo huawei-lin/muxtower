@@ -7,6 +7,7 @@ import logging
 import sqlite3
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -14,10 +15,17 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
+from muxtower.errors import Unavailable
 from muxtower.sessions.archiving import relaunch_of
 from muxtower.sessions.models import ConversationItemKind as Kind
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
+from muxtower.sources import linked as linked_registry
+from muxtower.sources.linked import LinkedProtocol
 from muxtower.sources.opencode import archive, store_db
+from muxtower.sources.opencode.actions import OpenCodeActions
+from muxtower.sources.opencode.state import OpenCodeTracker
 from tests.fakes import FakeTmux
+from tests.test_linked_answers import Server, _up
 from tests.test_linked_archive import SCHEMA, _guarded
 from tests.test_linked_state import RUNTIME, _launched
 
@@ -28,8 +36,9 @@ def _ms(at: datetime) -> int:
     return int(at.timestamp() * 1000)
 
 
-def store(path: Path, sessions: list[tuple[str, str, int, str | None]]) -> Path:
-    """An opencode.db with these sessions (id, directory, created ms, parent), each with one exchange."""
+def store(path: Path, sessions: list[tuple[str, str, int, str | None]], updated: dict[str, int] | None = None) -> Path:
+    """An opencode.db with these sessions (id, directory, created ms, parent), each with one exchange, last written
+    to a millisecond after it started (or at `updated[id]`)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path)
     db.executescript(SCHEMA)
@@ -37,7 +46,7 @@ def store(path: Path, sessions: list[tuple[str, str, int, str | None]]) -> Path:
         db.execute(
             "INSERT INTO session (id, project_id, title, directory, time_created, time_updated, parent_id) "
             "VALUES (?, 'acme', 'Plan the launch', ?, ?, ?, ?)",
-            (sid, directory, created, created + 1, parent),
+            (sid, directory, created, (updated or {}).get(sid, created + 1), parent),
         )
         user = '{"role": "user"}'
         db.execute("INSERT INTO message VALUES (?, ?, ?, ?, ?)", (f"u_{sid}", sid, created, created, user))
@@ -69,8 +78,24 @@ def test_top_level_sessions_of_a_folder_within_a_time_are_found(tmp_path: Path) 
             ("ses_old", "/real/app", t - 3_600_000, None),
         ],
     )
-    assert store_db.sessions_in(db, ("/link/app", "/real/app"), t, t + 60_000) == ["ses_a"]
-    assert store_db.sessions_in(db, ("/real/app", "/real/app"), t - 4_000_000, t + 60_000) == ["ses_old", "ses_a"]
+    assert store_db.sessions_in(db, ("/link/app", "/real/app"), t, t + 60_000, t + 60_000) == ["ses_a"]
+    assert store_db.sessions_in(db, ("/real/app", "/real/app"), t - 4_000_000, t + 60_000, t + 60_000) == [
+        "ses_old",
+        "ses_a",
+    ]
+    assert store_db.sessions_in(db, ("/real/app", "/real/app"), t, t + 60_000, t + 4000) == []  # written to later
+
+
+def test_an_older_store_without_parent_id_is_told_as_such_once(tmp_path: Path, caplog: Any) -> None:
+    db = tmp_path / "opencode.db"
+    with sqlite3.connect(db) as old:
+        old.executescript(SCHEMA.replace(", parent_id TEXT", ""))
+    caplog.set_level(logging.WARNING, logger="muxtower.sources.opencode.store_db")
+    for _ in range(2):
+        with pytest.raises(Unavailable):
+            store_db.sessions_in(db, ("/a", "/a"), 0, 1, 1)
+    told = [r.getMessage() for r in caplog.records]
+    assert len(told) == 1 and "older OpenCode store" in told[0] and "cannot be read" not in told[0]
 
 
 @pytest.mark.parametrize(
@@ -109,6 +134,14 @@ def linked_app(make_app: Callable[..., FastAPI], tmp_path: Path) -> FastAPI:
         'transcript = "opencode-db"\nresume = ["--session"]\n' + RUNTIME
     )
     return make_app()
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Server:
+    fake = Server()
+    protocol = LinkedProtocol("opencode", "--hostname", fake.client, OpenCodeTracker, OpenCodeActions)  # type: ignore[arg-type]
+    monkeypatch.setitem(linked_registry.LINKED_PROTOCOLS, "opencode", protocol)
+    return fake
 
 
 @pytest.fixture
@@ -235,3 +268,54 @@ def test_sessions_kept_before_this_looked_are_found_once_at_start(
     assert [i.text for i in directory.conversation(archived_id, 0, 50).items if i.kind == Kind.REPLY] == [
         "Reply in ses_a"
     ]
+
+
+def test_a_linked_pane_archived_before_its_first_message_takes_nothing(
+    linked_app: FastAPI, tmux: FakeTmux, folders: tuple[Path, Path, Path], server: Server
+) -> None:
+    """Once linked, its link said which conversation it had: none. One started in its folder meanwhile (an adopted
+    OpenCode, the owner's own terminal) is another's, never taken, at archive or at a later start."""
+    link, real, db = folders
+    session_id, _ = _up(linked_app, tmux, link)  # linked, no session of OpenCode's: no first message
+    store(db, [("ses_other", str(real), _started_ms(linked_app, session_id), None)])
+    linked_app.state.archiver.archive(session_id)
+    archive_store = linked_app.state.archiver.archive_store
+    record = archive_store.record(session_id)
+    relaunch = json.loads(record.relaunch)
+    assert record.transcript is None and relaunch["agent_id"] is None
+    assert relaunch["linked"] is True and relaunch["looked"] is True
+    linked_app.state.directory.stored_finder.backfill()
+    assert archive_store.record(session_id).transcript is None
+
+
+def test_a_conversation_written_to_after_the_session_ended_is_another_s(
+    linked_app: FastAPI, tmux: FakeTmux, folders: tuple[Path, Path, Path]
+) -> None:
+    link, real, db = folders
+    session_id = _never_linked(linked_app, tmux, link)
+    t = _started_ms(linked_app, session_id)
+    store(db, [("ses_live", str(real), t, None)], updated={"ses_live": t + 3_600_000})  # still going on, elsewhere
+    linked_app.state.archiver.archive(session_id)
+    assert linked_app.state.archiver.archive_store.record(session_id).transcript is None
+
+
+def test_an_old_record_is_looked_at_once(
+    linked_app: FastAPI, tmux: FakeTmux, folders: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link, _, db = folders
+    sessions, directory = linked_app.state.sessions, linked_app.state.directory
+    archive_store = linked_app.state.archiver.archive_store
+    session_id = _never_linked(linked_app, tmux, link)
+    view, relaunch = directory.get(session_id), relaunch_of(sessions.repo.get(session_id), None, "opencode-db")
+    sessions.repo.delete(session_id)
+    archive_store.keep(view, None, None, relaunch)  # as an older daemon archived it
+    store(db, [])  # nothing of its own in the store
+    asked: list[str] = []
+    kind = TRANSCRIPT_FORMATS["opencode-db"]
+    monkeypatch.setitem(
+        TRANSCRIPT_FORMATS, "opencode-db", replace(kind, find=lambda *a: asked.append("find") or kind.find(*a))
+    )
+    directory.stored_finder.backfill()
+    directory.stored_finder.backfill()
+    assert asked == ["find"]  # the second start does not look again
+    assert json.loads(archive_store.record(session_id).relaunch)["looked"] is True

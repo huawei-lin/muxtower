@@ -9,6 +9,7 @@ from muxtower.errors import Conflict, NotFound
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import ends_when_archived
+from muxtower.sessions.finding import LINKED, LOOKED
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.transcript_formats import agent_id_of
 
@@ -77,6 +78,10 @@ class Archiver:
         if own is None:
             key = directory.local.transcript_key(session.runtime)
             relaunch = relaunch_of(directory.local.repo.get(session.id), transcript, key)
+            finder = directory.stored_finder
+            if relaunch is not None and finder is not None and finder.kind(session.runtime) is not None:
+                # Looked for now (`stored_locator`), so never again at start; and whether its pane was linked.
+                relaunch = json.dumps({**json.loads(relaunch), LOOKED: True, LINKED: finder.linked(session.id)})
         # Kept first, then ended (archive = end + keep: nothing ends without its history); a pane that will
         # not close leaves it as it was, not archived.
         self.archive_store.keep(session, transcript, items, relaunch)

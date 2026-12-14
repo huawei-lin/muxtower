@@ -18,11 +18,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from muxtower.sessions.archive import SessionArchive
-from muxtower.sessions.ports import ArchiveRecord, SessionRecord, SessionRepository
+from muxtower.sessions.ports import ArchiveRecord, SessionRecord, SessionRepository, SessionSource
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, TranscriptKind, agent_id_of
 
 logger = logging.getLogger(__name__)
 
+# Kept in an archived session's relaunch: its conversation was looked for (its record is not looked at again at
+# start), and whether its pane was ever linked (then it is never looked for: `may_look`).
+LOOKED = "looked"
+LINKED = "linked"
 SLACK = timedelta(seconds=30)  # a store's clock and muxtower's: the agent starts its conversation after the pane
 TOLD_KEPT = 1000  # sessions told about, remembered so each is logged once (a bound: then told again)
 
@@ -36,6 +40,8 @@ class StoredFinder:
         self.archive = archive
         self.transcript_key = transcript_key
         self.clock = clock
+        # Set by the app: whether a session's pane was ever linked (`Linker.knew`). Then no id means no conversation.
+        self.linked: Callable[[str], bool] = lambda _: False
         self._told: set[str] = set()
         self._told_lock = threading.Lock()
 
@@ -44,13 +50,32 @@ class StoredFinder:
         kind = TRANSCRIPT_FORMATS.get(self.transcript_key(runtime) or "")
         return kind if kind is not None and kind.find is not None and kind.locate is not None else None
 
+    def may_look(self, record: SessionRecord) -> bool:
+        """Blocking. Whether its conversation is looked for: a pane muxtower started, with no agent id, never
+        linked. Once linked, its link said which conversation it had: no id then means none (a pane archived before
+        its first message), and a conversation in its folder then is another's (an adopted OpenCode, the owner's)."""
+        if record.source != SessionSource.LAUNCHED or record.agent_id or self.kind(record.runtime) is None:
+            return False
+        return not self.linked(record.id)
+
+    def of(self, record: SessionRecord) -> str | None:
+        """Blocking. Its agent id, looked for when `may_look` (ended by `interrupted_at`, else now); noted."""
+        if not self.may_look(record):
+            return None
+        agent = self.find(record.id, record.runtime, record.cwd, record.created_at, record.interrupted_at)
+        if agent:
+            self.repo.note_agent_ids(record.id, [agent])
+        return agent
+
     def find(self, session_id: str, runtime: str, cwd: str, started: datetime, until: datetime | None) -> str | None:
         """Blocking. The agent's id of the one conversation this session ran (started in `cwd` between `started`
-        and `until`, else now), unclaimed by any other session; None when there is not exactly one."""
+        and `until`, else now, and not written to after it ended), unclaimed by any other session; None when there
+        is not exactly one."""
         kind = self.kind(runtime)
         if kind is None or kind.find is None:
             return None
-        found = kind.find(cwd, started - SLACK, until or self.clock())
+        end = until or self.clock()
+        found = kind.find(cwd, started - SLACK, end, end + SLACK)  # one still going on after it is another's
         claimed = self.claimed(session_id) if found else set()
         left = [a for a in found if a not in claimed]
         if len(left) == 1:
@@ -69,13 +94,8 @@ class StoredFinder:
         return ids
 
     def interrupted(self, record: SessionRecord) -> str | None:
-        """Blocking. An interrupted session's agent id, found (its record is the caller's to keep); noted."""
-        if record.agent_id:
-            return record.agent_id
-        agent = self.find(record.id, record.runtime, record.cwd, record.created_at, record.interrupted_at)
-        if agent:
-            self.repo.note_agent_ids(record.id, [agent])
-        return agent
+        """Blocking. An interrupted session's agent id: its own, else found (its record is the caller's to keep)."""
+        return record.agent_id or self.of(record)
 
     def backfill(self) -> None:
         """Blocking, once at start: the archived and interrupted sessions kept before this looked, found now."""
@@ -88,8 +108,9 @@ class StoredFinder:
         for session in self.repo.list():
             if not session.interrupted_at or session.agent_id:
                 continue
-            agent = self.interrupted(session)
-            if agent and (fresh := self.repo.get(session.id)) and fresh.interrupted_at and not fresh.agent_id:
+            agent = self.of(session)
+            fresh = self.repo.get(session.id) if agent else None
+            if fresh and fresh.interrupted_at == session.interrupted_at and not fresh.agent_id:
                 fresh.agent_id = agent  # read again: kept as it is now (resumed meanwhile: left alone)
                 self.repo.upsert(fresh)
                 found += 1
@@ -102,17 +123,21 @@ class StoredFinder:
         relaunch = _json(record.relaunch)
         view = _json(record.session)
         runtime, cwd, created = view.get("runtime"), view.get("cwd"), view.get("created_at")
-        if relaunch.get("agent_id") or not isinstance(runtime, str) or not isinstance(cwd, str):
+        # Looked for once: when archived (`LOOKED`, and whether it was linked), else here, once.
+        if relaunch.get("agent_id") or relaunch.get(LOOKED) or relaunch.get(LINKED):
+            return 0
+        if view.get("source") != SessionSource.LAUNCHED or not isinstance(runtime, str) or not isinstance(cwd, str):
             return 0
         kind = self.kind(runtime)
         if kind is None or kind.locate is None or not isinstance(created, str):
             return 0
         agent = self.find(record.session_id, runtime, cwd, datetime.fromisoformat(created), record.archived_at)
         locator = kind.locate(agent) if agent else None
+        looked = {**relaunch, LOOKED: True, **({"agent_id": agent} if agent and locator else {})}
+        if not self.archive.found(record, locator if agent else None, json.dumps(looked)):
+            return 0  # changed meanwhile (resumed, deleted): left as it is now
         if agent is None or locator is None:
             return 0
-        if not self.archive.found(record, locator, json.dumps({**relaunch, "agent_id": agent})):
-            return 0  # changed meanwhile (resumed, deleted): left as it is now
         self.repo.note_agent_ids(record.session_id, [agent])
         return 1
 

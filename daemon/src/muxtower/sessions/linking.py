@@ -327,6 +327,14 @@ class Linker:
         with self._lock:
             return session_id in self._links or session_id in self._waiting
 
+    def knew(self, session_id: str) -> bool:
+        """Blocking (its link file). Whether its pane was ever linked or about to be: linked now, waiting for its
+        server, or a link file kept. Then no session id means it had no conversation, not that none was told."""
+        with self._lock:
+            if session_id in self._links or session_id in self._waiting:
+                return True
+        return self.sessions.link_files.load(session_id) is not None
+
     def has_conversation(self, session_id: str) -> bool:
         """Its pane shows a session of its agent's (None yet: a fresh TUI, before its first message)."""
         linked = self._up(session_id)

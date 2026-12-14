@@ -50,9 +50,10 @@ class TranscriptKind:
     # Blocking. Whether its agent still keeps a locator's conversation (its store is shared: the file outlives
     # one conversation deleted in it). None: the file's being there says.
     exists: Callable[[str], bool] | None = None
-    # Blocking. The agent's ids of the conversations it started in a folder (cwd) within a time range: how a
-    # session whose id muxtower never learnt is found (`sessions/finding.py`). None: not looked for.
-    find: Callable[[str, datetime, datetime], list[str]] | None = None
+    # Blocking. The agent's ids of the conversations it started in a folder (cwd) within a time range (since,
+    # until) and last wrote to by a time (updated_by): how a session whose id muxtower never learnt is found
+    # (`sessions/finding.py`). None: not looked for.
+    find: Callable[[str, datetime, datetime, datetime], list[str]] | None = None
 
 
 def uuid_at_end(path: str) -> str | None:
@@ -95,10 +96,10 @@ def _opencode_locate(agent_id: str) -> str | None:
     return locate(agent_id)
 
 
-def _opencode_find(cwd: str, since: datetime, until: datetime) -> list[str]:
+def _opencode_find(cwd: str, since: datetime, until: datetime, updated_by: datetime) -> list[str]:
     from muxtower.sources.opencode.archive import find
 
-    return find(cwd, since, until)
+    return find(cwd, since, until, updated_by)
 
 
 def _opencode_kept(locator: str) -> bool:

@@ -177,13 +177,14 @@ class SessionArchive:
         with self._lock:
             return list(self._records.values())
 
-    def found(self, record: ArchiveRecord, transcript: str, relaunch: str) -> bool:
-        """Its conversation found since it was archived (`finding.py`): kept with where to read it and what resumes
-        it, unless the record changed meanwhile (resumed, deleted, archived again). Whether it was."""
+    def found(self, record: ArchiveRecord, transcript: str | None, relaunch: str) -> bool:
+        """Its conversation looked for since it was archived (`finding.py`): kept with what resumes it (and that it
+        was looked for), and where to read it when found, unless the record changed meanwhile (resumed, deleted,
+        archived again). Whether it was."""
         with self._lock:
             if self._records.get(record.session_id) is not record:
                 return False
-            changed = replace(record, transcript=transcript, relaunch=relaunch)
+            changed = replace(record, transcript=transcript or record.transcript, relaunch=relaunch)
             self.repo.add(changed)
             self._records[record.session_id] = changed
             return True

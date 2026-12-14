@@ -250,6 +250,7 @@ def create_app(
     stored_finder = StoredFinder(sessions.repo, archive, sessions.transcript_key)  # never-linked conversations
     directory.stored_finder = stored_finder
     sessions.find_agent = stored_finder.interrupted
+    stored_finder.linked = lambda sid: sessions.linker is not None and sessions.linker.knew(sid)
     placements = Placements(directory, marks)
     # This daemon as a node of a hub, once it joined one (`muxtower pair --join`).
     recovery = RecoveryService(

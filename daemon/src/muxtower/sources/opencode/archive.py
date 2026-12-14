@@ -29,11 +29,13 @@ def locate(agent_id: str, env: dict[str, str] | None = None, home: Path | None =
 
 
 def find(
-    cwd: str, since: datetime, until: datetime, env: dict[str, str] | None = None, home: Path | None = None
-) -> list[str]:
-    """Blocking. The top-level sessions OpenCode started in `cwd` between `since` and `until`: the candidates for a
-    pane whose session id muxtower never learnt. OpenCode stores the folder resolved (a symlinked cwd is kept as
-    its target), so both are asked. [] when its store is not there or cannot be read (logged once per file)."""
+    cwd: str, since: datetime, until: datetime, updated_by: datetime | None = None,
+    env: dict[str, str] | None = None, home: Path | None = None,
+) -> list[str]:  # fmt: skip
+    """Blocking. The top-level sessions OpenCode started in `cwd` between `since` and `until`, and last written to
+    by `updated_by` (default: `until`): the candidates for a pane whose session id muxtower never learnt. OpenCode
+    stores the folder resolved (a symlinked cwd is kept as its target), so both are asked. [] when its store is
+    not there or cannot be read (logged once per file)."""
     db = store_path(env, home)
     if not cwd or not db.is_file():
         return []
@@ -41,10 +43,15 @@ def find(
         real = os.path.realpath(cwd)
     except (OSError, ValueError):
         real = cwd
+    span = (_ms(since), _ms(until), _ms(updated_by or until))
     try:
-        return sessions_in(db, (cwd, real), int(since.timestamp() * 1000), int(until.timestamp() * 1000))
+        return sessions_in(db, (cwd, real), *span)
     except Unavailable:
         return []
+
+
+def _ms(at: datetime) -> int:
+    return int(at.timestamp() * 1000)
 
 
 def session_of(locator: str) -> str | None:

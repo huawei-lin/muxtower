@@ -642,9 +642,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return None
         agent = record.agent_id
         if not agent and self.stored_finder is not None:  # never linked: looked for by its folder and time
-            agent = self.stored_finder.find(session_id, runtime, record.cwd, record.created_at, record.interrupted_at)
-            if agent:
-                self.local.repo.note_agent_ids(session_id, [agent])
+            agent = self.stored_finder.of(record)
         return kind.locate(agent) if agent else None
 
     def upload(self, session_id: str, name: str, media_type: str) -> Upload:
