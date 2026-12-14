@@ -50,6 +50,9 @@ REFUSED = "muxtower refuses text that starts a line with '!' into"
         "one\rtwo\x0b!ls",
         "line\u2028!ls",
         "line\x85 !ls",
+        "\uff01ls",  # a CJK input method's full-width "！" (NFKC: "!")
+        "\u3000\uff01ls",  # after an ideographic space
+        "ok\n\ufe57ls",  # a small "﹗"
     ],
 )
 def test_a_line_that_would_start_with_the_prefix_is_found(text: str) -> None:

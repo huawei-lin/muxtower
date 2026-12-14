@@ -7,11 +7,14 @@ trigger's, the Inbox's hand-off and muxtower's own relays is refused when any li
 its whitespace: refused whole, never changed, and the sender told why. Any line, not just the first: a message
 goes in as one paste today, but a paste the agent does not take as one (no bracketed paste) sends each line as its
 own prompt. A control character (Ctrl-U, Escape, a carriage return) counts as a line break: typed into a terminal,
-one can empty the box or send what came before it, and what follows then starts a prompt of its own.
+one can empty the box or send what came before it, and what follows then starts a prompt of its own. Each line's
+start is compared in its NFKC form: a full-width "！" (a CJK input method's) or a small "﹗" reads as "!". No agent's
+docs say it takes those for its prefix; refusing them costs a line that starts with one, which CJK text seldom does.
 
 The owner's own input (a device: the app, the terminal, voice, the glasses, a quick reply) is never checked."""
 
 import re
+import unicodedata
 from collections.abc import Iterable
 
 from muxtower.errors import Conflict
@@ -19,7 +22,7 @@ from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.models import Session
 
 # A line break, or any C0/C1 control character but a tab: each can start a new prompt (see above). Linear.
-BREAKS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f  ]")
+BREAKS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 def shell_line(text: str, prefixes: Iterable[str]) -> str | None:
@@ -27,8 +30,10 @@ def shell_line(text: str, prefixes: Iterable[str]) -> str | None:
     found = [p for p in prefixes if p]
     if not found:
         return None
+    longest = max(len(p) for p in found)
     for part in BREAKS.split(text):
-        start = part.lstrip()
+        # A compatibility form of its start as what it stands for (NFKC; whitespace it gives is taken off again).
+        start = unicodedata.normalize("NFKC", part.lstrip()[: longest * 4]).lstrip()
         for prefix in found:
             if start.startswith(prefix):
                 return prefix
