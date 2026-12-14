@@ -25,6 +25,11 @@ class ConciergeConfig(BaseModel):
     # `concierge.remote_control` switch, labelled `reachable_label`. None: no such switch.
     reachable_args: list[str] = Field(default_factory=list)
     reachable_label: str | None = Field(default=None, max_length=60)
+    # How its harness keeps it to `allowed_tools` whatever the agent was given (its hooks' `guards`:
+    # "pre_tool_use"). Required: one its harness cannot wire, and the table is dropped.
+    guard: str | None = None
+    # The only tools it may use: names, or prefixes ending in "*". Required, muxtower's among them.
+    allowed_tools: list[str] = Field(default_factory=list)
 
 
 def _holds(args: list[str], placeholder: str, what: str, file: str) -> list[str]:
@@ -34,13 +39,25 @@ def _holds(args: list[str], placeholder: str, what: str, file: str) -> list[str]
     return args
 
 
-def checked_concierge(table: ConciergeConfig | None, file: str) -> ConciergeConfig | None:
-    """`table` as the concierge can use it; None (logged) when it confines nothing. Arguments missing their
-    placeholder are left out, logged: no model given, instructions as the first prompt, no reachable switch."""
+MUXTOWER_TOOLS = "mcp__muxtower__*"
+
+
+def checked_concierge(
+    table: ConciergeConfig | None, file: str, guards: frozenset[str] = frozenset()
+) -> ConciergeConfig | None:
+    """`table` as the concierge can use it; None (logged) when it confines nothing, or names no guard its
+    harness can wire (`guards`, its hooks'), or allows no muxtower tool. Arguments missing their placeholder are
+    left out, logged: no model given, instructions as the first prompt, no reachable switch."""
     if table is None:
         return None
     if not table.confine_args:
         logger.error("ignoring [concierge] in runtime file %s: it has no confine_args", file)
+        return None
+    if table.guard is None or table.guard not in guards:
+        logger.error("ignoring [concierge] in runtime file %s: its hooks cannot wire guard %r", file, table.guard)
+        return None
+    if MUXTOWER_TOOLS not in table.allowed_tools:
+        logger.error("ignoring [concierge] in runtime file %s: allowed_tools must hold %s", file, MUXTOWER_TOOLS)
         return None
     checked = table.model_copy(
         update={

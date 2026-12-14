@@ -500,6 +500,9 @@ def create_app(
     inbox_work = InboxWork(inbox)
     inbox_work.notify = push.notify_inbox
     inbox_work.concierge = lambda: concierge.session_id if concierge is not None else None
+    if concierge is not None:  # its hooks keep it to muxtower's tools however it is started
+        guarded = concierge
+        sessions.is_concierge = lambda sid: guarded.session_id == sid
     inbox_schedule = InboxSchedule(inbox_work, lambda: hub_store.load() is None)
 
     # When each of the daemon's own notices is settled, so a push names it for its notification to go.

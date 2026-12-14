@@ -138,8 +138,8 @@ class ConciergeSettings(BaseModel):
     model: str = ""  # empty: its runtime's `default_model` (none: the agent's own)
     cwd: Path = Path("~")
     remote_control: bool = True  # also reachable from the agent's own apps, where its runtime offers that
-    # Extra arguments for its agent, e.g. a permission mode. Holding an option its runtime reserves (what
-    # confines it to muxtower's tools: `reserved_args`), they are left out whole, logged.
+    # Extra arguments for its agent (e.g. `--effort=low`). Holding an option its runtime reserves (what confines
+    # it to muxtower's tools, or how they are allowed: `reserved_args`), they are left out whole, logged.
     args: list[str] = Field(default_factory=list)
 
 

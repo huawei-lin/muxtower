@@ -20,8 +20,11 @@ from muxtower.sessions.service import SessionService
 
 logger = logging.getLogger("muxtower.concierge")
 
-LAUNCH = 2  # how it is started now: on its runtime's [concierge], with its own session token
-# The device token concierges reached MCP with before LAUNCH 2 (a device's name, not a secret), and the file that
+# How it is started now: 2 on its runtime's [concierge], with its own session token; 3 guarded by its hooks (Claude
+# in Chrome off, nothing asked: `dontAsk`, the owner's settings files ignored). A concierge started before is
+# started again, once, when the daemon is upgraded past it.
+LAUNCH = 3
+# The device token concierges reached MCP with before launch 2 (a device's name, not a secret), and the file that
 # held it: revoked and removed once (`retire_token`).
 OLD_TOKEN = "concierge"  # noqa: S105
 OLD_MCP_FILE = "mcp.json"
@@ -30,7 +33,7 @@ FAILED = (Conflict, Invalid, NotFound, Unavailable)
 
 
 def retire_token(tokens: TokenService, store: ConciergeStore, state: ConciergeState) -> None:
-    """Revokes the device token concierges before LAUNCH 2 reached MCP with, and removes the file that held it,
+    """Revokes the device token concierges before launch 2 reached MCP with, and removes the file that held it,
     once: when a concierge runs without it, or the concierge is off."""
     if state.token_retired:
         return
@@ -65,9 +68,9 @@ class ConciergeStarts:
 
     def ensure(self) -> bool:
         """Blocking. Starts the concierge if none runs; True when one started. An interrupted one waits to be
-        resumed (the owner's to start again or let go), unless it was started before LAUNCH (with a device token):
-        that one, running or interrupted, is replaced, once, by a new one (`relaunch`: it is archived, not
-        resumed), tried again each time until the new one starts."""
+        resumed (the owner's to start again or let go), unless it was started before LAUNCH (with a device token, or
+        less confined): that one, running or interrupted, is replaced, once, by a new one (`relaunch`: it is
+        archived, not resumed), tried again each time until the new one starts."""
         running = self.state.session_id
         if running and self.sessions.repo.get(running):
             self.directory.concierge_id = running

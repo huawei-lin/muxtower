@@ -72,6 +72,7 @@ def hooks_config(command: str) -> dict[str, Any]:
 
 class CodexHooks:
     name = "codex"
+    guards: frozenset[str] = frozenset()  # none wired yet: it cannot host the concierge
     asking = AskingTools(questions=frozenset({"request_user_input"}))  # Plan mode's questions, with the options
 
     def launch_args(self, launch: HookLaunch) -> list[str]:

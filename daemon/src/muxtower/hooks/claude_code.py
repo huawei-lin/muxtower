@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from muxtower.hooks.events import AskingTools, HookEvent
+from muxtower.hooks.guard import guard_command
 from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch
 from muxtower.hooks.relay import relay_command, write_private, write_target
 
@@ -27,14 +28,22 @@ EVENTS = [
 ]
 
 
-def hook_settings(command: str) -> dict[str, Any]:
+def hook_settings(command: str, guard: str | None = None) -> dict[str, Any]:
+    """Every event to the relay; with `guard`, PreToolUse first to the guard, for every tool (no matcher)."""
     hook = {"type": "command", "command": command, "timeout": 5}
-    return {"hooks": {event: [{"hooks": [hook]}] for event in EVENTS}}
+    events: dict[str, list[dict[str, Any]]] = {event: [{"hooks": [hook]}] for event in EVENTS}
+    if guard is not None:
+        # onFailure: a guard that fails or times out blocks the call too (else the call goes on: hooks.md, "Block
+        # the action when a hook fails"; Claude Code 2.1.295 and later).
+        blocking = {"type": "command", "command": guard, "timeout": 10, "onFailure": "block"}
+        events["PreToolUse"].insert(0, {"hooks": [blocking]})
+    return {"hooks": events}
 
 
 class ClaudeCodeHooks:
     name = "claude-code"
     asking = AskingTools(questions=frozenset({"AskUserQuestion"}), plans=frozenset({"ExitPlanMode"}))
+    guards = frozenset({"pre_tool_use"})  # `guard.py`: blocks by exit code 2, before any permission check
 
     def launch_args(self, launch: HookLaunch) -> list[str]:
         settings = launch.files / f"{launch.session_id}.json"
@@ -42,7 +51,11 @@ class ClaudeCodeHooks:
         target = write_target(
             launch.files / f"{launch.session_id}.relay.json", launch.url, launch.session_id, launch.token
         )
-        settings.write_text(json.dumps(hook_settings(relay_command(target))))
+        guard = None
+        if launch.allowed_tools is not None:
+            allowed = json.dumps({"allowed": list(launch.allowed_tools)})
+            guard = guard_command(write_private(launch.files / f"{launch.session_id}.guard.json", allowed))
+        settings.write_text(json.dumps(hook_settings(relay_command(target), guard)))
         args = ["--settings", str(settings)]
         if launch.mcp_url:
             # No token in the file: Claude Code expands `${VAR}` in an --mcp-config server's headers, and the

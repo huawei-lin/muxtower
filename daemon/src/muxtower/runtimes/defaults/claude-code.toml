@@ -64,18 +64,34 @@ busy_stale_seconds = 60
 # Without the box (its transcript view, ctrl+o, hides work; or it is gone to a shell): far longer, but not forever.
 busy_stale_hidden_seconds = 600
 
-# It can host the concierge (`runtimes/concierge_config.py`). Confined to muxtower's MCP tools: no built-in tool
-# (`--tools=`: none, as `--tools ""`), no MCP server but muxtower's (the one the hooks harness gives), and muxtower's
-# run without asking. Each in its `=` form, and the first prompt after `--`: `--tools`, `--allowedTools` and
-# `--mcp-config` take several values, and a spaced one would take the prompt too. Checked on Claude Code 2.1.346
-# (only muxtower's tools listed and callable, none other under any permission mode, the prompt delivered): check
-# again when the version moves.
+# It can host the concierge (`runtimes/concierge_config.py`), confined to muxtower's MCP tools, last on its command
+# line: no built-in tool (`--tools=`: none, as `--tools ""`); no MCP server but muxtower's (the one the hooks
+# harness gives); muxtower's run without asking; Claude in Chrome off, and its tools denied should it attach anyway
+# (`--tools=` and `--strict-mcp-config` leave that integration be); anything not allowed here denied, never asked,
+# whatever the owner's settings say (`dontAsk`: an explicit mode beats a settings file's `defaultMode`); and the
+# owner's user, project and local settings files ignored (`--restricted`: their allow rules, plugins and hooks;
+# muxtower's hooks come by `--settings`, which still applies). Each in its `=` form, and the first prompt after
+# `--`: `--tools`, `--allowedTools`, `--disallowedTools` and `--mcp-config` take several values, and a spaced one
+# would take the prompt too. Checked on Claude Code 2.1.346; check again, interactively, when the version moves
+# (print mode does not show integrations attached only to an interactive session).
 [concierge]
-confine_args = ["--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower"]
+confine_args = [
+  "--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower", "--no-chrome",
+  "--disallowedTools=mcp__claude-in-chrome", "--permission-mode=dontAsk", "--restricted",
+]
+# The owner's concierge.args may hold none of these (`*`: a prefix): what adds tools, servers, plugins or agents,
+# or changes how tools are allowed or asked, or turns off the hooks muxtower watches it with.
 reserved_args = [
   "--tools", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--mcp-config",
-  "--strict-mcp-config", "--dangerously-*", "--settings", "--plugin-dir", "--agents",
+  "--strict-mcp-config", "--dangerously-*", "--allow-dangerously-*", "--settings", "--setting-sources",
+  "--plugin-dir", "--plugin-url", "--agents", "--agent", "--chrome", "--no-chrome", "--ide", "--brief",
+  "--restricted", "--permission-mode", "--permission-prompts", "--bare",
 ]
+# Its hooks block every tool call but these before it runs (`hooks/guard.py`), whatever the agent was given: a
+# permission mode, the owner's allow rules or plugins, a browser integration, connectors. ToolSearch only loads
+# the schema of a tool it already has; EndConversation is left out: ending its own conversation is not its call.
+guard = "pre_tool_use"
+allowed_tools = ["mcp__muxtower__*", "ToolSearch"]
 default_model = "sonnet"
 model_args = ["--model={model}"]
 instructions_args = ["--append-system-prompt-file={file}"]

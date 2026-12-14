@@ -1197,7 +1197,10 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     if continues and not config.resume:  # the conversation's id would be typed in as a first prompt
         logger.error("ignoring continues_remote_control in runtime file %s: it has no resume arguments", file)
         continues = False
-    concierge = checked_concierge(config.concierge, file)
+    from muxtower.hooks.harnesses import harness  # noqa: PLC0415 - the harnesses import this module
+
+    harnessed = harness(config.hooks)
+    concierge = checked_concierge(config.concierge, file, harnessed.guards if harnessed else frozenset())
     if (mcp_env, merge, prompt_args, trigger_mode, summarizer, plugin, transcript, continues, server, concierge) == (
         config.mcp_env, config.mcp_env_merge, config.prompt_args, config.trigger_start_mode, config.summarizer,
         config.processes, config.transcript, config.continues_remote_control, config.server, config.concierge,

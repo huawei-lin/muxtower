@@ -27,6 +27,7 @@ from muxtower.hooks.harnesses import harness
 from muxtower.hooks.linked import LinkedEvent, apply_linked
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_SERVER, MCP_TOKEN_ENV, HookLaunch, session_token
 from muxtower.hooks.relay import sweep_private
+from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
@@ -78,6 +79,19 @@ def named(config: RuntimeConfig, name: str | None, args: Sequence[str]) -> list[
     return [] if given else [a.replace("{name}", name) for a in config.name_args]
 
 
+def guarded_tools(runtime: Runtime, concierge: bool) -> tuple[str, ...] | None:
+    """The only tools a session may use, for its hooks' guard: the concierge's, from its runtime's [concierge]
+    (muxtower's alone if that table is gone); None for any other session. Conflict when its harness has no
+    guard: the concierge never runs unguarded."""
+    if not concierge:
+        return None
+    table = runtime.config.concierge
+    harnessed = harness(runtime.config.hooks)
+    if harnessed is None or not harnessed.guards:
+        raise Conflict(f"{runtime.name} cannot keep the concierge to muxtower's tools")
+    return tuple(table.allowed_tools) if table is not None else (MUXTOWER_TOOLS,)
+
+
 class SessionService:
     def __init__(
         self,
@@ -113,6 +127,9 @@ class SessionService:
         self.linker: Linker | None = None  # set by the app: links panes to their agent's server (`linking.py`)
         # Set by the app: an interrupted session's agent id, found in its agent's store when never linked.
         self.find_agent: Callable[[SessionRecord], str | None] | None = None
+        # Whether a session is the concierge (set by the app): its hooks then keep it to its runtime's
+        # [concierge] allowed_tools, however it is started (again after an interruption, restored).
+        self.is_concierge: Callable[[str], bool] = lambda _: False
         self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
 
@@ -226,7 +243,7 @@ class SessionService:
         """The concierge's session (`concierge/lifecycle.py`): `args` as given, none of New sessions' defaults
         (`launch.mode`, `launch.args`: one there would reach it too), with its runtime's harness and its own
         session token, as any session. Internal: no route or tool starts one."""
-        return self.launch(self.resolve_runtime(runtime), cwd, args, name, hooks=True, prompt=prompt)
+        return self.launch(self.resolve_runtime(runtime), cwd, args, name, hooks=True, prompt=prompt, concierge=True)
 
     def _resume_binding(self, runtime: Runtime, agent: str, account_id: str | None) -> AccountBinding | None:
         matches = [
@@ -296,7 +313,7 @@ class SessionService:
     def launch(
         self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
         again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
-        resume: str | None = None,
+        resume: str | None = None, concierge: bool = False,
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
@@ -313,9 +330,10 @@ class SessionService:
         if hooks:
             harnessed = harness(runtime.config.hooks)
             mcp = None if brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
+            allowed = guarded_tools(runtime, concierge or self.is_concierge(session_id))  # before anything starts
             if harnessed:
                 url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
-                argv += harnessed.launch_args(HookLaunch(session_id, hook_token, url, self.hook_files, mcp))
+                argv += harnessed.launch_args(HookLaunch(session_id, hook_token, url, self.hook_files, mcp, allowed))
             if mcp and (harnessed or runtime.config.mcp_env):
                 # An `mcp_env` value may carry the owner's own config (merged in): a secret too.
                 secret.update(mcp_env(runtime.config, mcp, lambda key: self.tmux.inherited(self.config.socket, key)))
@@ -464,7 +482,8 @@ class SessionService:
             if harnessed := harness(runtime.config.hooks):
                 url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
                 mcp_url = f"{self.config.local_url}/v1/mcp" if mcp else None
-                harnessed.launch_args(HookLaunch(record.id, hook_token, url, self.hook_files, mcp_url))
+                allowed = guarded_tools(runtime, self.is_concierge(record.id))
+                harnessed.launch_args(HookLaunch(record.id, hook_token, url, self.hook_files, mcp_url, allowed))
         self.repo.upsert(record)
 
     def forget(self, session_id: str) -> None:

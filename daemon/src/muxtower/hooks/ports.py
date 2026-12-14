@@ -14,6 +14,9 @@ class HookLaunch:
     url: str  # where its events are received: <daemon>/v1/hooks/<harness>
     files: Path  # where a harness keeps the files it writes for the session (named after its id)
     mcp_url: str | None = None  # this daemon's MCP endpoint, for the session to reach as itself
+    # The only tools it may use (names, or prefixes ending in "*"), enforced by the harness's guard (`guards`):
+    # the concierge's. None: no guard.
+    allowed_tools: tuple[str, ...] | None = None
 
 
 SESSION_TOKEN_PREFIX = "session."  # noqa: S105 - a prefix, not a secret
@@ -35,6 +38,9 @@ class HookHarness(Protocol):
 
     name: str
     asking: AskingTools
+    # The guards it can wire (`HookLaunch.allowed_tools`): "pre_tool_use", a hook that blocks a call before it
+    # runs, whatever the agent's permission mode. A runtime whose harness has none cannot host the concierge.
+    guards: frozenset[str]
 
     def launch_args(self, launch: HookLaunch) -> list[str]:
         """Arguments for the agent's command line; may write files into `launch.files`. With

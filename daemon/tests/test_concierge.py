@@ -44,7 +44,10 @@ def test_starts_once_confined_to_muxtowers_tools_with_its_session_token(
     # Its runtime's [concierge], every value in its `=` form, what confines it last.
     assert "--model=sonnet" in argv and "--remote-control=Assistant" in argv
     assert any(a.startswith("--append-system-prompt-file=") for a in argv)
-    assert argv[-3:] == ["--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower"]
+    assert argv[-7:-4] == ["--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower"]
+    assert argv[-4:] == [
+        "--no-chrome", "--disallowedTools=mcp__claude-in-chrome", "--permission-mode=dontAsk", "--restricted"
+    ]  # fmt: skip
     assert stat.S_IMODE(os.stat(mcp_config(argv)).st_mode) == 0o600
     # No device token: its own session's, which REST refuses and MCP takes as the concierge.
     token = mcp_bearer(pane)

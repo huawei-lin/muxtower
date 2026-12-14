@@ -21,7 +21,12 @@ from muxtower.sessions.models import CreateSession
 from tests.fakes import FakePane, FakeTmux, is_concierge, mcp_bearer
 
 ON = {"concierge.enabled": True}
-CONFINE = ["--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower"]
+CONFINE = [
+    "--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower", "--no-chrome",
+    "--disallowedTools=mcp__claude-in-chrome", "--permission-mode=dontAsk", "--restricted",
+]  # fmt: skip
+GUARDS = frozenset({"pre_tool_use"})
+GUARDED = {"guard": "pre_tool_use", "allowed_tools": ["mcp__muxtower__*"]}
 
 
 def _app(make_app: Callable[..., FastAPI], tmp_path: Path, **more: object) -> FastAPI:
@@ -55,11 +60,12 @@ def test_the_launch_is_its_runtimes_confined_command_with_none_of_new_sessions_d
     )  # fmt: skip
     app.state.concierge.ensure()
     argv = _pane(tmux, app.state.concierge.session_id).argv
-    assert argv[-3:] == CONFINE
+    assert argv[-len(CONFINE) :] == CONFINE  # last, Chrome off and nothing asked among them
     assert "--dangerously-skip-permissions" not in argv and "--add-dir" not in argv
-    assert "--permission-mode" not in " ".join(argv)
+    assert [a for a in argv if a.startswith("--permission-mode")] == ["--permission-mode=dontAsk"]
     given = argv[argv.index("--model=sonnet") :]  # what the concierge's own launch gives: each in its `=` form
-    assert all(a.startswith("--") and ("=" in a or a == "--strict-mcp-config") for a in given)
+    flags = {"--strict-mcp-config", "--no-chrome", "--restricted"}  # take no value
+    assert all(a.startswith("--") and ("=" in a or a in flags) for a in given)
 
 
 def test_owner_args_holding_a_reserved_option_are_dropped_whole(caplog: pytest.LogCaptureFixture) -> None:
@@ -85,7 +91,7 @@ def test_a_reserved_option_in_concierge_args_never_reaches_the_concierge(
     app = _app(make_app, tmp_path, **{"concierge.args": ["--permission-mode", "plan", "--tools", "Bash"]})
     app.state.concierge.ensure()
     argv = _pane(tmux, app.state.concierge.session_id).argv
-    assert "Bash" not in argv and "plan" not in argv and argv[-3:] == CONFINE
+    assert "Bash" not in argv and "plan" not in argv and argv[-len(CONFINE) :] == CONFINE
 
 
 def test_the_model_and_instructions_come_from_its_runtime_and_none_is_none() -> None:
@@ -102,8 +108,9 @@ def test_the_model_and_instructions_come_from_its_runtime_and_none_is_none() -> 
 
 def test_a_concierge_table_that_confines_nothing_is_no_table(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
-        assert checked_concierge(ConciergeConfig(default_model="x"), "mine.toml") is None
-        kept = checked_concierge(ConciergeConfig(confine_args=["--x="], model_args=["--model"]), "mine.toml")
+        assert checked_concierge(ConciergeConfig(default_model="x"), "mine.toml", GUARDS) is None
+        table = ConciergeConfig(confine_args=["--x="], model_args=["--model"], **GUARDED)
+        kept = checked_concierge(table, "mine.toml", GUARDS)
     assert kept is not None and kept.model_args == []  # no {model}: no model given
     assert "it has no confine_args" in caplog.text and "none of them holds {model}" in caplog.text
 
@@ -225,8 +232,8 @@ def test_claude_codes_reserved_options_are_dropped_from_concierge_args() -> None
     host = load_runtimes(None)["claude-code"].config.concierge
     assert host is not None
     for given in (["--settings", "x.json"], ["--plugin-dir=p"], ["--agents", "{}"], ["--tools=Bash"]):
-        assert owner_args(["--permission-mode", "plan", *given], host) == []
-    assert owner_args(["--permission-mode", "plan"], host) == ["--permission-mode", "plan"]
+        assert owner_args(["--effort=low", *given], host) == []
+    assert owner_args(["--effort=low"], host) == ["--effort=low"]
 
 
 def test_the_runtime_is_fixed_while_the_file_sets_its_model(
@@ -242,3 +249,30 @@ def test_the_runtime_is_fixed_while_the_file_sets_its_model(
     assert refused.status_code == 409
     assert "concierge.model is set in the config file" in refused.json()["detail"]
     assert app.state.feature_settings.settings.concierge.runtime == ""  # nothing changed
+
+
+def test_claude_codes_reserved_options_are_dropped_with_the_owners_args() -> None:
+    """What would undo the confinement (Chrome back, a permission mode, the owner's settings files, a plugin)
+    never reaches the concierge from concierge.args: they are dropped whole."""
+    host = load_runtimes(None)["claude-code"].config.concierge
+    assert host is not None
+    for given in (
+        ["--chrome"], ["--no-chrome"], ["--permission-mode", "bypassPermissions"], ["--permission-mode=auto"],
+        ["--permission-prompts=none"], ["--restricted"], ["--setting-sources=user"], ["--plugin-url=x"],
+        ["--agent", "x"], ["--ide"], ["--bare"], ["--allow-dangerously-skip-permissions"],
+    ):  # fmt: skip
+        assert owner_args(["--effort=low", *given], host) == [], given
+    assert owner_args(["--effort=low"], host) == ["--effort=low"]
+
+
+def test_a_concierge_table_whose_hooks_cannot_guard_it_is_no_table(caplog: pytest.LogCaptureFixture) -> None:
+    """A runtime whose harness cannot block a tool call cannot host the concierge, nor one allowing none of
+    muxtower's tools; and Claude Code's own table is kept, guarded."""
+    table = ConciergeConfig(confine_args=["--x="], **GUARDED)
+    with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
+        assert checked_concierge(table, "mine.toml", frozenset()) is None
+        assert checked_concierge(table.model_copy(update={"guard": None}), "mine.toml", GUARDS) is None
+        assert checked_concierge(table.model_copy(update={"allowed_tools": ["Bash"]}), "mine.toml", GUARDS) is None
+    assert "its hooks cannot wire guard" in caplog.text and "allowed_tools must hold" in caplog.text
+    host = load_runtimes(None)["claude-code"].config.concierge
+    assert host is not None and host.guard == "pre_tool_use" and "mcp__muxtower__*" in host.allowed_tools
