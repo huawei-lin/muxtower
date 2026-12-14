@@ -254,6 +254,14 @@ it('a folder muxtower trusted for the owner: one notification per session, apart
   expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
 })
 
+it('a team task not delivered: one notification per receiver, apart from its own, opening that session', () => {
+  const data = { kind: 'undelivered' as const, session_id: 'build-box~5a6b' }
+  const tag = pushTag('d1', data)
+  expect(tag).toBe('d1:undelivered:build-box~5a6b') // the daemon's notice key, after its ref
+  expect(isSessionTag(tag)).toBe(false)
+  expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
+})
+
 it("an agent's trigger waiting for approval: one notification per trigger, apart from its news and its session's, opening that session", () => {
   const data = { kind: 'trigger_approval' as const, trigger: 'acme-web-releases', session_id: 'build-box~5a6b' }
   const asks = pushTag('d1', data)

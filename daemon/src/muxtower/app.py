@@ -127,7 +127,7 @@ from muxtower.teams.remote_places import RemotePlaces
 from muxtower.teams.renaming import ProjectRenames
 from muxtower.teams.repository import SqliteTaskRepository, SqliteTeamRepository
 from muxtower.teams.service import TeamService
-from muxtower.teams.tasks import TaskService
+from muxtower.teams.tasks import TaskService, undelivered_text
 from muxtower.teamtrust.conversed import ConversedWatch
 from muxtower.teamtrust.marks import TeamFolders, TeamMarks
 from muxtower.teamtrust.service import TeamTrust
@@ -438,6 +438,7 @@ def create_app(
     allowed_origins = app_origins(settings.cors.allowed_origins, joined.url if joined else None)
     teams.changed = lambda: bus.publish("sessions", None)
     team_tasks.changed = lambda: bus.publish("sessions", None)  # the team diagram follows (activity)
+    team_tasks.undelivered = lambda task, why: bus.publish(f"undelivered:{task.to_id}", undelivered_text(task, why))
     mcp = McpTools(
         directory, launcher, concierge, daemon_name, lambda: list(nodes.all()), teams, team_tasks, archiver,
         forward=hub.team_tool, watches=watches,
@@ -497,6 +498,7 @@ def create_app(
         "fresh_start": notices.fresh_start(lambda sid: directory.find(sid) is not None),
         "ended": notices.ended(),
         "team_trust": notices.fresh_start(lambda sid: directory.find(sid) is not None),  # news, as a fresh start's
+        "undelivered": notices.ended(),  # news: settled once old
     }
     if remote_control is not None:
         push.notices["login"] = notices.login(lambda: remote_control.login_expired)

@@ -58,6 +58,7 @@ class PushPayload(BaseModel):
         "fresh_start",
         "ended",
         "team_trust",
+        "undelivered",
         "clear",
     ] = Field(
         description="a session needs the owner, or finished a turn; the daemon's Claude login expired; a "
@@ -66,7 +67,8 @@ class PushPayload(BaseModel):
         "(`inbox_item`); a Claude or Codex plan is rate-limited; a fresh start of a session failed (`fresh_start`, "
         "`session_id`); a session ended on its own just after the owner declined its prompt, or at its trust "
         "prompt (`ended`, `session_id`: no longer listed); muxtower trusted a folder of the team's repository for "
-        "the owner (`team_trust`, `session_id`); clear: only `settled` (the device clears them by "
+        "the owner (`team_trust`, `session_id`); a team task to a session could not be delivered and its sender "
+        "cannot be told (`undelivered`, `session_id`: the receiver); clear: only `settled` (the device clears them by "
         "showing a quiet notice under each tag and closing it, and keeps one where none of its own would stay)"
     )
     trigger: str | None = Field(

@@ -10,6 +10,10 @@ already in its input box (a draft, a message not sent), which it would join: it 
 while it starts fresh (`Session.fresh_start`): it waits for the handover to be sent; nor, for a while, to a session
 just started again (`after_start`: an archived one resumed with a prompt) until it is first idle at its prompt, so
 nothing is typed into an agent still loading (READY_SECONDS at most, then as any other).
+A task that cannot be delivered (its receiver archived, or gone for MISSING_SECONDS: a session a source has not
+listed again yet after a restart, or a node's not reported yet, is waited for) is never dropped unsaid: its sender,
+when a session still there, gets a task back saying so (`bounce`, headed as muxtower's event); else the owner is
+told (`undelivered`: a push, set by the app).
 Why a task waits is kept on it (`held_reason`, cleared when a send fails for another reason) and said wherever it
 shows (`held_note` for agents; the app words it itself). A send that fails stays held for the next round, and a
 restart goes on where it stopped. Nothing here schedules work; the record is for seeing what was asked of whom."""
@@ -31,7 +35,15 @@ from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import SessionSource
-from muxtower.teams.heads import TASK, device_label, head_label, names_sender, session_label, strip_brought
+from muxtower.teams.heads import (
+    EVENT,
+    TASK,
+    device_label,
+    head_label,
+    names_sender,
+    session_label,
+    strip_brought,
+)  # fmt: skip
 from muxtower.teams.ports import HeldReason, Task, TaskRepository
 from muxtower.teams.service import Member, TeamService
 from muxtower.terminal.models import SendInput
@@ -43,6 +55,9 @@ TEXT_CHARS = 20000
 CONCIERGE = "concierge"  # the `to` that reaches the concierge, whatever it is named
 RETRY_SECONDS = 30.0  # held tasks are tried again this often, besides on a new task and every change of state
 ANSWER_SECONDS = 3.0  # how long `send` waits for the loop to say what became of its task
+MISSING_SECONDS = 120.0  # a receiver not found is waited for this long before its task is undeliverable
+EXCERPT_CHARS = 200  # how much of a task not delivered is quoted back
+BOUNCE_LABEL = "muxtower event"  # who a task back about one not delivered is from (`bounce`)
 READY_SECONDS = 120.0  # how long a session just started again is waited for to be idle (`after_start`)
 
 
@@ -84,6 +99,16 @@ def _by_remote_control(session: Session) -> bool:
     )
 
 
+def excerpt(text: str) -> str:
+    said = " ".join(text.split())
+    return said if len(said) <= EXCERPT_CHARS else said[: EXCERPT_CHARS - 1] + "…"
+
+
+def undelivered_text(task: Task, why: str) -> tuple[str, str]:
+    """The owner's push about a task not delivered (`TaskService.undelivered`): its title and body."""
+    return f"Task not delivered to {task.to_id}", f"{why}. From {task.from_label}: {excerpt(task.text)}"
+
+
 class TaskService:
     def __init__(self, teams: TeamService, directory: SessionDirectory, repo: TaskRepository) -> None:
         self.teams = teams
@@ -95,6 +120,10 @@ class TaskService:
         self._answers: dict[int, Future[str]] = {}  # what became of a task its sender waits on
         self._lock = threading.Lock()
         self._loading: dict[str, float] = {}  # a session just started again → until when it is waited for
+        self._missing: dict[int, float] = {}  # a task whose receiver is not found → since when (in memory)
+        # The owner told of a task not delivered whose sender cannot be (a device, a trigger, the Inbox, a session
+        # gone): (the task, why). Set by the app (a push); unset: logged only.
+        self.undelivered: Callable[[Task, str], None] = lambda task, why: None
         self.clock: Callable[[], float] = time.monotonic
         self.changed: Callable[[], None] = lambda: None  # a task added, or what became of one: set by the app
 
@@ -211,11 +240,15 @@ class TaskService:
     def _send(self, task: Task, session: Session | None) -> str:
         """Blocking. delivered, undeliverable, waiting (on the owner), box_taken (its input box holds text) or failed:
         the last three, it stays held."""
-        if session is None or session.archived_at:
-            task.status = "undeliverable"
-            self.repo.update(task)
-            self.changed()
-            return "undeliverable"
+        if session is None:
+            since = self._missing.setdefault(task.id, self.clock())
+            if self.clock() - since < MISSING_SECONDS:  # not listed (yet, again): its source may be catching up
+                self._held(task, None)
+                return "failed"
+            return self._undeliverable(task, f"{task.to_id} is gone")
+        self._missing.pop(task.id, None)
+        if session.archived_at:
+            return self._undeliverable(task, f"{session.name} ({session.id}) is archived")
         # A text that opens with the label a caller gave (a trigger's "[trigger <name>] external event data …")
         # says who it is from already: not said twice. Never a session's or a device's label: their tasks always
         # go headed, or one could leave its head off by opening with its own label.
@@ -246,6 +279,30 @@ class TaskService:
         self.repo.update(task)
         self.changed()
         return "delivered"
+
+    def _undeliverable(self, task: Task, why: str) -> str:
+        """Marked so, and said: to its sender, a session still there (a task back), else to the owner."""
+        self._missing.pop(task.id, None)
+        said = excerpt(task.text)
+        task.status = "undeliverable"
+        self.repo.update(task)
+        logger.warning("task %s to %s undeliverable: %s", task.id, task.to_id, why)
+        sender = self.directory.find(task.from_id) if task.from_id else None
+        try:
+            if sender is not None and not sender.archived_at and sender.id != task.to_id:
+                self.bounce(sender.id, f"Your task {task.id} to {task.to_id} was not delivered: {why}. It said: {said}")
+            else:
+                self.undelivered(task, why)
+        except Exception:  # noqa: BLE001 - the loop must go on; the task's status says it
+            logger.exception("could not tell anyone task %s was not delivered", task.id)
+        self.changed()
+        return "undeliverable"
+
+    def bounce(self, to_id: str, text: str) -> None:
+        """A task back from muxtower (`BOUNCE_LABEL`, headed as its event): delivered like any, in order."""
+        head = f"{EVENT}]"  # "[muxtower event]": read as muxtower's, never as the owner's words
+        self.repo.add(Task(0, datetime.now(UTC), None, BOUNCE_LABEL, to_id, f"{head} {text}", "held"))
+        self.wake()
 
     def _held(self, task: Task, reason: HeldReason | None) -> None:
         """Kept on the task, and said once (not at every round) while the reason stays. None: no reason known."""

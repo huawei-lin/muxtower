@@ -27,7 +27,16 @@ NOTIFIED_SECONDS = 86_400
 CLEAR_LOG_SECONDS = 600.0  # a device's clearing decision is logged when it changes, else this often
 
 NoticeKind = Literal[
-    "login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage", "fresh_start", "ended", "team_trust"
+    "login",
+    "recovery",
+    "trigger",
+    "trigger_approval",
+    "inbox",
+    "plan_usage",
+    "fresh_start",
+    "ended",
+    "team_trust",
+    "undelivered",
 ]
 NOTICES: frozenset[str] = frozenset(get_args(NoticeKind))
 # Whether a notice of the daemon's own is settled: (what it is about, after `kind:`; when it was shown, epoch s).
@@ -49,7 +58,7 @@ def notice_key(
         return f"{kind}:{trigger}"
     if kind == "plan_usage" and plan_account:
         return f"plan_usage:{plan_account}"
-    if kind in ("fresh_start", "ended", "team_trust") and session_id:
+    if kind in ("fresh_start", "ended", "team_trust", "undelivered") and session_id:
         return f"{kind}:{session_id}"
     return kind
 
@@ -224,6 +233,11 @@ class PushService:
         if self.sessions.find(session_id) is not None:
             return 0  # still there: archived (kept), or listed again
         return self._to_all("ended", title[:80], body[:300], session_id=session_id)
+
+    def notify_undelivered(self, session_id: str, title: str, body: str) -> int:
+        """A team task to this session could not be delivered and its sender cannot be told (the owner's own: a
+        device, a trigger, the Inbox; or a session gone): to every device, opening that session (`teams/tasks.py`)."""
+        return self._to_all("undelivered", title[:80], body[:300], session_id=session_id)
 
     def notify_team_trusted(self, session_id: str, folder: str, project: str) -> int:
         """muxtower trusted a folder of the team's own repository for the owner, answering the session's trust
@@ -417,6 +431,7 @@ class PushService:
         bus.subscribe("fresh_start_failed:*", queue)
         bus.subscribe("ended:*", queue)
         bus.subscribe("team_trusted:*", queue)
+        bus.subscribe("undelivered:*", queue)
         waiting: set[asyncio.Task[None]] = set()  # finished turns waiting for their summary
         clearing = asyncio.create_task(self._clear_loop())  # noqa: F841, RUF006 - lives as long as this loop
         while True:
@@ -431,6 +446,13 @@ class PushService:
             if kind == "fresh_start_failed":
                 try:
                     await asyncio.to_thread(self.notify_fresh_start_failed, session_id, str(payload or ""))
+                except Exception:
+                    logger.exception("push dispatch failed")
+                continue
+            if kind == "undelivered":
+                try:
+                    title, body = payload
+                    await asyncio.to_thread(self.notify_undelivered, session_id, str(title), str(body))
                 except Exception:
                     logger.exception("push dispatch failed")
                 continue
