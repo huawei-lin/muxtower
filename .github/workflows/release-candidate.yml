@@ -47,6 +47,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           daemon: "true"
+          test-pip: "true" # the hub update's pipx test, on any pipx
           packages: app glasses site # make check lints the site too
       - run: make check
 

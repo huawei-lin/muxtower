@@ -13,6 +13,11 @@ inputs:
   packages:
     description: "The Node packages to npm ci, space-separated (app glasses site)"
     default: ""
+  test-pip:
+    description: >-
+      "true": download a pinned pip wheel (its sha256 checked) and name it in MUXTOWER_TEST_PIP_WHEEL, for the hub
+      update's pipx test: a pipx from 1.21 wants a newer pip in its shared libraries than Python's own
+    default: "false"
   playwright:
     description: "\"true\": install Playwright's Chromium (and its system packages) for app/e2e"
     default: "false"
@@ -31,6 +36,17 @@ runs:
     - if: inputs.daemon == 'true'
       shell: bash
       run: cd daemon && poetry env use python3.12 && poetry install
+    - if: inputs.test-pip == 'true'
+      shell: bash
+      env:
+        PIP_WHEEL: pip-26.3.1-py3-none-any.whl
+        PIP_URL: https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl
+        PIP_SHA256: 5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb
+      run: |
+        dir="$RUNNER_TEMP/test-pip" && mkdir -p "$dir"
+        curl -fsSL --retry 3 -o "$dir/$PIP_WHEEL" "$PIP_URL"
+        echo "$PIP_SHA256  $dir/$PIP_WHEEL" | sha256sum -c -
+        echo "MUXTOWER_TEST_PIP_WHEEL=$dir/$PIP_WHEEL" >> "$GITHUB_ENV"
     - if: inputs.packages != '' || inputs.node == 'true'
       uses: actions/setup-node@v4
       with:
