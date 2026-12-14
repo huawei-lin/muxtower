@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Install](install.md) · [Web app](web-app.md) · [More than one computer](multi-machine.md) · [Teams](teams.md) · [Agents](agents.md) · [Configuration](configuration.md) · [Security](security.md) · [Design](design.md)
 
-Sessions can work as a team. Each has a **role** (free text: what it is for, set by you or by the agents) and a **project** (worked out once from its git remote or folder, or set). A team is every session of one project, on whichever machine it runs.
+Sessions can work as a team. Each has a **role** (a short label of a few words, such as "tech lead" or "g2 worker", set by you or by the agents) with a **note** (what it does, its scope and its rules) and a **project** (worked out once from its git remote or folder, or set). A team is every session of one project, on whichever machine it runs.
 
 - `my_team` tells a session who it is and who works with it: each teammate's role, machine, state, folder and branch, and the tasks it was sent last.
 - `send_task` hands work to a teammate: `to` is a role in your project, `role@project` for another project, a session id, or `concierge` for the concierge (whatever you named it; the hub's, from a node). It arrives headed `[muxtower task from <you>]`; while the receiver waits on a prompt it is queued, and every task is kept on record. This is the default way to write to a teammate.

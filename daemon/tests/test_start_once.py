@@ -164,6 +164,28 @@ def test_a_role_too_long_for_one_is_the_role_and_its_note() -> None:
     assert short.role == (("x " * 90 + "end"), None)  # 183 characters: a role as it is
 
 
+def test_a_note_comes_with_the_role_and_before_a_long_roles_rest() -> None:
+    from muxtower.teams.service import NOTE_CHARS, ROLE_CHARS
+
+    teams = Teams()
+    Hub().tools(teams).start_session(ASKED.model_copy(update={"role": "g2 worker", "note": "builds the  glasses app"}))
+    assert teams.role == ("g2 worker", "builds the glasses app")
+    both = Teams()
+    long = "crawler worker — " + "moves the crawler to the new queue " * 6
+    text = Hub().tools(both).start_session(ASKED.model_copy(update={"role": long, "note": "reports to the lead"}))
+    assert both.role is not None and both.role[0] == "crawler worker"
+    assert (both.role[1] or "").startswith("reports to the lead; moves the crawler to the new queue")
+    assert f"its role was longer than {ROLE_CHARS} characters" in text and "after the note given" in text
+    cut = Teams()
+    text = Hub().tools(cut).start_session(ASKED.model_copy(update={"role": long, "note": "n " * 200}))
+    assert cut.role is not None and len(cut.role[1] or "") == NOTE_CHARS and (cut.role[1] or "").endswith("…")
+    assert f"its note was cut to {NOTE_CHARS} characters" in text
+    alone = Teams()
+    alone.role = ("crawler worker", None)  # a resumed session's role, kept
+    Hub().tools(alone).start_session(ASKED.model_copy(update={"note": "moves the crawler"}))
+    assert alone.role == ("crawler worker", "moves the crawler")
+
+
 def test_a_node_asks_again_when_the_hubs_answer_is_lost_and_gets_the_same_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -24,7 +24,7 @@ from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import ConversationItemKind, ItemStatus, Listing, Session
 from muxtower.sessions.watches import SessionWatches
 from muxtower.shared.tool import ShareTool
-from muxtower.teams.service import TeamService
+from muxtower.teams.service import NOTE_CHARS, TeamService
 from muxtower.teams.tasks import TaskService
 from muxtower.terminal.models import SendInput
 
@@ -166,7 +166,7 @@ class McpTools:
 
     def read_session(self, args: ReadArgs) -> str:
         s = self._target(args.session_id)
-        out = [line(s, self.hub)]
+        out = [line(s, self.hub, note_chars=NOTE_CHARS)]
         if s.needs_attention and s.pending:
             options = ", ".join(f"{o.key}={o.label}" for o in s.pending.options) or "-"
             out.append(f"PENDING {s.pending.tool_name or s.state.value}: {s.pending.detail or ''} | options: {options}")

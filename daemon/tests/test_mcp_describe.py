@@ -61,3 +61,4 @@ def test_each_line_says_its_role_and_project_too() -> None:
     said = line(worker, "nas")
     assert said.startswith(f"a1 · web · role: worker — {'x' * 39}… · project acme/shop · @nas ·")  # the note cut short
     assert "· no role · @nas" in line(session(id="a2", machine="nas"), "nas")
+    assert f"role: worker — {'x' * 80} · project" in line(worker, "nas", note_chars=300)  # read_session: all of it

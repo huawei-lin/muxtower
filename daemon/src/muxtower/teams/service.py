@@ -40,13 +40,14 @@ def _text(value: str | None, limit: int, what: str) -> str | None:
     return text or None
 
 
-def fit_role(role: str) -> tuple[str, str | None]:
+def fit_role(role: str, note: str | None = None) -> tuple[str, str | None]:
     """A role longer than ROLE_CHARS as a role and its note: the role up to where its name ends (the first
-    " — " or ": "), else its last clause or word that fits, the rest the note (cut to NOTE_CHARS with an
-    ellipsis). A role that fits is as it is."""
+    " — " or ": "), else its last clause or word that fits, the rest the note. A note given too comes first,
+    the role's rest after it ("; "); the note cut to NOTE_CHARS with an ellipsis. A role that fits is as it is."""
     text = " ".join(role.split())
+    given = " ".join((note or "").split())
     if len(text) <= ROLE_CHARS:
-        return text, None
+        return text, _cut(given) or None
     head = text[:ROLE_CHARS]
     ends = [i for i in (head.find(sep) for sep in (" — ", " – ", " - ", ": ")) if i > 0]
     cut = min(ends) if ends else max(head.rfind(sep) for sep in ("; ", ". ", ", "))
@@ -55,9 +56,11 @@ def fit_role(role: str) -> tuple[str, str | None]:
     if cut < 1:
         cut = ROLE_CHARS
     first, rest = text[:cut].rstrip(" —–-:;.,"), text[cut:].lstrip(" —–-:;.,")
-    if len(rest) > NOTE_CHARS:
-        rest = rest[: NOTE_CHARS - 1].rstrip() + "…"
-    return first, rest or None
+    return first, _cut("; ".join(t for t in (given, rest) if t)) or None
+
+
+def _cut(note: str) -> str:
+    return note if len(note) <= NOTE_CHARS else note[: NOTE_CHARS - 1].rstrip() + "…"
 
 
 class TeamService:

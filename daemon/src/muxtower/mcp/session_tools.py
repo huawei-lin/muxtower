@@ -23,7 +23,7 @@ from muxtower.sessions.endable import where_it_runs
 from muxtower.sessions.launch import agent_may_ask
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
-from muxtower.teams.service import ROLE_CHARS, TeamService, fit_role
+from muxtower.teams.service import NOTE_CHARS, ROLE_CHARS, TeamService, fit_role
 
 SAME_START_SECONDS = 120.0  # the same start asked again within this gets the session already started
 
@@ -53,7 +53,11 @@ class StartArgs(BaseModel):
         description="a Claude Code session id, Codex thread id or archived muxtower session id to resume (keeps "
         "its role and project)",
     )
-    role: str | None = Field(default=None, description="free text, up to 200 chars (any more: its note)")
+    role: str | None = Field(
+        default=None,
+        description="a few words, ~40 chars shown (over 200: the rest goes to its note)",
+    )
+    note: str | None = Field(default=None, description="what it does, its scope and rules")
     project: str | None = Field(
         default=None,
         description="default: yours; another: its exact name as list_sessions shows it (any other spelling: a new "
@@ -296,14 +300,20 @@ class SessionTools:
                 teams.resumed(created.id, args.resume)
             except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
                 notes.append(f"its earlier role and project were not taken over ({exc}): set_role, set_project")
-        if args.role:
-            role, note = fit_role(args.role)
+        if args.role or args.note:
             try:
+                # A note alone keeps the role it has (a resumed session's).
+                kept = args.role or teams.member(created).role or ""
+                role, note = fit_role(kept, args.note)
                 teams.set_role(created.id, role, note)
-                if note:
+                if len(" ".join(kept.split())) > ROLE_CHARS:
+                    after = " after the note given" if args.note else ""
                     notes.append(
-                        f"its role was longer than {ROLE_CHARS} characters: its role is {role!r}, the rest its note"
+                        f"its role was longer than {ROLE_CHARS} characters: its role is {role!r}, the rest its "
+                        f"note{after}"
                     )
+                if note and note.endswith("…") and not f"{args.note} {kept}".rstrip().endswith("…"):
+                    notes.append(f"its note was cut to {NOTE_CHARS} characters")
             except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
                 notes.append(f"its role was not set ({exc}): set_role")
         if args.project:

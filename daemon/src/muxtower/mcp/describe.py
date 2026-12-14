@@ -75,7 +75,8 @@ def reached(s: Session, hub: str) -> str:
     return "the Claude account's Remote Control"
 
 
-def line(s: Session, hub: str) -> str:
+def line(s: Session, hub: str, note_chars: int = 40) -> str:
+    """One session in a line; its role's note cut to `note_chars` (read_session, one session: all of it)."""
     said = (s.summary.detail or s.summary.recent or "") if s.summary else ""
     if not said and s.last_message and s.last_message.strip():
         said = s.last_message.strip().splitlines()[0][:160]
@@ -91,7 +92,8 @@ def line(s: Session, hub: str) -> str:
     where = f"in {s.folder}" if s.folder else "folder unknown"
     if s.fork_of:
         where += f" · {'side chat' if s.side_chat else 'fork'} of {s.fork_of}"
-    role = f"role: {s.team_role}" + (f" — {_short(s.team_note)}" if s.team_note else "") if s.team_role else "no role"
+    note = f" — {_short(s.team_note, note_chars)}" if s.team_note else ""
+    role = f"role: {s.team_role}{note}" if s.team_role else "no role"
     team = f"{role} · project {s.project}" if s.project else role
     via = f"via {reached(s, hub)}"
     return f"{s.id} · {named(s)} · {team} · @{device(s)} · {harness(s)} · {via} · {where} · {state} · {said}"

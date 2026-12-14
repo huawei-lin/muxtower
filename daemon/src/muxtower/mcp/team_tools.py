@@ -32,8 +32,8 @@ muxtower runs the owner's coding agent sessions, on this machine and others, and
   it, and read it again whenever my_team names a version you have not read in this conversation.
 - No role yet? Ask the owner what you are for, or set the one they just gave you (set_role). A teammate
   without one can be given one the same way (set_role with its session_id).
-- A role is free text and means what the owner and the agents make of it; muxtower only keeps it. Decide
-  yourself whom to ask for what, by their roles and what they are doing.
+- A role is a short label of a few words (e.g. "tech lead", "PM", "g2 worker"); what it does, its scope and
+  rules go in its note. muxtower only keeps them: decide whom to ask for what by their roles.
 - Your team is every session of your project; it has no name of its own. Your project and role stay as
   they are when you cd elsewhere or edit files in another repository.
 - Starting a teammate? It joins your project unless you give another (its exact name, as list_sessions shows it).
@@ -62,8 +62,8 @@ class PlaybookArgs(BaseModel):
 
 
 class RoleArgs(BaseModel):
-    role: str | None = Field(description="what the session is for, in a few words (empty: no role)")
-    note: str | None = Field(default=None, description="one more line about it, optional")
+    role: str | None = Field(description="a few words, ~40 chars shown (empty: none)")
+    note: str | None = Field(default=None, description="what it does, its scope and rules")
     session_id: str | None = Field(default=None, description="whose role; default: yours")
 
 
@@ -175,8 +175,8 @@ class TeamTools:
             Tool("read_playbook", "The owner's team playbook as it applies to your project (or `project`): the "
                  "shared one and the project's additions, or the project's own when it replaces it: all of it, "
                  "its version first.", PlaybookArgs, self.read_playbook),
-            Tool("set_role", "Set what a session is for (free text, a few words, plus an optional note): yours, "
-                 "or a teammate's by session_id. An empty role clears it.", RoleArgs, self.set_role),
+            Tool("set_role", "Set a session's role (a short label) and note: yours, or a teammate's by "
+                 "session_id. An empty role clears it.", RoleArgs, self.set_role),
             Tool("set_project", "Move a session (yours by default) to a project, a new name making a new one; "
                  "rename renames its project for all its sessions; automatic puts it back to its folder's.",
                  ProjectArgs, self.set_project),
