@@ -184,6 +184,11 @@ def test_a_note_comes_with_the_role_and_before_a_long_roles_rest() -> None:
     alone.role = ("crawler worker", None)  # a resumed session's role, kept
     Hub().tools(alone).start_session(ASKED.model_copy(update={"note": "moves the crawler"}))
     assert alone.role == ("crawler worker", "moves the crawler")
+    bare = Teams()  # a fresh session: a note alone is kept, and the start says it shows only with a role
+    text = Hub().tools(bare).start_session(ASKED.model_copy(update={"note": "moves the crawler"}))
+    assert bare.role == ("", "moves the crawler")
+    assert "a note shows only with a role: give it one (set_role)" in text and "note was cut" not in text
+    assert "note was cut" not in Hub().tools(Teams()).start_session(ASKED.model_copy(update={"role": "dev"}))
 
 
 def test_a_node_asks_again_when_the_hubs_answer_is_lost_and_gets_the_same_session(

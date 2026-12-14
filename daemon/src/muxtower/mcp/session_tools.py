@@ -23,7 +23,7 @@ from muxtower.sessions.endable import where_it_runs
 from muxtower.sessions.launch import agent_may_ask
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
-from muxtower.teams.service import NOTE_CHARS, ROLE_CHARS, TeamService, fit_role
+from muxtower.teams.service import NOTE_CHARS, ROLE_CHARS, TeamService, fit_role, joined_role
 
 SAME_START_SECONDS = 120.0  # the same start asked again within this gets the session already started
 
@@ -312,8 +312,10 @@ class SessionTools:
                         f"its role was longer than {ROLE_CHARS} characters: its role is {role!r}, the rest its "
                         f"note{after}"
                     )
-                if note and note.endswith("…") and not f"{args.note} {kept}".rstrip().endswith("…"):
+                if len(joined_role(kept, args.note)[1]) > NOTE_CHARS:
                     notes.append(f"its note was cut to {NOTE_CHARS} characters")
+                if note and not role:
+                    notes.append("a note shows only with a role: give it one (set_role)")
             except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
                 notes.append(f"its role was not set ({exc}): set_role")
         if args.project:

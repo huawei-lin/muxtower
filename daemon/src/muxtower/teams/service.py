@@ -41,13 +41,20 @@ def _text(value: str | None, limit: int, what: str) -> str | None:
 
 
 def fit_role(role: str, note: str | None = None) -> tuple[str, str | None]:
-    """A role longer than ROLE_CHARS as a role and its note: the role up to where its name ends (the first
+    """A role longer than ROLE_CHARS as a role and its note (`joined_role`), the note cut to NOTE_CHARS with
+    an ellipsis. A role that fits is as it is."""
+    first, whole = joined_role(role, note)
+    return first, _cut(whole) or None
+
+
+def joined_role(role: str, note: str | None = None) -> tuple[str, str]:
+    """A role and its whole note, uncut: a role longer than ROLE_CHARS up to where its name ends (the first
     " — " or ": "), else its last clause or word that fits, the rest the note. A note given too comes first,
-    the role's rest after it ("; "); the note cut to NOTE_CHARS with an ellipsis. A role that fits is as it is."""
+    the role's rest after it ("; ")."""
     text = " ".join(role.split())
     given = " ".join((note or "").split())
     if len(text) <= ROLE_CHARS:
-        return text, _cut(given) or None
+        return text, given
     head = text[:ROLE_CHARS]
     ends = [i for i in (head.find(sep) for sep in (" — ", " – ", " - ", ": ")) if i > 0]
     cut = min(ends) if ends else max(head.rfind(sep) for sep in ("; ", ". ", ", "))
@@ -56,7 +63,7 @@ def fit_role(role: str, note: str | None = None) -> tuple[str, str | None]:
     if cut < 1:
         cut = ROLE_CHARS
     first, rest = text[:cut].rstrip(" —–-:;.,"), text[cut:].lstrip(" —–-:;.,")
-    return first, _cut("; ".join(t for t in (given, rest) if t)) or None
+    return first, "; ".join(t for t in (given, rest) if t)
 
 
 def _cut(note: str) -> str:
