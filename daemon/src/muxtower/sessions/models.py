@@ -157,6 +157,11 @@ class Capabilities(BaseModel):
         "`held_inputs`); for a runtime that sends text into its dialogs, true only while one that holds it shows",
     )
     bang_commands: bool = Field(default=False, description="its prompt runs a line starting with ! as a shell command")
+    shell_prefixes: list[str] = Field(
+        default_factory=list,
+        description="what its prompt runs as a shell command when input starts with it (`!`): muxtower refuses "
+        "such text from anyone but the owner",
+    )
     left_backgrounds: bool = Field(
         default=False, description="the Left key at its empty prompt moves the conversation to the background"
     )

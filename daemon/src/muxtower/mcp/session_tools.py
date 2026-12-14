@@ -24,6 +24,7 @@ from muxtower.sessions.endable import where_it_runs
 from muxtower.sessions.launch import agent_may_ask
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
+from muxtower.sessions.shell_prefix import refuse, runtime_prefixes
 from muxtower.teams.service import NOTE_CHARS, ROLE_CHARS, TeamService, fit_role, joined_role
 from muxtower.teams.tasks import TaskService
 
@@ -157,6 +158,8 @@ class SessionTools:
         if args.prompt:  # an agent's first words to it: headed with who sent them, as send_message heads its own
             label = caller_label(CALLER.get(), self.directory, self.teams)
             args = args.model_copy(update={"prompt": head(args.prompt, label)})
+            if not CALLER.get().is_owner:
+                self._refuse_shell(args)
         with self._lock:
             now = self.clock()
             self._started = {k: v for k, v in self._started.items() if now - v[0] < SAME_START_SECONDS}
@@ -197,6 +200,7 @@ class SessionTools:
         """Starts a session for someone not calling a tool (a trigger), the same way, never resuming one and
         never asking for another permission mode than given; its id. Audited as that actor."""
         args = args.model_copy(update={"resume": None})
+        self._refuse_shell(args)  # a trigger's prompt carries its event's data
         outcome, session_id = "error", None
         try:
             _, session_id = self._start(args)
@@ -206,6 +210,17 @@ class SessionTools:
             if self.audit is not None:
                 detail = f"machine={args.machine or self.hub} cwd={args.cwd or '-'} outcome={outcome}"
                 self.audit.record(actor, "start_session", session_id, detail)
+
+    def _refuse_shell(self, args: StartArgs) -> None:
+        """A first prompt from anyone but the owner, none of whose lines would run as a shell command
+        (`sessions/shell_prefix.py`); by the runtime as this machine has it."""
+        if not args.prompt:
+            return
+        try:
+            runtime = self.directory.local.resolve_runtime(args.runtime)
+        except Invalid:
+            return  # not one known here (a node's own): its start says so, or its node runs it
+        refuse(args.prompt, runtime_prefixes(runtime), f"a new {runtime.config.display_label} session")
 
     def _archived(self, session_id: str) -> bool:
         try:

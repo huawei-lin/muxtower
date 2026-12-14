@@ -149,6 +149,15 @@ class SessionWatches:
                 continue
             text = ("\n" if watcher.remote_id else " | ").join(t.line for t in waiting)
             try:
+                # Never so (its lines quote a session's words on one line), but checked as any relay is: not
+                # typed then, logged, and not tried again (`sessions/shell_prefix.py`).
+                self.directory.refuse_shell_text(watcher, text)
+            except Conflict as exc:
+                logger.warning("events not typed into %s: %s", watcher_id, exc)
+                for t in waiting:
+                    t.delivered = True
+                continue
+            try:
                 self.directory.send_input(watcher_id, SendInput(text=text, enter=True))
             except Exception as exc:  # noqa: BLE001 - tried again on the next change
                 logger.warning("could not tell %s about the sessions it watches: %s", watcher_id, exc)

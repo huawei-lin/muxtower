@@ -39,6 +39,9 @@ rename_command = "/rename"
 clear_command = "/clear"
 cleared_sources = ["clear"]
 bang_commands = true
+# Its prompt runs input that starts with "!" as a shell command, typed or pasted into an empty prompt
+# (code.claude.com/docs/en/interactive-mode, "Shell mode"): refused from anyone but the owner.
+shell_prefixes = ["!"]
 left_backgrounds = true
 option_values = [
   "--model", "--fallback-model", "--permission-mode", "--settings", "--setting-sources", "--mcp-config",

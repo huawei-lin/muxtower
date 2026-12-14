@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from muxtower.errors import Unavailable
+from muxtower.errors import Invalid, Unavailable
 from muxtower.mcp import reach
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.session_tools import SessionTools, StartArgs
@@ -23,6 +23,10 @@ class Hub:
         self.slow = slow
         self.made: dict[str, Session] = {}
         self.audit: list[tuple[str, str, str | None, str | None]] = []
+        self.local = self  # its runtimes, for the shell-prefix check on a prompt: none known here
+
+    def resolve_runtime(self, name: str) -> Any:
+        raise Invalid(f"unknown runtime {name!r}")
 
     def create(self, request: CreateSession) -> Session:
         time.sleep(self.slow)

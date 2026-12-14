@@ -543,6 +543,14 @@
             "title": "Screen",
             "type": "boolean"
           },
+          "shell_prefixes": {
+            "description": "what its prompt runs as a shell command when input starts with it (`!`): muxtower refuses such text from anyone but the owner",
+            "items": {
+              "type": "string"
+            },
+            "title": "Shell Prefixes",
+            "type": "array"
+          },
           "terminate": {
             "description": "it can be stopped (DELETE); for an archived one: deleted from the archive",
             "title": "Terminate",

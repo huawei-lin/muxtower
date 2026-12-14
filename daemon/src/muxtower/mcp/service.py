@@ -221,8 +221,11 @@ class McpTools:
     def send_message(self, args: MessageArgs) -> str:
         s = self._target(args.session_id)
         self._not_a_trust_prompt(s)  # typed in, its Enter could trust a folder
-        label = caller_label(CALLER.get(), self.directory, self.teams)
+        caller = CALLER.get()
+        label = caller_label(caller, self.directory, self.teams)
         text = headed(args.text, label, s.needs_attention, self._offered(s))
+        if not caller.is_owner:  # an agent's "!cmd" would run as a shell command there (`sessions/shell_prefix.py`)
+            self.directory.refuse_shell_text(s, text)
         mark = self.directory.typed_mark()
         self.directory.send_input(s.id, SendInput(text=text, enter=True))
         if self.directory.sent_after(s.id, mark) is False:

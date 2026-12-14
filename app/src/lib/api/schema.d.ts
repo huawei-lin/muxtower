@@ -2500,6 +2500,11 @@ export interface components {
              */
             screen: boolean;
             /**
+             * Shell Prefixes
+             * @description what its prompt runs as a shell command when input starts with it (`!`): muxtower refuses such text from anyone but the owner
+             */
+            shell_prefixes?: string[];
+            /**
              * Terminate
              * @description it can be stopped (DELETE); for an archived one: deleted from the archive
              */

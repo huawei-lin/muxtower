@@ -62,6 +62,7 @@ from muxtower.sessions.ports import (
 )
 from muxtower.sessions.queued import NO_QUEUE, send_queued
 from muxtower.sessions.service import SessionService
+from muxtower.sessions.shell_prefix import refuse, session_prefixes
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turn_end import after_turn_end
@@ -622,6 +623,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
             source.send_key(session_id, body.key)
+
+    def refuse_shell_text(self, session: Session, text: str) -> None:
+        """For text from anyone but the owner (`sessions/shell_prefix.py`): Conflict when a line of it would start
+        with one of the session's shell prefixes, and so run as a shell command there."""
+        prefixes = session_prefixes(session, self.local.runtimes.get(session.runtime))
+        refuse(text, prefixes, f"{session.name} ({session.id})")
 
     def _slash_via_terminal(self, runtime: str, text: str) -> bool:
         found = self.local.runtimes.get(runtime)

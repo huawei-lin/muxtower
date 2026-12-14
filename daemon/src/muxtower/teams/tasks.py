@@ -112,6 +112,20 @@ def undelivered_text(task: Task, why: str) -> tuple[str, str]:
     return f"Task not delivered to {task.to_id}", f"{why}. From {task.from_label}: {excerpt(task.text)}"
 
 
+def from_owner(task: Task) -> bool:
+    """Sent by a device (the owner's app, CLI or glasses), not by a session, a trigger, the Inbox or muxtower."""
+    return task.from_id is None and names_sender(task.from_label)
+
+
+def typed(task: Task) -> str:
+    """The task as it is typed into its receiver. A text that opens with the label a caller gave (a trigger's
+    "[trigger <name>] external event data …") says who it is from already: not said twice. Never a session's or a
+    device's label: their tasks always go headed, or one could leave its head off by opening with its own label."""
+    given = task.from_id is None and not names_sender(task.from_label)
+    said = given and task.text.startswith(f"[{head_label(task.from_label)}]")  # as its head would say it
+    return task.text if said else f"{PREFIX} {head_label(task.from_label)}] {task.text}"
+
+
 class TaskService:
     def __init__(self, teams: TeamService, directory: SessionDirectory, repo: TaskRepository) -> None:
         self.teams = teams
@@ -204,6 +218,8 @@ class TaskService:
             raise Invalid("that is you")
         frm = from_label or label(sender, device)
         task = Task(0, datetime.now(UTC), sender_id, frm, receiver.session.id, body, "held")
+        if not from_owner(task):  # refused at once, told to the caller (`sessions/shell_prefix.py`)
+            self.directory.refuse_shell_text(receiver.session, typed(task))
         answer: Future[str] = Future()
         with self._lock:
             self.repo.add(task)
@@ -252,12 +268,12 @@ class TaskService:
         self._missing.pop(task.id, None)
         if session.archived_at:
             return self._undeliverable(task, f"{session.name} ({session.id}) is archived")
-        # A text that opens with the label a caller gave (a trigger's "[trigger <name>] external event data …")
-        # says who it is from already: not said twice. Never a session's or a device's label: their tasks always
-        # go headed, or one could leave its head off by opening with its own label.
-        given = task.from_id is None and not names_sender(task.from_label)
-        said = given and task.text.startswith(f"[{head_label(task.from_label)}]")  # as its head would say it
-        message = task.text if said else f"{PREFIX} {head_label(task.from_label)}] {task.text}"
+        message = typed(task)
+        if not from_owner(task):  # checked again as it goes in: a task held from before the check, a bounce
+            try:
+                self.directory.refuse_shell_text(session, message)
+            except Conflict as exc:
+                return self._undeliverable(task, str(exc).rstrip("."))
         if session.fresh_start is not None:  # nothing comes between its clear and its handover
             self._held(task, HeldReason.FRESH_START)
             return "waiting"

@@ -12,8 +12,17 @@ class Caller:
     actor: str  # as the audit log names it
     session_id: str | None = None  # the session calling, when it reached muxtower as itself
 
+    @property
+    def is_owner(self) -> bool:
+        """A device (its token: the app, the CLI, the glasses; or a device through a node): the owner's own call.
+        A session (an agent, the concierge, a node's session) is not, nor a call made outside any request."""
+        return self.session_id is None and self is not UNKNOWN
 
-CALLER: ContextVar[Caller] = ContextVar("mcp_caller", default=Caller("unknown"))
+
+UNKNOWN = Caller("unknown")
+
+
+CALLER: ContextVar[Caller] = ContextVar("mcp_caller", default=UNKNOWN)
 
 
 def parse_session_token(presented: str) -> tuple[str, str] | None:

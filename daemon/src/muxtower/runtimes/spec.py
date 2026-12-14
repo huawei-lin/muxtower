@@ -525,6 +525,19 @@ class RuntimeConfig(BaseModel):
     slash_via_terminal: Annotated[StrictBool, SHIPPED] = False
     # Its prompt runs a line that starts with `!` as a shell command (Claude Code): the app offers to put code in so.
     bang_commands: Annotated[StrictBool, SHIPPED] = False
+    # What its prompt runs as a shell command when input starts with it ("!" in Claude Code, Codex and OpenCode,
+    # as each one's docs say), outside its tools: no tool list, hook or permission rule sees it. muxtower refuses
+    # text from anyone but the owner that would start a line with one (`sessions/shell_prefix.py`). Merged as a
+    # set: an owner's file adds prefixes, never takes the shipped ones away.
+    shell_prefixes: Annotated[list[str], SHIPPED, MERGE_SET] = Field(default_factory=list)
+
+    @field_validator("shell_prefixes")
+    @classmethod
+    def _shell_prefixes(cls, value: list[str]) -> list[str]:
+        if any(not p or len(p) > 8 or p != p.strip() or not p.isprintable() for p in value):
+            raise ValueError("shell_prefixes are 1 to 8 printable characters, no surrounding whitespace")
+        return value
+
     # ← at its empty prompt moves the conversation to the background (Claude Code 2.1.322+): the app asks first.
     left_backgrounds: Annotated[StrictBool, SHIPPED] = False
     # A pane of it also linked to a thread (`Session.remote_id`) is a thread of the agent's own shared server

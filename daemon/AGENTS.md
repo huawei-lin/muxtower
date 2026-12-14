@@ -165,6 +165,10 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - Tokens accepted as `Authorization: Bearer`, WS subprotocol `bearer.<token>`, or `?access_token=` (never `?token=`, which gates count as a guess); the access log filter redacts it. Every 401 the daemon sends carries `X-Muxtower-Auth`, so clients can tell a revoked token from a gate in front.
 - Pairing claim is rate-limited and single-use; failed token checks are rate-limited per client IP.
 - Never launch anything but a registered runtime binary (or the configured summarizer CLI); no shell strings from the API.
+- Text muxtower types into a session for anyone but the owner (an agent's send_message, send_task or start_session, a
+  trigger's, the Inbox's, a relay) is refused when a line of it would start with one of the session's runtime
+  `shell_prefixes` (`!`): the agent would run it as a shell command, outside its tools (`sessions/shell_prefix.py`).
+  The owner is a device caller (`Caller.is_owner`); their own input is never checked. A new writer checks it too.
 - Text from agents is untrusted: a summarizer runs with no tools, settings or MCP servers, in an empty directory, and gets the text on stdin.
 - MCP tools act with the calling device's token and every call is audited (`mcp:<tool>`). The concierge gets its own token, minted at each start and written only into its 0600 MCP config.
 - Provider keys (speech to text) stay on the daemon; transcripts and recordings are never logged or stored.

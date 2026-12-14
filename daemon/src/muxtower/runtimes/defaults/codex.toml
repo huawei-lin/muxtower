@@ -39,6 +39,9 @@ busy_stale_hidden_seconds = 600
 auto_approve_states = ["needs_permission"]
 
 resume = ["resume"]
+# "Prefix a line with ! to run a local shell command" (its CLI reference, Interactive shortcuts): refused from
+# anyone but the owner.
+shell_prefixes = ["!"]
 # Fresh start (`sessions/fresh_start.py`) is off for Codex until confirmed: with no clear_command it is not offered.
 # Codex 0.172's hook schema (session-start.command.input) names source startup|resume|clear|compact|fork, but which
 # one /new gives is unconfirmed (it could not be read from its binary). Enable after a check on a real pane that

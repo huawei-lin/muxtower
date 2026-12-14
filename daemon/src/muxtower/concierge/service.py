@@ -242,6 +242,14 @@ class ConciergeService:
             lines.insert(0, f"{events_head()} {skipped} earlier: list_events(after={since}) up to #{until}")
         text = ("\n" if concierge.remote_id else " | ").join(lines)
         try:
+            # Never so (a session's words go in quoted, on one line: `events.quoted`), but checked as any relay is:
+            # not typed then, logged, and still there for list_events (`sessions/shell_prefix.py`).
+            self.directory.refuse_shell_text(concierge, text)
+        except Conflict as exc:
+            logger.warning("events up to #%s not typed into the concierge: %s", waiting[-1].number, exc)
+            self.events.mark_delivered(waiting[-1].number)
+            return
+        try:
             self.directory.send_input(concierge.id, SendInput(text=text, enter=True))
         except Conflict as exc:
             logger.warning("could not tell the concierge: %s", exc)
