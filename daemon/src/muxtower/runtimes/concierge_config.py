@@ -47,6 +47,15 @@ def _holds(args: list[str], placeholder: str, what: str, file: str) -> list[str]
 
 
 MUXTOWER_TOOLS = "mcp__muxtower__*"
+# What a runtime of the owner's own (no shipped counterpart) may let the concierge use: muxtower's tools, and loading
+# a schema it already has. Anything wider (Bash, a file tool, another server's) and its table is dropped.
+OWN_HOST_TOOLS = frozenset({MUXTOWER_TOOLS, "ToolSearch"})
+
+
+def within_own_host_tools(allowed: list[str]) -> bool:
+    """Whether `allowed` gives no more than OWN_HOST_TOOLS: each one of them, or one of muxtower's tools by name."""
+    prefix = MUXTOWER_TOOLS[:-1]
+    return all(a in OWN_HOST_TOOLS or (a.startswith(prefix) and "*" not in a) for a in allowed)
 
 
 def checked_concierge(

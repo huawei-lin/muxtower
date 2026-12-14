@@ -43,7 +43,7 @@ from muxtower.chips.project_order import ProjectOrderStore
 from muxtower.chips.service import ChipGroupStore
 from muxtower.concierge.default import offered
 from muxtower.concierge.events_repository import SqliteConciergeEvents
-from muxtower.concierge.launch import setting_hooks
+from muxtower.concierge.launch import automatic, setting_hooks
 from muxtower.concierge.lifecycle import retire_token
 from muxtower.concierge.service import ConciergeService, overflow_text
 from muxtower.concierge.store import CONCIERGE_FILES, FileConciergeStore
@@ -198,9 +198,7 @@ def create_app(
     def concierge_default() -> bool:
         """On a hub where a runtime that can host the concierge can run it (a fresh install's default; an upgraded
         hub has it set off, once: `upgrade_concierge_default`)."""
-        return hub_store.load() is None and any(
-            concierge_can_run(rt) for rt in runtimes.values() if rt.config.concierge
-        )
+        return hub_store.load() is None and any(concierge_can_run(rt) for rt in runtimes.values() if automatic(rt))
 
     def is_usable(name: str) -> bool:
         return name in runtimes and runtime_usable(runtimes[name])

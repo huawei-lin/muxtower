@@ -20,7 +20,12 @@ from pydantic import BaseModel, Field, StrictBool, field_validator, model_valida
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.agents.plugins import PROCESS_PLUGINS
 from muxtower.matching import TIMED_OUT, Unfinished
-from muxtower.runtimes.concierge_config import ConciergeConfig, checked_concierge
+from muxtower.runtimes.concierge_config import (
+    OWN_HOST_TOOLS,
+    ConciergeConfig,
+    checked_concierge,
+    within_own_host_tools,
+)
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
@@ -720,6 +725,12 @@ class Runtime:
     def name(self) -> str:
         return self.config.name
 
+    @property
+    def from_shipped(self) -> bool:
+        """A shipped runtime, as shipped or under an owner's file (an overlay, `replace = true`); not one of the
+        owner's own. Only such a runtime hosts the concierge unless the owner names another (`concierge/launch.py`)."""
+        return self.source.startswith("builtin:") or self.shipped is not None
+
     def for_concierge(self) -> "Runtime":
         """This runtime as the concierge is started with it: what else goes on its command line or into its
         environment (`CONCIERGE_LAUNCH`) is the shipped file's, never an owner's file's, so nothing there undoes
@@ -1180,6 +1191,17 @@ def replaced_runtime(
         for name in inherited_fields():
             data.setdefault(name, getattr(default.config, name))
     config = _checked_launch(RuntimeConfig.model_validate(data), file)
+    if (
+        default is None
+        and source == "user"
+        and config.concierge
+        and not within_own_host_tools(config.concierge.allowed_tools)
+    ):
+        logger.error(
+            "ignoring [concierge] in runtime file %s: a runtime of your own may let it use only %s",
+            file, ", ".join(sorted(OWN_HOST_TOOLS)),
+        )  # fmt: skip
+        config = config.model_copy(update={"concierge": None})
     runtime = Runtime(config, f"{source}:{file}", icon)
     if default is not None:
         runtime.shipped = default.config

@@ -17,7 +17,13 @@ from muxtower.teams.heads import events_head
 
 logger = logging.getLogger("muxtower.concierge")
 
-AUTOMATIC = ""  # `concierge.runtime`: the first runtime here that can host it
+AUTOMATIC = ""  # `concierge.runtime`: the first shipped runtime here that can host it
+
+
+def automatic(runtime: Runtime) -> bool:
+    """A runtime automatic may pick: a shipped one that hosts the concierge. One of the owner's own hosts it only
+    when `concierge.runtime` names it."""
+    return runtime.config.concierge is not None and runtime.from_shipped
 
 
 def hosts(runtimes: dict[str, Runtime]) -> dict[str, str]:
@@ -26,20 +32,21 @@ def hosts(runtimes: dict[str, Runtime]) -> dict[str, str]:
 
 
 def host_of(runtimes: dict[str, Runtime], wanted: str) -> ConciergeConfig | None:
-    """The `[concierge]` of the runtime `concierge.runtime` names; automatic: the first that has one."""
-    named = [runtimes[wanted]] if wanted in runtimes else [] if wanted else list(runtimes.values())
-    return next((rt.config.concierge for rt in named if rt.config.concierge is not None), None)
+    """The `[concierge]` of the runtime `concierge.runtime` names; automatic: the first shipped one that has one."""
+    if wanted:
+        return runtimes[wanted].config.concierge if wanted in runtimes else None
+    return next((rt.config.concierge for rt in runtimes.values() if automatic(rt)), None)
 
 
 def choose(runtimes: dict[str, Runtime], wanted: str, available: Callable[[Runtime], bool]) -> Runtime:
-    """The runtime to start it on: the one `wanted` names, else the first that can host it and is installed.
-    Conflict: none."""
+    """The runtime to start it on: the one `wanted` names, else the first shipped one that can host it and is
+    installed. Conflict: none."""
     if wanted:
         runtime = runtimes.get(wanted)
         if runtime is None or runtime.config.concierge is None:
             raise Conflict(f"{wanted} cannot host the concierge here")
         return runtime
-    found = next((rt for rt in runtimes.values() if rt.config.concierge is not None and available(rt)), None)
+    found = next((rt for rt in runtimes.values() if automatic(rt) and available(rt)), None)
     if found is None:
         raise Conflict("no runtime that can host the concierge is installed here")
     return found
