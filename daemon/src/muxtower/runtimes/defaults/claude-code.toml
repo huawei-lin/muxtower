@@ -57,6 +57,11 @@ busy_stale_seconds = 60
 # Without the box (its transcript view, ctrl+o, hides work; or it is gone to a shell): far longer, but not forever.
 busy_stale_hidden_seconds = 600
 
+# Rules below that key on a dialog's footer match its key words in either case, (?i:…) on those words alone:
+# Claude Code wrote "Enter to confirm · Esc to cancel" up to 2.1.336, and 2.1.346 draws "enter to confirm · esc
+# to cancel". A footer missed reads the dialog as an idle agent, and what waits for idle is typed into it. Not
+# "Ctrl+": in lower case it is also its transcript view's status line ("ctrl+o to toggle"), no dialog.
+
 [[rules]]
 # Both /login and first start replace the composer with a framed field under this cue.
 name = "login-code"
@@ -65,7 +70,7 @@ takes_text = true
 login = true
 replaces_prompt = true
 last_lines = 12
-pattern = '(?m)^[ \t]*Paste code here if prompted[ \t]*\n(?:[ \t]*\n)*[ \t]*╭─+╮[ \t]*\n(?:[ \t]*│[^\n]*│[ \t]*\n)+[ \t]*╰─+╯[ \t]*\n(?:[ \t]*\n)*[ \t]*Esc to (?:cancel|go back)[ \t]*\Z'
+pattern = '(?m)^[ \t]*Paste code here if prompted[ \t]*\n(?:[ \t]*\n)*[ \t]*╭─+╮[ \t]*\n(?:[ \t]*│[^\n]*│[ \t]*\n)+[ \t]*╰─+╯[ \t]*\n(?:[ \t]*\n)*[ \t]*(?i:Esc to (?:cancel|go back))[ \t]*\Z'
 
 [[rules]]
 # A message from another Claude session (its SendMessage, or Remote Control from no app of the owner's)
@@ -82,7 +87,7 @@ sender = '^[ \t]*Another\s+Claude\s+session\s+sent\s+a\s+message:\s+from\s+([^\n
 name = "tool-permission"
 deliver_after = true
 state = "needs_permission"
-pattern = 'Tab\s+to\s+amend.*ctrl\+e\s+to\s+explain'
+pattern = '(?i:Tab\s+to\s+amend).*(?i:ctrl\+e\s+to\s+explain)'
 last_lines = 4
 
 [[rules]]
@@ -104,7 +109,7 @@ last_lines = 12
 # (/config, /mcp, a multi-select): those are panels or dialogs (below), not a question.
 name = "question"
 state = "needs_answer"
-pattern = 'Enter\s+to\s+select\b[^\n]*\bto\s+navigate'
+pattern = '(?i:Enter\s+to\s+select)\b[^\n]*\b(?i:to\s+navigate)'
 last_lines = 4
 
 [[rules]]
@@ -118,7 +123,7 @@ name = "mcp-server-trust"
 state = "needs_trust"
 # Anchored (\A): an unanchored lookahead is tried at every position of the screen, each scanning to its end.
 # The dialog's last line is its footer (a quote of these words sits above the input box instead).
-pattern = '\A(?=.*MCP\s+server).*Enter\s+to\s+confirm[^\n]*\Z'
+pattern = '\A(?=.*MCP\s+server).*(?i:Enter\s+to\s+confirm)[^\n]*\Z'
 last_lines = 40
 
 [[rules]]
@@ -131,7 +136,7 @@ last_lines = 30
 [[rules]]
 name = "workspace-trust"
 state = "needs_trust"
-pattern = '\A(?=.*trust\s+this\s+folder).*Enter\s+to\s+confirm[^\n]*\Z'
+pattern = '\A(?=.*trust\s+this\s+folder).*(?i:Enter\s+to\s+confirm)[^\n]*\Z'
 last_lines = 40
 
 [[rules]]
@@ -139,7 +144,7 @@ last_lines = 40
 # (needs_answer: never approved for them), each matched by its own last line.
 name = "first-start-theme"
 state = "needs_answer"
-pattern = 'Choose\s+the\s+text\s+style\b.*(?:\(ctrl\+t\s+to\s+(?:dis|en)able\)|Light\s+mode\s+\(ANSI\s+colors\s+only\))[^\n]*\Z'
+pattern = 'Choose\s+the\s+text\s+style\b.*(?:(?i:\(ctrl\+t\s+to\s+(?:dis|en)able\))|Light\s+mode\s+\(ANSI\s+colors\s+only\))[^\n]*\Z'
 last_lines = 30
 
 [[rules]]
@@ -148,7 +153,7 @@ name = "first-start-login"
 state = "needs_answer"
 login = true
 replaces_prompt = true
-pattern = '(?m)^[ \t]*Select login method:[ \t]*\n(?:[ \t]*\n)*(?:[ \t]*(?:❯[ \t]*)?\d+\.[^\n]*(?:\n|\Z))+(?:(?:[ \t]*\n)*[ \t]*Esc to (?:cancel|go back)[ \t]*)?\Z'
+pattern = '(?m)^[ \t]*Select login method:[ \t]*\n(?:[ \t]*\n)*(?:[ \t]*(?:❯[ \t]*)?\d+\.[^\n]*(?:\n|\Z))+(?:(?:[ \t]*\n)*[ \t]*(?i:Esc to (?:cancel|go back))[ \t]*)?\Z'
 last_lines = 12
 
 [[rules]]
@@ -163,7 +168,7 @@ state = "needs_answer"
 kind = "dialog"
 deliver_after = true
 last_lines = 20
-pattern = '(?m)^[ \t]*Teach auto mode about your environment\?[ \t]*\n(?:[^\n]*\n){0,16}?[ \t]*(?:Enter to confirm|↑/↓ to navigate)[^\n]*Esc to cancel[ \t]*\Z'
+pattern = '(?m)^[ \t]*Teach auto mode about your environment\?[ \t]*\n(?:[^\n]*\n){0,16}?[ \t]*(?i:Enter to confirm|↑/↓ to navigate)[^\n]*(?i:Esc to cancel)[ \t]*\Z'
 detail = ['(?m)^([ \t]*Teach auto mode about your environment\?)[ \t]*$']
 
 [[rules]]
@@ -190,7 +195,7 @@ pattern = '(?m)^▔{8,}[ \t]*\n[ \t]*[A-Za-z][\w./()-]*(?: [\w./()-]+)*(?:[ \t]{
 name = "dialog-footer"
 state = "needs_answer"
 kind = "dialog"
-pattern = '(?m)^(?![^\n]*(?:⏵|shift\+tab|esc\s+to\s+inter))[ \t]*(?:[^\n]*·[ \t]+)?(?:Esc|Enter|Space|Tab|Ctrl\+\S+|[↑↓←→](?:/[↑↓←→])?)[ \t]+to[ \t]+\w[^\n]*(?:\n[ \t]*)*\Z'
+pattern = '(?m)^(?![^\n]*(?:⏵|shift\+tab|esc\s+to\s+inter))[ \t]*(?:[^\n]*·[ \t]+)?(?:(?i:Esc|Enter|Space|Tab)|Ctrl\+\S+|[↑↓←→](?:/[↑↓←→])?)[ \t]+to[ \t]+\w[^\n]*(?:\n[ \t]*)*\Z'
 last_lines = 3
 detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 
@@ -252,7 +257,7 @@ detail = [
   # A permission dialog: what sits between its title ("Bash command") and "Do you want to proceed?".
   '(?s)\A[^\n]*\n[^\n]*\n(.*?)\n[ \t]*Do\s+you\s+want\s+to',
   # Trusting a folder: which one.
-  '(?m)^[ \t]*Accessing\s+workspace:[ \t]*\n[ \t]*([^\n]+)',
+  '(?m)^[ \t]*Accessing\s+workspace:[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)',
   # Any other dialog (an MCP server, bypass mode): its first line under the rule.
   '\A─{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)',
 ]

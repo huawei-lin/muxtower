@@ -168,6 +168,21 @@ it('does not send an account selection to an older node', async () => {
   expect(sent[0]).not.toHaveProperty('account_id')
 })
 
+it('an agent that exits as it starts is an error, with what it said, line by line: never Started', async () => {
+  show((daemonId) => ({ daemonId, node: null, cwd: '/srv/acme/plan-the-launch' }))
+  const said =
+    "claude exited as it started:\nClaude Code didn't start because this folder isn't trusted.\n" +
+    'Run claude again and choose Yes, or run it in another folder.'
+  server.use(http.post(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json({ detail: said }, { status: 409 })))
+  const start = await screen.findByRole('button', { name: 'Start' })
+  await waitFor(() => expect(start).toBeEnabled())
+  fireEvent.click(start)
+  const error = await screen.findByRole('alert')
+  expect(error).toHaveTextContent("Claude Code didn't start because this folder isn't trusted.")
+  expect(error.querySelector('p')?.textContent).toBe(said) // its lines kept apart (pre-line), not run together
+  expect(screen.getByRole('dialog')).toBeInTheDocument() // still open: nothing started
+})
+
 it('opens the configured account login on the node that refused the launch', async () => {
   const account: AccountInfo = { id: 'work', runtime: 'claude-code', label: 'Work' }
   show(
