@@ -171,3 +171,16 @@ def test_an_agent_that_exits_as_it_starts_is_an_error_with_what_it_said_api(
     assert answer.status_code == 409
     assert "didn't start because this folder isn't trusted" in answer.json()["detail"]
     assert client.get("/v1/sessions", headers=auth).json() == []  # nothing left listed as started
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "✻ Thinking… (12s · Esc to interrupt)",  # its working line with the key capitalised
+        "  Shift+Tab to cycle · Esc to interrupt",  # the status bar under a hidden box, capitalised
+    ],
+)
+def test_a_capitalised_working_line_is_no_dialog(line: str) -> None:
+    for drawn in (line, line.replace("Esc", "esc").replace("Shift+Tab", "shift+tab")):
+        found = claude().classify(drawn + "\n")
+        assert found.kind is None and found.state != AgentState.NEEDS_ANSWER, drawn

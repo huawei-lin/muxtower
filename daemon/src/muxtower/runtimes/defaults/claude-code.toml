@@ -195,7 +195,7 @@ pattern = '(?m)^▔{8,}[ \t]*\n[ \t]*[A-Za-z][\w./()-]*(?: [\w./()-]+)*(?:[ \t]{
 name = "dialog-footer"
 state = "needs_answer"
 kind = "dialog"
-pattern = '(?m)^(?![^\n]*(?:⏵|shift\+tab|esc\s+to\s+inter))[ \t]*(?:[^\n]*·[ \t]+)?(?:(?i:Esc|Enter|Space|Tab)|Ctrl\+\S+|[↑↓←→](?:/[↑↓←→])?)[ \t]+to[ \t]+\w[^\n]*(?:\n[ \t]*)*\Z'
+pattern = '(?m)^(?![^\n]*(?:⏵|(?i:shift\+tab|esc\s+to\s+inter)))[ \t]*(?:[^\n]*·[ \t]+)?(?:(?i:Esc|Enter|Space|Tab)|Ctrl\+\S+|[↑↓←→](?:/[↑↓←→])?)[ \t]+to[ \t]+\w[^\n]*(?:\n[ \t]*)*\Z'
 last_lines = 3
 detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 
