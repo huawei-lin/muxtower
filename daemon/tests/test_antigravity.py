@@ -1034,3 +1034,83 @@ def test_antigravity_processes_caches_proc_scans_and_titles(tmp_path: Path, monk
     (proc / "100" / "fd" / "3").unlink()
     assert procs.transcript(100) is None
     assert scans == 4
+
+
+def test_antigravity_multi_select_ask_question_toggles_with_space_and_submits_with_enter() -> None:
+    from muxtower.approval.answers import TerminalAnswers
+    from muxtower.runtimes.models import PendingQuestion, QuestionOption
+    from muxtower.runtimes.spec import Step, load_runtimes
+
+    rt = load_runtimes(None)["antigravity"]
+    assert rt.config.approve.toggle_key == "Space"
+
+    q1 = PendingQuestion(
+        question="Which parts are unclear?",
+        multi_select=True,
+        options=[
+            QuestionOption(label="Too many abstract symbols"),
+            QuestionOption(label="Too many blocks and arrows"),
+            QuestionOption(label="Where hooks attach in layers"),
+        ],
+    )
+    q2 = PendingQuestion(
+        question="Preferred diagram style?",
+        multi_select=False,
+        options=[
+            QuestionOption(label="(Recommended) Concrete storyboard"),
+            QuestionOption(label="Minimal vector sketch"),
+            QuestionOption(label="Layer-by-layer dataflow"),
+        ],
+    )
+    questions = [q1, q2]
+    tab, cursor = 0, 0
+    ticked: list[set[str]] = [set(), set()]
+    picked: list[list[str]] = [[], []]
+    submitted = False
+    rule = "─" * 100
+
+    def screen() -> str:
+        if submitted:
+            return f"⡿  Working...\n{rule}\n> Auto mode\n{rule}\nesc to cancel\n"
+        q = questions[tab]
+        lines = ["Question", rule, "", f"Question {tab + 1}/2: {q.question}", ""]
+        for i, o in enumerate(q.options):
+            box = ("[x] " if o.label in ticked[tab] else "[ ] ") if q.multi_select else ""
+            lines.append(f"{'>' if cursor == i else ' '} {i + 1}. {box}{o.label}")
+        lines += [
+            f"{'>' if cursor == len(q.options) else ' '} {len(q.options) + 1}. Write-in...",
+            "",
+            (
+                "  ↑/↓ Navigate · → Next · space Toggle · enter Submit · esc Skip"
+                if q.multi_select
+                else "  ↑/↓ Navigate · ← Back · enter Submit All · esc Skip"
+            ),
+            "esc to cancel",
+        ]
+        return "\n".join(lines)
+
+    def send(steps: list[Step]) -> None:
+        nonlocal tab, cursor, submitted
+        for step in steps:
+            q = questions[tab]
+            if step.key == "Down":
+                cursor = min(cursor + 1, len(q.options))
+            elif step.key == "Up":
+                cursor = max(cursor - 1, 0)
+            elif step.key == "Space" and q.multi_select and cursor < len(q.options):
+                ticked[tab] ^= {q.options[cursor].label}
+            elif step.key == "Enter" and cursor < len(q.options):
+                if q.multi_select:
+                    picked[tab] = [o.label for o in q.options if o.label in ticked[tab]]
+                else:
+                    picked[tab] = [q.options[cursor].label]
+                tab, cursor = tab + 1, 0
+                if tab == len(questions):
+                    submitted = True
+
+    TerminalAnswers(rt, screen, send, sleep=lambda _: None).run(
+        questions,
+        [["Where hooks attach in layers", "Too many abstract symbols"], ["Layer-by-layer dataflow"]],
+    )
+    assert submitted
+    assert picked == [["Too many abstract symbols", "Where hooks attach in layers"], ["Layer-by-layer dataflow"]]

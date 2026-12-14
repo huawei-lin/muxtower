@@ -111,6 +111,7 @@ other_cursors = ["❯"]
 
 [approve]
 default = ['^Yes\b']
+toggle_key = "Space"
 
 [approve.prefer]
 needs_permission = [
