@@ -10,6 +10,7 @@ from muxtower.runtimes.models import ModeInfo, RuntimeInfo
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.sessions.ports import HeadlessStarter
+from muxtower.terminal.models import SendInput
 
 
 class NodeStarter(Protocol):
@@ -56,6 +57,8 @@ class Launcher:
             )
         if not request.headless:
             return self.directory.local.create(request, continuation_source=continuation_source)
+        if request.resume:
+            raise Invalid("a headless session starts a new conversation: resume one in a terminal")
         runtime = self.directory.local.resolve_runtime(request.runtime).name
         starter = self.starters.get(runtime)
         if starter is None:
@@ -63,4 +66,11 @@ class Launcher:
         cwd = os.path.abspath(os.path.expanduser(request.cwd or self.directory.local.default_folder()))
         if not os.path.isdir(cwd):
             raise Invalid(f"not a directory: {cwd}")
-        return self.directory.get(starter.start(cwd, request.name).id)
+        started = starter.start(cwd, request.name)
+        if request.prompt:  # a headless thread takes no first prompt as it starts: its first message, sent now
+            try:
+                self.directory.send_input(started.id, SendInput(text=request.prompt, enter=True))
+            except Exception as exc:  # it runs, without it: said, never dropped unsaid
+                said = f"started {started.id}, but its first prompt was not sent ({exc}): send it there"
+                raise Conflict(said) from exc
+        return self.directory.get(started.id)

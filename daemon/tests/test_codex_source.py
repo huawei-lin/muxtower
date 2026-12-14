@@ -179,3 +179,16 @@ def test_a_headless_thread_starts_the_way_the_config_says(tmp_path: Path) -> Non
     source.start(str(tmp_path), None)
     assert server.calls[0] == ("thread/start", {"cwd": str(tmp_path), "approvalPolicy": "untrusted",
                                                 "sandbox": "danger-full-access", "model": "gpt-x"})  # fmt: skip
+
+
+def test_a_headless_thread_gets_its_first_prompt_as_its_first_message(tmp_path: Path) -> None:
+    server = FakeAppServer()
+    client, _, auth = _client(tmp_path, server)
+    body = {"runtime": "codex", "cwd": str(tmp_path), "headless": True, "prompt": "Fix the build"}
+    assert client.post("/v1/sessions", headers=auth, json=body).status_code == 201
+    assert server.calls[-1] == (
+        "turn/start",
+        {"threadId": THREAD, "input": [{"type": "text", "text": "Fix the build"}]},
+    )
+    resumed = client.post("/v1/sessions", headers=auth, json={**body, "resume": "019a-other-thread"})
+    assert resumed.status_code == 400 and "resume one in a terminal" in resumed.text  # refused, not dropped
