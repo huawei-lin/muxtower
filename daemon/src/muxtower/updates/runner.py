@@ -35,6 +35,9 @@ logger = logging.getLogger("muxtower.updates")
 FETCH_SECONDS = 300
 INSTALL_SECONDS = 120
 VERIFY_SECONDS = 30
+# Never passed on: a checkout on PYTHONPATH (its muxtower, not the installed one), verbose output (it lists index
+# URLs), pipx's cooldown (the owner asked for this version: it must not be left out as too new)
+DROPPED = frozenset({"PYTHONPATH", "PIP_VERBOSE", "UV_VERBOSE", "PIPX_COOLDOWN"})
 BROKEN = "putting the old version back failed too: the environment may be broken, run the command on the machine"
 
 _MUXTOWER = re.compile(r"\bmuxtower[ =]+\S+", re.IGNORECASE)
@@ -54,7 +57,8 @@ class Outcome:
 
 def run_command(argv: list[str], extra: Mapping[str, str], timeout: float, cwd: Path) -> tuple[int, str]:
     """Runs one step, output captured (never streamed, never verbose), killed with what it started past `timeout`."""
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PIP_VERBOSE", "UV_VERBOSE")}
+    env = {k: v for k, v in os.environ.items() if k not in DROPPED}
+    env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     env.update(extra)
     process = subprocess.Popen(  # noqa: S603 - argv from the plan, no shell
         argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -127,7 +131,7 @@ class Runner:
                 raise StepFailed(f"not enough disk space: {free >> 20} MB free, {need >> 20} MB needed")
             pin_file(work, version)
             before = self._problems(plan, work)
-            self._step(plan.fetch, {}, FETCH_SECONDS, work, "downloading")
+            self._step(plan.fetch, plan.fetch_env, FETCH_SECONDS, work, "downloading")
             if plan.wheels is not None:
                 self._check_digest(plan.wheels, version)
             phase(RunState.INSTALLING)
@@ -177,7 +181,7 @@ class Runner:
     def _problems(self, plan: Plan, work: Path) -> set[str]:
         """What the dependency check says, muxtower's own version left out (a problem it had stays the same one)."""
         try:
-            code, out = self.run(plan.check, {}, VERIFY_SECONDS, work)
+            code, out = self.run(plan.check, plan.check_env, VERIFY_SECONDS, work)
         except (OSError, subprocess.TimeoutExpired):
             return {"the dependency check did not run"}
         if code == 0:

@@ -3,7 +3,8 @@ the request. When it cannot, the app shows the copyable commands with the reason
 
 It can only in an environment of its own (a venv, pipx's, uv's) that it may write, outside a container (an
 install there is lost when the container is made again: rebuild the image), with the tool that made it found
-(pipx at least 1.4: the version whose `upgrade` was proved to keep its record unpinned and its venv in place).
+(pipx at least 1.4; proved on 1.4.3, 1.17.10 and 1.21.4, each with the backends it has: its `upgrade` keeps the
+record unpinned and the venv in place, `steps.py`).
 Never a system Python (sudo, PEP 668), never a `--user` install."""
 
 import os

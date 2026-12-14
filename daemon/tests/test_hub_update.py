@@ -32,7 +32,7 @@ from muxtower.updates.models import InstallKind, RunState, UpdateRun
 from muxtower.updates.redact import redact, tail
 from muxtower.updates.releases import wheel_digests
 from muxtower.updates.repository import SqliteKnownStore, SqliteRunStore
-from muxtower.updates.runner import BROKEN, Outcome, Runner
+from muxtower.updates.runner import BROKEN, Outcome, Runner, run_command
 from muxtower.updates.service import UpdateCheck
 from muxtower.updates.steps import plan
 from tests.test_update_check import NOW, Clock, FakeReleases, pypi
@@ -103,8 +103,12 @@ def test_the_commands_are_pinned_in_place_and_leave_the_tools_records_unpinned(t
     work = tmp_path / "run"
     pipx = plan(_install(InstallKind.PIPX), "/bin/pipx", NEW, work, environ={})
     py = "/home/u/.local/share/pipx/venvs/muxtower/bin/python"
-    assert pipx.fetch == [py, "-m", "pip", "download", "--disable-pip-version-check", "--no-input", "--no-cache-dir",
+    home = {"PIPX_HOME": "/home/u/.local/share/pipx"}
+    # through pipx's own pip for the venv: it refreshes its shared libraries online, before anything changes
+    assert pipx.fetch == ["/bin/pipx", "runpip", "muxtower", "download", "--no-input", "--no-cache-dir",
                           "-d", str(work / "wheels"), f"muxtower=={NEW}"]  # fmt: skip
+    assert pipx.fetch_env == home and pipx.check_env == home
+    assert pipx.check == ["/bin/pipx", "runpip", "muxtower", "check"] and pipx.wheels == work / "wheels"
     assert pipx.install == ["/bin/pipx", "upgrade", "muxtower"]  # never --pip-args: pipx would keep them
     assert pipx.install_env == {
         "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(work / "wheels"), "PIP_CONSTRAINT": str(work / "pin.txt"),
@@ -131,6 +135,8 @@ def test_the_commands_are_pinned_in_place_and_leave_the_tools_records_unpinned(t
     assert uv.install == ["/bin/uv", "pip", "install", "--python", uvpy, f"muxtower=={NEW}"]
     assert uv.install_env == {"UV_OFFLINE": "1"} and uv.check == ["/bin/uv", "pip", "check", "--python", uvpy]
     pip = plan(_install(InstallKind.PIP, "/srv/env"), None, NEW, work)
+    assert pip.fetch == ["/srv/env/bin/python", "-m", "pip", "download", "--disable-pip-version-check", "--no-input",
+                         "--no-cache-dir", "-d", str(work / "wheels"), f"muxtower=={NEW}"]  # fmt: skip
     assert pip.install == ["/srv/env/bin/python", "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
                            "--no-cache-dir", f"muxtower=={NEW}"]  # fmt: skip
     assert pip.install_env == {"PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(work / "wheels")}
@@ -664,3 +670,42 @@ def test_the_way_back_by_hand_is_said_before_the_restart(
     line = next(r for r in caplog.records if "does not come back" in r.getMessage())
     assert line.levelname == "WARNING" and f"{tmp_path / 'update' / run.id}/snapshot" in line.getMessage()
     assert fakes.restarts == 1
+
+
+def test_a_venv_pipx_made_with_uv_is_fetched_and_pinned_through_uv(tmp_path: Path) -> None:
+    from muxtower.updates.steps import pipx_backend
+
+    venv, work = tmp_path / "pipx" / "venvs" / "muxtower", tmp_path / "run"
+    venv.mkdir(parents=True)
+    assert pipx_backend(venv) == "pip"  # no record: pipx before 1.17 knew only pip
+    (venv / "pipx_metadata.json").write_text(json.dumps({"backend": "pip", "main_package": {}}))
+    assert pipx_backend(venv) == "pip"
+    (venv / "pipx_metadata.json").write_text(json.dumps({"backend": "uv", "main_package": {}}))
+    assert pipx_backend(venv) == "uv"
+    steps = plan(_install(InstallKind.PIPX, str(venv)), "/bin/pipx", NEW, work, environ={"UV_CONSTRAINT": "/etc/u.txt"})
+    assert steps.fetch == ["/bin/pipx", "runpip", "muxtower", "install", "--refresh-package", "muxtower",
+                           "--target", str(work / "stage"), f"muxtower=={NEW}"]  # fmt: skip
+    assert steps.install == ["/bin/pipx", "upgrade", "muxtower"]
+    pin = work / "pin.txt"
+    assert steps.install_env["UV_OFFLINE"] == "1" and steps.install_env["UV_CONSTRAINT"] == f"/etc/u.txt {pin}"
+    assert steps.install_env["PIP_CONSTRAINT"] == str(pin) and steps.check == [
+        "/bin/pipx",
+        "runpip",
+        "muxtower",
+        "check",
+    ]
+    assert steps.wheels is None  # uv checks each file against the index's own hashes
+
+
+def test_the_tools_run_without_a_checkout_verbose_output_or_pipx_s_cooldown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in ("PYTHONPATH", "PIP_VERBOSE", "UV_VERBOSE", "PIPX_COOLDOWN"):
+        monkeypatch.setenv(key, "1")
+    code, out = run_command(
+        [sys.executable, "-I", "-c", "import os; print(sorted(k for k in os.environ))"], {}, 10, tmp_path
+    )
+    assert code == 0
+    for key in ("PYTHONPATH", "PIP_VERBOSE", "UV_VERBOSE", "PIPX_COOLDOWN"):
+        assert f"'{key}'" not in out
+    assert "'PIP_DISABLE_PIP_VERSION_CHECK'" in out
