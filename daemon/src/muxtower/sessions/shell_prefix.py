@@ -99,7 +99,8 @@ def refuse_slash(text: str, allowed: Iterable[str], where: str) -> None:
         return
     listed = ", ".join(f"/{a}" for a in sorted(allowed)) or "none"
     raise Conflict(
-        f"muxtower refuses the slash command /{command} into {where} from anyone but the owner: agents may send "
+        f"muxtower refuses the slash command /{command} into {where} from anyone but the owner (a line starting "
+        f"with /{command} reads as a command): agents may send "
         f"only {listed} there (its runtime's agent_slash_commands). Reword it so that no line starts with "
         f"/{command}, or ask the owner."
     )

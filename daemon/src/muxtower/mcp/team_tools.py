@@ -44,7 +44,8 @@ muxtower runs the owner's coding agent sessions, on this machine and others, and
   role and project.
 - Writing to a teammate: send_task by default (work, reports, anything long: it waits while they are on a
   prompt, and is kept on record). send_message types in at once: only to answer the prompt they are stopped
-  on, send a slash command, or pass on the owner's words; it can cut in or be taken as their answer.
+  on, send a slash command (only those its runtime lets agents send; others are the owner's), or pass on
+  the owner's words; it can cut in or be taken as their answer.
 - Only this machine shown, or a machine missing? This machine's link to its hub may be down for a moment
   (the tools say so with a NOTE): try again shortly. Never conclude another machine has no muxtower.
 - Watch something for the owner: create_trigger, then your own script runs `muxtower trigger NAME --data -`

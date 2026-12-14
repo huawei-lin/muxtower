@@ -21,10 +21,11 @@ pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automa
 # send_task in) lowered the tools' by that. approve's and deny's `expected` (the request the agent read, so
 # an answer never lands on the next one) raised both by 227. start_session's `note` (roles are short labels,
 # what a session does goes in its note) raised everyone's by 53 and the instructions' by 24. `versions` (muxtower's
-# version on each machine, so an agent checks it with its own token, not the CLI's) raised both by 149.
+# version on each machine, so an agent checks it with its own token, not the CLI's) raised both by 149. "send a
+# slash command (only those its runtime lets agents send; others are the owner's)" raised the instructions' by 66.
 EVERYONES_BUDGET = 11564
 CONCIERGES_BUDGET = 18011
-INSTRUCTIONS_BUDGET = 2508
+INSTRUCTIONS_BUDGET = 2574
 START_SESSION_BUDGET = 1750
 
 
