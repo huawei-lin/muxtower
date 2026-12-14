@@ -293,3 +293,18 @@ def test_a_worktree_gone_is_left_out_and_one_odd_declines(team: tuple[Path, Path
     Path(common, "worktrees", "acme-web-review", "gitdir").write_text(f"{elsewhere / '.git'}\n")
     decision = decide(str(worktree), str(worktree), [str(main)], TRUST, str(home))
     assert not decision.trusted and decision.why == "a worktree of its repository cannot be read"
+
+
+def test_another_worktrees_own_git_config_counts_when_the_whole_repository_is_trusted(
+    team: tuple[Path, Path, Path],
+) -> None:
+    """Claude Code runs git in a trusted folder: a filesystem monitor in another worktree's own config would run."""
+    home, main, worktree = team
+    review = _review(home, main)
+    theirs = repository_of(str(review))
+    assert theirs is not None
+    Path(theirs.git_dir, "config.worktree").write_text("[core]\n\tfsmonitor = ./watch.sh\n")
+    decision = decide(str(worktree), str(worktree), [str(main)], TRUST, str(home), wide=True)
+    assert not decision.trusted
+    assert decision.why == f"the git config of the worktree {review} differs from the team folder's"
+    assert decide(str(worktree), str(worktree), [str(main)], TRUST, str(home), wide=False).trusted

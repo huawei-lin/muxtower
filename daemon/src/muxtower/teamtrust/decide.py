@@ -54,12 +54,20 @@ def decide(
     worktrees = sorted({*worktrees, repo.worktree})
     if any(at_or_above(w, home) for w in worktrees):
         return Decision(False, "a worktree of its repository is at or above the home folder", real, repo.common_dir)
+    others = [(w, repository_of(w)) for w in worktrees if w != repo.worktree]
+    if any(r is None for _, r in others):
+        return Decision(False, "a worktree of its repository cannot be read", real, repo.common_dir)
+    # Each worktree's own git config (`config.worktree`): git runs there once it is trusted, and a filesystem
+    # monitor it names would run with it.
+    configs = [("its worktree's own git config", repo.git_dir)]
+    configs += [(f"the git config of the worktree {w}", r.git_dir) for w, r in others if r is not None]
     why = ""
     for team_folder, team_repo in same:
         try:
-            if not same_file(os.path.join(repo.git_dir, "config.worktree"),
-                             os.path.join(team_repo.git_dir, "config.worktree")):  # fmt: skip
-                raise Declined("its worktree's own git config differs from the team folder's")
+            for what, git_dir in configs:
+                if not same_file(os.path.join(git_dir, "config.worktree"),
+                                 os.path.join(team_repo.git_dir, "config.worktree")):  # fmt: skip
+                    raise Declined(f"{what} differs from the team folder's")
             compared = compare(real, repo.worktree, team_repo.worktree, trust, worktrees)
         except Declined as exc:
             why = why or str(exc)
