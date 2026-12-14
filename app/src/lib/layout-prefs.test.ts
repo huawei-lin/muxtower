@@ -101,18 +101,36 @@ describe('the panes when the screen changes (a phone rotated, a Fold opened)', (
       removeEventListener: (_: string, l: () => void) => listeners.delete(l),
     }))
     const { result } = render(() => usePanes(true))
-    expect(result.current).toMatchObject({ shown: null, sidebarDocked: false, listInDrawer: true })
+    expect(result.current).toMatchObject({ shown: null, sidebarDocked: false, listInDrawer: true, readingIn: null })
     const at = (w: number) =>
       actNow(() => {
         width = w
         for (const l of listeners) l()
       })
     at(900)
-    expect(result.current).toMatchObject({ shown: 'list', sidebarDocked: false, listInDrawer: false, sidebarAlone: true })
+    expect(result.current).toMatchObject({
+      shown: 'list',
+      sidebarDocked: false,
+      listInDrawer: false,
+      sidebarAlone: true,
+      readingIn: 'list',
+    })
     at(1440)
-    expect(result.current).toMatchObject({ shown: 'full', sidebarDocked: true, listInDrawer: false, sidebarAlone: false })
+    expect(result.current).toMatchObject({
+      shown: 'full',
+      sidebarDocked: true,
+      listInDrawer: false,
+      sidebarAlone: false,
+      readingIn: 'sidebar',
+    })
     actNow(() => useLayoutPrefs.getState().setLayout('session'))
-    expect(result.current).toMatchObject({ shown: 'session', sidebarDocked: false, listInDrawer: true, sidebarAlone: false })
+    expect(result.current).toMatchObject({
+      shown: 'session',
+      sidebarDocked: false,
+      listInDrawer: true,
+      sidebarAlone: false,
+      readingIn: 'session',
+    })
     at(390)
     expect(useLayoutPrefs.getState().layout).toBe('session')
     vi.unstubAllGlobals()

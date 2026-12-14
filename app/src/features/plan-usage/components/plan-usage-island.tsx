@@ -33,6 +33,8 @@ export const HOLD_MS = 6000
  */
 export function PlanUsageIsland() {
   const usage = usePlanUsage().data
+  // The Default accounts only: an Other account at the threshold tints the chip and marks it with a dot
+  // (`alertTone`), but never interrupts the page.
   const accounts = accountsOf(usage)
   const loaded = usage !== undefined
   const threshold = usePlanUsagePrefs((s) => s.threshold)

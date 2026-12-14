@@ -293,24 +293,38 @@ test('phone 390: every settings row keeps its control whole, inside the row', as
   }
 })
 
-// Plan usage at a glance at every width: exactly one of the docked sidebar's block or the chip beside the list's
-// search shows, never both and never neither (both follow `usePanes().sidebarDocked`), on the list alone and with a
-// session beside it; the chip never cuts the search's placeholder. At a medium width a resting mouse opens every
-// account's windows, live, with the way to its settings.
+// Plan usage at a glance at every width: exactly one chip shows, never two and never none where there is room
+// (`usePanes().readingIn`): the docked sidebar's block, else the chip beside the list's search, else, with the
+// session alone on screen, the chip in the session's header; a phone with a session open shows the session alone,
+// no chip. On the list alone and with a session (each layout), with a mouse and a finger; the chip beside the search
+// never cuts its placeholder.
 const usageChips = (page: Page) => page.getByRole('button', { name: 'Plan usage' })
 const visibleChips = (page: Page) =>
   usageChips(page).evaluateAll((all) =>
     all
       .filter((e) => e.checkVisibility() && e.getBoundingClientRect().width > 0)
       .map((e) =>
-        e.closest('aside[aria-label="Navigation"]') ? 'sidebar' : e.closest('section[aria-label="Sessions"]') ? 'list' : 'elsewhere',
+        e.closest('aside[aria-label="Navigation"]')
+          ? 'sidebar'
+          : e.closest('section[aria-label="Sessions"]')
+            ? 'list'
+            : e.closest('[data-component="session"]')
+              ? 'session'
+              : 'elsewhere',
       ),
   )
 const WIDTHS = [320, 360, 390, 412, 600, 767, 768, 800, 900, 1023, 1024, 1100, 1279, 1280, 1440, 1920]
+/** Where the one chip is at a width: `layout` the saved one (on a phone, none applies). */
+function expectedChips(width: number, session: boolean, layout: 'Sidebar, list and session' | 'Session only'): string[] {
+  if (width < 768) return session ? [] : ['list']
+  if (session && layout === 'Session only') return ['session']
+  return width >= 1024 ? ['sidebar'] : ['list']
+}
 
-for (const [where, hash] of [
-  ['the list', '#/'],
-  ['a session open', '#/d/demo/s/web-app'],
+for (const [where, hash, layout] of [
+  ['the list', '#/', 'Sidebar, list and session'],
+  ['a session open', '#/d/demo/s/web-app', 'Sidebar, list and session'],
+  ['the session alone', '#/d/demo/s/web-app', 'Session only'],
 ] as const) {
   for (const touch of [false, true]) {
     test(`plan usage: exactly one chip at every width, ${where}${touch ? ', a finger' : ''}`, async ({ browser }) => {
@@ -318,13 +332,12 @@ for (const [where, hash] of [
       const page = await (await browser.newContext({ viewport: { width: 1440, height: 800 }, hasTouch: touch, isMobile: touch })).newPage()
       await page.goto(`${DEMO}${hash}`)
       await expect(usageChips(page).first()).toBeAttached({ timeout: 20_000 }) // a cold dev server's first page
+      if (layout === 'Session only') await pick(page, layout) // the switch, docked at this width
       for (const width of WIDTHS) {
-        // A phone with a session open shows the session alone: the list (and the chip) are a drawer away.
-        if (hash !== '#/' && width < 768) continue
         await page.setViewportSize({ width, height: 800 })
-        const docked = width >= 1024
-        await expect.poll(() => visibleChips(page), { message: `${width} px` }).toEqual([docked ? 'sidebar' : 'list'])
-        if (docked) continue
+        const expected = expectedChips(width, hash !== '#/', layout)
+        await expect.poll(() => visibleChips(page), { message: `${width} px` }).toEqual(expected)
+        if (expected[0] !== 'list') continue
         // Beside the search, the search keeps its placeholder whole.
         const search = page.getByRole('searchbox', { name: 'Search sessions' })
         const fits = await search.evaluate((e: HTMLInputElement) => {

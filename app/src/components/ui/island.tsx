@@ -59,7 +59,11 @@ export function Island({
 }) {
   const body = (
     <>
-      {lead}
+      {lead ? (
+        <span data-island-lead="" className="contents">
+          {lead}
+        </span>
+      ) : null}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn('min-w-0 truncate', shape === 'float' && 'font-medium')}>{title}</span>
         {detail ? <span className="min-w-0 truncate text-xs text-terminal-fg/70">{detail}</span> : null}
@@ -69,11 +73,11 @@ export function Island({
   const style = name ? { viewTransitionName: name } : undefined
   const classes = cn(island({ shape, tone }), className)
   return onPress ? (
-    <button type="button" className={classes} style={style} onClick={onPress} aria-label={label}>
+    <button type="button" className={classes} style={style} onClick={onPress} aria-label={label} data-island-tone={tone}>
       {body}
     </button>
   ) : (
-    <div className={classes} style={style} role={shape === 'float' ? 'status' : undefined} aria-label={label}>
+    <div className={classes} style={style} role={shape === 'float' ? 'status' : undefined} aria-label={label} data-island-tone={tone}>
       {body}
     </div>
   )
@@ -89,5 +93,9 @@ export function prefersStill() {
  *  Without View Transitions (Safari before 18), or under reduced motion, the change just happens, at once. */
 export function morph(update: () => void) {
   if (typeof document.startViewTransition !== 'function' || prefersStill()) return update()
-  document.startViewTransition(() => flushSync(update))
+  const transition = document.startViewTransition(() => flushSync(update))
+  // A transition the browser skips (the viewport resized, the page hidden) still makes the update; only the
+  // animation is dropped, which is nothing to report.
+  transition.ready.catch(() => {})
+  transition.finished.catch(() => {})
 }

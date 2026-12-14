@@ -3,6 +3,10 @@ import { useEffect, useRef, type DOMAttributes } from 'react'
 
 /** Still this long, a held key starts repeating (a tap sends it once, on release). */
 export const HOLD_MS = 350
+/** A mouse resting this long on something with a tip or a hover popover opens it (the avatar's tip, `Popover hover`). */
+export const TIP_HOVER_MS = 500
+/** How long a mouse may be off both a hover-opened popover and its trigger before it closes: time to cross the gap. */
+export const HOVER_LEAVE_MS = 250
 export const REPEAT_MS = 110
 /** Moved further than this, a press is a scroll or a drag: nothing is sent. */
 export const MOVE_PX = 10

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Disclosure } from '@/components/ui/disclosure'
 import { ink, look } from '@/components/ui/intents'
 import type { MachineLogin, PlanAccount } from '@/lib/api/types'
@@ -18,6 +19,7 @@ export function OtherAccounts({
   now,
   threshold,
   full = false,
+  openWhenPressing = false,
 }: {
   id: string
   accounts: PlanAccount[]
@@ -25,10 +27,19 @@ export function OtherAccounts({
   now: number
   threshold: number
   full?: boolean
+  /** Open, whatever this device left it as, while one of them is at the threshold or limited (the chip's details:
+   *  it is why the chip warns); a choice made here then holds while it is shown. */
+  openWhenPressing?: boolean
 }) {
-  const open = usePlanUsagePrefs((s) => s.othersOpen)
+  const kept = usePlanUsagePrefs((s) => s.othersOpen)
   const setOpen = usePlanUsagePrefs((s) => s.setOthersOpen)
+  const [chosen, setChosen] = useState<boolean>()
   if (!accounts.length && !logins.length) return null
+  const open = chosen ?? (kept || (openWhenPressing && pressing(accounts, threshold).length > 0))
+  const change = (next: boolean) => {
+    setChosen(next)
+    setOpen(next)
+  }
   const urgent = open ? [] : pressing(accounts, threshold)
   const summary = urgent.length ? (
     <ul className="flex min-w-0 flex-col" aria-label="Accounts at a limit">
@@ -41,7 +52,7 @@ export function OtherAccounts({
     </ul>
   ) : null
   return (
-    <Disclosure id={id} title="Other accounts" level={3} open={open} onOpenChange={setOpen} aside={summary}>
+    <Disclosure id={id} title="Other accounts" level={3} open={open} onOpenChange={change} aside={summary}>
       {accounts.length ? (
         <ul className={full ? `${look.list} flex flex-col` : 'flex flex-col gap-4'}>
           {accounts.map((a) => (

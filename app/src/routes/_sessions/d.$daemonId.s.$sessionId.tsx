@@ -16,6 +16,7 @@ import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
+import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
 import { useSlashSource } from '@/features/slash-commands/hooks/use-slash-source'
@@ -180,7 +181,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const nowChip = !queuedShown && (session.queue === 'ready' || session.queue === 'draft')
   const setFit = useTerminalPrefs((s) => s.setFit)
   const pullDrawer = useLayoutDrawer((s) => s.pull) // a swipe right on the first page: the panes the layout hides
-  const { listInDrawer } = usePanes(true)
+  const { listInDrawer, readingIn } = usePanes(true)
   const both = screen && hasConversation
   // Alt+V: the other view (as the header's switch).
   useShortcut('view', () => setView(view === 'conversation' ? 'terminal' : 'conversation'), both)
@@ -264,6 +265,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         zone={listInDrawer ? <ShowPanes list variant={phone ? 'back' : 'panel'} size="md" /> : null}
         actions={
           <>
+            {/* The session alone on screen (no sidebar, no list): the page's one plan-usage chip is here. */}
+            {readingIn === 'session' ? <PlanUsageChip density="compact" /> : null}
             {phone ? null : <PlayButton {...play} size={controlSize} />}
             {screen && hasConversation ? (
               <Segmented

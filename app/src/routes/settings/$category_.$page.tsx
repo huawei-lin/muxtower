@@ -9,10 +9,12 @@ export const Route = createFileRoute('/settings/$category_/$page')({
     ...(typeof search.for === 'string' && search.for ? { for: search.for } : {}),
     ...(typeof search.hub === 'string' && search.hub ? { hub: search.hub } : {}),
   }),
-  // A former sub-page (plan usage's accounts), now drawn in its group: landed on there.
+  // A former sub-page (plan usage's accounts), now drawn in its group: landed on there, in the group's own category
+  // (its id's first part), whatever category the address named.
   beforeLoad: ({ params }) => {
     const group = MOVED_PAGES[params.page]
-    if (group) throw redirect({ to: '/settings/$category', params: { category: params.category }, search: { focus: group }, replace: true })
+    if (group)
+      throw redirect({ to: '/settings/$category', params: { category: group.split('.')[0]! }, search: { focus: group }, replace: true })
   },
   component: Page,
 })

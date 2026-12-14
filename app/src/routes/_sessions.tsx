@@ -170,9 +170,9 @@ function SessionsLayout() {
                 </>
               }
             >
-              {/* Wherever the sidebar is not docked (`panes.sidebarDocked`, which also decides whether its block shows),
-                  the plan-usage chip is beside the search: the title row has no room to spare for it at every width. */}
-              {panes.sidebarDocked ? (
+              {/* Where the page's one plan-usage chip is the list's (`panes.readingIn`: the sidebar not docked, the list
+                  shown), beside the search: the title row has no room to spare for it at every width. */}
+              {panes.readingIn !== 'list' ? (
                 <SearchField search={search} />
               ) : (
                 <div className="flex items-center gap-2">

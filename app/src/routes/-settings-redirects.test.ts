@@ -23,6 +23,8 @@ it('the Daemons page and its anchors', async () => {
 
 it("the plan accounts' old sub-page: its group, drawn on the category page", async () => {
   expect(await landing('/settings/notifications/plan-accounts')).toBe('/settings/notifications?focus=notifications.plan_usage')
+  // Under another category's address: still its group's own category.
+  expect(await landing('/settings/voice/plan-accounts')).toBe('/settings/notifications?focus=notifications.plan_usage')
 })
 
 it("a daemon's settings: its hub's page, a node's, a project's playbook", async () => {

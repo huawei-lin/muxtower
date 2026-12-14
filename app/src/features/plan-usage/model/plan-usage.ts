@@ -28,6 +28,10 @@ export const accountsOf = (usage: PlanUsage | undefined) => allOf(usage).filter(
  *  accounts read it (the hub joins them, as it joins machines). */
 export const otherAccountsOf = (usage: PlanUsage | undefined) => allOf(usage).filter((a) => !isDefault(a))
 
+/** Every account, Default and Other: what the chip's warning (its tone and dot) counts, so a nearly
+ *  spent Other account is never hidden behind a calmer Default one. The figures shown stay the Default's. */
+export const everyAccountOf = allOf
+
 /** Configured accounts a machine cannot read now, and why. */
 export const loginsOf = (usage: PlanUsage | undefined): MachineLogin[] => (usage?.enabled ? (usage.logins ?? []) : [])
 
@@ -172,6 +176,10 @@ export const subjectKey = (s: IslandSubject) =>
 
 /** The other accounts limited or at the threshold: each said in one line even while their section is folded,
  *  so a real limit is never hidden. */
+/** The chip's tone: the worst of every account's (`everyAccountOf`), Other accounts included. */
+export const alertTone = (usage: PlanUsage | undefined, threshold: number): Tone =>
+  worst(everyAccountOf(usage).map((a) => accountTone(a, threshold)))
+
 export const pressing = (accounts: PlanAccount[], threshold: number) => accounts.filter((a) => accountTone(a, threshold) !== 'normal')
 
 /** That line: "limited · 1h12m", else its fullest window ("5h 85%"). */

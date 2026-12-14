@@ -2,10 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { focusManager } from '@tanstack/react-query'
 import { beforeEach, expect, it } from 'vitest'
-import { TIP_HOVER_MS } from '@/components/ui/avatar-tile'
 import { ink } from '@/components/ui/intents'
-import { HOVER_LEAVE_MS } from '@/components/ui/popover'
-import { HOLD_MS } from '@/components/ui/press'
+import { HOLD_MS, HOVER_LEAVE_MS, TIP_HOVER_MS } from '@/components/ui/press'
 import { wrapper } from '@/test/render'
 import type { PlanUsage } from '@/lib/api/types'
 import { useIsland, usePlanUsagePrefs } from '../store'
@@ -88,12 +86,14 @@ it('opens every window with its exact reset, and a figure it does not have as "�
   )
 })
 
-it('stays as it was with other accounts, which its details fold under "Other accounts"', async () => {
+it('keeps the Default accounts\' figures with other accounts; one at a limit opens "Other accounts" in its details', async () => {
   renderChip({ enabled: true, accounts: [claude(), codex(), workClaude({ windows: [win('weekly', 99, 60)] })] })
-  expect((await chip()).textContent).toMatch(/^Claudewk 68% · 2dCodexwk 31% · 4d$/)
+  expect((await chip()).textContent).toMatch(/^Claudewk 68%\u2009·\u20092dCodexwk 31%\u2009·\u20094d$/)
   fireEvent.click(await chip())
   const details = await screen.findByRole('dialog', { name: 'Plan usage' })
-  expect(within(details).getByRole('button', { name: 'Other accounts' })).toHaveAttribute('aria-expanded', 'false')
+  expect(within(details).getByRole('button', { name: 'Other accounts' })).toHaveAttribute('aria-expanded', 'true')
+  // Closed by hand, it says the account at its limit in one line beside the heading.
+  fireEvent.click(within(details).getByRole('button', { name: 'Other accounts' }))
   expect(within(details).getByRole('list', { name: 'Accounts at a limit' })).toHaveTextContent('Claude · work wk 99%')
 })
 
@@ -161,4 +161,30 @@ it('says a new reading while open, in place', async () => {
   focusManager.setFocused(true)
   await waitFor(() => expect(within(details).getByRole('meter', { name: '5-hour session' })).toHaveAttribute('aria-valuenow', '57'))
   focusManager.setFocused(undefined)
+})
+
+it('an Other account over the threshold: the Default figure stays, the chip warns with a dot, its details open Other accounts', async () => {
+  usePlanUsagePrefs.setState({ othersOpen: false })
+  renderChip({ enabled: true, accounts: [claude(), workClaude({ windows: [win('session', 86, 30), win('weekly', 35, 4000)] })] }, 'compact')
+  const it = await chip()
+  expect(it).toHaveTextContent(/^wk 68%$/) // the Default account's number
+  expect(within(it).getByText('68%')).not.toHaveClass(ink.warning) // that window itself is under the threshold
+  expect(it.querySelector('[data-island-tone="warning"]')).not.toBeNull() // the chip in the warn tone
+  expect(it.querySelector('[data-island-lead] span[aria-hidden]')).not.toBeNull() // the dot
+  expect(it).toHaveAccessibleDescription('An account is at its highlight or limited')
+  fireEvent.click(it)
+  const details = await screen.findByRole('dialog', { name: 'Plan usage' })
+  expect(within(details).getByRole('button', { name: 'Other accounts' })).toHaveAttribute('aria-expanded', 'true')
+  expect(within(details).getByRole('region', { name: 'Claude · work' })).toBeInTheDocument()
+})
+
+it('every account under the threshold: no dot, the plain tone, Other accounts as this device left them', async () => {
+  usePlanUsagePrefs.setState({ othersOpen: false })
+  renderChip({ enabled: true, accounts: [claude(), workClaude()] }, 'compact')
+  const it = await chip()
+  expect(it.querySelector('[data-island-tone="normal"]')).not.toBeNull()
+  expect(it.querySelector('[data-island-lead]')).toBeNull()
+  fireEvent.click(it)
+  const details = await screen.findByRole('dialog', { name: 'Plan usage' })
+  expect(within(details).getByRole('button', { name: 'Other accounts' })).toHaveAttribute('aria-expanded', 'false')
 })

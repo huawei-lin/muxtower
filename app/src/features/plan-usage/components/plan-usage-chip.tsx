@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
+import { Dot } from '@/components/ui/indicators'
 import { Island } from '@/components/ui/island'
 import { ink } from '@/components/ui/intents'
 import { Popover } from '@/components/ui/popover'
@@ -10,7 +11,7 @@ import type { PlanAccount, UsageWindow } from '@/lib/api/types'
 import {
   accountName,
   accountsOf,
-  accountTone,
+  alertTone,
   chipWindows,
   limitedUntil,
   loginsOf,
@@ -22,7 +23,6 @@ import {
   timeLeft,
   windowShort,
   windowTone,
-  worst,
 } from '../model/plan-usage'
 import { useIsland, usePlanUsagePrefs } from '../store'
 import { AccountUsage, toneInk } from './account-usage'
@@ -39,8 +39,9 @@ const ROOMY_QUERY = '(min-width: 80rem)'
  * The header chip: each account's 5-hour and weekly use and how long until each resets, live. Just numbers:
  * the warning tone only from the threshold up, danger while limited. `full` (the docked sidebar): a line per
  * account, figures aligned; below `xl`, or when a provider comes twice (longer names), each account's
- * fullest window only. `compact` (the list's header, wherever the sidebar is not docked): the account nearest a
- * limit, its fullest window, always shown. A mouse resting on it (`Popover hover`), a tap, a held finger or the
+ * fullest window only. `compact` (beside the list's search, or in the session's header where the layout shows the
+ * session alone): the Default account nearest a limit, its fullest window. The figures are the Default accounts';
+ * the tone and a dot count every account (`alertTone`), and an Other one pressing opens "Other accounts" in the details. A mouse resting on it (`Popover hover`), a tap, a held finger or the
  * keyboard opens every window with its exact reset (a sheet on a phone), live. While the island is out, the chip
  * gives it its name, so the island grows out of it and settles back into it.
  */
@@ -55,16 +56,26 @@ export function PlanUsageChip({ density }: { density: 'full' | 'compact' }) {
   const repeated = new Set(accounts.map((a) => a.provider)).size < accounts.length
   const only = density === 'compact' || !roomy || repeated
   const shown = density === 'full' ? accounts : [nearestAccount(accounts, threshold)]
+  // The figures are the Default accounts'; the warning counts every account (`alertTone`): an Other one at the
+  // threshold or limited tints the chip and marks it with a dot, and opens "Other accounts" in its details.
+  const tone = alertTone(usage, threshold)
+  const others = otherAccountsOf(usage)
   return (
     <Popover
       title="Plan usage"
       hover
       align={density === 'compact' ? 'end' : 'start'}
       trigger={
-        <Button variant="plain" className={density === 'full' ? 'w-full min-w-0' : 'min-w-0'} aria-label="Plan usage">
+        <Button
+          variant="plain"
+          className={density === 'full' ? 'w-full min-w-0' : 'min-w-0'}
+          aria-label="Plan usage"
+          aria-description={tone === 'normal' ? undefined : 'An account is at its highlight or limited'}
+        >
           <Island
             shape="chip"
-            tone={worst(accounts.map((a) => accountTone(a, threshold)))}
+            tone={tone}
+            lead={tone === 'normal' ? undefined : <Dot tone={tone} className="size-1.5" />}
             name={out ? undefined : ISLAND}
             className={density === 'full' ? 'w-full' : 'h-9'}
             title={
@@ -97,10 +108,11 @@ export function PlanUsageChip({ density }: { density: 'full' | 'compact' }) {
         ))}
         <OtherAccounts
           id="plan-usage-chip-others"
-          accounts={otherAccountsOf(usage)}
+          accounts={others}
           logins={loginsOf(usage)}
           now={now}
           threshold={threshold}
+          openWhenPressing
         />
         <Link to="/settings/$category" params={{ category: 'notifications' }} search={{ focus: PLAN_USAGE_SETTINGS }} className={ink.link}>
           Plan usage settings

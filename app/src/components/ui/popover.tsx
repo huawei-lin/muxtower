@@ -1,13 +1,9 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react'
 import { useMediaQuery } from '@/lib/use-media-query'
-import { TIP_HOVER_MS } from './avatar-tile'
 import { Dialog, DialogContent, DialogTrigger } from './dialog'
 import { SHEET_QUERY } from './dropdown-menu'
-import { HOLD_MS, useHold } from './press'
-
-/** How long a mouse may be off both the trigger and the popover a hover opened before it closes: time to cross the gap. */
-export const HOVER_LEAVE_MS = 250
+import { HOLD_MS, HOVER_LEAVE_MS, TIP_HOVER_MS, useHold } from './press'
 
 /** A panel of details opened from a button (`trigger`, an element that takes a ref: a `Button`): on a
  *  desktop a popover beside it (Radix: Esc, a click outside or the trigger again close it; at most 24rem

@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import type { MeterTone } from './meter'
-import { HOLD_MS, useHold } from './press'
+import { HOLD_MS, TIP_HOVER_MS, useHold } from './press'
 
-/** A mouse resting this long on a tile with a tip opens it. */
-export const TIP_HOVER_MS = 500
 /** How long a tip opened by a held finger stays open. */
 export const TIP_OPEN_MS = 4000
 

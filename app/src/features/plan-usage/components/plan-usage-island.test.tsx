@@ -5,7 +5,7 @@ import { addDaemon } from '@/test/render'
 import { daemonKey } from '@/lib/query'
 import type { PlanUsage } from '@/lib/api/types'
 import { useIsland, usePlanUsagePrefs } from '../store'
-import { claude, codex, minutes, win } from '../test/hub'
+import { claude, codex, minutes, win, workClaude } from '../test/hub'
 import { GROW_AFTER_MS, HOLD_MS, PlanUsageIsland } from './plan-usage-island'
 
 // The island's rules over time, with the hub's reply put straight in the cache (no network under fake
@@ -127,4 +127,10 @@ it('never grows under reduced motion: the chip is the highlight', () => {
   wait(HOLD_MS)
   expect(island()).toBeNull()
   expect(usePlanUsagePrefs.getState().seen).toEqual([])
+})
+
+it("never grows for an Other account: the chip's tone and dot say it, without interrupting", () => {
+  mount({ enabled: true, accounts: [claude(), workClaude({ windows: [win('session', 86, 30), win('weekly', 35, 4000)] })] })
+  wait(GROW_AFTER_MS + 100)
+  expect(island()).toBeNull()
 })
