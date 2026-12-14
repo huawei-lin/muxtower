@@ -194,3 +194,80 @@ def test_a_hub_keeps_each_nodes_marks_from_its_last_hello_at_most_a_few_and_forg
         assert icons.get(ids[0]) is None
 
     asyncio.run(run())
+
+
+# The owner's marks folder (`~/.config/muxtower/marks/<runtime>.svg`): a mark without a runtime file.
+OTHER = SVG.replace(b"M12 2", b"M11 2")
+
+
+def _marks(tmp_path: Path, files: dict[str, bytes]) -> Path:
+    folder = tmp_path / "config" / "marks"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+    return folder
+
+
+def test_a_mark_in_the_marks_folder_wins_over_the_shipped_one_and_keeps_the_whole_shipped_runtime(
+    tmp_path: Path,
+) -> None:
+    shipped = load_runtimes(None)["claude-code"]
+    runtime = load_runtimes(tmp_path / "config" / "runtimes", _marks(tmp_path, {"claude-code.svg": SVG}))["claude-code"]
+    assert runtime.icon == checked_icon(SVG, "")
+    assert runtime.config == shipped.config  # its rules and all: no runtime file was needed
+    assert load_runtimes(None, tmp_path / "nowhere")["claude-code"].icon == shipped.icon
+
+
+def test_a_mark_in_the_marks_folder_wins_over_an_owner_runtime_files(tmp_path: Path) -> None:
+    folder = _owner_dir(tmp_path, 'name = "claude-code"\nbinary = "claude"\nicon = "mark.svg"\n', {"mark.svg": SVG})
+    runtime = load_runtimes(folder, _marks(tmp_path, {"claude-code.svg": OTHER}))["claude-code"]
+    assert runtime.icon == checked_icon(OTHER, "")
+
+
+def test_a_bad_mark_in_the_marks_folder_keeps_the_mark_the_runtime_had_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    folder = _owner_dir(tmp_path, 'name = "claude-code"\nbinary = "claude"\nicon = "mark.svg"\n', {"mark.svg": SVG})
+    script = OTHER.replace(b"<path", b"<script>alert(1)</script><path")
+    marks = _marks(tmp_path, {"claude-code.svg": script, "codex.svg": b"<html/>"})
+    with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
+        runtimes = load_runtimes(folder, marks)
+    assert runtimes["claude-code"].icon == checked_icon(SVG, "")  # the owner file's, not none
+    assert runtimes["codex"].icon == load_runtimes(None)["codex"].icon  # the shipped one
+    assert "'claude-code.svg' in the marks folder: a <script> element" in caplog.text
+    assert "'codex.svg' in the marks folder: its root is not an <svg>" in caplog.text
+
+
+def test_a_file_named_for_no_runtime_is_ignored_logged(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    marks = _marks(tmp_path, {"claude.svg": SVG, "claude-code.png": SVG, "notes.txt": b"x"})
+    with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
+        runtimes = load_runtimes(None, marks)
+    assert runtimes["claude-code"].icon == load_runtimes(None)["claude-code"].icon
+    assert all(rt.icon != checked_icon(SVG, "") for rt in runtimes.values())
+    for name in ("claude.svg", "claude-code.png", "notes.txt"):
+        assert f"ignoring '{name}' in the marks folder: not named <runtime>.svg" in caplog.text
+
+
+def test_a_symbolic_link_in_the_marks_folder_is_not_followed(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    outside = tmp_path / "elsewhere.svg"
+    outside.write_bytes(SVG)
+    marks = _marks(tmp_path, {})
+    (marks / "claude-code.svg").symlink_to(outside)
+    (marks / "codex.svg").mkdir()  # not a regular file either
+    with caplog.at_level(logging.ERROR, "muxtower.runtimes"):
+        runtimes = load_runtimes(None, marks)
+    assert runtimes["claude-code"].icon == load_runtimes(None)["claude-code"].icon
+    assert runtimes["codex"].icon == load_runtimes(None)["codex"].icon
+    assert "'claude-code.svg' in the marks folder: not a regular file (a symbolic link is not followed)" in caplog.text
+    assert "'codex.svg' in the marks folder: not a regular file" in caplog.text
+
+
+def test_a_nodes_marks_folder_reaches_its_hub_with_its_hello(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:
+    config = tmp_path / "node"
+    (config / "marks").mkdir(parents=True)
+    (config / "marks" / "claude-code.svg").write_bytes(SVG)
+    node = make_app(state_dir=config / "state", config_dir=config)
+    hello = node.state.hub.hello()
+    assert SVG in [f.svg.encode() for f in hello.icons]
+    [icon] = [r.icon for r in hello.runtimes if r.name == "claude-code"]
+    assert icon == checked_icon(SVG, "").id  # type: ignore[union-attr]

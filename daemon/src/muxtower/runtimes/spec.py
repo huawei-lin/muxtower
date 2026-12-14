@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator, model_valida
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.agents.plugins import PROCESS_PLUGINS
 from muxtower.matching import TIMED_OUT, Unfinished
-from muxtower.runtimes.icons import Icon, read_icon
+from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
@@ -373,6 +373,7 @@ class RuntimeConfig(BaseModel):
     label: Annotated[str | None, SHIPPED] = Field(default=None, max_length=LABEL_CHARS)
     # Its mark: a single-colour SVG file beside this TOML ("claude.svg"), checked at load (`runtimes/icons.py`;
     # one that cannot be used is no mark, logged). An override leaving it out keeps the shipped file's mark.
+    # A mark in the owner's marks folder (`read_marks`) wins over it.
     # None: the app's generic mark. Shipped: its file is read beside the shipped TOML, not the copy (`_load_dir`).
     icon: Annotated[str | None, SHIPPED] = None
     binary: str
@@ -1182,10 +1183,15 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     )
 
 
-def load_runtimes(user_dir: Path | None) -> dict[str, Runtime]:
+def load_runtimes(user_dir: Path | None, marks_dir: Path | None = None) -> dict[str, Runtime]:
+    """The shipped runtimes, then the owner's files in `user_dir` over them; then each mark in `marks_dir`
+    (`<runtime>.svg`, `read_marks`) over the mark its runtime file gave."""
     runtimes = _load_dir(resources.files("muxtower.runtimes") / "defaults", "builtin")
     if user_dir is not None:
         runtimes.update(_load_dir(user_dir, "user", runtimes))
+    if marks_dir is not None:
+        for name, icon in read_marks(marks_dir, set(runtimes)).items():
+            runtimes[name].icon = icon
     return runtimes
 
 

@@ -29,26 +29,23 @@ python -c "import muxtower, pathlib; print(pathlib.Path(muxtower.__file__).paren
 
 A file in `~/.config/muxtower/runtimes/` replaces the shipped one with the same name; a new file adds an agent. Each rule maps a regex to a state (`needs_permission`, `needs_answer`, `needs_trust`, `plan_review`, `error`, `busy`, `idle`). The `[menu]` section sets the cursor glyph that marks the highlighted choice (`other_cursors` for a dialog that draws another one), `[approve.prefer]` sets which choice "approve" picks, and `[context]` reads what a dialog asks about off the screen (its tool and command, for approving it from elsewhere when no hook said). The session page shows which rule matched. A pattern that takes too long on a screen (over 0.25 s) counts as no match and is left alone for a moment (1 s, up to a minute while it keeps happening); the log names it once.
 
-**Marks.** Each agent is shown with a small single-colour mark in the session list, the filters and New session. A runtime file names it with `icon = "<file>.svg"`, an SVG file in the same folder as the TOML. The shipped runtimes use generic shapes (`asterisk.svg`, `hexagon.svg`, `braces.svg`, from [Lucide](https://lucide.dev), ISC), not any vendor's logo: muxtower ships no vendor's mark. To use another one, for example an agent's own logo you may use, put your file next to a runtime file of yours. It needs only the fields that say which runtime it is:
+**Marks.** Each agent is shown with a small single-colour mark in the session list, the filters and New session. The shipped runtimes use generic shapes (`asterisk.svg`, `hexagon.svg`, `braces.svg`, from [Lucide](https://lucide.dev), ISC), not any vendor's logo: muxtower ships no vendor's mark. To use another one, for example an agent's own logo you may use, put it in `~/.config/muxtower/marks/`, named for the runtime (`<name>.svg`, the `name` of its runtime file: `claude-code`, `codex`, `opencode`). No runtime file is needed, and the runtime keeps everything else, its screen rules included:
 
 ```sh
-mkdir -p ~/.config/muxtower/runtimes
-cp my-mark.svg ~/.config/muxtower/runtimes/
-cat > ~/.config/muxtower/runtimes/claude-code.toml <<'TOML'
-name = "claude-code"
-binary = "claude"
-icon = "my-mark.svg"
-TOML
+mkdir -p ~/.config/muxtower/marks
+cp my-mark.svg ~/.config/muxtower/marks/claude-code.svg
 ```
 
-Such a file replaces the shipped `claude-code.toml`, so give it the screen rules you want too, or copy the shipped file and add the `icon` line to it. A copy that leaves `icon` out keeps the shipped mark. The file must:
+A mark there wins over the one a runtime file names. A file named for no runtime is ignored, and so is a symbolic link (it is never followed): both are named in the log.
+
+A runtime file can name its mark too, with `icon = "<file>.svg"`, an SVG file in the same folder as the TOML: for a new runtime of your own, or a full copy of a shipped one. Remember that a file in `~/.config/muxtower/runtimes/` replaces the shipped runtime of that name, rules and all: only some fields (its label, its mark, how it is launched and read) are taken from the shipped file when yours leaves them out, never its screen rules, menu or approve settings. So start from a full copy of the shipped file and change it; a copy that leaves `icon` out keeps the shipped mark. Either way, the mark file must:
 - end in `.svg`, with no folder in its name;
 - be at most 32 KB, UTF-8;
 - have an `<svg>` root in the SVG namespace (`xmlns="http://www.w3.org/2000/svg"`);
 - have no DOCTYPE;
 - have nothing active: no `<script>` or `<foreignObject>`, no `on…` attribute, no link (`href`) but to a part of itself (`#…`).
 
-Only its shape counts. The app draws it as a mask in the text colour, so it follows the light and dark themes, and its own colours are ignored. A file that cannot be used means no mark (a generic robot), named in the log; the runtime itself still loads. The mark is read when the daemon starts, so restart it after a change. A node's marks reach its hub when it connects, so its sessions show the node's marks.
+Only its shape counts. The app draws it as a mask in the text colour, so it follows the light and dark themes, and its own colours are ignored. A file that cannot be used is named in the log and gives no mark: one in the marks folder leaves the runtime the mark it had otherwise, one a runtime file names means none (a generic robot); the runtime itself still loads. The marks folder and the runtime files are read when the daemon starts, so restart it after a change. A node's marks, its own marks folder's included, reach its hub when it connects, so its sessions show the node's marks.
 
 Sessions that muxtower did not start (found in your own tmux) can be watched, answered and approved, but never killed.
 

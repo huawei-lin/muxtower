@@ -1,10 +1,13 @@
-"""A runtime's mark: the single-colour SVG its TOML names in `icon`, kept beside it. Checked once at load (a
+"""A runtime's mark: the single-colour SVG its TOML names in `icon`, kept beside it, or the owner's
+`marks/<runtime>.svg` over it (`read_marks`). Checked once at load (a
 plain `.svg` file name, at most MAX_BYTES, an `<svg>` root, no DOCTYPE), named by its content, served by that
 name (`GET /v1/runtimes/icons/{id}`) and drawn by the app as a mask, never as markup. A node's marks reach its
 hub with its hello (`Hello.icons`), checked again there. A bad one is no mark (the app's generic one), logged."""
 
 import hashlib
 import logging
+import os
+import stat
 import threading
 from dataclasses import dataclass
 from importlib.resources.abc import Traversable
@@ -117,6 +120,52 @@ def read_icon(directory: Path | Traversable, name: object, runtime_file: str) ->
         logger.error("ignoring icon %s: %s", where, exc)
         return None
     return checked_icon(svg, where)
+
+
+def read_marks(directory: Path, runtimes: set[str]) -> dict[str, Icon]:
+    """The owner's marks folder (`~/.config/muxtower/marks/<runtime>.svg`): each file named for a runtime in
+    `runtimes`, checked as a runtime file's mark is, by that runtime's name. A file named for no runtime, a
+    symbolic link (never followed: it could lead out of the folder), anything but a regular file, or a mark that
+    cannot be used gives no mark, logged; the runtime keeps the one it had."""
+    found: dict[str, Icon] = {}
+    try:
+        entries = sorted(directory.iterdir(), key=lambda e: e.name) if directory.is_dir() else []
+    except OSError as exc:
+        logger.error("ignoring the marks folder %s: %s", directory, exc)
+        return found
+    for entry in entries:
+        runtime = entry.name.removesuffix(".svg")
+        where = f"{entry.name!r} in the marks folder"
+        if not entry.name.endswith(".svg") or runtime not in runtimes:
+            logger.error("ignoring %s: not named <runtime>.svg for a runtime (%s)", where, ", ".join(sorted(runtimes)))
+            continue
+        try:
+            svg = _read_plain(entry)
+        except OSError as exc:
+            logger.error("ignoring icon %s: %s", where, exc)
+            continue
+        if svg is None:
+            logger.error("ignoring icon %s: not a regular file (a symbolic link is not followed)", where)
+            continue
+        if (icon := checked_icon(svg, where)) is not None:
+            found[runtime] = icon
+    return found
+
+
+def _read_plain(path: Path) -> bytes | None:
+    """A regular file's first MAX_BYTES + 1 bytes (enough for `checked_icon` to tell it is too large), never
+    through a symbolic link; None when it is a link or not a regular file."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        if path.is_symlink():
+            return None
+        raise
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        return None
+    with os.fdopen(fd, "rb") as file:
+        return file.read(MAX_BYTES + 1)
 
 
 NODE_ICONS = 32  # the most marks a hub keeps of one node (a node has a handful: one per runtime)

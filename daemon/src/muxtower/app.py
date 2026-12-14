@@ -170,7 +170,7 @@ def create_app(
     sources: list[LoopedSource] | None = None,
     login_terminal: LoginTerminal | None = None,
 ) -> FastAPI:
-    runtimes = load_runtimes(settings.config_dir / "runtimes")
+    runtimes = load_runtimes(settings.config_dir / "runtimes", settings.config_dir / "marks")
     accounts = valid_accounts(settings.accounts, runtimes, Path.home())
     db = Database(settings.db_path)
     tokens = build_token_service(settings, db)  # migrates the database first
