@@ -10,7 +10,7 @@ from muxtower.agents.accounts import signed_in
 from muxtower.asr.openai_compatible import OpenAICompatibleTranscriber
 from muxtower.asr.service import AsrService
 from muxtower.auth.repository import SqliteTokenRepository
-from muxtower.auth.service import TokenService
+from muxtower.auth.service import CLI_TOKEN_NAME, TokenService
 from muxtower.concierge.default import VERSION as CONCIERGE_VERSION
 from muxtower.concierge.default import upgrade_default
 from muxtower.config import Settings
@@ -28,8 +28,6 @@ from muxtower.summaries.repository import SqliteSummaryRepository
 from muxtower.summaries.service import SummaryService
 
 logger = logging.getLogger("muxtower")
-
-CLI_TOKEN_NAME = "local-cli"  # noqa: S105 - a device name, not a secret
 
 
 def local_cli_token(settings: Settings) -> str:

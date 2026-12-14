@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -77,6 +78,21 @@ def env_size(root: Path) -> int:
             except OSError:
                 continue
     return total
+
+
+def same_device(work: Path, prefix: Path) -> bool:
+    return os.stat(work).st_dev == os.stat(prefix.parent).st_dev
+
+
+def recovery(prefix: Path, work: Path) -> str:
+    """The command that puts the old version back by hand, should the new one not start."""
+    env, snapshot = shlex.quote(str(prefix)), shlex.quote(str(work / "snapshot"))
+    bad = shlex.quote(f"{prefix}.bad")
+    try:
+        move = "mv" if same_device(work, prefix) else "cp -a"
+    except OSError:
+        move = "cp -a"  # works across file systems too
+    return f"mv {env} {bad} && {move} {snapshot} {env}"
 
 
 def _sha256(path: Path) -> str:
@@ -173,6 +189,9 @@ class Runner:
         said = (out.strip().splitlines() or [""])[-1].strip()
         if said != version:
             raise StepFailed(f"the environment runs {said or 'nothing'} after installing {version}")
+        cli = self._step(plan.cli, {}, VERIFY_SECONDS, work, "running the new muxtower command")
+        if f"muxtower {version}" not in cli:
+            raise StepFailed(f"the new muxtower command says {tail(cli, 120) or 'nothing'}, not {version}")
         new = self._problems(plan, work) - before
         if new:
             raise StepFailed("the dependency check found: " + "; ".join(sorted(new))[:400])
@@ -185,10 +204,11 @@ class Runner:
                 raise StepFailed(f"pipx's record says {recorded or 'nothing'}, not {version}")
 
     def _restore(self, prefix: Path, work: Path) -> bool:
-        """The snapshot back in place of what the install left: renamed when on one file system, else copied."""
+        """The snapshot back in place of what the install left, never half of it: renamed when on one file system;
+        else copied next to the environment first (`<env>.update-restore`), then swapped in by two renames."""
         snapshot, failed = work / "snapshot", work / "failed"
         try:
-            if os.stat(work).st_dev == os.stat(prefix.parent).st_dev:
+            if same_device(work, prefix):
                 os.rename(prefix, failed)
                 try:
                     os.rename(snapshot, prefix)
@@ -196,9 +216,19 @@ class Runner:
                     os.rename(failed, prefix)  # never leave no environment at all
                     raise
             else:
+                staged = prefix.with_name(prefix.name + ".update-restore")
                 aside = prefix.with_name(prefix.name + ".update-failed")
+                try:
+                    shutil.copytree(snapshot, staged, symlinks=True)
+                except OSError:
+                    shutil.rmtree(staged, ignore_errors=True)  # a partial copy goes; the environment is untouched
+                    raise
                 os.rename(prefix, aside)
-                shutil.copytree(snapshot, prefix, symlinks=True)
+                try:
+                    os.rename(staged, prefix)
+                except OSError:
+                    os.rename(aside, prefix)
+                    raise
                 shutil.rmtree(aside, ignore_errors=True)
         except OSError as exc:
             logger.error("update: putting the old version back failed: %s", redact(str(exc)))

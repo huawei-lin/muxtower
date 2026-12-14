@@ -21,6 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from muxtower import __version__
+from muxtower.auth.service import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, Forbidden
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.update import newer
@@ -29,13 +30,12 @@ from muxtower.updates.install import Install
 from muxtower.updates.models import Available, RunState, UpdateRun
 from muxtower.updates.ports import RunStore
 from muxtower.updates.redact import redact
-from muxtower.updates.runner import Runner
+from muxtower.updates.runner import Runner, recovery
 from muxtower.updates.service import CHANGES_URL, UpdateCheck
 from muxtower.updates.steps import plan
 
 logger = logging.getLogger("muxtower.updates")
 
-CLI_DEVICE = "local-cli"  # builders.CLI_TOKEN_NAME (not imported: builders imports the app's wiring)
 DONE_SHOWN = timedelta(minutes=10)
 FAILED_KEPT = timedelta(days=1)
 RETRY_AFTER = timedelta(seconds=60)
@@ -98,7 +98,7 @@ class HubInstaller:
     # --- starting one ----------------------------------------------------------------------------
 
     def start(self, version: str, device: str) -> UpdateRun:
-        if device == CLI_DEVICE:
+        if device == CLI_TOKEN_NAME:
             raise Forbidden("update from the app, or run the command on this machine")
         if self.source:
             raise Conflict("this daemon runs from a source checkout: update it with git")
@@ -153,6 +153,10 @@ class HubInstaller:
         run.state = RunState.RESTARTING
         self.store.save(run)
         logger.info("update: muxtower %s installed and checked; restarting", run.version)
+        logger.warning(
+            "update: if muxtower does not come back, put the old version back: %s",
+            recovery(Path(self.install.prefix), self.work_root / run.id),
+        )
         self.restart()  # the server stops, then `muxtower serve` execs itself (`infra/restart.py`)
 
     def _finish(self, run: UpdateRun, state: RunState, error: str | None, rolled_back: bool = False) -> None:

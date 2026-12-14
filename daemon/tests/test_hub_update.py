@@ -20,13 +20,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import muxtower
+from muxtower.auth.service import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, Forbidden, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
 from muxtower.infra.restart import Restarter, sweep_children
 from muxtower.updates.eligible import Eligibility, eligibility
 from muxtower.updates.install import Install
-from muxtower.updates.installer import CLI_DEVICE, HubInstaller
+from muxtower.updates.installer import HubInstaller
 from muxtower.updates.models import InstallKind, RunState, UpdateRun
 from muxtower.updates.redact import redact, tail
 from muxtower.updates.releases import wheel_digests
@@ -112,6 +113,7 @@ def test_the_commands_are_pinned_in_place_and_leave_the_tools_records_unpinned(t
     mine = plan(_install(InstallKind.PIPX), "/bin/pipx", NEW, work, environ={"PIP_CONSTRAINT": "/etc/c.txt"})
     assert mine.install_env["PIP_CONSTRAINT"] == f"/etc/c.txt {work / 'pin.txt'}"  # the owner's own stays
     assert pipx.verify == [py, "-I", "-c", "import muxtower.app, muxtower; print(muxtower.__version__)"]
+    assert pipx.cli == [py, "-I", "-m", "muxtower", "--version"]
     uv = plan(_install(InstallKind.UV_TOOL, "/home/u/.local/share/uv/tools/muxtower"), "/bin/uv", NEW, work)
     uvpy = "/home/u/.local/share/uv/tools/muxtower/bin/python"
     assert uv.fetch == [
@@ -160,10 +162,13 @@ class Machine:
         self.wheel = b"the wheel"
         self.checked = [(0, "")]  # what the dependency check says, in turn (the last one stays)
         self.says = NEW  # what the new interpreter prints
+        self.cli_says = NEW  # what `muxtower --version` prints
 
     def run(self, argv: list[str], extra: Mapping[str, str], timeout: float, cwd: Path) -> tuple[int, str]:
         step = (
-            "check"
+            "cli"
+            if "--version" in argv
+            else "check"
             if "check" in argv
             else "verify"
             if "-c" in argv
@@ -186,6 +191,8 @@ class Machine:
             (self.prefix / "pipx_metadata.json").write_text(json.dumps({"main_package": {"package_version": NEW}}))
         if step == "verify":
             return 0, f"{self.says}\n"
+        if step == "cli":
+            return 0, f"muxtower {self.cli_says} (hub link protocol 1..8)\n"
         if step == "check":
             return self.checked.pop(0) if len(self.checked) > 1 else self.checked[0]
         return 0, ""
@@ -207,7 +214,7 @@ def test_a_good_run_fetches_snapshots_installs_offline_and_verifies(tmp_path: Pa
     m = Machine(tmp_path)
     outcome, phases = m.perform(m.runner())
     assert outcome == Outcome()
-    assert m.ran == ["check", "fetch", "install", "verify", "check"]
+    assert m.ran == ["check", "fetch", "install", "verify", "cli", "check"]
     assert phases == [RunState.FETCHING, RunState.INSTALLING, RunState.VERIFYING]
     assert m.version() == NEW and (m.work / "snapshot" / "lib" / "muxtower.py").read_text() == OLD
     assert (m.work / "pin.txt").read_text() == f"muxtower=={NEW}\n"
@@ -246,9 +253,10 @@ def test_too_little_disk_fails_before_anything(tmp_path: Path) -> None:
     [
         lambda m: m.fail.__setitem__("install", (1, "ERROR: no space left")),
         lambda m: setattr(m, "says", OLD),
+        lambda m: setattr(m, "cli_says", OLD),
         lambda m: setattr(m, "checked", [(0, ""), (1, "muxtower 0.1.201 has requirement x>=2, but you have x 1.")]),
     ],
-    ids=["install fails", "wrong version after", "a new dependency problem"],
+    ids=["install fails", "wrong version after", "the command runs the old one", "a new dependency problem"],
 )
 def test_any_failure_after_the_snapshot_puts_the_old_environment_back(
     tmp_path: Path, breaks: Callable[[Machine], None]
@@ -430,7 +438,7 @@ def test_only_the_announced_newest_release_and_never_a_downgrade(db: Database, t
 def test_who_and_where_may_not(db: Database, tmp_path: Path) -> None:
     clock = Clock()
     with pytest.raises(Forbidden):
-        _installer(db, tmp_path, Fakes(), clock).start(NEW, CLI_DEVICE)
+        _installer(db, tmp_path, Fakes(), clock).start(NEW, CLI_TOKEN_NAME)
     with pytest.raises(Conflict, match="follows its hub"):
         _installer(db, tmp_path, Fakes(), clock, node=True).start(NEW, "phone")
     with pytest.raises(Conflict, match="source checkout"):
@@ -472,7 +480,7 @@ def test_the_api_any_paired_device_but_never_the_cli_a_session_or_a_node(wired: 
         "changes_url": "https://pypi.org/project/muxtower/#history",
     }  # fmt: skip
     assert state["notice"] is None  # a day old: no line, no dot; the button is there all the same
-    cli = TestClient(app, headers={"Authorization": f"Bearer {app.state.tokens.extra[CLI_DEVICE]}"})
+    cli = TestClient(app, headers={"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"})
     assert cli.post("/v1/update/install", json={"version": NEW}).status_code == 403
     for other in ("session.abc.def", "a-node-token"):
         assert (
@@ -597,3 +605,62 @@ def test_a_step_past_its_time_is_killed_with_what_it_started(tmp_path: Path) -> 
         run_command(["sh", "-c", "sleep 30 & sleep 30"], {}, 0.5, tmp_path)
     assert time.monotonic() - started < 10
     assert run_command(["sh", "-c", "echo $PIP_NO_INDEX; exit 3"], {"PIP_NO_INDEX": "1"}, 10, tmp_path) == (3, "1\n")
+
+
+def test_across_file_systems_the_old_environment_comes_back_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import muxtower.updates.runner as runner_module
+
+    m = Machine(tmp_path)
+    m.fail["install"] = (1, "nope")
+    monkeypatch.setattr(runner_module, "same_device", lambda _w, _p: False)
+    outcome, _ = m.perform(m.runner())
+    assert outcome.rolled_back and m.version() == OLD
+    assert sorted(p.name for p in m.prefix.parent.iterdir()) == ["muxtower"]  # nothing staged or set aside is left
+
+
+def test_a_partial_copy_back_leaves_the_environment_as_the_install_left_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import muxtower.updates.runner as runner_module
+
+    m = Machine(tmp_path)
+    m.fail["install"] = (1, "nope")
+    monkeypatch.setattr(runner_module, "same_device", lambda _w, _p: False)
+    real = runner_module.shutil.copytree
+
+    def half(src: Path, dst: Path, *args: Any, **kw: Any) -> Any:
+        if str(dst).endswith(".update-restore"):
+            Path(dst).mkdir()
+            (Path(dst) / "half").write_text("")
+            raise OSError("no space left on device")
+        return real(src, dst, *args, **kw)
+
+    monkeypatch.setattr(runner_module.shutil, "copytree", half)
+    outcome, _ = m.perform(m.runner())
+    assert outcome.error and outcome.error.endswith(BROKEN) and not outcome.rolled_back
+    assert m.version() == "broken"  # whole, as the install left it: never half a copy
+    assert sorted(p.name for p in m.prefix.parent.iterdir()) == ["muxtower"]
+
+
+def test_the_way_back_by_hand_is_said_before_the_restart(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import muxtower.updates.runner as runner_module
+    from muxtower.updates.runner import recovery
+
+    prefix, work = tmp_path / "venvs" / "my env", tmp_path / "work"
+    prefix.mkdir(parents=True)
+    work.mkdir()
+    assert recovery(prefix, work) == f"mv '{prefix}' '{prefix}.bad' && mv {work}/snapshot '{prefix}'"
+    monkeypatch.setattr(runner_module, "same_device", lambda _w, _p: False)
+    assert recovery(prefix, work) == f"mv '{prefix}' '{prefix}.bad' && cp -a {work}/snapshot '{prefix}'"
+    monkeypatch.undo()
+    fakes = Fakes()
+    hub = _installer(db, tmp_path, fakes, Clock())
+    with caplog.at_level("WARNING", logger="muxtower.updates"):
+        run = hub.start(NEW, "phone")
+    line = next(r for r in caplog.records if "does not come back" in r.getMessage())
+    assert line.levelname == "WARNING" and f"{tmp_path / 'update' / run.id}/snapshot" in line.getMessage()
+    assert fakes.restarts == 1

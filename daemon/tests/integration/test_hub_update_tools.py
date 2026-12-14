@@ -37,6 +37,7 @@ def _wheel(folder: Path, version: str, broken: bool = False) -> Path:
     files = {
         "muxtower/__init__.py": f'__version__ = "{version}"\n\ndef main():\n    print(__version__)\n',
         "muxtower/app.py": "raise ImportError('broken release')\n" if broken else "",
+        "muxtower/__main__.py": "from muxtower import __version__\n\nprint(f'muxtower {__version__}')\n",
         f"{info}/METADATA": f"Metadata-Version: 2.1\nName: muxtower\nVersion: {version}\n",
         f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
         f"{info}/entry_points.txt": "[console_scripts]\nmuxtower = muxtower:main\n",

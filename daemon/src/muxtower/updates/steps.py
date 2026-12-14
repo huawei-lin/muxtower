@@ -31,6 +31,7 @@ class Plan:
     install_env: dict[str, str] = field(default_factory=dict)  # over the daemon's own environment
     check: list[str] = field(default_factory=list)
     verify: list[str] = field(default_factory=list)
+    cli: list[str] = field(default_factory=list)  # the command's own entry path: `muxtower --version`
     wheels: Path | None = None  # where the fetch leaves the wheels it downloaded (pip, pipx), to check one's sha256
     pipx_record: Path | None = None  # pipx's record of the venv, which must say the new version
 
@@ -40,6 +41,7 @@ def plan(install: Install, tool: str | None, version: str, work: Path, environ: 
     py = install.python
     requirement = f"{PACKAGE}=={version}"
     verify = [py, "-I", "-c", VERIFY]  # -I: never a checkout in the working folder, nor PYTHON* variables
+    cli = [py, "-I", "-m", PACKAGE, "--version"]
     if install.kind in (InstallKind.UV_TOOL, InstallKind.UV_PIP):
         assert tool is not None  # noqa: S101 - eligibility found it
         return Plan(
@@ -59,6 +61,7 @@ def plan(install: Install, tool: str | None, version: str, work: Path, environ: 
             install_env={"UV_OFFLINE": "1"},
             check=[tool, "pip", "check", "--python", py],
             verify=verify,
+            cli=cli,
         )
     wheels = work / "wheels"
     fetch = [py, "-m", "pip", "download", *PIP_FLAGS, "--no-cache-dir", "-d", str(wheels), requirement]
@@ -78,6 +81,7 @@ def plan(install: Install, tool: str | None, version: str, work: Path, environ: 
             install_env=env,
             check=check,
             verify=verify,
+            cli=cli,
             wheels=wheels,
             pipx_record=Path(install.prefix) / "pipx_metadata.json",
         )
@@ -87,6 +91,7 @@ def plan(install: Install, tool: str | None, version: str, work: Path, environ: 
         install_env=offline,
         check=check,
         verify=verify,
+        cli=cli,
         wheels=wheels,
     )
 
