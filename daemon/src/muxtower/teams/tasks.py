@@ -7,7 +7,9 @@ on Remote Control gets them at once (structured messages, queued by Claude Code)
 in, unless it waits on the owner (a permission prompt or a question), where typing would answer the
 prompt: its tasks then wait until it stops waiting, the later behind the earlier. Nor is one typed after text
 already in its input box (a draft, a message not sent), which it would join: it waits until the box is empty; nor
-while it starts fresh (`Session.fresh_start`): it waits for the handover to be sent.
+while it starts fresh (`Session.fresh_start`): it waits for the handover to be sent; nor, for a while, to a session
+just started again (`after_start`: an archived one resumed with a prompt) until it is first idle at its prompt, so
+nothing is typed into an agent still loading (READY_SECONDS at most, then as any other).
 Why a task waits is kept on it (`held_reason`, cleared when a send fails for another reason) and said wherever it
 shows (`held_note` for agents; the app words it itself). A send that fails stays held for the next round, and a
 restart goes on where it stopped. Nothing here schedules work; the record is for seeing what was asked of whom."""
@@ -15,6 +17,7 @@ restart goes on where it stopped. Nothing here schedules work; the record is for
 import asyncio
 import logging
 import threading
+import time
 from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import Future
@@ -24,6 +27,7 @@ from typing import Any
 
 from muxtower.errors import Conflict, Invalid, NotFound, box_taken
 from muxtower.infra.bus import EventBus
+from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import SessionSource
@@ -39,6 +43,7 @@ TEXT_CHARS = 20000
 CONCIERGE = "concierge"  # the `to` that reaches the concierge, whatever it is named
 RETRY_SECONDS = 30.0  # held tasks are tried again this often, besides on a new task and every change of state
 ANSWER_SECONDS = 3.0  # how long `send` waits for the loop to say what became of its task
+READY_SECONDS = 120.0  # how long a session just started again is waited for to be idle (`after_start`)
 
 
 def label(sender: Member | None, device: str) -> str:
@@ -89,7 +94,25 @@ class TaskService:
         self._wake: asyncio.Event | None = None
         self._answers: dict[int, Future[str]] = {}  # what became of a task its sender waits on
         self._lock = threading.Lock()
+        self._loading: dict[str, float] = {}  # a session just started again → until when it is waited for
+        self.clock: Callable[[], float] = time.monotonic
         self.changed: Callable[[], None] = lambda: None  # a task added, or what became of one: set by the app
+
+    def after_start(self, session_id: str, seconds: float = READY_SECONDS) -> None:
+        """Its agent was just started (again): its tasks wait until it is first idle, `seconds` at most. Kept in
+        memory only: after a restart its tasks go as any other's."""
+        with self._lock:
+            self._loading[session_id] = self.clock() + seconds
+
+    def _still_loading(self, session: Session) -> bool:
+        with self._lock:
+            until = self._loading.get(session.id)
+            if until is None:
+                return False
+            if session.state == AgentState.IDLE or self.clock() >= until:
+                del self._loading[session.id]
+                return False
+            return True
 
     def receiver(self, to: str, sender: Member | None) -> Member:
         """Blocking. A session id; else `role@project` (split at the last @, both without regard to case); else
@@ -201,6 +224,9 @@ class TaskService:
         message = task.text if said else f"{PREFIX} {head_label(task.from_label)}] {task.text}"
         if session.fresh_start is not None:  # nothing comes between its clear and its handover
             self._held(task, HeldReason.FRESH_START)
+            return "waiting"
+        if self._still_loading(session):  # typed now, it could land in an agent not yet drawn
+            self._held(task, None)
             return "waiting"
         try:
             body = SendInput(text=message, enter=True)

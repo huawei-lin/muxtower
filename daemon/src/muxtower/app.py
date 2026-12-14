@@ -453,6 +453,7 @@ def create_app(
     mcp.share.audit = audit
     mcp.share.changed = lambda _: bus.publish("sessions", None)  # unread now, as after a finished reply
     mcp.session_tools.resume_archived = recovery.resume
+    mcp.session_tools.tasks = team_tasks
     tts = TtsService(lambda: settings.tts, settings.state_dir)
     listen = ListenService(
         directory, lambda: summaries.summarizer, lambda: settings.listen.rounds, lambda: settings.listen.max_per_day,
