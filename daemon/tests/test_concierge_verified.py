@@ -44,7 +44,7 @@ def test_another_version_is_logged_and_none_or_the_same_is_quiet(caplog: pytest.
 
 def test_claude_code_names_the_version_it_was_checked_on() -> None:
     host = load_runtimes(None)["claude-code"].config.concierge
-    assert host is not None and host.verified == "2.1.346" and host.version_args == ["--version"]
+    assert host is not None and host.verified == "2.1.347" and host.version_args == ["--version"]
 
 
 def _inbox_texts(app: FastAPI) -> list[str]:
@@ -59,7 +59,7 @@ def test_the_owner_is_told_once_a_version_and_the_concierge_starts_all_the_same(
     starts.ask_version = _says("2.1.400 (Claude Code)")
     assert app.state.concierge.ensure() is True
     told = [t for t in _inbox_texts(app) if "2.1.400" in t]
-    assert len(told) == 1 and "checked on 2.1.346" in told[0]
+    assert len(told) == 1 and "checked on 2.1.347" in told[0]
     starts.relaunch("a settings change")  # started again on the same version: not told again
     assert len([t for t in _inbox_texts(app) if "2.1.400" in t]) == 1
     starts.ask_version = _fails

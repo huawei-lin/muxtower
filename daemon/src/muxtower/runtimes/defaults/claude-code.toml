@@ -75,7 +75,7 @@ busy_stale_hidden_seconds = 600
 # owner's user, project and local settings files ignored (`--restricted`: their allow rules, plugins and hooks;
 # muxtower's hooks come by `--settings`, which still applies). Each in its `=` form, and the first prompt after
 # `--`: `--tools`, `--allowedTools`, `--disallowedTools` and `--mcp-config` take several values, and a spaced one
-# would take the prompt too. Checked on Claude Code 2.1.346; check again, interactively, when the version moves
+# would take the prompt too. Checked on Claude Code 2.1.347, interactively; check again when the version moves
 # (print mode does not show integrations attached only to an interactive session).
 [concierge]
 confine_args = [
@@ -98,7 +98,7 @@ reserved_args = [
 guard = "pre_tool_use"
 allowed_tools = ["mcp__muxtower__*", "ToolSearch"]
 # The version all this was checked on (interactively: DESIGN §11b); another installed is said once, never blocked.
-verified = "2.1.346"
+verified = "2.1.347"
 version_args = ["--version"]
 default_model = "sonnet"
 model_args = ["--model={model}"]
