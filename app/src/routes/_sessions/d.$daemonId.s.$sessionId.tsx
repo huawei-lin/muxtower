@@ -376,7 +376,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     queued={{ note: now.note, action: nowAction, detail: nowLine }}
                     source={{ daemonId, sessionId: session.id }}
                     working={session.state === 'busy'}
-                    loaded={conversation.data !== undefined && conversation.error === null} // an error is said by its banner alone
+                    loaded={conversation.data !== undefined && conversation.error === null} // an error: its banner alone
+                    onShowTerminal={screen ? () => setView('terminal') : undefined} // remembered, as the switch's
                   />
                 </>
               ) : null}

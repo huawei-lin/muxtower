@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
@@ -85,4 +85,24 @@ it('an interrupted session with no conversation shows its Start again, not "No c
   openSession(addDaemon().id, 'stopped')
   expect(await screen.findByText('Interrupted by a restart', {}, { timeout: 10_000 })).toBeVisible()
   expect(screen.queryByText('No conversation yet')).toBeNull()
+})
+
+it('the empty conversation of a session with a terminal offers Show terminal, remembered for that session', async () => {
+  const base = wholeSession({ id: 'stuck', name: 'Plan the launch', cwd: '/work', state: 'idle' })
+  serve({ ...base, capabilities: { ...base.capabilities, screen: true, conversation: true } })
+  const daemon = addDaemon()
+  openSession(daemon.id, 'stuck') // never switched: it opens on its conversation
+  const show = await screen.findByRole('button', { name: 'Show terminal' }, { timeout: 10_000 })
+  expect(screen.getByRole('radio', { name: 'Conversation' })).toHaveAttribute('aria-checked', 'true')
+  fireEvent.click(show)
+  expect(screen.getByRole('radio', { name: 'Terminal' })).toHaveAttribute('aria-checked', 'true')
+  expect(useSessionViews.getState().views[`${daemon.id}/stuck`]).toBe('terminal')
+})
+
+it('an archived session with an empty conversation has no Show terminal: it has no terminal', async () => {
+  const base = wholeSession({ id: 'gone', name: 'Plan the launch', cwd: '/work', archived_at: '2026-12-01T09:00:00Z' })
+  serve({ ...base, capabilities: { ...base.capabilities, screen: false, keys: [], conversation: true } })
+  openSession(addDaemon().id, 'gone')
+  expect(await screen.findByText('No conversation yet', {}, { timeout: 10_000 })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Show terminal' })).toBeNull()
 })

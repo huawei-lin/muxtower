@@ -63,6 +63,7 @@ export function ConversationView({
   queued,
   working = false,
   loaded = true,
+  onShowTerminal,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -86,6 +87,9 @@ export function ConversationView({
   working?: boolean
   /** Its items were read (an empty conversation then says so; while they load, nothing is said). */
   loaded?: boolean
+  /** The session has a terminal too: an empty conversation offers it (an agent stuck on its start screen shows
+   *  why there, a model picker or a sign-in error). */
+  onShowTerminal?: () => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -264,7 +268,13 @@ export function ConversationView({
           // None yet: a fresh agent before its first message (OpenCode makes its session only then), or one that
           // never had one. Calm, as a fresh Claude session looks: the first message fills it in.
           <div className="py-6">
-            <EmptyState icon={<MessagesSquare />} title="No conversation yet" />
+            <EmptyState icon={<MessagesSquare />} title="No conversation yet">
+              {onShowTerminal ? (
+                <Button variant="link" size="sm" onClick={onShowTerminal}>
+                  Show terminal
+                </Button>
+              ) : null}
+            </EmptyState>
           </div>
         ) : null}
         <VirtualRows
