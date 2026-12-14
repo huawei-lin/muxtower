@@ -2505,6 +2505,15 @@ export interface components {
              */
             terminate: boolean;
         };
+        /** CategoryView */
+        CategoryView: {
+            /** Help */
+            help: string;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
         /** ChangeSettings */
         ChangeSettings: {
             /**
@@ -3053,6 +3062,30 @@ export interface components {
              */
             worktree: string;
         };
+        /** GroupView */
+        GroupView: {
+            /**
+             * Category
+             * @description the id of its category
+             */
+            category: string;
+            /** Help */
+            help: string;
+            /** Id */
+            id: string;
+            /**
+             * Mixed
+             * @description holds rows that act only on the hub and rows set per machine
+             */
+            mixed: boolean;
+            /**
+             * Panels
+             * @description blocks the app draws itself, by id, after the group's rows
+             */
+            panels: string[];
+            /** Title */
+            title: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3515,6 +3548,8 @@ export interface components {
         };
         /** MachineSettings */
         MachineSettings: {
+            /** @description where the app shows them: categories, groups */
+            layout?: components["schemas"]["SettingsLayout"];
             /** Machine */
             machine: string;
             /** Settings */
@@ -4947,8 +4982,20 @@ export interface components {
             choices: string[];
             /** Default */
             default: unknown;
+            /**
+             * Group
+             * @description the id of its group in `layout`; empty: an older node's, unplaced
+             * @default
+             */
+            group: string;
             /** Help */
             help: string;
+            /**
+             * Hidden
+             * @description nothing to choose here now: not shown
+             * @default false
+             */
+            hidden: boolean;
             /**
              * Hub Only
              * @description acts only on the hub: a node's settings leave it out
@@ -4967,6 +5014,12 @@ export interface components {
             kind: "choice" | "bool" | "number" | "text" | "args" | "multiline" | "per_runtime";
             /** Label */
             label: string;
+            /**
+             * More
+             * @description shown under its group's More
+             * @default false
+             */
+            more: boolean;
             /**
              * Pending
              * @description changed since the daemon started: applies when it restarts
@@ -4995,10 +5048,30 @@ export interface components {
              */
             source: "default" | "app" | "config_file";
             /**
+             * Switch Off
+             * @description the choice that means off: shown as a switch, the choice itself only while on
+             */
+            switch_off?: string | null;
+            /**
+             * Switch On
+             * @description with switch_off: the choice turning it on picks (what this machine can use); none: none can
+             */
+            switch_on?: string | null;
+            /**
              * Value
              * @description what applies: once the daemon restarts, where `pending`
              */
             value: unknown;
+        };
+        /**
+         * SettingsLayout
+         * @description The page: categories in order, and the groups in page order (each names its category).
+         */
+        SettingsLayout: {
+            /** Categories */
+            categories: components["schemas"]["CategoryView"][];
+            /** Groups */
+            groups: components["schemas"]["GroupView"][];
         };
         /**
          * SharedFile

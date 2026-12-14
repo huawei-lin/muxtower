@@ -560,6 +560,29 @@
         "title": "Capabilities",
         "type": "object"
       },
+      "CategoryView": {
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "help"
+        ],
+        "title": "CategoryView",
+        "type": "object"
+      },
       "ChangeSettings": {
         "properties": {
           "values": {
@@ -1804,6 +1827,50 @@
         "title": "GitPlace",
         "type": "object"
       },
+      "GroupView": {
+        "properties": {
+          "category": {
+            "description": "the id of its category",
+            "title": "Category",
+            "type": "string"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mixed": {
+            "description": "holds rows that act only on the hub and rows set per machine",
+            "title": "Mixed",
+            "type": "boolean"
+          },
+          "panels": {
+            "description": "blocks the app draws itself, by id, after the group's rows",
+            "items": {
+              "type": "string"
+            },
+            "title": "Panels",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "title",
+          "help",
+          "panels",
+          "mixed"
+        ],
+        "title": "GroupView",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2826,6 +2893,10 @@
       },
       "MachineSettings": {
         "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/SettingsLayout",
+            "description": "where the app shows them: categories, groups"
+          },
           "machine": {
             "title": "Machine",
             "type": "string"
@@ -5967,9 +6038,21 @@
           "default": {
             "title": "Default"
           },
+          "group": {
+            "default": "",
+            "description": "the id of its group in `layout`; empty: an older node's, unplaced",
+            "title": "Group",
+            "type": "string"
+          },
           "help": {
             "title": "Help",
             "type": "string"
+          },
+          "hidden": {
+            "default": false,
+            "description": "nothing to choose here now: not shown",
+            "title": "Hidden",
+            "type": "boolean"
           },
           "hub_only": {
             "default": false,
@@ -5998,6 +6081,12 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "more": {
+            "default": false,
+            "description": "shown under its group's More",
+            "title": "More",
+            "type": "boolean"
           },
           "pending": {
             "description": "changed since the daemon started: applies when it restarts",
@@ -6037,6 +6126,30 @@
             "title": "Source",
             "type": "string"
           },
+          "switch_off": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the choice that means off: shown as a switch, the choice itself only while on",
+            "title": "Switch Off"
+          },
+          "switch_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with switch_off: the choice turning it on picks (what this machine can use); none: none can",
+            "title": "Switch On"
+          },
           "value": {
             "description": "what applies: once the daemon restarts, where `pending`",
             "title": "Value"
@@ -6056,6 +6169,31 @@
           "pending"
         ],
         "title": "SettingView",
+        "type": "object"
+      },
+      "SettingsLayout": {
+        "description": "The page: categories in order, and the groups in page order (each names its category).",
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryView"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupView"
+            },
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "categories",
+          "groups"
+        ],
+        "title": "SettingsLayout",
         "type": "object"
       },
       "SharedFile": {

@@ -16,9 +16,9 @@ import logging
 import shlex
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
 from muxtower.config import OLD_LAUNCH_KEYS, Settings
 from muxtower.errors import Conflict, Invalid
@@ -26,10 +26,10 @@ from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
 from muxtower.settings.catalog import ARGS_PREFIX, BY_KEY, FIELDS, args_field
 from muxtower.settings.catalog import Field as CatalogField
+from muxtower.settings.models import SettingView, Source
 
 logger = logging.getLogger("muxtower.settings")
 
-Source = Literal["default", "app", "config_file"]
 MODE_KEY = "launch.mode"
 # Each old key: (the new key it stands for, the runtime it names, "mode" or "args").
 OLD_KEYS = {
@@ -37,30 +37,6 @@ OLD_KEYS = {
     for runtime, keys in OLD_LAUNCH_KEYS.items()
     for part, old in zip(("mode", "args"), keys, strict=True)
 }
-
-
-class SettingView(BaseModel):
-    key: str = Field(description="dotted, as in the config file: `recovery.mode` is `[recovery] mode`")
-    section: str
-    label: str
-    help: str
-    kind: Literal["choice", "bool", "number", "text", "args", "multiline", "per_runtime"]
-    choices: list[str]
-    choice_labels: list[str] = Field(
-        default_factory=list, description="what to show for each of `choices`, in order; empty: the choices themselves"
-    )
-    runtime_choices: dict[str, list[str]] = Field(
-        default_factory=dict, description="per_runtime: each runtime's choices (its permission modes); value maps some"
-    )
-    runtime_labels: dict[str, str] = Field(
-        default_factory=dict, description="per_runtime: each runtime's label (RuntimeInfo.label), to show for its name"
-    )
-    value: Any = Field(description="what applies: once the daemon restarts, where `pending`")
-    default: Any
-    source: Source = Field(description="config_file: set there, and not changed from the app")
-    applies: Literal["now", "restart"]
-    pending: bool = Field(description="changed since the daemon started: applies when it restarts")
-    hub_only: bool = Field(default=False, description="acts only on the hub: a node's settings leave it out")
 
 
 def _get(settings: Settings, key: str) -> Any:
@@ -89,12 +65,16 @@ class SettingsService:
         labels: Callable[[], dict[str, str]] = dict,
         defaults: dict[str, Callable[[], Any]] | None = None,
         choices: dict[str, Callable[[], dict[str, str]]] | None = None,
+        switch_on: dict[str, Callable[[], str | None]] | None = None,
+        hidden: dict[str, Callable[[], bool]] | None = None,
     ) -> None:  # fmt: skip
         self.settings = settings
         self.modes = modes  # each runtime's permission mode ids, least to most permissive: a per_runtime's choices
         self.labels = labels  # each runtime's label, by name
         self.from_runtimes = defaults or {}  # a default the runtimes give (`triggers.start_mode`), by key
         self.choices_of = choices or {}  # a choice's choices the runtimes give (value → label), by key
+        self.switch_on_of = switch_on or {}  # what turning a switch_off choice on picks here, by key
+        self.hidden_of = hidden or {}  # whether a setting has nothing to choose now, by key
         self.db = db
         self.audit = audit or AuditLog(db)
         self.defaults = Settings()
@@ -282,4 +262,7 @@ class SettingsService:
             runtime_choices=self.modes() if per_runtime else {}, runtime_labels=self.labels() if per_runtime else {},
             value=value, default=default, source=source, applies=field.applies,
             pending=field.applies == "restart" and value != self.running.get(key), hub_only=field.hub_only,
+            group=field.group, more=field.more, switch_off=field.switch_off,
+            switch_on=self.switch_on_of[key]() if key in self.switch_on_of else None,
+            hidden=self.hidden_of[key]() if key in self.hidden_of else False,
         )  # fmt: skip

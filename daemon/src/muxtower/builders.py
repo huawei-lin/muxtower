@@ -64,6 +64,12 @@ def summarizing_runtimes(runtimes: dict[str, Runtime]) -> dict[str, str]:
     return {name: rt.config.display_label for name, rt in runtimes.items() if rt.config.summarizer}
 
 
+def first_installed(runtimes: dict[str, Runtime], names: dict[str, str]) -> str | None:
+    """The first of `names` (in their order) that is a runtime whose binary is on this machine: what turning on
+    a choice of runtimes picks (summaries.provider's switch). None: none here."""
+    return next((n for n in names if n in runtimes and shutil.which(runtimes[n].config.binary) is not None), None)
+
+
 def build_summaries(settings: Settings, db: Database, runtimes: dict[str, Runtime]) -> SummaryService:
     """`summaries.provider` names a runtime; its TOML's `summarizer` says how its CLI is run. One that names
     no runtime with a summarizer is off, logged."""

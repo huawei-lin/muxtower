@@ -32,6 +32,7 @@ from muxtower.builders import (
     build_sources,
     build_summaries,
     build_token_service,
+    first_installed,
     summarizing_runtimes,
 )
 from muxtower.chips.project_colours import ProjectColourStore
@@ -182,6 +183,7 @@ def create_app(
     feature_settings = SettingsService(
         settings, db, modes=lambda: modes, labels=lambda: labels,
         defaults={"triggers.start_mode": lambda: shipped_triggers}, choices={"summaries.provider": lambda: summarizers},
+        switch_on={"summaries.provider": lambda: first_installed(runtimes, summarizers)},
     )  # fmt: skip
     daemon_name = settings.name or socket.gethostname()
     bus = EventBus()

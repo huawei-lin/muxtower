@@ -5,8 +5,10 @@ from pydantic import BaseModel, Field
 
 from muxtower.auth.deps import CurrentDevice
 from muxtower.errors import Conflict, Invalid
-from muxtower.settings.catalog import HUB_ONLY
-from muxtower.settings.service import SettingsService, SettingView
+from muxtower.settings.catalog import HUB_ONLY, field_of
+from muxtower.settings.layout import OTHER_GROUP, SettingsLayout, layout
+from muxtower.settings.models import SettingView
+from muxtower.settings.service import SettingsService
 
 router = APIRouter(prefix="/v1", tags=["settings"])
 
@@ -16,6 +18,7 @@ NodeName = Query(default=None, description="a node of this hub: its settings, ov
 class MachineSettings(BaseModel):
     machine: str
     settings: list[SettingView]
+    layout: SettingsLayout = Field(default_factory=layout, description="where the app shows them: categories, groups")
 
 
 class ChangeSettings(BaseModel):
@@ -34,8 +37,18 @@ def _on_node(request: Request, node: str, method: str, params: dict[str, Any]) -
 
 def _on_this_node(settings: list[SettingView]) -> list[SettingView]:
     """A node's settings as the app shows them: not those that act only on the hub (by the hub's catalog,
-    an older node not saying so)."""
-    return [s for s in settings if not s.key.startswith(HUB_ONLY)]
+    an older node not saying so), each placed. Where a node leaves out its place (an older one), the hub's catalog
+    gives it, and a key the hub does not know goes under Other; what a node says itself is kept. What the node
+    works out from what it has (`switch_on`, `hidden`) is never filled in here: that is the node's to say."""
+    placed = []
+    for s in settings:
+        if s.key.startswith(HUB_ONLY):
+            continue
+        if not s.group:
+            known = field_of(s.key)
+            s = s.model_copy(update={"group": known.group, "more": known.more} if known else {"group": OTHER_GROUP})
+        placed.append(s)
+    return placed
 
 
 @router.get("/settings")
