@@ -2395,7 +2395,7 @@ export interface components {
             headless: boolean;
             /**
              * Holds Dialog Input
-             * @description a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`)
+             * @description a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`); for a runtime that sends text into its dialogs, true only while one that holds it shows
              * @default false
              */
             holds_dialog_input: boolean;

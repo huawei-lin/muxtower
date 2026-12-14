@@ -111,5 +111,5 @@ class ApprovalService:
             self._send(record, runtime.panel_close)
             return ApprovalResult(session_id=session_id, state=fresh[0], option=None)
         state, _ = self._checked(record, runtime, fresh, strict=False)
-        self._send(record, runtime.config.deny.send)
+        self._send(record, runtime.deny_keys(fresh[1].classification.rule))
         return ApprovalResult(session_id=session_id, state=state, option=None)

@@ -90,6 +90,12 @@ class RuleConfig(BaseModel):
     # What it is about, for a rule that knows better than `[context] detail`: tried in their place, on the
     # same text (the dialog from its top line). A dialog the rules do not know by name says its title.
     detail: list[str] | None = None
+    # The keys that say no to this dialog, in place of the runtime's `[deny] send`: for one whose Escape goes
+    # somewhere else (Codex's folder trust: back to a screen of its own), never to a refusal.
+    deny: list[Step] | None = None
+    # The owner's text waits while it shows, even where the runtime sends text into its dialogs
+    # (`hold_dialog_input = false`): one whose Enter would answer it (Codex's folder trust: Enter trusts).
+    hold_input: StrictBool = False
 
     @model_validator(mode="after")
     def dialog_flags(self) -> "RuleConfig":
@@ -893,6 +899,15 @@ class Runtime:
             if found is not None and found is not TIMED_OUT:
                 return True
         return False
+
+    def holds_input(self, rule: str | None) -> bool:
+        """Whether text sent while the dialog `rule` matched shows waits for it to close."""
+        return self.config.hold_dialog_input or any(r.hold_input for r in self.config.rules if r.name == rule)
+
+    def deny_keys(self, rule: str | None) -> list[Step]:
+        """The keys that say no to the dialog `rule` matched: its own (`deny`), else the runtime's."""
+        own = next((r.deny for r in self.config.rules if r.name == rule), None)
+        return own if own is not None else self.config.deny.send
 
     @property
     def panel_close(self) -> list[Step]:

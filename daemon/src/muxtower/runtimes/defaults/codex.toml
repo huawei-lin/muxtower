@@ -67,7 +67,19 @@ last_lines = 30
 [[rules]]
 name = "workspace-trust"
 state = "needs_trust"
-pattern = 'Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+directory\?'
+# Codex 0.172 to 0.177 (in a git repository only): "Folder access", the folder, "Trust this folder? …", then
+# "› 1. Trust and continue" (its default: a blind Enter trusts) and "2. Back to Agent Command Center", over
+# "enter continue · esc back · ^c quit". Both phrases, the choice at a line's start; either case, wrapped at
+# any width. Before it (no longer in 0.172's binary, kept for an older one): "Do you trust the contents of
+# this directory?".
+pattern = '(?m)(?i:Trust\s+this\s+folder\?)(?s:.*)^[ \t]*(?:›[ \t]*)?\d+\.[ \t]+(?i:Trust\s+and\s+continue)|Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+directory\?'
+# The folder, the line under "Folder access".
+detail = ['(?m)^[ \t]*Folder\s+access[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
+# No is quitting: Escape is "back", to a screen of Codex's own, never a refusal. ^c quits (the end is told,
+# `notify/ended.py`).
+deny = [{ key = "C-c" }]
+# The owner's text waits while it is up: Enter answers it, and its default is to trust.
+hold_input = true
 
 [[rules]]
 name = "command-approval"
@@ -153,7 +165,9 @@ needs_permission = [
   '^(Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b',
   '^Yes\b',
 ]
-needs_trust = ['^Yes\b', '^Continue\s+without\s+trusting']
+# Hooks to review: on without trusting them. A folder: "Trust and continue" (the hooks' "Trust all and continue"
+# never matches it).
+needs_trust = ['^Yes\b', '^Continue\s+without\s+trusting', '(?i)^Trust\s+and\s+continue\b']
 plan_review = ['^Yes,\s*implement\s+this\s+plan', '^Yes\b']
 needs_answer = []
 

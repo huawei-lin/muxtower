@@ -642,7 +642,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _at_prompt(self, session: Session) -> bool:
         runtime = self._dialog_runtime(session)
-        return bool(runtime and runtime.config.hold_dialog_input and at_prompt(session))
+        return bool(runtime and runtime.holds_input(session.matched_rule) and at_prompt(session))
 
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
         """Send a teammate's message only after checking the pane under the same lock as owner input."""
@@ -771,7 +771,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 if body.dialog_rule is not None or (session.pending and session.pending.takes_text):
                     raise Conflict("that text dialog is no longer open")
                 runtime = self._dialog_runtime(session)
-                if runtime and runtime.config.hold_dialog_input:
+                if runtime and runtime.holds_input(shown.rule if shown else session.matched_rule):
                     cached_prompt = self._at_prompt(session)
                     dialog = shown_is_dialog(shown) or cached_prompt
                     automatic = not dialog or bool(shown and shown.deliver_after)

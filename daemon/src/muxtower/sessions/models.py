@@ -149,7 +149,7 @@ class Capabilities(BaseModel):
     holds_dialog_input: bool = Field(
         default=False,
         description="a message sent while a choice dialog shows is held until it closes (input answers 202, "
-        "`held_inputs`)",
+        "`held_inputs`); for a runtime that sends text into its dialogs, true only while one that holds it shows",
     )
     bang_commands: bool = Field(default=False, description="its prompt runs a line starting with ! as a shell command")
     left_backgrounds: bool = Field(
