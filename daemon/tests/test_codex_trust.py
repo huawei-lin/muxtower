@@ -11,9 +11,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.approval.auto import AutoApprover
 from muxtower.mcp.session_tools import StartArgs
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import load_runtimes
+from muxtower.sessions.models import UpdateSession
 from tests import screens
 from tests.fakes import FakeTmux
 
@@ -149,3 +151,16 @@ def test_its_other_dialogs_still_take_text_and_say_so(
     sent = client.post(f"/v1/sessions/{session['id']}/input", json={"text": "Use the staging bucket", "enter": True},
                        headers=auth)  # fmt: skip
     assert sent.status_code == 204 and ("text", "Use the staging bucket") in pane.sent  # as before
+
+
+def test_auto_approve_never_trusts_its_folder(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+) -> None:
+    session, pane = _adopt(app, client, auth, tmux, codex_trust(120))
+    directory = app.state.directory
+    directory.local.update(session["id"], UpdateSession(auto_approve=True))
+    auto = AutoApprover(directory.approvals, app.state.mcp.session_tools.audit)
+    assert not auto._eligible(session["id"])  # the owner's, from the phone
+    pane.screen = screens.CODEX_PERMISSIONS
+    app.state.monitor.tick()
+    assert auto._eligible(session["id"])  # a permission: auto-approve's, as before

@@ -30,7 +30,10 @@ enter_delay = 0.15
 busy_stale_seconds = 20
 # Without its composer on screen (a view of its own, or it is gone to a shell): far longer, but not forever.
 busy_stale_hidden_seconds = 600
-auto_approve_states = ["needs_permission", "needs_trust"]
+# Auto-approve (a session's switch) answers only these. Never a trust prompt (needs_trust: a folder, an MCP
+# server, bypass mode, hooks to review): trusting is the owner's own security decision, answered from the phone.
+# A copy of this file under ~/.config/muxtower/runtimes/ can add "needs_trust" back.
+auto_approve_states = ["needs_permission"]
 
 resume = ["resume"]
 # Fresh start (`sessions/fresh_start.py`) is off for Codex until confirmed: with no clear_command it is not offered.

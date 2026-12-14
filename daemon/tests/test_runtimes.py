@@ -147,7 +147,7 @@ def test_codex_plan_error_and_interrupt_screens() -> None:
     )
     assert rt.classify(older).state == AgentState.IDLE  # a failure scrolled up does not hold the session
     assert rt.classify(screens.CODEX_ERROR + "\n• Working (3s • esc to interrupt)").state == AgentState.BUSY
-    assert set(rt.config.auto_approve_states) == {AgentState.NEEDS_PERMISSION, AgentState.NEEDS_TRUST}
+    assert set(rt.config.auto_approve_states) == {AgentState.NEEDS_PERMISSION}  # trust: the owner's
 
 
 def test_codex_permission_tool_and_rate_limit_dialogs() -> None:

@@ -20,7 +20,10 @@ login_command = "claude auth login"
 login_check = "claude-code"
 plan = "claude"
 default_state = "idle"
-auto_approve_states = ["needs_permission", "needs_trust"]
+# Auto-approve (a session's switch) answers only these. Never a trust prompt (needs_trust: a folder, an MCP
+# server, bypass mode, hooks to review): trusting is the owner's own security decision, answered from the phone.
+# A copy of this file under ~/.config/muxtower/runtimes/ can add "needs_trust" back.
+auto_approve_states = ["needs_permission"]
 resume = ["--resume"]
 # What stops its turn (POST /interrupt): Escape, as in its terminal.
 interrupt = [{ key = "Escape" }]
