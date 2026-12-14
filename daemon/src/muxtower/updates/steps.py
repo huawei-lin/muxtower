@@ -56,8 +56,16 @@ def _joined(mine: str, ours: Path) -> str:
     return f"{mine.strip()} {ours}".strip()  # the owner's own constraints stay, ours appended
 
 
-def plan(install: Install, tool: str | None, version: str, work: Path, environ: Mapping[str, str] = os.environ) -> Plan:
-    """`tool`: pipx or uv by path, for those kinds. `work`: this run's own folder."""
+def plan(
+    install: Install,
+    tool: str | None,
+    version: str,
+    work: Path,
+    environ: Mapping[str, str] = os.environ,
+    uv: str | None = None,
+) -> Plan:
+    """`tool`: pipx or uv by path, for those kinds. `work`: this run's own folder. `uv`: for a venv pipx made with
+    uv, the uv to put on PATH for pipx (eligibility found it; None when pipx brings its own)."""
     py = install.python
     requirement = f"{PACKAGE}=={version}"
     verify = [py, "-I", "-c", VERIFY]  # -I: never a checkout in the working folder, nor PYTHON* variables
@@ -95,13 +103,16 @@ def plan(install: Install, tool: str | None, version: str, work: Path, environ: 
         env = {**offline, "PIP_CONSTRAINT": _joined(environ.get("PIP_CONSTRAINT", ""), pin)}
         if prefix.parent.name == "venvs":  # the pipx home this venv is in, whatever the daemon's own environment says
             env["PIPX_HOME"] = str(prefix.parent.parent)
-        uv = pipx_backend(prefix) == "uv"
-        if uv:
+        uv_backed = pipx_backend(prefix) == "uv"
+        if uv_backed:
             env |= {"UV_OFFLINE": "1", "UV_CONSTRAINT": _joined(environ.get("UV_CONSTRAINT", ""), pin)}
         home = {"PIPX_HOME": env["PIPX_HOME"]} if "PIPX_HOME" in env else {}
+        if uv_backed and uv is not None:  # pipx looks for uv only on PATH; a service's PATH may lack its folder
+            path = os.pathsep.join(p for p in (str(Path(uv).parent), environ.get("PATH", "")) if p)
+            env["PATH"] = home["PATH"] = path
         return Plan(
             fetch=[*runpip, "install", "--refresh-package", PACKAGE, "--target", str(work / "stage"), requirement]
-            if uv
+            if uv_backed
             else [*runpip, "download", "--no-input", "--no-cache-dir", "-d", str(wheels), requirement],
             fetch_env=home,
             install=[tool, "upgrade", prefix.name],
@@ -110,7 +121,7 @@ def plan(install: Install, tool: str | None, version: str, work: Path, environ: 
             check_env=home,
             verify=verify,
             cli=cli,
-            wheels=None if uv else wheels,  # uv checks each file against the index's own hashes
+            wheels=None if uv_backed else wheels,  # uv checks each file against the index's own hashes
             pipx_record=prefix / "pipx_metadata.json",
         )
     return Plan(

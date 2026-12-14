@@ -717,3 +717,50 @@ def test_the_tools_run_without_a_checkout_verbose_output_or_pipx_s_cooldown(
     for key in ("PYTHONPATH", "PIP_VERBOSE", "UV_VERBOSE", "PIPX_COOLDOWN"):
         assert f"'{key}'" not in out
     assert "'PIP_DISABLE_PIP_VERSION_CHECK'" in out
+
+
+def test_a_venv_pipx_made_with_uv_needs_a_uv_pipx_can_find(tmp_path: Path) -> None:
+    venv = tmp_path / "pipx" / "venvs" / "muxtower"
+    venv.mkdir(parents=True)
+    (venv / "pipx_metadata.json").write_text(json.dumps({"backend": "uv", "main_package": {}}))
+    base: dict[str, Any] = dict(
+        base_prefix="/usr", environ={}, exists=lambda _p: False, writable=lambda _p: True,
+        pipx_at=lambda _p: (1, 17, 10), system="posix",
+    )  # fmt: skip
+    pipx_install = _install(InstallKind.PIPX, str(venv))
+
+    def found(*names: str) -> Callable[[str], str | None]:
+        return lambda name: f"/home/u/.local/bin/{name}" if name in names else None
+
+    bundled = eligibility(pipx_install, find=found("pipx"), pipx_uv=lambda _p: "/pipx/venv/bin/uv", **base)
+    assert bundled == Eligibility("/home/u/.local/bin/pipx", None)  # pipx brings its own
+    off_path = eligibility(pipx_install, find=found("pipx", "uv"), pipx_uv=lambda _p: None, **base)
+    assert off_path == Eligibility("/home/u/.local/bin/pipx", None, uv="/home/u/.local/bin/uv")
+    none = eligibility(pipx_install, find=found("pipx"), pipx_uv=lambda _p: None, **base)
+    assert none.tool is None and none.cannot == (
+        "pipx made muxtower's environment with uv, and uv is not found: run `the command`"
+    )
+    steps = plan(pipx_install, off_path.tool, NEW, tmp_path / "run", environ={"PATH": "/usr/bin"}, uv=off_path.uv)
+    # pipx looks for uv only on PATH: its folder goes first for every pipx step, the daemon's PATH after it
+    assert (
+        steps.install_env["PATH"] == steps.fetch_env["PATH"] == steps.check_env["PATH"] == "/home/u/.local/bin:/usr/bin"
+    )
+    pip_venv = plan(_install(InstallKind.PIPX), "/bin/pipx", NEW, tmp_path / "run2", environ={"PATH": "/usr/bin"})
+    assert "PATH" not in pip_venv.install_env and "PATH" not in pip_venv.fetch_env
+
+
+def test_pipx_s_own_uv_is_asked_of_its_interpreter(tmp_path: Path) -> None:
+    from muxtower.updates.eligible import bundled_uv
+
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text("#!/bin/sh\n")
+    fake_uv.chmod(0o755)
+    py = tmp_path / "python"
+    py.write_text(f"#!/bin/sh\necho {fake_uv}\n")  # stands for pipx's interpreter answering `uv.find_uv_bin()`
+    py.chmod(0o755)
+    pipx = tmp_path / "pipx"
+    pipx.write_text(f"#!{py}\nimport pipx\n")
+    assert bundled_uv(str(pipx)) == str(fake_uv)
+    py.write_text("#!/bin/sh\nexit 1\n")  # an interpreter without the uv package
+    assert bundled_uv(str(pipx)) is None
+    assert bundled_uv(str(tmp_path / "missing")) is None

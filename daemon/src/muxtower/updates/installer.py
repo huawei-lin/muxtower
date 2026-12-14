@@ -134,7 +134,8 @@ class HubInstaller:
         try:
             work = self.work_root / run.id
             work.mkdir(parents=True, mode=0o700)
-            steps = plan(self.install, self.eligible().tool, run.version, work)
+            allowed = self.eligible()
+            steps = plan(self.install, allowed.tool, run.version, work, uv=allowed.uv)
 
             def phase(state: RunState) -> None:
                 run.state = state
