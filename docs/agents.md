@@ -141,9 +141,11 @@ In an asking mode, team members stop at every permission prompt and tasks sent t
 
 ## Antigravity CLI
 
-Run `muxtower run antigravity` after completing onboarding in `agy`. This adapter
-supports terminal input only. Handle approvals in the terminal. By default no global hooks
-are installed and conversation history and automatic resume are unavailable.
+Run `muxtower run antigravity` after completing onboarding in `agy`. Handle approvals
+in the terminal. With the optional hook, the conversation view reads prompts, replies,
+tool summaries and errors from the matching conversation's `transcript.jsonl` under
+`~/.gemini/antigravity-cli/brain/`. It skips model thinking and raw tool output.
+Archived conversations remain readable while agy keeps their logs.
 
 For hook-driven state, run `muxtower local-hook agy-events install` on the machine
 where you run agy, then start a new session. Remove the entry with

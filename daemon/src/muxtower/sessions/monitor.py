@@ -152,6 +152,8 @@ class Monitor(Reconciler):
             if local:
                 live.event_offset, events = read_events(svc.hook_files / f"{record.id}.events", live.event_offset)
                 for event in events:
+                    if event.transcript_path:
+                        live.hook_transcript = event.transcript_path
                     live.hook = apply_event(live.hook, event)
                 if events and live.hook:
                     svc.repo.save_hook_state(record.id, live.hook.dump())

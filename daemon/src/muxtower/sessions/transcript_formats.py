@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
+from muxtower.agents.agy import AgyTranscript, conversation_id
+
 if TYPE_CHECKING:
     from muxtower.sessions.models import ConversationItem
     from muxtower.sessions.transcripts import TranscriptFormat
@@ -41,6 +43,8 @@ class TranscriptKind:
     # Its items' seq says the line they are on (`claude_conversation.SLOTS` per line), so a window or an
     # inline image reads from that line; else the file is read on from its start, a seq being a line.
     by_line: bool
+    # For formats whose transcripts all share a basename, the folder identifies the thread.
+    thread: Callable[[str], str | None] | None = None
     names: Callable[[str], list[PastName]] | None = None  # the names its file records, None: none kept
     # Kept in its agent's own store, not a file: its "transcript" is a locator (`locate`), read whole by `store`
     # (blocking; Unavailable when it cannot be read). None: a file of lines, read by `builder`.
@@ -121,6 +125,7 @@ def _opencode_id(locator: str) -> str | None:
 
 
 TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
+    "agy-jsonl": TranscriptKind("agy-jsonl", AgyTranscript, conversation_id, by_line=True, thread=conversation_id),
     "claude-jsonl": TranscriptKind("claude-jsonl", _claude, uuid_at_end, by_line=True, names=_claude_names),
     "codex-rollout": TranscriptKind("codex-rollout", _rollout, uuid_at_end, by_line=False),
     "opencode-db": TranscriptKind(

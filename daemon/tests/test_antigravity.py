@@ -5,11 +5,13 @@ from pathlib import Path
 
 import pytest
 
+from muxtower.agents.agy import transcript
 from muxtower.hooks import agy_event, file_events
 from muxtower.hooks.events import apply_event
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.live import HookState, ScreenState, merge
+from muxtower.sessions.transcripts import Transcripts
 from tests import screens
 
 
@@ -60,3 +62,43 @@ def test_hook_behind_workspace_trust(state: AgentState) -> None:
     runtime = load_runtimes(None)["antigravity"]
     screen = ScreenState(runtime.classify(screens.AGY_TRUST), screens.AGY_TRUST, 1, dialog_authoritative=True)
     assert merge(HookState(state, 2), screen, 3).state == AgentState.NEEDS_TRUST
+
+
+def test_transcript_identity_and_paging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cid = "11111111-2222-4333-8444-555555555555"
+    folder = tmp_path / ".gemini/antigravity-cli/brain" / cid / ".system_generated/logs"
+    folder.mkdir(parents=True)
+    path = folder / "transcript.jsonl"
+    full = str(folder / "transcript_full.jsonl")
+    assert transcript(cid, full) == str(path)
+    assert transcript("wrong", full) is None
+    assert transcript(cid, str(tmp_path / "transcript.jsonl")) is None
+    path.symlink_to(tmp_path / "elsewhere")
+    assert transcript(cid, full) is None
+    path.unlink()
+    rows = [
+        dict(type="USER_INPUT", content="<USER_REQUEST> Read it </USER_REQUEST>hidden"),
+        dict(
+            type="PLANNER_RESPONSE", thinking="private", tool_calls=[dict(name="read_file", args={"Path": '"sample"'})]
+        ),
+        dict(type="GENERIC", content="raw result"),
+        dict(type="PLANNER_RESPONSE", content="Done", thinking="hidden"),
+        dict(type="ERROR", content="Try again"),
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    reader = Transcripts()
+    key = load_runtimes(None)["antigravity"].config.transcript
+    result = reader.conversation("sample", str(path), 0, 10, key)
+    assert result.thread == cid
+    assert [(item.kind, item.text) for item in result.items] == [
+        ("prompt", "Read it"),
+        ("tool", "sample"),
+        ("reply", "Done"),
+        ("result", "Try again"),
+    ]
+    assert result.items[-1].status == "error"
+    page = reader.conversation("sample", str(path), result.items[0].seq, 2, key)
+    assert page.items == result.items[1:3]
+    assert reader.window("sample", str(path), result.items[1].seq, 2, key).items == page.items
+    assert reader.poll({"sample": str(path)}) == {}

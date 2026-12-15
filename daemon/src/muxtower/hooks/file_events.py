@@ -6,6 +6,7 @@ import shlex
 import sys
 from pathlib import Path
 
+from muxtower.agents.agy import transcript
 from muxtower.hooks import agy_event
 from muxtower.hooks.events import HookEvent
 from muxtower.hooks.relay import write_private
@@ -49,11 +50,13 @@ def read_events(path: Path, offset: int) -> tuple[int, list[HookEvent]]:
                     break
                 offset += len(line)
                 try:
-                    name = json.loads(line)["event"]
+                    row = json.loads(line)
+                    name = row["event"]
                 except (ValueError, TypeError, KeyError):
                     continue
                 if name in agy_event.EVENTS:
-                    events.append(HookEvent(hook_event_name=name))
+                    path_hint = transcript(row.get("conversationId"), row.get("transcriptPath"))
+                    events.append(HookEvent(hook_event_name=name, transcript_path=path_hint))
     except FileNotFoundError:
         return offset, events
     except OSError:

@@ -8,6 +8,7 @@ interrupt = [{ key = "Escape" }]
 shell_prefixes = ["!"]
 slash_via_terminal = true
 default_state = "unknown"
+transcript = "agy-jsonl"
 hooks = "agy-events"
 prompt = "^>[^\\n]*\\n─{8,}"
 prompt_last_lines = 3
