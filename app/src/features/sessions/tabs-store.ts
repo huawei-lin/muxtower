@@ -8,6 +8,7 @@ import {
   reorderTabList,
   sanitizeTabs,
   syncTabNames,
+  togglePinTabInList,
   type CloseTabResult,
   type OpenTabOptions,
   type SessionTab,
@@ -23,6 +24,7 @@ interface SessionTabsState {
   setEnabled: (enabled: boolean) => void
   openTab: (target: SessionTab, opts: OpenTabOptions) => void
   closeTab: (key: string, activeKey?: string) => CloseTabResult
+  togglePinTab: (key: string, fallback?: SessionTab) => void
   reorderTabs: (fromKey: string, toKey: string) => void
   syncNames: (names: ReadonlyMap<string, string>) => void
 }
@@ -58,6 +60,13 @@ export const useSessionTabs = create<SessionTabsState>()(
         }
         return result
       },
+      togglePinTab: (key, fallback) =>
+        set((s) => {
+          const tabs = togglePinTabInList(s.tabs, key, fallback)
+          if (tabs === s.tabs) return s
+          const activeKey = s.activeKey ?? (fallback ? fallback.key : null)
+          return { tabs, activeKey }
+        }),
       reorderTabs: (fromKey, toKey) =>
         set((s) => {
           const tabs = reorderTabList(s.tabs, fromKey, toKey)

@@ -1,5 +1,5 @@
 import { Slot, Slottable } from '@radix-ui/react-slot'
-import { X } from 'lucide-react'
+import { Pin, X } from 'lucide-react'
 import type { ComponentProps, CSSProperties, DragEvent, KeyboardEvent, MouseEvent, ReactElement, ReactNode, Ref } from 'react'
 import { cn } from '@/lib/cn'
 import { ScrollRow } from './scroll-row'
@@ -53,6 +53,10 @@ export interface TabStripItemProps {
   dragging?: boolean
   /** Drawn inside a `DragOverlay`: lifted with a shadow and grabbing cursor. */
   lifted?: boolean
+  /** Pinned tabs stay open and are not replaced by normal session clicks. */
+  pinned?: boolean
+  onTogglePin?: () => void
+  pinLabel?: string
   /** Middle-click or × closes the tab. */
   onClose?: () => void
   closeLabel?: string
@@ -80,6 +84,9 @@ export function TabStripItem({
   dim = false,
   dragging = false,
   lifted = false,
+  pinned = false,
+  onTogglePin,
+  pinLabel,
   onClose,
   closeLabel,
   dragProps,
@@ -90,7 +97,7 @@ export function TabStripItem({
 }: TabStripItemProps) {
   const triggerClass = cn(
     'flex h-full min-w-0 flex-1 items-center gap-1.5 pl-3 text-left text-xs select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-    onClose && !lifted ? 'pr-1' : 'pr-3',
+    (onClose || onTogglePin) && !lifted ? 'pr-1' : 'pr-3',
     emphasis ? 'font-semibold text-fg' : active ? 'font-medium text-fg' : 'font-normal',
   )
 
@@ -178,6 +185,35 @@ export function TabStripItem({
           {content}
         </div>
       )}
+      {onTogglePin && !lifted ? (
+        <button
+          type="button"
+          aria-pressed={pinned}
+          aria-label={pinLabel ?? (pinned ? `Unpin ${label}` : `Pin ${label}`)}
+          title={pinLabel ?? (pinned ? `Unpin ${label}` : `Pin ${label}`)}
+          onMouseDown={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onTogglePin()
+          }}
+          className={cn(
+            'flex size-5 shrink-0 items-center justify-center rounded-sm transition-opacity hover:bg-surface-muted focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
+            !onClose && 'mr-1',
+            pinned
+              ? 'text-accent opacity-100'
+              : 'text-fg-muted opacity-0 group-focus-within/tab:opacity-70 group-hover/tab:opacity-70 hover:text-fg hover:opacity-100 pointer-coarse:opacity-70',
+          )}
+        >
+          <Pin aria-hidden className="size-3" />
+        </button>
+      ) : lifted && pinned ? (
+        <span className="mr-2 inline-flex shrink-0 items-center text-accent">
+          <Pin aria-hidden className="size-3" />
+        </span>
+      ) : null}
       {onClose && !lifted ? (
         <button
           type="button"

@@ -35,6 +35,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
   const navigate = useNavigate()
   const tabs = useSessionTabs((s) => s.tabs)
   const closeTab = useSessionTabs((s) => s.closeTab)
+  const togglePinTab = useSessionTabs((s) => s.togglePinTab)
   const reorderTabs = useSessionTabs((s) => s.reorderTabs)
   const rowRef = useRef<HTMLDivElement>(null)
   const still = useReducedMotion()
@@ -65,7 +66,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
     }
   }, [activeKey, tabs.length])
 
-  if (tabs.length < 2) return null
+  if (tabs.length < 2 && !tabs.some((t) => t.pinned)) return null
 
   const handleClose = (tab: SessionTab) => {
     const { closedActive, next } = closeTab(tab.key, activeKey)
@@ -124,6 +125,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
                 icon={view.icon}
                 emphasis={view.emphasis}
                 dim={view.dim}
+                onTogglePin={() => togglePinTab(tab.key)}
                 onClose={() => handleClose(tab)}
                 onStep={(by) => {
                   const target = tabs[index + by]
@@ -144,6 +146,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
             <TabStripItem
               lifted
               active={liftedTab.key === activeKey}
+              pinned={Boolean(liftedTab.pinned)}
               label={liftedView.label}
               icon={liftedView.icon}
               emphasis={liftedView.emphasis}
@@ -164,6 +167,7 @@ function SortableSessionTab({
   icon,
   emphasis,
   dim,
+  onTogglePin,
   onClose,
   onStep,
   onClickCapture,
@@ -175,6 +179,7 @@ function SortableSessionTab({
   icon: ReturnType<typeof StatusIcon> | null
   emphasis: boolean
   dim: boolean
+  onTogglePin: () => void
   onClose: () => void
   onStep: (by: -1 | 1) => void
   onClickCapture: (e: MouseEvent) => void
@@ -200,6 +205,9 @@ function SortableSessionTab({
       dragging={isDragging}
       label={label}
       icon={icon}
+      pinned={Boolean(tab.pinned)}
+      onTogglePin={onTogglePin}
+      pinLabel={tab.pinned ? `Unpin tab ${label}` : `Pin tab ${label}`}
       onClose={onClose}
       closeLabel={`Close ${label}`}
       onClickCapture={onClickCapture}

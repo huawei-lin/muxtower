@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { closeTabInList, makeSessionTab, openTabInList, reorderTabList, sanitizeTabs, syncTabNames } from './tabs'
+import { closeTabInList, makeSessionTab, openTabInList, reorderTabList, sanitizeTabs, syncTabNames, togglePinTabInList } from './tabs'
 import { useSessionTabs } from '../tabs-store'
 
 describe('session tabs model', () => {
@@ -59,16 +59,31 @@ describe('session tabs model', () => {
     expect(syncTabNames(list, new Map([[b.key, 'Beta Renamed']]))).toEqual([a, { ...b, name: 'Beta Renamed' }])
   })
 
+  it('appends a new tab instead of replacing when the active tab is pinned', () => {
+    const pinnedA = { ...a, pinned: true }
+    expect(openTabInList([pinnedA], b, { mode: 'replace', activeKey: a.key })).toEqual([pinnedA, b])
+    expect(openTabInList([pinnedA, b], c, { mode: 'replace', activeKey: a.key })).toEqual([pinnedA, b, c])
+    // Once on an unpinned tab, single-clicking replaces that unpinned tab while keeping pinned tabs intact
+    expect(openTabInList([pinnedA, b], c, { mode: 'replace', activeKey: b.key })).toEqual([pinnedA, c])
+  })
+
+  it('toggles pin state cleanly and appends fallback when pinning a tab not yet listed', () => {
+    const pinned = togglePinTabInList([a, b], a.key)
+    expect(pinned).toEqual([{ ...a, pinned: true }, b])
+    expect(togglePinTabInList(pinned, a.key)).toEqual([a, b])
+    expect(togglePinTabInList([], a.key, a)).toEqual([{ ...a, pinned: true }])
+  })
+
   it('sanitizes persisted tab lists by dropping malformed and duplicate items', () => {
     expect(
       sanitizeTabs([
         null,
         { daemonId: '', sessionId: 's1' },
-        { daemonId: 'd1', sessionId: 's1', name: 'One' },
+        { daemonId: 'd1', sessionId: 's1', name: 'One', pinned: true },
         { daemonId: 'd1', sessionId: 's1', name: 'Duplicate' },
-        { daemonId: 'd2', sessionId: 's2' },
+        { daemonId: 'd2', sessionId: 's2', pinned: 'yes' },
       ]),
-    ).toEqual([makeSessionTab('d1', 's1', 'One'), makeSessionTab('d2', 's2')])
+    ).toEqual([{ ...makeSessionTab('d1', 's1', 'One'), pinned: true }, makeSessionTab('d2', 's2')])
   })
 })
 

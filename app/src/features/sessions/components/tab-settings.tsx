@@ -16,8 +16,8 @@ export function SessionTabsSettings() {
         <span>
           Open sessions in tabs{' '}
           <span className={ink.quiet}>
-            · show a tab bar above the session pane on wide screens. Click replaces the current tab; middle-click, Cmd/Ctrl+click, or the
-            row menu opens a new tab.
+            · show a tab bar above the session pane on wide screens once two tabs are open (or one is pinned). Click replaces an unpinned
+            tab; pinning a tab, middle-click, Cmd/Ctrl+click, or the row menu opens a new tab.
           </span>
         </span>
       </label>

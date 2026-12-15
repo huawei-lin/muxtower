@@ -9,6 +9,8 @@ export interface SessionTab {
   sessionId: string
   /** Last known session name, shown while loading or after a session ends. */
   name?: string
+  /** Pinned tabs stay open and are never replaced by single-clicking another session. */
+  pinned?: boolean
 }
 
 export interface OpenTabOptions {
@@ -37,21 +39,32 @@ export function sanitizeTabs(raw: unknown): SessionTab[] {
   const out: SessionTab[] = []
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
-    const { daemonId, sessionId, name } = item as { daemonId?: unknown; sessionId?: unknown; name?: unknown }
+    const { daemonId, sessionId, name, pinned } = item as {
+      daemonId?: unknown
+      sessionId?: unknown
+      name?: unknown
+      pinned?: unknown
+    }
     if (typeof daemonId !== 'string' || !daemonId || typeof sessionId !== 'string' || !sessionId) continue
     const key = entryKey(daemonId, sessionId)
     if (seen.has(key)) continue
     seen.add(key)
-    out.push({ key, daemonId, sessionId, ...(typeof name === 'string' && name ? { name } : {}) })
+    out.push({
+      key,
+      daemonId,
+      sessionId,
+      ...(typeof name === 'string' && name ? { name } : {}),
+      ...(pinned === true ? { pinned: true } : {}),
+    })
   }
   return out
 }
 
 /**
  * Opens `target` in the tab list without creating duplicates:
- * - Already open: keeps its position (refreshing its cached name if provided).
+ * - Already open: keeps its position and pin state (refreshing its cached name if provided).
  * - `mode: 'replace'`: replaces the active tab (or the last tab if `activeKey` is missing) in place,
- *   never growing an existing tab list; appends only when the list is empty.
+ *   unless that tab is pinned — in which case `target` is appended as a new tab instead.
  * - `mode: 'new'`: appends `target` at the end.
  */
 export function openTabInList(tabs: readonly SessionTab[], target: SessionTab, opts: OpenTabOptions): SessionTab[] {
@@ -64,9 +77,23 @@ export function openTabInList(tabs: readonly SessionTab[], target: SessionTab, o
   if (opts.mode === 'replace' && tabs.length > 0) {
     const activeIdx = opts.activeKey ? tabs.findIndex((t) => t.key === opts.activeKey) : -1
     const replaceIdx = activeIdx >= 0 ? activeIdx : tabs.length - 1
-    return tabs.map((t, i) => (i === replaceIdx ? target : t))
+    if (!tabs[replaceIdx]?.pinned) return tabs.map((t, i) => (i === replaceIdx ? target : t))
   }
   return [...tabs, target]
+}
+
+/** Toggles `pinned` on the tab matching `key` (or appends `fallback` as pinned if not yet in `tabs`). */
+export function togglePinTabInList(tabs: readonly SessionTab[], key: string, fallback?: SessionTab): SessionTab[] {
+  const idx = tabs.findIndex((t) => t.key === key)
+  if (idx < 0) return fallback ? [...tabs, { ...fallback, pinned: true }] : (tabs as SessionTab[])
+  return tabs.map((t, i) => {
+    if (i !== idx) return t
+    if (t.pinned) {
+      const { pinned: _, ...rest } = t
+      return rest
+    }
+    return { ...t, pinned: true }
+  })
 }
 
 /**

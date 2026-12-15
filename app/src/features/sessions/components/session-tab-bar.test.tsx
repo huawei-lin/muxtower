@@ -130,4 +130,20 @@ describe('SessionTabBar', () => {
     fireEvent.keyDown(one, { key: 'ArrowLeft', altKey: true })
     expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s1', 'd1/s2'])
   })
+
+  it('shows a single pinned tab and toggles pin state from the tab button', async () => {
+    useSessionTabs.setState({
+      enabled: true,
+      tabs: [{ ...makeSessionTab('d1', 's1', 'Pinned One'), pinned: true }],
+      activeKey: 'd1/s1',
+    })
+    await renderBar([entry('s1', 'Pinned One')], '/d/d1/s/s1')
+
+    const unpinBtn = await screen.findByRole('button', { name: 'Unpin tab Pinned One' })
+    expect(unpinBtn).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(unpinBtn)
+    expect(useSessionTabs.getState().tabs[0]?.pinned).toBeUndefined()
+    // Only one unpinned tab left: the tab bar hides automatically.
+    expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
+  })
 })

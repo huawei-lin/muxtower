@@ -45,11 +45,21 @@ test('desktop: single click replaces active tab; Ctrl+click, middle-click and me
   await second.click()
   await expect(tabBar(page)).toHaveCount(0)
 
-  // Ctrl+click opens a second tab alongside it, revealing the tab bar with both tabs.
-  await third.click({ modifiers: ['Control'] })
+  // Pin the single open tab from the session's ⋯ menu: the tab bar appears and the next single-click opens a new tab instead of replacing it.
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: /Pin tab/ }).click()
   await expect(tabBar(page)).toBeVisible()
-  await expect.poll(() => tabIds(page)).toHaveLength(2)
+  await expect.poll(() => tabIds(page)).toHaveLength(1)
   const [firstId] = await tabIds(page)
+
+  // Single-clicking another session now opens it as a second tab alongside the pinned tab.
+  await third.click()
+  await expect.poll(() => tabIds(page)).toHaveLength(2)
+
+  // Unpin the first tab directly from its pin button in the tab bar.
+  const firstTabEl = tabBar(page).locator('[data-tab-id]').first()
+  await firstTabEl.getByRole('button', { name: /^Unpin tab / }).click()
+  await expect(firstTabEl.getByRole('button', { name: /^Pin tab / })).toHaveAttribute('aria-pressed', 'false')
 
   // Middle-click opens a third tab alongside them.
   await fourth.click({ button: 'middle' })
