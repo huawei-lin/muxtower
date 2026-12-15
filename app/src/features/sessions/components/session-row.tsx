@@ -1,6 +1,6 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { GitCompareArrows } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { DIALOG_KIND, DIALOG_REASON } from '@/lib/agent-state'
@@ -23,6 +23,8 @@ import { StatusIcon } from '@/components/ui/status-icon'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
 import { needsYou } from '@/lib/needs-you'
+import { makeSessionTab } from '../model/tabs'
+import { useSessionTabs } from '../tabs-store'
 
 export interface RowContext {
   /** In a drawer: a session opened replaces the page the drawer opened on (whose Back closed it). */
@@ -45,6 +47,8 @@ export interface RowContext {
   projectTag?: boolean
   /** Where each session belongs, among every known one (`belongingsOf`): what the project tag says. */
   places?: Belongings
+  /** Multi-tab mode active on a wide screen: Cmd/Ctrl+click and middle-click open a new session tab. */
+  tabs?: boolean
 }
 
 /** One line of Markdown as plain text: no emphasis marks, code ticks or heading hashes. */
@@ -81,6 +85,7 @@ export function SessionRow({
   children?: ReactNode
 }) {
   const { daemon, session } = entry
+  const navigate = useNavigate()
   const folder = folderOf(session)
   const where = [
     roleShown(session),
@@ -95,6 +100,31 @@ export function SessionRow({
   const writing = alsoWritingText(session)
   const quieter = session.notify !== 'all' ? NOTIFY_LEVELS.find((l) => l.level === session.notify) : undefined
 
+  const openInNewTab = () => {
+    useSessionTabs.getState().openTab(makeSessionTab(daemon.id, session.id, session.name), { mode: 'new' })
+    void navigate({
+      to: '/d/$daemonId/s/$sessionId',
+      params: { daemonId: daemon.id, sessionId: session.id },
+      search: true,
+      replace: context.replace,
+    })
+  }
+  const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!context.tabs) return
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.button === 0) {
+      e.preventDefault()
+      openInNewTab()
+    }
+  }
+  const handleLinkMouseDown = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (context.tabs && e.button === 1) e.preventDefault()
+  }
+  const handleLinkAuxClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!context.tabs || e.button !== 1) return
+    e.preventDefault()
+    openInNewTab()
+  }
+
   return (
     <div className={listItem({ selected, dim: session.offline })}>
       <Link
@@ -104,6 +134,9 @@ export function SessionRow({
         replace={context.replace}
         aria-current={selected ? 'page' : undefined}
         data-row-link
+        onClick={handleLinkClick}
+        onMouseDown={handleLinkMouseDown}
+        onAuxClick={handleLinkAuxClick}
         className={listRow()}
       >
         <StatusIcon state={session.state} assistant={isAssistant(session)} unread={session.unread} className="mt-0.5" />
