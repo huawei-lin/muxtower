@@ -1,7 +1,7 @@
 import json
 import re
 import stat
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,8 +33,6 @@ class FakeTmux:
         self.inherited_env: dict[str, str] = {}  # what a new session of a running server inherits (`inherited`)
         self.daemon_env: dict[str, str] = {}  # what it inherits when no server runs: the daemon's own
         self.missing: set[str] = set()  # binaries not installed
-        self.stale: list[str] = []  # provider names `tidy_server` unsets
-        self.marked = False  # its environment marks a Claude Code session
         self.servers: dict[str, str | None] = {}  # socket -> server identity (`server_id`)
         self.exits_with: str | None = None  # the next session started exits at once, saying this
         self.unlisted: set[str] = set()  # pane ids left out of `list_panes` although they live (a bad listing)
@@ -75,10 +73,6 @@ class FakeTmux:
         if said is not None:
             del self.panes[(pane.socket, pane.pane_id)]
         return said
-
-    def tidy_server(self, socket: str, patterns: Iterable[str]) -> tuple[list[str], bool]:
-        """Nothing to tidy unless a test set `stale` (what a real server would have had unset) or `marked`."""
-        return list(self.stale), self.marked
 
     def server_id(self, socket: str) -> str | None:
         """The fake server's identity: set `servers[socket]` (None: no server answers) to change it."""

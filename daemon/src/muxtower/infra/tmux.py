@@ -9,6 +9,7 @@ import time
 from collections.abc import Iterable, Mapping
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import NamedTuple
 
 from muxtower.infra import secret_env
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
@@ -45,16 +46,26 @@ def without_inside_claude(argv: list[str], names: set[str], given: Iterable[str]
     unset = [
         arg
         for name in sorted(names)
-        if inside_claude(name) or (_dropped(name) and name not in kept)
+        if inside_claude(name) or name == STARTED_INSIDE_MARK or (_dropped(name) and name not in kept)
         for arg in ("-u", name)
     ]
     return ["env", *unset, *argv] if unset else argv
 
 
+def started_inside_claude(env: Mapping[str, str]) -> bool:
+    """Whether `env` is a Claude Code session's own: only what it sets for the commands it runs, never what an
+    editor's terminal has (CLAUDE_CODE_SSE_PORT, ENABLE_IDE_INTEGRATION) or a stray CLAUDE_PID. `INSIDE_CLAUDE`,
+    wider, is what is unset."""
+    return env.get("CLAUDECODE") == "1" or "CLAUDE_CODE_ENTRYPOINT" in env
+
+
 # Whether this daemon was started inside a Claude Code session: its own environment, before anything is taken out
 # of it. Such a daemon (and the tmux server it starts) also carries that session's sandbox, if it had one, which
 # nothing here can undo: `muxtower serve` says so (`cli/serve.py`).
-STARTED_INSIDE_CLAUDE = any(inside_claude(name) for name in os.environ)
+STARTED_INSIDE_CLAUDE = started_inside_claude(os.environ)
+# Set in the global environment of a tmux server such a daemon starts, as the markers are not: a later daemon,
+# started cleanly, may then take that session's provider settings out of it (`tidy_server`). Never in a pane.
+STARTED_INSIDE_MARK = "MUXTOWER_STARTED_INSIDE_CLAUDE"
 
 # A daemon started from inside tmux inherits $TMUX, which would make plain `tmux` (the "default" socket)
 # talk to that server instead of the user's default one.
@@ -81,7 +92,16 @@ def drop_provider_env(patterns: Iterable[str], inside: bool | None = None) -> li
     gone = sorted(name for name in _ENV if _dropped(name))
     for name in gone:
         del _ENV[name]
+    _ENV[STARTED_INSIDE_MARK] = "1"
     return gone
+
+
+class Tidied(NamedTuple):
+    """What `tidy_server` found in a running server's environment."""
+
+    unset: list[str]  # provider names it had and this daemon would not give it, unset there
+    held: list[str]  # such names left as they are: the server isn't known to come from a Claude Code session
+    marked: bool  # it was started inside one (its mark, or that session's own markers)
 
 
 class TmuxError(Exception):
@@ -210,21 +230,25 @@ class TmuxCli:
         told = shown.stdout.strip() if shown.returncode == 0 else ""
         return told if ":" in told and told.split(":")[0].isdigit() else None
 
-    def tidy_server(self, socket: str, patterns: Iterable[str]) -> tuple[list[str], bool]:
-        """At start, a server that already runs: those of the provider names (`patterns`) its global environment has
-        and this daemon would not give it are unset there (new panes no longer get them). (The names unset, whether
-        its environment marks a Claude Code session): either is a sign it was started inside one."""
+    def tidy_server(self, socket: str, patterns: Iterable[str], inside: bool) -> Tidied:
+        """At start, a server that already runs: the provider names (`patterns`) its global environment has and this
+        daemon would not give it. Unset there (new panes no longer get them) only when they came from a Claude Code
+        session: this daemon is `inside` one, or the server was started inside one. Else they are the owner's (a
+        server first started from a terminal with their Bedrock, the daemon now from a service without it): kept."""
         try:
             if self.server_id(socket) is None:
-                return [], False
+                return Tidied([], [], False)
             shown = self._run(socket, "show-environment", "-g", check=False).stdout
         except TmuxError:  # no tmux here, or it doesn't answer: nothing to tidy
-            return [], False
-        names = [line.split("=", 1)[0] for line in shown.splitlines() if "=" in line and not line.startswith("-")]
-        stale = sorted(name for name in names if matches(name, patterns) and name not in _ENV)
+            return Tidied([], [], False)
+        env = dict(line.split("=", 1) for line in shown.splitlines() if "=" in line and not line.startswith("-"))
+        marked = env.get(STARTED_INSIDE_MARK) == "1" or started_inside_claude(env)
+        stale = sorted(name for name in env if matches(name, patterns) and name not in _ENV)
+        if not (inside or marked):
+            return Tidied([], stale, False)
         for name in stale:
             self._run(socket, "set-environment", "-gu", name, check=False)
-        return stale, any(inside_claude(name) for name in names)
+        return Tidied(stale, [], marked)
 
     def installed(self) -> bool:
         return shutil.which(self.binary, path=_ENV.get("PATH")) is not None

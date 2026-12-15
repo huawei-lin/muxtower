@@ -71,10 +71,18 @@ INSIDE_CLAUDE_WARNING = (
 )
 
 
+HELD_WARNING = (
+    "muxtower's tmux server has provider settings this daemon doesn't ({names}), and new sessions get them from it. "
+    "To start sessions with this daemon's environment, restart the server with `tmux -L muxtower kill-server` "
+    "(this ends muxtower's sessions)."
+)
+
+
 def inside_claude_code(settings: Settings, tmux: TmuxCli | None = None, inside: bool | None = None) -> str | None:
     """Started inside a Claude Code session (this daemon, or the tmux server it finds running): the provider
     settings that session passes on are kept from every agent (`drop_provider_env`, a running server's unset), and
-    the warning to say, as unsetting them can't undo its sandbox. None otherwise."""
+    the warning to say, as unsetting them can't undo its sandbox. A server holding such settings that came from
+    elsewhere (the owner's own) keeps them: the warning names them. None otherwise."""
     log = logging.getLogger("muxtower")
     runtimes = load_runtimes(settings.config_dir / "runtimes")
     patterns = sorted({p for rt in runtimes.values() for p in rt.config.inherited_provider_env})
@@ -83,10 +91,12 @@ def inside_claude_code(settings: Settings, tmux: TmuxCli | None = None, inside: 
         log.info(
             "not passing on the provider settings of the Claude Code session it started in: %s", ", ".join(dropped)
         )
-    stale, marked = (tmux or TmuxCli()).tidy_server(settings.tmux_socket, patterns)
-    if stale:
-        log.info("unset in the running tmux server, from a Claude Code session: %s", ", ".join(stale))
-    return INSIDE_CLAUDE_WARNING if inside or marked or stale else None
+    tidied = (tmux or TmuxCli()).tidy_server(settings.tmux_socket, patterns, inside)
+    if tidied.unset:
+        log.info("unset in the running tmux server, from a Claude Code session: %s", ", ".join(tidied.unset))
+    if inside or tidied.marked:
+        return INSIDE_CLAUDE_WARNING
+    return HELD_WARNING.format(names=", ".join(tidied.held)) if tidied.held else None
 
 
 GRACEFUL_SECONDS = 10  # open connections given this long when the daemon stops (an update's restart)
