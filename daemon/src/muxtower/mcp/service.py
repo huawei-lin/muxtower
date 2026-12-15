@@ -17,6 +17,7 @@ from muxtower.mcp.team_tools import Forward, TeamTools
 from muxtower.mcp.tool import Tool
 from muxtower.mcp.watch_tools import WatchTools, watch_tools
 from muxtower.nodes.protocol import REACH_TOOLS
+from muxtower.runtimes.models import AgentState
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.launcher import Launcher
@@ -198,6 +199,20 @@ class McpTools:
             out += lines[-SCREEN_LINES:]
         if s.last_message:
             out.append(f"Latest reply: {_clip(s.last_message, REPLY_CHARS)}")
+        caller = CALLER.get().session_id
+        marks = getattr(self.directory, "marks", None)
+        if (
+            caller is not None
+            and s.archived_at is None
+            and s.state is AgentState.IDLE
+            and not s.needs_attention
+            and marks is not None
+            and marks.get(s.id).started_by == caller
+        ):
+            out.append(
+                f"Note: you started this session ({s.id}) and it is idle — "
+                f'call archive_session(session_id="{s.id}") once its task is done.'
+            )
         return "\n".join(out)
 
     def send_message(self, args: MessageArgs) -> str:

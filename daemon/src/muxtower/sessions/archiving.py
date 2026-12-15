@@ -39,14 +39,21 @@ class Archiver:
         self.directory = directory
         self.archive_store = archive
         self.archived: Callable[[str], object] | None = None  # set by the app: told each session archived here
+        self.keep_child: Callable[[str], bool] | None = None  # true: leave this child session alone on cascade
+        self.child_archived: Callable[[str, str], object] | None = None  # (child_id, starter_id)
 
     def archive(self, session_id: str) -> bool:
         """On Remote Control archived there first (if that fails, nothing has changed), then ended where
         it runs (its tmux pane closed, here or on its node), its conversation kept: the transcript it
         was read from, else the items it had. True; False for a session muxtower cannot end (Claude's
         desktop app's, `endable.py`), which is only hidden here, and not archived on Remote Control."""
+        return self._archive(session_id, set())
+
+    def _archive(self, session_id: str, seen: set[str]) -> bool:
+        seen.add(session_id)
         directory = self.directory
         session = directory.require(session_id, "archive")
+        seen.add(session.id)
         if not ends_when_archived(session):
             directory.hide(session.id, True)
             return False
@@ -80,4 +87,32 @@ class Archiver:
                 self.archived(session.id)
             except Exception:  # archived all the same: what follows on it is logged, never undoes it
                 logger.exception("after archiving %s", session.id)
+        self.archive_children(session.id, seen)
         return True
+
+    def archive_children(self, starter_id: str, _seen: set[str] | None = None) -> list[str]:
+        """Archive active, unpinned sub-agent sessions started by `starter_id` (recursively)."""
+        marks = getattr(self.directory, "marks", None)
+        if marks is None or not hasattr(marks, "started_by"):
+            return []
+        seen = _seen if _seen is not None else {starter_id}
+        archived: list[str] = []
+        for child_id in marks.started_by(starter_id):
+            if child_id in seen or marks.get(child_id).pinned:
+                continue
+            if self.keep_child is not None and self.keep_child(child_id):
+                continue
+            child = self.directory.find(child_id)
+            if child is None or child.archived_at is not None:
+                continue
+            try:
+                if self._archive(child_id, seen):
+                    archived.append(child_id)
+                    if self.child_archived is not None:
+                        try:
+                            self.child_archived(child_id, starter_id)
+                        except Exception:
+                            logger.exception("after cascading archive of %s", child_id)
+            except Exception:  # one child failing never blocks archiving the parent or other children
+                logger.exception("could not cascade archive child %s of %s", child_id, starter_id)
+        return archived

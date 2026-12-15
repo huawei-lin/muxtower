@@ -100,7 +100,8 @@ class SessionTools:
         found = [
             Tool("start_session", "Start an agent session in tmux, here or on another machine: new, or resuming "
                  "a conversation. Returns once it runs (prompt sent, not waited for). The same start within 2 "
-                 "minutes returns the same session; after an error, check list_sessions before retrying.",
+                 "minutes returns the same session; after an error, check list_sessions before retrying. "
+                 "Archive sub-agents you start with archive_session once their task is done.",
                  StartArgs, self.start_session),
             Tool("rename_session", "Rename a session.", RenameArgs, self.rename_session),
         ]  # fmt: skip
@@ -277,9 +278,10 @@ class SessionTools:
             team, team_notes = self._join_team(created, args)
             notes += team_notes
         default = "" if args.cwd else " (the machine's default folder)"
+        cleanup = " Archive it with archive_session once its task is done." if starter is not None else ""
         note = "".join(f" NOTE: {n}." for n in notes)
         folder = self._started_folder(created)
-        text = f"Started {created.name} ({created.id}) on {node or self.hub} in {folder}{default}.{team}{note}"
+        text = f"Started {created.name} ({created.id}) on {node or self.hub} in {folder}{default}.{team}{cleanup}{note}"
         return text, created.id
 
     def _started_folder(self, session: Session) -> str:

@@ -112,7 +112,8 @@ class SessionWatches:
         ended."""
         with self._lock:
             watchers = {k: v for k, v in self._watchers.items() if v.watched}
-        for w in watchers.values():
+        marks = getattr(self.directory, "marks", None)
+        for watcher_id, w in watchers.items():
             for session_id, watched in list(w.watched.items()):
                 session = self.directory.find(session_id)
                 if session is None or session.archived_at:
@@ -131,6 +132,7 @@ class SessionWatches:
                     self._tell(w, event)
                 elif session.state != AgentState.BUSY and before[1] != now[1]:
                     event = self._event(session_id, watched, "finished", session)
+                    event.archive_hint = marks is not None and marks.get(session.id).started_by == watcher_id
                     event.said = session.reply_summary or session.last_message or None
                     self._tell(w, event)
 
