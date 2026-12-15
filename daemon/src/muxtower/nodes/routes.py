@@ -15,11 +15,13 @@ from muxtower.agents.account_models import AccountInfo
 from muxtower.auth.confirm import CliAction
 from muxtower.auth.deps import WS_BEARER_PREFIX, WS_SUBPROTOCOL, CurrentDevice
 from muxtower.auth.routes import ASKS, Audit, waits
+from muxtower.errors import Conflict
 from muxtower.mcp.service import McpTools
 from muxtower.nodes import asked, protocol
 from muxtower.nodes.client import HubClient
 from muxtower.nodes.direct import DirectNode
 from muxtower.nodes.hub import Nodes
+from muxtower.nodes.labels import MAX_LABEL, MachineLabels
 from muxtower.nodes.link import NodeLink, parse
 from muxtower.nodes.models import HubStatus, JoinHub, NodeClaim, NodeClaimResult, NodeInfo
 from muxtower.triggers import routes as trigger_routes
@@ -54,8 +56,37 @@ def claim_node(body: NodeClaim, request: Request, nodes: NodesDep, audit: Audit)
 
 
 @router.get("/nodes")
-def list_nodes(_: CurrentDevice, nodes: NodesDep) -> list[NodeInfo]:
-    return nodes.infos()
+def list_nodes(request: Request, _: CurrentDevice, nodes: NodesDep) -> list[NodeInfo]:
+    labels: MachineLabels = request.app.state.machine_labels
+    return [n.model_copy(update={"label": labels.label(n.name)}) for n in nodes.infos()]
+
+
+class MachineLabel(BaseModel):
+    label: str | None = Field(
+        description=f"1 to {MAX_LABEL} characters, no control characters; unique, and not another machine's name. "
+        "Null (or the machine's own name): its name is shown again"
+    )
+
+
+class MachineLabelled(BaseModel):
+    name: str = Field(description="the machine's name: its key, unchanged (session ids, routing, config)")
+    label: str | None
+
+
+@router.patch("/machines/{name}")
+def label_machine(
+    name: str, body: MachineLabel, request: Request, device: CurrentDevice, nodes: NodesDep, hub: HubDep, audit: Audit
+) -> MachineLabelled:
+    """Labels a machine, the hub's own or a node's: shown in place of its name everywhere, which stays its key. A
+    node's own labels are its hub's (409 on a node)."""
+    if hub.status().url:
+        raise Conflict("machine labels are kept on the hub: label it there")
+    state = request.app.state
+    labels: MachineLabels = state.machine_labels
+    old, new = labels.set(name, body.label, [state.daemon_name, *nodes.all()])
+    audit.record(device.name, "machine-label", detail=f"{name}: {old or name} → {new or name}")
+    state.bus.publish("sessions", None)
+    return MachineLabelled(name=name, label=new)
 
 
 @router.delete("/nodes/{name}", status_code=204)

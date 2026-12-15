@@ -1,7 +1,7 @@
 import { folderLabelForPath } from '@/lib/folder-paths'
 import type { Session } from '@/lib/api/types'
 import { ago } from '@/lib/time'
-import { folderPath, NO_ENVIRONMENT, agentOf, deviceOf, folderOf, roleNameOf, sourceOf, workingFolderPath } from './facets'
+import { agentOf, folderOf, folderPath, machineShown, NO_ENVIRONMENT, roleNameOf, sourceOf, workingFolderPath } from './facets'
 
 /** One line of a session's details: what it is, its value as said ("—" when it has none), and, for a
  *  path or an id, the text a copy button puts on the clipboard. */
@@ -17,7 +17,7 @@ export interface Detail {
 export function headerTags(session: Session): { key: 'role' | 'project' | 'machine'; text: string; title: string }[] {
   const role = roleNameOf(session)
   const project = session.project?.trim()
-  const machine = deviceOf(session)
+  const machine = machineShown(session)
   return [
     role ? { key: 'role' as const, text: role, title: session.team_role!.trim() } : null,
     project ? { key: 'project' as const, text: project, title: `Project: ${project}` } : null,
@@ -52,7 +52,7 @@ export function sessionDetails(session: Session, now = Date.now()): Detail[] {
     { label: 'Note', value: session.team_note?.trim() || NONE },
     { label: 'Project', value: session.project || NONE },
     { label: 'Project from', value: projectFrom(session) },
-    { label: 'Machine', value: deviceOf(session) ?? NO_ENVIRONMENT },
+    { label: 'Machine', value: machineShown(session) ?? NO_ENVIRONMENT },
     session.node ? { label: 'Reached through', value: session.node } : null,
     session.account ? { label: 'Account', value: session.account } : null,
     { label: 'Agent', value: agentOf(session) },

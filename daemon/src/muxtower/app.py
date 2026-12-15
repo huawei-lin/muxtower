@@ -82,6 +82,7 @@ from muxtower.nodes.client import HubClient
 from muxtower.nodes.direct import DirectAccess, app_origins, tailscale_url, usable
 from muxtower.nodes.directory import HubDirectory
 from muxtower.nodes.hub import Nodes
+from muxtower.nodes.labels import MachineLabels
 from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.repository import SqliteNodeRepository
 from muxtower.nodes.source import NodeSource
@@ -276,6 +277,8 @@ def create_app(
     audit = AuditLog(db)
     # Daemons joined to this one (nodes): their sessions are one more source.
     nodes = Nodes(SqliteNodeRepository(db), bus)
+    machine_labels = MachineLabels(db)  # the owner's labels for the machines, shown in place of their names
+    nodes.removed.append(machine_labels.forget)
     icons = [rt.icon for rt in runtimes.values() if rt.icon]
     runtime_icons = nodes.icons = RuntimeIcons(icons)  # this daemon's runtimes' marks, and its nodes'
     node_sessions = NodeSource(nodes, lambda name: sessions.resolve_runtime(name).config.resume)
@@ -505,6 +508,8 @@ def create_app(
     mcp.session_tools.may_escalate = lambda: settings.launch.agents_may_escalate
     mcp.session_tools.agent_started = lambda: settings.notify.agent_started
     mcp.session_tools.audit = audit
+    mcp.session_tools.labels = machine_labels
+    directory.labels = machine_labels
     mcp.session_tools.starting = push.starting
     # Sessions that end on their own just after the owner said no, or at a trust prompt: the owner is told.
     ended = EndedWatch(bus.publish)
@@ -703,11 +708,12 @@ def create_app(
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:
         team_tools.playbook = playbook
         team_tools.machines = lambda: [
-            (daemon_name, settings.sessions.folder()),
-            *((n.name, n.default_folder) for n in nodes.infos()),
+            (machine_labels.shown(daemon_name), settings.sessions.folder()),
+            *((machine_labels.shown(n.name), n.default_folder) for n in nodes.infos()),
         ]
     state = dict(
-        settings=settings, daemon_name=daemon_name, tokens=tokens, origins=OriginPolicy(allowed_origins), bus=bus,
+        settings=settings, daemon_name=daemon_name, machine_labels=machine_labels, tokens=tokens,
+        origins=OriginPolicy(allowed_origins), bus=bus,
         sessions=sessions, monitor=monitor, directory=directory, remote_control=remote_control,
         placements=placements, archiver=archiver, launcher=launcher, nodes=nodes, hub=hub, summaries=summaries,
         concierge=concierge, teams=teams, remote_places=remote_places, team_tasks=team_tasks, usage=usage,

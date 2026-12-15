@@ -65,7 +65,7 @@ export function ListChips({
         {devices.map((d) => (
           <Chip key={d.label} search={search} scope={{ device: d.label }} current={deviceOnly && query.device === d.label} count={d.count}>
             <Monitor className="size-3.5 shrink-0" aria-hidden />
-            <span className="max-w-32 truncate">{d.label}</span>
+            <span className="max-w-32 truncate">{d.shown}</span>
           </Chip>
         ))}
         {facets.agents.length ? <Divider vertical /> : null}

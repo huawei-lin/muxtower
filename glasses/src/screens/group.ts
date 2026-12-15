@@ -31,7 +31,7 @@ export function groupView(state: AppState, group: string, now: number): { screen
   const count = `${arranged.rows.length} session${arranged.rows.length === 1 ? '' : 's'}`
   return {
     screen: {
-      header: columns([groupLabel(group), linkLabel(state) ?? count], [NAME_PX + STATE_PX], ROW_WIDTH),
+      header: columns([groupLabel(group, state.sessions), linkLabel(state) ?? count], [NAME_PX + STATE_PX], ROW_WIDTH),
       body: arranged.rows.length ? list.lines : ['No sessions here any more.'],
       footer: footerFor(state, list, 'open'),
     },

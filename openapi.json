@@ -3004,6 +3004,53 @@
         "title": "LoginStatus",
         "type": "string"
       },
+      "MachineLabel": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 to 40 characters, no control characters; unique, and not another machine's name. Null (or the machine's own name): its name is shown again",
+            "title": "Label"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "MachineLabel",
+        "type": "object"
+      },
+      "MachineLabelled": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "name": {
+            "description": "the machine's name: its key, unchanged (session ids, routing, config)",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "MachineLabelled",
+        "type": "object"
+      },
       "MachineLogin": {
         "description": "A configured account of one machine that is not read now (`PlanLogin`).",
         "properties": {
@@ -3255,6 +3302,18 @@
             ],
             "description": "the home directory on this machine",
             "title": "Home Folder"
+          },
+          "machine_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "this machine's label (PATCH /v1/machines/{name}); null: show `daemon_name`",
+            "title": "Machine Label"
           },
           "token_name": {
             "title": "Token Name",
@@ -3610,6 +3669,18 @@
             "format": "date-time",
             "title": "Joined At",
             "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the owner's label for it (PATCH /v1/machines/{name}); null: show `name`",
+            "title": "Label"
           },
           "last_seen": {
             "anyOf": [
@@ -5454,6 +5525,18 @@
             ],
             "description": "where it runs, as the owner named it",
             "title": "Machine"
+          },
+          "machine_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its machine's label (PATCH /v1/machines/{name}), shown in place of `machine`, which stays the key: filters, routing, ids. Null: show `machine`",
+            "title": "Machine Label"
           },
           "matched_rule": {
             "anyOf": [
@@ -10034,6 +10117,59 @@
         "summary": "Hand Inbox Item",
         "tags": [
           "inbox"
+        ]
+      }
+    },
+    "/v1/machines/{name}": {
+      "patch": {
+        "description": "Labels a machine, the hub's own or a node's: shown in place of its name everywhere, which stays its key. A\nnode's own labels are its hub's (409 on a node).",
+        "operationId": "label_machine_v1_machines__name__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineLabelled"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Label Machine",
+        "tags": [
+          "nodes"
         ]
       }
     },

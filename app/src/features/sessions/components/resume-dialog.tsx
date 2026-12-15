@@ -6,7 +6,7 @@ import { ink } from '@/components/ui/intents'
 import type { Session } from '@/lib/api/types'
 import { useState } from 'react'
 import { useResumeArchived } from '../api/use-recovery'
-import { agentOf, deviceOf, folderPath } from '../model/facets'
+import { agentOf, folderPath, machineShown } from '../model/facets'
 
 /** An archived session started again, said first: where, and that its conversation goes on; its folder
  *  asked for when its own is gone (`resume_blocked.code` folder). Why it did not start is said here. */
@@ -14,7 +14,7 @@ export function ResumeDialog({ daemonId, session, onClose }: { daemonId: string;
   const resume = useResumeArchived(daemonId, session.id)
   const gone = session.resume_blocked?.code === 'folder'
   const [folder, setFolder] = useState(gone ? '' : (session.cwd ?? ''))
-  const where = deviceOf(session) ?? 'its machine'
+  const where = machineShown(session) ?? 'its machine'
   return (
     <Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
       <DialogContent title={`Resume ${session.name}`}>

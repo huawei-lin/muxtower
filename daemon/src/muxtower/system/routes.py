@@ -34,6 +34,9 @@ class Me(BaseModel):
 
     accounts: list[AccountInfo] | None = Field(default=None, description=ACCOUNTS_DESCRIPTION)
     home_folder: str | None = Field(default=None, description="the home directory on this machine")
+    machine_label: str | None = Field(
+        default=None, description="this machine's label (PATCH /v1/machines/{name}); null: show `daemon_name`"
+    )
 
 
 @router.get("/health")
@@ -56,4 +59,5 @@ def me(request: Request, device: CurrentDevice) -> Me:
         default_folder=state.settings.sessions.folder(),
         home_folder=state.directory.folder_paths.home,
         accounts=state.sessions.account_infos(),
+        machine_label=state.machine_labels.label(state.daemon_name),
     )

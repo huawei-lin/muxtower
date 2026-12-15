@@ -9,6 +9,7 @@ from typing import Any, TypeVar
 from muxtower.attachments.ports import Upload
 from muxtower.errors import Conflict, Unavailable
 from muxtower.nodes.attachments import NodeUpload
+from muxtower.nodes.labels import MachineLabels
 from muxtower.nodes.media import node_read as media_read
 from muxtower.nodes.media import node_stat as media_stat
 from muxtower.nodes.processes import NodeProcesses
@@ -32,6 +33,7 @@ class HubDirectory(SessionDirectory):
         super().__init__(*args, **kwargs)
         self.nodes = nodes
         self.node_processes = node_processes
+        self.labels: MachineLabels | None = None  # the owner's machine labels, shown in place of names
         self.titles: Titles | None = None  # a rename on Claude's side too (`sessions/titles.py`)
         self.sources = [nodes, *self.sources]  # asked first: it yields what it does not run (`owns`)
         nodes.elsewhere = lambda session_id: any(s is not nodes and s.owns(session_id) for s in self.sources)
@@ -45,7 +47,10 @@ class HubDirectory(SessionDirectory):
             machine = self.node_processes.machine_for(session.cwd)
         if machine:
             machine = self.node_processes.named(machine) or machine
-        return session.model_copy(update={"machine": machine}) if machine != session.machine else session
+        label = self.labels.label(machine) if self.labels is not None else None
+        if machine == session.machine and label == session.machine_label:
+            return session
+        return session.model_copy(update={"machine": machine, "machine_label": label})
 
     def _on_node(self, session_id: str) -> bool:
         """Its node has it, and it is not one kept in the archive here."""

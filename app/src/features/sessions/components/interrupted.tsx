@@ -12,14 +12,14 @@ import { createDaemonClient, unwrap } from '@/lib/api/client'
 import type { Session } from '@/lib/api/types'
 import { daemonKey } from '@/lib/query'
 import { useRecoverSessions } from '../api/use-recovery'
-import { deviceOf, folderOf, placeOf, roleShown, type SessionEntry } from '../model/facets'
+import { folderOf, placeOf, machineShown, roleShown, type SessionEntry } from '../model/facets'
 import { ink, look } from '@/components/ui/intents'
 
 /** The sessions a restart interrupted, by machine (its daemon's name where the session names none). */
 export function byMachine(entries: SessionEntry[]): { machine: string; entries: SessionEntry[] }[] {
   const groups = new Map<string, SessionEntry[]>()
   for (const entry of entries) {
-    const machine = deviceOf(entry.session) ?? entry.daemon.name
+    const machine = machineShown(entry.session) ?? entry.daemon.name
     groups.set(machine, [...(groups.get(machine) ?? []), entry])
   }
   return [...groups].map(([machine, list]) => ({ machine, entries: list }))

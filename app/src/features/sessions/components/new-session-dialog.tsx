@@ -79,7 +79,7 @@ export function NewSessionDialog({
   }
 
   if (!current) return null
-  const computer = nodeName ?? "the daemon's machine"
+  const computer = nodeName ? (node?.label ?? nodeName) : "the daemon's machine"
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -165,7 +165,7 @@ export function NewSessionDialog({
                   className={chip({ kind: 'choice' })}
                   onClick={() => changeComputer(null)}
                 >
-                  {current?.name}
+                  {me.data?.machine_label ?? current?.name}
                 </Button>
                 {nodes.map((n) => (
                   <Button
@@ -175,7 +175,7 @@ export function NewSessionDialog({
                     className={chip({ kind: 'choice' })}
                     onClick={() => changeComputer(n.name)}
                   >
-                    {n.name}
+                    {n.label ?? n.name}
                   </Button>
                 ))}
               </div>

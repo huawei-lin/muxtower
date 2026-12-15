@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
-import { sessionDetails } from './details'
+import { headerTags, sessionDetails } from './details'
+import { deviceOf } from './facets'
 
 const session = (over: Partial<Session> = {}) =>
   ({
@@ -28,5 +29,12 @@ describe('the details', () => {
   })
   it('leave it out while it works where it started', () => {
     expect(sessionDetails(session({ working_dir: null })).map((r) => r.label)).not.toContain('Working in')
+  })
+  it('show its machine by its label; the name stays what it is filtered and placed by', () => {
+    const labelled = session({ machine_label: 'Lab' })
+    expect(headerTags(labelled).find((t) => t.key === 'machine')?.text).toBe('Lab')
+    expect(sessionDetails(labelled).find((r) => r.label === 'Machine')?.value).toBe('Lab')
+    expect(deviceOf(labelled)).toBe('mac')
+    expect(headerTags(session()).find((t) => t.key === 'machine')?.text).toBe('mac')
   })
 })

@@ -25,7 +25,8 @@ export function useHasChoice(hubs: Daemon[]): boolean {
 
 /** One hub's machines as options: the hub, then its nodes (an offline one shown, not picked). */
 function HubOptions({ hub, named }: { hub: Daemon; named: boolean }) {
-  const name = useDaemonMe(hub.id).data?.daemon_name ?? hub.name
+  const me = useDaemonMe(hub.id).data
+  const name = me?.machine_label ?? me?.daemon_name ?? hub.name
   const nodes = useNodes(hub.id).data ?? []
   const of = (machine: string) => (named ? `${machine} · ${hub.name}` : machine)
   return (
@@ -33,7 +34,7 @@ function HubOptions({ hub, named }: { hub: Daemon; named: boolean }) {
       <option value={encode({ hub: hub.id })}>{of(`${name} (hub)`)}</option>
       {nodes.map((n) => (
         <option key={n.name} value={encode({ hub: hub.id, node: n.name })} disabled={!n.online}>
-          {of(n.online ? n.name : `${n.name} (offline)`)}
+          {of(n.online ? (n.label ?? n.name) : `${n.label ?? n.name} (offline)`)}
         </option>
       ))}
     </>

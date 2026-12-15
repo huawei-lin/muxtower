@@ -16,6 +16,12 @@ it('home lists the longest wait first, then machines with the hub first', () => 
   expect(homeRows(state, NOW).map((r) => r.id)).toEqual(['s:early', 's:late', 'divider', 'g:hub', 'g:box', 'g:zeta'])
 })
 
+it('a machine is shown by its label, still grouped by its name', () => {
+  const state = appState([session('a', { machine: 'build-box', machine_label: 'Lab' }), session('b', { machine: 'build-box' })])
+  const row = homeRows(state, NOW).find((r) => r.id === 'g:build-box')
+  expect(row?.text).toContain('@Lab')
+})
+
 it('home opens what the cursor is on; back leaves the app', () => {
   const state = appState([waiting('a', '2026-10-18T11:00:00Z')])
   const opened = homeAct(state, 'select', NOW)

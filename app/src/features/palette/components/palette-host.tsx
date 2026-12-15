@@ -10,7 +10,7 @@ import { useProjectHue } from '@/features/sessions/api/use-project-colours'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { SessionActions, type SessionAction } from '@/features/sessions/components/session-actions'
 import { belongingsOf, type Belonging } from '@/features/sessions/model/belongs'
-import { deviceOf, entryKey, isAssistant, roleNameOf, type SessionEntry } from '@/features/sessions/model/facets'
+import { isAssistant, machineShown, entryKey, roleNameOf, type SessionEntry } from '@/features/sessions/model/facets'
 import { presetForSession } from '@/features/sessions/model/new-here'
 import { shownView, useNewSessionRequest, useSessionViews } from '@/features/sessions/store'
 import { toggleLive } from '@/features/voice/live/engine'
@@ -257,7 +257,7 @@ function SessionItem({ session, place }: { session: Session; place: Belonging })
               {project}
             </ProjectTag>
           ) : null}
-          <span className={`${look.tag} shrink-0`}>{deviceOf(session) ?? '—'}</span>
+          <span className={`${look.tag} shrink-0`}>{machineShown(session) ?? '—'}</span>
           <span className={`${ink.meta} ${ink.count} shrink-0`}>{ago(session.updated_at)}</span>
         </div>
         {where ? <div className={`${ink.meta} truncate`}>{where}</div> : null}

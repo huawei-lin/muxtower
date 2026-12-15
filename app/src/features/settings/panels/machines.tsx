@@ -34,14 +34,14 @@ function HubMachines({ daemon, titled }: { daemon: Daemon; titled: boolean }) {
   const rows = (
     <>
       <SettingLink
-        label={`${hub} · hub`}
+        label={`${me?.machine_label ?? hub} · hub`}
         value={[me?.version ? `v${me.version}` : null, machineSessions(own.sessions, own.archived)].filter(Boolean).join(' · ')}
         link={link(hub)}
       />
       {nodes.map((n) => (
         <SettingLink
           key={n.name}
-          label={n.name}
+          label={n.label ?? n.name}
           value={[
             n.online ? null : 'offline',
             n.version ? `v${n.version}` : null,

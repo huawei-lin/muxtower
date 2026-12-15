@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { StatusDot } from '@/components/ui/status-dot'
 import { useLatestTasks } from '../api/use-latest-tasks'
-import { STATUSES, deviceOf, statusOf, type SessionEntry } from '../model/facets'
+import { machineShown, type SessionEntry, STATUSES, statusOf } from '../model/facets'
 import { folderToStart, teamOf } from '../model/team'
 import { NewSessionDialog } from './new-session-dialog'
 import { RenameProjectDialog } from './rename-project-dialog'
@@ -178,7 +178,7 @@ export function TeamPanel({
                 </span>
                 <span className={`${ink.meta} flex min-w-0 gap-1 pl-4`}>
                   <span className={session.team_role ? 'min-w-0 truncate' : `${ink.aside} shrink-0`}>{session.team_role ?? 'no role'}</span>
-                  <span className="shrink-0">· {deviceOf(session) ?? daemon.name}</span>
+                  <span className="shrink-0">· {machineShown(session) ?? daemon.name}</span>
                 </span>
                 {task ? <span className={`${ink.meta} truncate pl-4`}>{task.text}</span> : null}
                 {held ? <span className={`${ink.meta} pl-4`}>{held}</span> : null}

@@ -32,7 +32,10 @@ vi.mock('@/lib/daemons/use-nodes', () => ({
     ],
   }),
 }))
-vi.mock('@/features/daemons/api/use-nodes', () => ({ useRemoveNode: () => ({ mutate: m.remove, isPending: false }) }))
+vi.mock('@/features/daemons/api/use-nodes', () => ({
+  useRemoveNode: () => ({ mutate: m.remove, isPending: false }),
+  useLabelMachine: () => ({ mutate: vi.fn(), isPending: false, error: null }),
+}))
 vi.mock('@/features/daemons/components/account-settings', () => ({ AccountSettings: () => null }))
 vi.mock('@/features/daemons/components/node-address', () => ({ NodeAddress: () => null }))
 vi.mock('@/features/daemons/components/hub-update', () => ({ HubUpdate: () => null }))

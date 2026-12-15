@@ -34,3 +34,17 @@ export function useSetNodeAddress(daemonId: string) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'nodes') }),
   })
 }
+
+/** The owner's label for a machine, the hub's own or a node's (null: its name is shown again). Its name stays its key. */
+export function useLabelMachine(daemonId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ name, label }: { name: string; label: string | null }) =>
+      unwrap(await client!.PATCH('/v1/machines/{name}', { params: { path: { name } }, body: { label } })),
+    onSuccess: () =>
+      Promise.all(
+        (['nodes', 'me', 'sessions'] as const).map((key) => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, key) })),
+      ),
+  })
+}

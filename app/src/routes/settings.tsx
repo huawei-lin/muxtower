@@ -12,6 +12,8 @@ import { useControlSize } from '@/lib/use-control-size'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { ICON_BUTTON_SIZE } from '@/components/ui/button'
 import { useDaemon } from '@/lib/daemons/store'
+import { useNodes } from '@/lib/daemons/use-nodes'
+import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ShowPanes } from './-panes'
 import { useCloseSettings, useEscapeCloses } from '@/features/settings/model/return-to'
 
@@ -28,11 +30,15 @@ function useTrail(): { title: string; subtitle?: string; back?: { to: string; la
   }
   // A machine's page names its hub: which one, where there are several.
   const hubName = useDaemon(daemonId ?? '')?.name
+  // A machine is titled by its label, as everywhere it is shown (its name stays in the URL: its key).
+  const me = useDaemonMe(daemonId ?? '').data
+  const nodes = useNodes(daemonId ?? '', Boolean(machine)).data
+  const label = machine === me?.daemon_name ? me?.machine_label : nodes?.find((n) => n.name === machine)?.label
   const { categories } = useSettingsPage()
   const titleOf = (id: string) => categories.find((c) => c.id === id)?.title ?? id
   if (machine)
     return {
-      title: machine,
+      title: label ?? machine,
       subtitle: hubName ? `${titleOf('machines')} · ${hubName}` : titleOf('machines'),
       back: { to: '/settings/$category', params: { category: 'machines' }, label: 'Back to Machines' },
     }

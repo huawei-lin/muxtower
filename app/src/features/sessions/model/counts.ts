@@ -43,6 +43,8 @@ export interface Facet {
 
 export interface DeviceFacet extends Facet {
   folders: Facet[]
+  /** What it is shown as: the machine's label, else `label` (its name, which filters by). */
+  shown: string
 }
 
 export interface Facets {
@@ -138,7 +140,8 @@ function countFacets(entries: SessionEntry[]): Facets {
         kind: 'repository',
       }))
       // Like the list: a lone "Unknown folder" is no second level.
-      return { ...device, folders: folders.length === 1 && folders[0].label === UNKNOWN_FOLDER ? [] : folders }
+      const shown = here.map((e) => e.session.machine_label).find(Boolean) ?? device.label
+      return { ...device, shown, folders: folders.length === 1 && folders[0].label === UNKNOWN_FOLDER ? [] : folders }
     }),
     agents: agentsDiffer(counted.map((e) => e.session))
       ? facet(counted, agentLabel, '')

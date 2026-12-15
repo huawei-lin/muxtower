@@ -136,8 +136,9 @@ export const INTERRUPTED = ':interrupted'
 export const groupOf = (session: Session, hubName: string) =>
   listingOf(session) === 'interrupted' ? INTERRUPTED : session.machine || hubName
 
-/** A group's name on screen. */
-export const groupLabel = (group: string) => (group === INTERRUPTED ? 'Interrupted' : `@${group}`)
+/** A group's name on screen: its machine's label (Settings › Machines in the app), else its name. */
+export const groupLabel = (group: string, sessions: readonly Session[] = []) =>
+  group === INTERRUPTED ? 'Interrupted' : `@${sessions.find((s) => s.machine === group && s.machine_label)?.machine_label ?? group}`
 
 /** The owner's assistant session, if the hub runs one: pinned on Home, and the target of voice outside a session. */
 export const conciergeOf = (state: AppState) => state.sessions.find((s) => s.role === 'concierge' && listingOf(s) === 'listed')

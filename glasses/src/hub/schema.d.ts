@@ -471,6 +471,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Label Machine
+         * @description Labels a machine, the hub's own or a node's: shown in place of its name everywhere, which stays its key. A
+         *     node's own labels are its hub's (409 on a node).
+         */
+        patch: operations["label_machine_v1_machines__name__patch"];
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -3741,6 +3762,24 @@ export interface components {
          * @enum {string}
          */
         LoginStatus: "present" | "missing" | "expired" | "unreadable";
+        /** MachineLabel */
+        MachineLabel: {
+            /**
+             * Label
+             * @description 1 to 40 characters, no control characters; unique, and not another machine's name. Null (or the machine's own name): its name is shown again
+             */
+            label: string | null;
+        };
+        /** MachineLabelled */
+        MachineLabelled: {
+            /** Label */
+            label: string | null;
+            /**
+             * Name
+             * @description the machine's name: its key, unchanged (session ids, routing, config)
+             */
+            name: string;
+        };
         /**
          * MachineLogin
          * @description A configured account of one machine that is not read now (`PlanLogin`).
@@ -3850,6 +3889,11 @@ export interface components {
              * @description the home directory on this machine
              */
             home_folder?: string | null;
+            /**
+             * Machine Label
+             * @description this machine's label (PATCH /v1/machines/{name}); null: show `daemon_name`
+             */
+            machine_label?: string | null;
             /** Token Name */
             token_name: string;
             /**
@@ -4005,6 +4049,11 @@ export interface components {
              * Format: date-time
              */
             joined_at: string;
+            /**
+             * Label
+             * @description the owner's label for it (PATCH /v1/machines/{name}); null: show `name`
+             */
+            label?: string | null;
             /**
              * Last Seen
              * @description when it was last connected
@@ -4867,6 +4916,11 @@ export interface components {
              * @description where it runs, as the owner named it
              */
             machine?: string | null;
+            /**
+             * Machine Label
+             * @description its machine's label (PATCH /v1/machines/{name}), shown in place of `machine`, which stays the key: filters, routing, ids. Null: show `machine`
+             */
+            machine_label?: string | null;
             /** Matched Rule */
             matched_rule: string | null;
             /** Name */
@@ -7297,6 +7351,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    label_machine_v1_machines__name__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineLabel"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineLabelled"];
+                };
             };
             /** @description Validation Error */
             422: {

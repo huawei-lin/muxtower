@@ -35,8 +35,9 @@ def owner_mark(s: Session) -> str:
 
 
 def device(s: Session) -> str:
+    """Its machine as the owner sees it: its label (`nodes/labels.py`), else its name."""
     if s.machine:
-        return s.machine
+        return s.machine_label or s.machine
     kind = PLATFORMS.get(platform_of(s.cwd) or "")
     return f"unknown device ({kind}, by its folder)" if kind else "unknown device"
 

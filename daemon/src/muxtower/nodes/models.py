@@ -34,6 +34,9 @@ class NodeInfo(BaseModel):
     default_folder: str | None = Field(default=None, description="where a new session starts there when given none")
     accounts: list[AccountInfo] | None = Field(default=None, description=ACCOUNTS_DESCRIPTION)
     home_folder: str | None = Field(default=None, description="the home directory on this machine")
+    label: str | None = Field(
+        default=None, description="the owner's label for it (PATCH /v1/machines/{name}); null: show `name`"
+    )
 
 
 class NodeClaim(BaseModel):

@@ -280,6 +280,11 @@ class Session(BaseModel):
     )
     source: SessionSource
     machine: str | None = Field(default=None, description="where it runs, as the owner named it")
+    machine_label: str | None = Field(
+        default=None,
+        description="its machine's label (PATCH /v1/machines/{name}), shown in place of `machine`, which stays the "
+        "key: filters, routing, ids. Null: show `machine`",
+    )
     origin: str | None = Field(default=None, description="where it was started: cli, desktop_app, android…")
     tmux_socket: str | None = Field(default=None, description='tmux server: "default" or a -L socket name')
     tmux_session: str | None = None

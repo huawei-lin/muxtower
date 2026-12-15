@@ -74,6 +74,10 @@ function platformOf(cwd: string | undefined): string | null {
  *  null when neither is known. */
 export const deviceOf = (session: Session): string | null => session.machine || platformOf(session.cwd)
 
+/** The machine as the owner sees it: its label (Settings › Machines), else `deviceOf`. Only shown: filters,
+ *  places and links go by `deviceOf`, the machine's name. */
+export const machineShown = (session: Session): string | null => (session.machine && session.machine_label) || deviceOf(session)
+
 // --- folder -------------------------------------------------------------------------------------
 
 export const UNKNOWN_FOLDER = 'Unknown folder'
@@ -286,7 +290,7 @@ export const isSettled = (session: Session) => !session.unread && !needsYou(sess
 export const inDesktopApp = (session: Session): boolean => session.source === 'remote_control' && sourceOf(session) === 'Desktop app'
 
 /** Where such a session's messages wait: "the Claude app on <machine>". */
-const claudeAppOn = (session: Session) => `the Claude app on ${deviceOf(session) ?? 'its computer'}`
+const claudeAppOn = (session: Session) => `the Claude app on ${machineShown(session) ?? 'its computer'}`
 
 /** Said under a message the agent has not taken in yet (a `pending` prompt). */
 export const waitingNote = (session: Session): string =>

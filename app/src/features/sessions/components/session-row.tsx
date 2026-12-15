@@ -6,16 +6,16 @@ import { ago } from '@/lib/time'
 import { DIALOG_KIND, dialogReason, runtimeLabel } from '@/lib/agent-state'
 import type { Belongings } from '../model/belongs'
 import {
-  NO_ENVIRONMENT,
   agentOf,
-  markOf,
-  deviceOf,
   folderName,
   folderOf,
   isAssistant,
+  machineShown,
+  markOf,
+  NO_ENVIRONMENT,
+  type SessionEntry,
   sourceKindOf,
   sourceOf,
-  type SessionEntry,
 } from '../model/facets'
 import { alsoWritingText } from '../model/writes'
 import { AgentMark } from './agent-mark'
@@ -98,7 +98,7 @@ export function SessionRow({
   const source = sourceOf(session)
   const kind = sourceKind(sourceKindOf(session), source)
   const marks = marksOf(session, context)
-  const device = context.hideDevice ? null : (deviceOf(session) ?? NO_ENVIRONMENT)
+  const device = context.hideDevice ? null : (machineShown(session) ?? NO_ENVIRONMENT)
 
   return (
     <div className={listItem({ selected, dim: session.offline })}>

@@ -7,7 +7,7 @@ import { Spinner } from '@/components/ui/indicators'
 import { ink } from '@/components/ui/intents'
 import type { Continuation, Session } from '@/lib/api/types'
 import { inFlight, maybeRunning, useContinueCheck, useContinueInTerminal } from '../api/use-continue'
-import { deviceOf } from '../model/facets'
+import { machineShown } from '../model/facets'
 import { SessionLaunchError } from './session-launch-error'
 
 /** What a run is doing, said while it runs. */
@@ -41,7 +41,7 @@ export function ContinueDialog({ daemonId, session, onClose }: { daemonId: strin
   const unsure = !run.isPending && run.error != null && maybeRunning(run.error)
   const following = inFlight(run.data?.step) || unsure
   const check = useContinueCheck(daemonId, session.id, run.isPending, following)
-  const where = deviceOf(session) ?? 'its machine'
+  const where = machineShown(session) ?? 'its machine'
   const now = check.data
   const fresh = run.submittedAt > 0 && check.dataUpdatedAt >= run.submittedAt // read since it was asked
   const followed = following && fresh && now && now.step !== 'ready' && now.step !== 'blocked' ? now : undefined

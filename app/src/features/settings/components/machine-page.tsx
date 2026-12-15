@@ -14,6 +14,7 @@ import { useRemoveNode } from '@/features/daemons/api/use-nodes'
 import { AccountSettings } from '@/features/daemons/components/account-settings'
 import { NodeAddress } from '@/features/daemons/components/node-address'
 import { HubUpdate } from '@/features/daemons/components/hub-update'
+import { MachineLabel } from '@/features/daemons/components/machine-label'
 import { useDaemon, useDaemonsStore } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
 import { useShallow } from 'zustand/react/shallow'
@@ -90,6 +91,13 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
   return (
     <div className="flex flex-col gap-4">
       <SettingGroup title="About">
+        <SettingRow label="Name" help="Shown in place of its name everywhere; its name stays its key">
+          <MachineLabel
+            daemonId={daemonId}
+            name={isHubMachine ? (me.data?.daemon_name ?? machine) : machine}
+            label={isHubMachine ? me.data?.machine_label : node?.label}
+          />
+        </SettingRow>
         <SettingRow label="Status" help={online ? undefined : `offline since ${when(node?.last_seen)}`}>
           <span className={`${ink.body} flex items-center gap-2`}>
             <StatusDot tone={online ? 'ok' : 'idle'} label={online ? 'Online' : 'Offline'} />

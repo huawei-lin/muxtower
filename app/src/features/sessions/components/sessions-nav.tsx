@@ -137,11 +137,11 @@ function DeviceTree({
           className={cn(navItemClass, navItemRoom.start, alerts.length && navItemRoom.end)}
         >
           <Monitor aria-hidden />
-          <span className="truncate">{device.label}</span>
+          <span className="truncate">{device.shown}</span>
           <NavCount count={device.needs || device.count} alert={device.needs > 0} />
         </ScopeLink>
         <WarningMark
-          what={device.label}
+          what={device.shown}
           lines={alerts.map(alertText)}
           details={alerts.flatMap((a) => (a.detail ? [a.detail] : []))}
           className="absolute top-1/2 right-1 -translate-y-1/2"
