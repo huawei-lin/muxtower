@@ -310,6 +310,15 @@ def test_helper_rollouts_are_never_replies(source: dict[str, Any], tmp_path: Pat
     assert not reader.poll({"test": str(path)})
 
 
+def test_the_first_metadata_line_says_whose_thread_a_rollout_is() -> None:
+    helper = rec("session_meta", id="child", source={"subagent": {"other": "check"}}, parent_thread_id="main")
+    main = rec("session_meta", id="main", source="cli")
+    said = rec("event_msg", type="agent_message", message="Looks fine")
+    assert not RolloutBuilder().feed_lines([line.encode() for line in (helper, main, said)])
+    (reply,) = RolloutBuilder().feed_lines([line.encode() for line in (main, helper, said)])
+    assert reply.text == "Looks fine"
+
+
 def test_unrenderable_prompts_report_only_the_type_once(caplog: pytest.LogCaptureFixture) -> None:
     from muxtower.sources.codex.items import ThreadItems
 

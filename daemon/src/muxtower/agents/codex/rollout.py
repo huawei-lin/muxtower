@@ -118,7 +118,7 @@ class RolloutBuilder(Finding):
         self.items: dict[int, ConversationItem] = {}
         self._calls: dict[str, int] = {}  # call_id → its item's seq
         self._seq = 0
-        self._child = False
+        self._child: bool | None = None  # until its first session_meta says
         self._prompts = Prompts()
 
     @property
@@ -176,7 +176,8 @@ class RolloutBuilder(Finding):
 
     def _apply(self, kind: str, payload: dict[str, Any], at: datetime | None) -> list[ConversationItem]:
         sub = payload.get("type")
-        if kind == "session_meta":
+        if kind == "session_meta" and self._child is None:
+            # Only the first one is this thread's: a helper's rollout can copy its parent's after it.
             self._child = child_of(payload) is not None
         if self._child:
             return []
