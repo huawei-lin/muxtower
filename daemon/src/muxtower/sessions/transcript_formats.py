@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
 from muxtower.agents.agy import AgyTranscript, conversation_id
+from muxtower.agents.codex.metadata import rollout_parent
 
 if TYPE_CHECKING:
     from muxtower.sessions.models import ConversationItem
@@ -43,6 +44,8 @@ class TranscriptKind:
     # Its items' seq says the line they are on (`claude_conversation.SLOTS` per line), so a window or an
     # inline image reads from that line; else the file is read on from its start, a seq being a line.
     by_line: bool
+    # A helper transcript returns its parent id, or an empty string when unknown.
+    parent: Callable[[str], str | None] | None = None
     # For formats whose transcripts all share a basename, the folder identifies the thread.
     thread: Callable[[str], str | None] | None = None
     names: Callable[[str], list[PastName]] | None = None  # the names its file records, None: none kept
@@ -127,7 +130,7 @@ def _opencode_id(locator: str) -> str | None:
 TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
     "agy-jsonl": TranscriptKind("agy-jsonl", AgyTranscript, conversation_id, by_line=True, thread=conversation_id),
     "claude-jsonl": TranscriptKind("claude-jsonl", _claude, uuid_at_end, by_line=True, names=_claude_names),
-    "codex-rollout": TranscriptKind("codex-rollout", _rollout, uuid_at_end, by_line=False),
+    "codex-rollout": TranscriptKind("codex-rollout", _rollout, uuid_at_end, by_line=False, parent=rollout_parent),
     "opencode-db": TranscriptKind(
         "opencode-db",
         _no_lines,

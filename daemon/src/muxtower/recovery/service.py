@@ -114,6 +114,8 @@ class RecoveryService:
         if runtime is None:
             raise Conflict(f"{record.runtime} is no longer a runtime here")
         runtime = self.sessions.concierge_runtime(runtime, self.sessions.is_concierge(record.id))
+        if record.agent_id:
+            record.agent_id = self.resumability.main_agent(record.runtime, record.agent_id, record.account)
         args = resume_args(record, runtime.config)
         logger.info("starting interrupted session %s (%s) again", record.id, record.name)
         started = self.sessions.launch(runtime, record.cwd, args, None, hooks=True, again=record)
@@ -171,6 +173,8 @@ class RecoveryService:
             launch_args=kept.get("launch_args"), agent_id=self.resumability.agent_of(record, view),
         )  # fmt: skip
         runtime = self.sessions.concierge_runtime(runtime, self.sessions.is_concierge(again.id))
+        if again.agent_id:
+            again.agent_id = self.resumability.main_agent(again.runtime, again.agent_id, again.account)
         args = resume_args(again, runtime.config)
         logger.info("starting archived session %s (%s) again", again.id, again.name)
         started = self.sessions.launch(runtime, again.cwd, args, None, hooks=True, again=again)

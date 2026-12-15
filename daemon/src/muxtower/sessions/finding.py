@@ -42,6 +42,7 @@ class StoredFinder:
         self.clock = clock
         # Set by the app: whether a session's pane was ever linked (`Linker.knew`). Then no id means no conversation.
         self.linked: Callable[[str], bool] = lambda _: False
+        self.transcript: Callable[[ArchiveRecord, str], str | None] = lambda _record, _agent: None
         self._told: set[str] = set()
         self._told_lock = threading.Lock()
 
@@ -118,11 +119,25 @@ class StoredFinder:
             logger.info("found the conversations of %d sessions in their agents' stores", found)
 
     def _archived(self, record: ArchiveRecord) -> int:
-        if record.transcript is not None or record.relaunch is None:
-            return 0  # read from where it is, or never run by muxtower here (a node's: read on its node)
+        if record.relaunch is None:
+            return 0  # never run by muxtower here (a node's: read on its node)
         relaunch = _json(record.relaunch)
         view = _json(record.session)
         runtime, cwd, created = view.get("runtime"), view.get("cwd"), view.get("created_at")
+        if record.transcript:
+            # Before helper rollouts were excluded a pane could have been archived with a child's path.
+            if not isinstance(runtime, str):
+                return 0
+            kind = TRANSCRIPT_FORMATS.get(self.transcript_key(runtime) or "")
+            if not kind or not kind.parent or not (parent := kind.parent(record.transcript)):
+                return 0
+            path = self.transcript(record, parent)
+            if not path or kind.parent(path) is not None or not (agent := kind.agent_id(path)):
+                return 0
+            if not self.archive.found(record, path, json.dumps({**relaunch, "agent_id": agent})):
+                return 0
+            self.repo.note_agent_ids(record.session_id, [agent])
+            return 1
         # Looked for once: when archived (`LOOKED`, and whether it was linked), else here, once.
         if relaunch.get("agent_id") or relaunch.get(LOOKED) or relaunch.get(LINKED):
             return 0

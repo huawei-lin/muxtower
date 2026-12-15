@@ -121,7 +121,9 @@ def test_a_pane_finds_its_codex_session_through_the_rollout_it_holds_open(tmp_pa
         db.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT)")
         db.execute("INSERT INTO threads VALUES (?, NULL, ?)", (THREAD, "Fix the flaky test"))
     proc = tmp_path / "proc"
-    for pid, parent, fds in [(100, 1, []), (200, 100, [str(rollout)]), (300, 1, [])]:  # a shell, then codex
+    child = day / "rollout-example-01a17a60-0000-7000-8000-00000000000c.jsonl"
+    child.write_text(rec("session_meta", source={"subagent": "review"}, parent_thread_id=THREAD))
+    for pid, parent, fds in [(100, 1, []), (200, 100, [str(child), str(rollout)]), (300, 1, [])]:
         (proc / str(pid) / "task" / str(pid)).mkdir(parents=True)
         (proc / str(pid) / "stat").write_text(f"{pid} (x) S {parent} 0")
         (proc / str(pid) / "fd").mkdir()
@@ -150,9 +152,12 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
         )
         own = day / "rollout-2026-10-28T01-00-00-01a17a60-0000-7000-8000-00000000000b.jsonl"
         own.write_text(ROLLOUT)
+        child = day / "rollout-helper.jsonl"
+        child.write_text(rec("session_meta", source={"subagent": "review"}))
         web = "/srv/web"
         rows = [
             (THREAD, str(rollout), 1_000_020, 1_000_090, "codex-tui", web, 0, "Fix the flaky test", "t", "run the tests"),  # noqa: E501
+            ("helper", str(child), 1_000_040, 1_000_099, "codex-tui", web, 0, "helper", "t", "run the tests"),
             ("a-older-one", str(rollout), 900_000, 900_100, "codex-tui", web, 0, "old", "t", "old"),
             ("a-headless-one", str(rollout), 1_000_030, 1_000_095, "muxtower", web, 0, "headless", "t", "x"),
             ("a-launched-one", str(own), 1_000_040, 1_000_098, "codex-tui", web, 0, "launched", "t", "fix the login"),
@@ -278,3 +283,67 @@ def test_the_state_database_is_closed_after_each_look(tmp_path: Path, monkeypatc
     for db in opened:
         with pytest.raises(sqlite3.ProgrammingError):  # closed
             db.execute("SELECT 1")
+
+
+@pytest.mark.parametrize("source", [{"other": "guardian"}, {"thread_spawn": {"depth": 1}}])
+def test_helper_rollouts_are_never_replies(source: dict[str, Any], tmp_path: Path) -> None:
+    from muxtower.sources.codex.shared import SharedCodexSource
+
+    verdict = '{"outcome":"example"}'
+    meta = rec("session_meta", source={"subagent": source}, parent_thread_id=THREAD)
+    answer = item("AgentMessage", content=[{"type": "Text", "text": verdict}])
+    builder = RolloutBuilder()
+    builder.feed_lines([meta.encode()])
+    assert not builder.feed_lines([answer.encode()])
+    assert builder.last_reply is None
+    assert not SharedCodexSource._ours({"source": {"subAgent": source}})
+    assert not SharedCodexSource._ours({"parentThreadId": THREAD})
+    ordinary = RolloutBuilder()
+    ordinary.feed_lines([answer.encode()])
+    assert ordinary.last_reply == verdict
+    path = tmp_path / "helper.jsonl"
+    path.write_text(meta + answer * 500)
+    reader = Transcripts()
+    assert not reader.conversation("test", str(path), 0, 10, "codex-rollout").items
+    with path.open("a") as stream:
+        stream.write(answer)
+    assert not reader.poll({"test": str(path)})
+
+
+def test_unrenderable_prompts_report_only_the_type_once(caplog: pytest.LogCaptureFixture) -> None:
+    from muxtower.sources.codex.items import ThreadItems
+
+    content = [{"type": "context", "text": "private body"}, {"type": "text", "text": " \u200b\n" * 100}]
+    builder = RolloutBuilder()
+    lines = [item("UserMessage", content=content).encode()] * 2
+    assert [p.text for p in builder.feed_lines(lines)] == ["(no text)"] * 2
+    assert caplog.text.count("type context") == 1 and "private body" not in caplog.text
+    caplog.clear()
+    items = ThreadItems()
+    for completed in (False, True):
+        prompt = items.item({"type": "userMessage", "id": "p", "content": content}, completed)
+        assert prompt and prompt.text == "(no text)"
+    assert caplog.text.count("type context") == 1 and "private body" not in caplog.text
+    assert not items.item({"type": "guardianApprovalReview", "id": "review"}, True)
+    assert items.last_reply is None
+
+
+def test_image_only_prompt_keeps_the_image(tmp_path: Path) -> None:
+    path = tmp_path / "example.jsonl"
+    path.write_text(item("UserMessage", content=[{"type": "image", "image_url": "data:image/png;base64,YQ=="}]))
+    reader = Transcripts()
+    (prompt,) = reader.conversation("test", str(path), 0, 10, "codex-rollout").items
+    assert not prompt.text and prompt.media
+    assert reader.inline(str(path), prompt.seq, 0, "codex-rollout") == "YQ=="
+
+
+def test_local_images_survive_without_a_caption(tmp_path: Path) -> None:
+    from muxtower.sources.codex.items import ThreadItems
+
+    path = str(tmp_path / "example.png")
+    content = [{"type": "localImage", "path": path}]
+    prompt = ThreadItems().item({"type": "userMessage", "id": "p", "content": content}, True)
+    assert prompt and not prompt.text and prompt.media[0].path == path
+    line = rec("event_msg", type="user_message", message="", local_images=[path])
+    (old,) = RolloutBuilder().feed_lines([line.encode()])
+    assert not old.text and old.media[0].path == path

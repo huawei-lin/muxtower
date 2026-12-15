@@ -98,6 +98,11 @@ export const ToolRun = memo(function ToolRun({
   )
 }, sameRun)
 
+/** A prompt can contain only line breaks, control characters or invisible formatting marks. */
+function visiblePrompt(text?: string | null) {
+  return text && /[^\s\p{Cf}\p{Cc}]/u.test(text) ? text : null
+}
+
 export const ItemView = memo(function ItemView({
   item,
   source,
@@ -109,17 +114,21 @@ export const ItemView = memo(function ItemView({
   source?: ConversationSource
   focused?: boolean
 } & Opened) {
-  if (item.kind === 'prompt')
+  if (item.kind === 'prompt') {
+    const text = visiblePrompt(item.text) ?? (source && itemMedia(item).length ? null : '(no text)')
     return (
       <div className="flex flex-col items-end gap-2">
-        <div className={bubble({ state: 'prompt', focused })}>
-          <Clamp key={String(focused)} open={focused || opened} onToggle={onToggle}>
-            {item.text}
-          </Clamp>
-        </div>
+        {text && (
+          <div className={bubble({ state: 'prompt', focused })}>
+            <Clamp key={String(focused)} open={focused || opened} onToggle={onToggle}>
+              {text}
+            </Clamp>
+          </div>
+        )}
         <Images source={source} items={[item]} />
       </div>
     )
+  }
   if (item.kind === 'reply')
     return (
       <div className={cn('flex flex-col gap-2', found(focused))}>
@@ -174,7 +183,7 @@ export function WaitingPrompt({
   return (
     <SentColumn data-waiting>
       <div className={bubble({ state: 'pending' })}>
-        <Clamp>{item.text}</Clamp>
+        <Clamp>{visiblePrompt(item.text) ?? '(no text)'}</Clamp>
       </div>
       <p className={cn('flex flex-wrap items-center justify-end gap-x-1', ink.meta)}>
         <span>{waiting}</span>

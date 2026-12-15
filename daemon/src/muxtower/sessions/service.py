@@ -44,7 +44,7 @@ from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
 from muxtower.sessions.stopping import Closing, StopEscalation
-from muxtower.sessions.transcript_formats import agent_id_of
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.sessions.views import session_view
 from muxtower.terminal.ports import TmuxPort
 
@@ -490,9 +490,15 @@ class SessionService:
             self.linker.close(record.id)  # its link file stays: the session may be started again
         self.gone(record.id)
 
+    def helper_transcript(self, record: SessionRecord, path: str | None) -> bool:
+        kind = TRANSCRIPT_FORMATS.get(self.transcript_key(record.runtime) or "")
+        return bool(path and kind and kind.parent and kind.parent(path) is not None)
+
     def know_agent(self, record: SessionRecord, transcript: str | None) -> None:
         """The agent's own id for its conversation, from its transcript's name: what resumes it."""
         if (agent := agent_id_of(transcript, self.transcript_key(record.runtime))) and agent != record.agent_id:
+            if self.helper_transcript(record, transcript):
+                return
             replaced, record.agent_id = record.agent_id, agent
             self.repo.upsert(record)
             # Each conversation it had stays the session's (a /clear, typed or Fresh start's): the one it replaces too.
@@ -581,6 +587,8 @@ class SessionService:
             raise NotFound("unknown session")
         if not self.holds_token(session_id, hook_token):
             raise Unauthorized("bad hook token")
+        if self.helper_transcript(record, event.transcript_path):
+            return False
         live = self.live_of(session_id)
         if event.transcript_path:
             live.hook_transcript = event.transcript_path

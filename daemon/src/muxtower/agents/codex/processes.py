@@ -22,6 +22,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from muxtower.agents.codex.metadata import rollout_parent
 from muxtower.agents.home import within
 from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
 from muxtower.sessions.claude_processes import ClaudeProcess
@@ -71,7 +72,10 @@ class CodexProcesses:
             (
                 f
                 for f in open_files(pids, self.proc)
-                if f.startswith(self.sessions) and THREAD_ID.search(f) and within(self.home, f)
+                if f.startswith(self.sessions)
+                and THREAD_ID.search(f)
+                and within(self.home, f)
+                and rollout_parent(f) is None
             ),
             None,
         )
@@ -129,7 +133,10 @@ class CodexProcesses:
             rows = self._query("SELECT id, rollout_path, '' FROM threads WHERE id = ? AND archived = 0", (named,))
             return (
                 (str(rows[0][0]), str(rows[0][1]))
-                if rows and os.path.isfile(str(rows[0][1])) and within(self.home, str(rows[0][1]))
+                if rows
+                and os.path.isfile(str(rows[0][1]))
+                and within(self.home, str(rows[0][1]))
+                and rollout_parent(str(rows[0][1])) is None
                 else None
             )
         started = started_at(pid, self.proc) or 0.0
@@ -140,7 +147,11 @@ class CodexProcesses:
             (cwd, int(started) - START_SLACK_SECONDS, CANDIDATES),
         )
         clients, held = self._clients()
-        rows = [r for r in rows if str(r[1]) not in held]
+        rows = [
+            r
+            for r in rows
+            if str(r[1]) not in held and within(self.home, str(r[1])) and rollout_parent(str(r[1])) is None
+        ]
         seen = " ".join(screen.split()).lower()
         shown = [r for r in rows if (first := " ".join(str(r[2]).split()).lower()[:SEEN_CHARS]) and first in seen]
         if not shown:
@@ -182,6 +193,17 @@ class CodexProcesses:
         return name[:80] if name else None
 
     def transcript_for(self, agent_id: str) -> str | None:
+        # A session kept before helpers were filtered may still name a child.
+        seen: set[str] = set()
+        while agent_id not in seen and (path := self._path(agent_id)):
+            seen.add(agent_id)
+            parent = rollout_parent(path)
+            if parent is None:
+                return path
+            agent_id = parent
+        return None
+
+    def _path(self, agent_id: str) -> str | None:
         if not UUID.fullmatch(agent_id):
             return None
         rows = self._query("SELECT rollout_path FROM threads WHERE id = ?", (agent_id,))

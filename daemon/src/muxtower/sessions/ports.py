@@ -136,14 +136,20 @@ class PaneAgentLookup(Protocol):
 
 
 @runtime_checkable
-class ConversationLookup(Protocol):
+class TranscriptLookup(Protocol):
+    """A transcript found by conversation id, including agents without remote bridges."""
+
+    def transcript_for(self, agent_id: str) -> str | None: ...
+
+
+@runtime_checkable
+class ConversationLookup(TranscriptLookup, Protocol):
     """Conversations found by id in the files an agent keeps on this machine, its process gone or not."""
 
     def stamp(self) -> object:
         """What changes when what is known of those files may have."""
         ...
 
-    def transcript_for(self, agent_id: str) -> str | None: ...
     def agent_for_remote(self, remote_id: str) -> str | None: ...
     def conversation_of(self, remote_id: str) -> tuple[str, str] | None:
         """A Remote Control session's conversation id and folder."""

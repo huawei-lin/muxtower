@@ -311,6 +311,7 @@ def create_app(
         sessions, settings.recovery, lambda sid: isinstance(directory.source_of(sid), NodeSource),
         node_sessions.recover, archive, processes,
     )  # fmt: skip
+    stored_finder.transcript = recovery.resumability.transcript
     recovery.node_online = node_sessions.online
     recovery.ask_node_resume = node_sessions.resume_archived
     usage = UsageSampler(

@@ -152,6 +152,8 @@ class Monitor(Reconciler):
             if local:
                 live.event_offset, events = read_events(svc.hook_files / f"{record.id}.events", live.event_offset)
                 for event in events:
+                    if svc.helper_transcript(record, event.transcript_path):
+                        continue
                     if event.transcript_path:
                         live.hook_transcript = event.transcript_path
                     live.hook = apply_event(live.hook, event)
@@ -199,6 +201,8 @@ class Monitor(Reconciler):
                     named = None
                 if hook_transcript and (account is None or not home.contains(hook_transcript)):
                     hook_transcript = None
+            if svc.helper_transcript(record, hook_transcript):
+                live.hook_transcript = hook_transcript = None
             transcript = newest(hook_transcript, named)
             if transcript != live.transcript and named and transcript != named:
                 logger.info("session %s: following %s, written to since %s", record.id, transcript, named)

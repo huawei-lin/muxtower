@@ -101,3 +101,15 @@ it("shows an older daemon's images by path when an item has no media", async () 
   expect(await screen.findByRole('img', { name: 'old.png' })).toBeInTheDocument()
   expect(asked).toEqual(['old:/tmp/old.png'])
 })
+
+it('keeps image-only prompts and gives blank prompts a short fallback without filtering ordinary JSON', async () => {
+  const json = '{"outcome":"example"}'
+  show([
+    { seq: 1, kind: 'prompt', text: ' \u200b\n'.repeat(200) },
+    { seq: 2, kind: 'prompt', media: [file('demo/example.png')] },
+    { seq: 3, kind: 'reply', text: json },
+  ])
+  expect(await screen.findByRole('img', { name: 'example.png' })).toBeInTheDocument()
+  expect(screen.getByText('(no text)')).toBeInTheDocument()
+  expect(screen.getByText(json)).toBeInTheDocument()
+})

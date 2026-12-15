@@ -9,6 +9,7 @@ the source adds them (`prompt`, `resolve`).
 from typing import Any
 
 from muxtower.agent_text import truncate
+from muxtower.agents.codex.prompts import Prompts
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 
 MAX_ITEMS = 2000
@@ -18,14 +19,6 @@ TOOL_STATUS = {
     "failed": ItemStatus.ERROR,
     "declined": ItemStatus.ERROR,
 }
-
-
-def _text(content: Any) -> str:
-    if not isinstance(content, list):
-        return ""
-    return "\n".join(
-        str(c.get("text") or "") for c in content if isinstance(c, dict) and c.get("type") == "text"
-    ).strip()
 
 
 def tool_of(item: dict[str, Any]) -> tuple[str, str | None] | None:
@@ -52,6 +45,7 @@ class ThreadItems:
         self.items: dict[int, ConversationItem] = {}
         self._seqs: dict[str, int] = {}  # item or request id → seq
         self._next = 0
+        self._prompts = Prompts()
 
     def _seq(self, key: str) -> int:
         if key not in self._seqs:
@@ -86,8 +80,11 @@ class ThreadItems:
     def item(self, item: dict[str, Any], completed: bool) -> ConversationItem | None:
         """An item started or completed; None when it is not shown (reasoning, an empty start)."""
         kind, key = item.get("type"), str(item.get("id") or "")
-        if kind == "userMessage" and (text := _text(item.get("content"))):
-            return self._put(ConversationItem(seq=self._seq(key), kind=ConversationItemKind.PROMPT, text=text))
+        if kind == "userMessage":
+            content = item.get("content")
+            if not completed and not content:
+                return None
+            return self._put(self._prompts.item(self._seq(key), content))
         if kind == "agentMessage" and (text := str(item.get("text") or "").strip()):
             return self._put(ConversationItem(seq=self._seq(key), kind=ConversationItemKind.REPLY, text=text))
         tool = tool_of(item)

@@ -1,6 +1,7 @@
 """Sessions a restart interrupted: told apart from those that ended (never dropped when that is not sure),
 kept with what starts them again, and started again, under their own id, only as the owner says."""
 
+import dataclasses
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -292,3 +293,51 @@ def test_a_failed_recovery_archived_between_the_look_and_the_interrupt_is_not_le
     assert recovery.ended_early(seen) is True
     assert fresh.state.sessions.repo.get(session_id) is None  # no interrupted record beside its archive
     assert fresh.state.archiver.archive_store.record(session_id) is not None
+
+
+def test_an_interrupted_helper_id_resumes_the_parent(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
+    from muxtower.agents.codex.processes import CodexProcesses
+    from muxtower.agents.processes import AgentProcesses
+    from tests.test_codex import THREAD, rec
+
+    day = tmp_path / "sessions"
+    day.mkdir(exist_ok=True)
+    (day / f"rollout-example-{THREAD}.jsonl").write_text(rec("session_meta", id=THREAD))
+    (day / f"rollout-example-{AGENT}.jsonl").write_text(
+        rec("session_meta", parent_thread_id=THREAD, source={"subagent": {"other": "guardian"}})
+    )
+    sessions = app.state.sessions
+    made = sessions.create(CreateSession(runtime="codex", cwd=str(tmp_path)))
+    record = sessions.repo.get(made.id)
+    record.agent_id = AGENT
+    sessions.repo.upsert(record)
+    _restart(tmux)
+    app.state.monitor.tick()
+    recovery = app.state.recovery
+    recovery.resumability.processes = AgentProcesses([CodexProcesses(tmp_path, binary="codex")])
+    recovery.recover([made.id])
+    pane = next(iter(tmux.panes.values()))
+    assert THREAD in pane.argv and AGENT not in pane.argv
+
+
+def test_live_pane_replaces_an_old_helper_hook_and_id(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
+    from tests.test_codex import THREAD, rec
+    from tests.test_linking import FakeProcesses
+
+    parent = tmp_path / f"rollout-main-{THREAD}.jsonl"
+    parent.write_text(rec("session_meta", id=THREAD))
+    child = tmp_path / f"rollout-child-{AGENT}.jsonl"
+    child.write_text(rec("session_meta", source={"subagent": "review"}, parent_thread_id=THREAD))
+    sessions = app.state.sessions
+    made = sessions.create(CreateSession(runtime="codex", cwd=str(tmp_path)))
+    record = sessions.repo.get(made.id)
+    record.agent_id = AGENT
+    sessions.repo.upsert(record)
+    live = sessions.live_of(made.id)
+    live.hook_transcript = live.transcript = str(child)
+    pane = next(iter(tmux.panes.values()))
+    pane.info = dataclasses.replace(pane.info, pid=4242)
+    app.state.monitor.processes = FakeProcesses({}, {pane.info.pid: str(parent)})
+    app.state.monitor.tick()
+    assert live.hook_transcript is None and live.transcript == str(parent)
+    assert sessions.repo.get(made.id).agent_id == THREAD

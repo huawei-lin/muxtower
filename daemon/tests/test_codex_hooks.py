@@ -105,6 +105,14 @@ def test_a_launched_codex_reports_through_its_hooks(app: FastAPI, client: TestCl
     client.post("/v1/hooks/codex", json=answered, headers=headers)
     assert client.get(f"/v1/sessions/{session_id}", headers=auth).json()["state"] == "busy"
 
+    child = tmp_path / "helper.jsonl"
+    child.write_text(json.dumps({"type": "session_meta", "payload": {"source": {"subagent": "review"}}}))
+    stop = {"hook_event_name": "Stop", "transcript_path": str(child), "last_assistant_message": "internal"}
+    assert client.post("/v1/hooks/codex", json=stop, headers=headers).status_code == 200
+    live = app.state.sessions.live_of(session_id)
+    assert live.hook_transcript is None and live.last_message != "internal"
+    assert client.get(f"/v1/sessions/{session_id}", headers=auth).json()["state"] == "busy"
+
     assert client.post("/v1/hooks/nope", json=body, headers=headers).status_code == 404
     client.delete(f"/v1/sessions/{session_id}", headers=auth)
     assert not list(app.state.sessions.hook_files.glob(f"{session_id}.*"))  # its files go with it

@@ -61,13 +61,23 @@ class Resumability:
         self._found: dict[str, tuple[ArchiveRecord, object, float, ResumeBlock | None]] = {}
         self._found_lock = threading.Lock()
 
-    def _transcript(self, record: ArchiveRecord, agent: str) -> str | None:
-        if raw := relaunch_of(record).get("account"):
-            binding = AccountBinding.model_validate(raw)
-            home = AgentHome(binding.runtime, binding.root)
+    def transcript(self, record: ArchiveRecord, agent: str) -> str | None:
+        raw = relaunch_of(record).get("account")
+        return self._lookup(agent, AccountBinding.model_validate(raw) if raw else None)
+
+    def _lookup(self, agent: str, account: AccountBinding | None) -> str | None:
+        if account:
             readers = self.sessions.account_readers
-            return readers.transcript(home, agent) if readers else None
+            return readers.transcript(AgentHome(account.runtime, account.root), agent) if readers else None
         return self.processes.transcript_for(agent) if self.processes else None
+
+    def main_agent(self, runtime: str, agent: str, account: AccountBinding | None) -> str:
+        """Resolve a previously stored helper through the same account's conversation lookup."""
+        key = self.sessions.transcript_key(runtime)
+        kind = TRANSCRIPT_FORMATS.get(key or "")
+        if not kind or not kind.parent:
+            return agent
+        return agent_id_of(self._lookup(agent, account), key) or agent
 
     def _looks_up_continuations(self, view: Session) -> bool:
         runtime = self.sessions.runtimes.get(view.runtime)
@@ -85,7 +95,7 @@ class Resumability:
                 if agent := self.processes.agent_for_remote(remote_id):
                     break
         if agent and self._looks_up_continuations(view) and self.processes is not None:
-            latest = self._transcript(record, agent)
+            latest = self.transcript(record, agent)
             agent = agent_id_of(latest, key) or agent if latest else agent
         return agent
 
@@ -103,7 +113,7 @@ class Resumability:
                 return not kind.exists(record.transcript)
             return not os.path.exists(file_of(record.transcript, kind.key))
         if view.account_id is not None or (self._looks_up_continuations(view) and self.processes is not None):
-            return self._transcript(record, agent) is None
+            return self.transcript(record, agent) is None
         key = self.sessions.transcript_key(view.runtime)
         return bool(record.transcript) and not os.path.exists(file_of(record.transcript or "", key))
 

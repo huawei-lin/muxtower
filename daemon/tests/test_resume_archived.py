@@ -415,3 +415,28 @@ def test_an_interrupted_session_whose_transcript_is_gone_says_so(
     assert said.status_code == 503 and "cannot be found here" in said.text
     unknown = _interrupted(app, tmux, tmp_path, None)  # its conversation's id never known: nothing to read
     assert not _listed(client, auth, unknown)["capabilities"]["conversation"]
+
+
+def test_an_archive_that_followed_a_helper_reads_and_resumes_the_parent(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_codex import rec
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    day = tmp_path / "sessions"
+    day.mkdir()
+    parent = day / f"rollout-main-{THREAD}.jsonl"
+    parent.write_text(rec("session_meta", id=THREAD) + rec("event_msg", type="agent_message", message="Ready"))
+    child = day / f"rollout-child-{AGENT}.jsonl"
+    child.write_text(rec("session_meta", source={"subagent": "review"}, parent_thread_id=THREAD))
+    app = make_app()
+    sid = _archived(app, tmp_path, "codex", AGENT)
+    store = app.state.archiver.archive_store
+    record = store.record(sid)
+    assert store.found(record, str(child), record.relaunch)
+    app.state.directory.stored_finder.backfill()
+    assert store.record(sid).transcript == str(parent)
+    assert store.conversation(sid, 0, 10).items[0].text == "Ready"
+    client, auth = _client(app)
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    assert THREAD in _argv(tmux) and AGENT not in _argv(tmux)

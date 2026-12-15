@@ -3,7 +3,7 @@ answers (a pane runs one agent; each plugin finds only its own)."""
 
 from muxtower.sessions.claude_processes import ClaudeProcess
 from muxtower.sessions.naming import AgentName
-from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup, PaneAgentLookup
+from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup, PaneAgentLookup, TranscriptLookup
 
 
 class AgentProcesses:
@@ -38,7 +38,10 @@ class AgentProcesses:
         return tuple(p.stamp() for p in self._conversations())
 
     def transcript_for(self, agent_id: str) -> str | None:
-        return next((found for p in self._conversations() if (found := p.transcript_for(agent_id))), None)
+        return next(
+            (found for p in self.plugins if isinstance(p, TranscriptLookup) and (found := p.transcript_for(agent_id))),
+            None,
+        )
 
     def agent_for_remote(self, remote_id: str) -> str | None:
         return next((found for p in self._conversations() if (found := p.agent_for_remote(remote_id))), None)

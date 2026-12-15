@@ -159,6 +159,10 @@ class Transcripts:
         return self._feed(followed, chunk)
 
     def _first(self, followed: _Followed, size: int) -> list[ConversationItem]:
+        # A tail can start after the metadata that identifies a helper.
+        kind = kind_of(followed.key, followed.path)
+        if kind.parent and kind.parent(followed.path) is not None:
+            return []  # stay at offset zero so later appends are checked too
         for tail in (*TAILS, size):
             followed.builder = builder_for(followed.path, followed.key)
             with open(followed.path, "rb") as f:

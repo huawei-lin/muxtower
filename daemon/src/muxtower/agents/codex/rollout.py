@@ -18,6 +18,8 @@ from datetime import datetime
 from typing import Any
 
 from muxtower.agent_text import describe_tool_input, truncate
+from muxtower.agents.codex.metadata import child_of
+from muxtower.agents.codex.prompts import Prompts
 from muxtower.matching import DOTALL, BoundedPattern
 from muxtower.sessions.inline import Finding, inline_images
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
@@ -116,6 +118,8 @@ class RolloutBuilder(Finding):
         self.items: dict[int, ConversationItem] = {}
         self._calls: dict[str, int] = {}  # call_id → its item's seq
         self._seq = 0
+        self._child = False
+        self._prompts = Prompts()
 
     @property
     def last_reply(self) -> str | None:
@@ -158,9 +162,11 @@ class RolloutBuilder(Finding):
         """What the owner and the agent said, as Codex 0.164 and later write it."""
         kind = item.get("type")
         if kind == "UserMessage":
-            texts = [str(c.get("text") or "") for c in item.get("content") or [] if isinstance(c, dict)]
-            if text := "\n".join(t for t in texts if t.strip()).strip():
-                return [self._item(ConversationItemKind.PROMPT, at, text=text)]
+            content = item.get("content")
+            images = inline_images(content)
+            prompt = self._prompts.item(self._seq, content, inline=bool(images))
+            prompt.at = at
+            return [self._inline(prompt, self._seq, images) or prompt]
         elif kind in ("AgentMessage", "Plan"):
             parts = item.get("content") if kind == "AgentMessage" else [{"text": item.get("text")}]
             texts = [str(c.get("text") or "") for c in parts or [] if isinstance(c, dict)]
@@ -170,9 +176,19 @@ class RolloutBuilder(Finding):
 
     def _apply(self, kind: str, payload: dict[str, Any], at: datetime | None) -> list[ConversationItem]:
         sub = payload.get("type")
+        if kind == "session_meta":
+            self._child = child_of(payload) is not None
+        if self._child:
+            return []
         if kind == "event_msg":
-            if sub == "user_message" and (text := str(payload.get("message") or "").strip()):
-                return [self._item(ConversationItemKind.PROMPT, at, text=text)]
+            if sub == "user_message":
+                content = [{"type": "text", "text": payload.get("message")}]
+                local = payload.get("local_images")
+                if isinstance(local, list):
+                    content.extend({"type": "local_image", "path": path} for path in local)
+                prompt = self._prompts.item(self._seq, content)
+                prompt.at = at
+                return [prompt]
             if sub == "agent_message" and (text := str(payload.get("message") or "").strip()):
                 return [self._item(ConversationItemKind.REPLY, at, text=text)]
             if sub == "item_completed" and isinstance(payload.get("item"), dict):
