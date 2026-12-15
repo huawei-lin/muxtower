@@ -1,0 +1,102 @@
+import { arrayMove } from '@dnd-kit/sortable'
+import { entryKey } from './facets'
+
+/** One open session tab in the right-hand session pane. */
+export interface SessionTab {
+  /** Stable key: `entryKey(daemonId, sessionId)`. */
+  key: string
+  daemonId: string
+  sessionId: string
+  /** Last known session name, shown while loading or after a session ends. */
+  name?: string
+}
+
+export interface OpenTabOptions {
+  /** `replace` overwrites the currently active tab in place; `new` appends a new tab. */
+  mode: 'replace' | 'new'
+  /** The tab currently shown in the session pane, if any. */
+  activeKey?: string
+}
+
+export interface CloseTabResult {
+  tabs: SessionTab[]
+  closedActive: boolean
+  /** The tab to navigate to when the active tab was closed, or `null` when none remain. */
+  next: SessionTab | null
+}
+
+/** Builds a tab descriptor from its daemon and session identifiers. */
+export function makeSessionTab(daemonId: string, sessionId: string, name?: string): SessionTab {
+  return { key: entryKey(daemonId, sessionId), daemonId, sessionId, ...(name ? { name } : {}) }
+}
+
+/** Validates persisted tab entries from storage, dropping malformed or duplicate items. */
+export function sanitizeTabs(raw: unknown): SessionTab[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: SessionTab[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const { daemonId, sessionId, name } = item as { daemonId?: unknown; sessionId?: unknown; name?: unknown }
+    if (typeof daemonId !== 'string' || !daemonId || typeof sessionId !== 'string' || !sessionId) continue
+    const key = entryKey(daemonId, sessionId)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ key, daemonId, sessionId, ...(typeof name === 'string' && name ? { name } : {}) })
+  }
+  return out
+}
+
+/**
+ * Opens `target` in the tab list without creating duplicates:
+ * - Already open: keeps its position (refreshing its cached name if provided).
+ * - `mode: 'replace'` with an active tab in the list: replaces that active tab in place.
+ * - `mode: 'new'`, or no active tab in the list: appends `target` at the end.
+ */
+export function openTabInList(tabs: readonly SessionTab[], target: SessionTab, opts: OpenTabOptions): SessionTab[] {
+  const existing = tabs.findIndex((t) => t.key === target.key)
+  if (existing >= 0) {
+    const current = tabs[existing]!
+    if (!target.name || target.name === current.name) return tabs as SessionTab[]
+    return tabs.map((t, i) => (i === existing ? { ...t, name: target.name } : t))
+  }
+  if (opts.mode === 'replace' && opts.activeKey) {
+    const activeIdx = tabs.findIndex((t) => t.key === opts.activeKey)
+    if (activeIdx >= 0) return tabs.map((t, i) => (i === activeIdx ? target : t))
+  }
+  return [...tabs, target]
+}
+
+/**
+ * Removes `key` from `tabs`. When `key` was the active tab, picks the tab that slides into its slot,
+ * else the one before it, else `null`.
+ */
+export function closeTabInList(tabs: readonly SessionTab[], key: string, activeKey?: string): CloseTabResult {
+  const idx = tabs.findIndex((t) => t.key === key)
+  if (idx < 0) return { tabs: tabs as SessionTab[], closedActive: false, next: null }
+  const remaining = [...tabs.slice(0, idx), ...tabs.slice(idx + 1)]
+  const closedActive = key === activeKey
+  const next = closedActive ? (remaining[idx] ?? remaining[idx - 1] ?? null) : null
+  return { tabs: remaining, closedActive, next }
+}
+
+/** Moves tab `fromKey` to `toKey`'s position. Returns the same array when nothing changes. */
+export function reorderTabList(tabs: readonly SessionTab[], fromKey: string, toKey: string): SessionTab[] {
+  if (fromKey === toKey) return tabs as SessionTab[]
+  const from = tabs.findIndex((t) => t.key === fromKey)
+  const to = tabs.findIndex((t) => t.key === toKey)
+  if (from < 0 || to < 0) return tabs as SessionTab[]
+  return arrayMove([...tabs], from, to)
+}
+
+/** Updates cached tab names from live session entries, keeping referential equality when unchanged. */
+export function syncTabNames(tabs: readonly SessionTab[], names: ReadonlyMap<string, string>): SessionTab[] {
+  let changed = false
+  const next = tabs.map((tab) => {
+    const live = names.get(tab.key)
+    if (!live || live === tab.name) return tab
+    changed = true
+    return { ...tab, name: live }
+  })
+  return changed ? next : (tabs as SessionTab[])
+}

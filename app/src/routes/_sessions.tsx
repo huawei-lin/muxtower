@@ -19,12 +19,14 @@ import { useSidebarPull } from '@/features/sessions/hooks/use-sidebar-pull'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { presetForQuery } from '@/features/sessions/model/new-here'
 import { SessionList } from '@/features/sessions/components/session-list'
+import { SessionTabBar } from '@/features/sessions/components/session-tab-bar'
 import { ListSkeleton } from '@/features/sessions/components/list-skeleton'
 import { Loading, Skeleton } from '@/components/ui/skeleton'
 import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
+import { useSessionTabsSync } from '@/features/sessions/hooks/use-session-tabs-sync'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { agentsDiffer, entryKey, folderName, isAssistant } from '@/features/sessions/model/facets'
 import { keptEntries, keptGroups } from '@/features/sessions/model/kept'
@@ -39,6 +41,7 @@ import { byRole, chipMembers } from '@/features/sessions/model/chip-groups'
 import { searchTerms } from '@/features/sessions/model/filter'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs, useNewSessionRequest } from '@/features/sessions/store'
+import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { cn } from '@/lib/cn'
 import { useUnpairedDaemons } from '@/lib/daemons/store'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
@@ -83,7 +86,11 @@ function SessionsLayout() {
     shouldThrow: false,
     select: (m) => ({ params: m.params }),
   })
+  const inboxOpen = Boolean(useMatch({ from: '/_sessions/inbox', shouldThrow: false, select: () => true }))
   const panes = usePanes(Boolean(open))
+  const tabsEnabled = useSessionTabs((s) => s.enabled)
+  const tabsActive = tabsEnabled && panes.split
+  useSessionTabsSync(open?.params, entries, tabsActive)
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const dockedList = panes.split && !asDrawer
   const splitContainer = useRef<HTMLDivElement>(null)
@@ -269,6 +276,7 @@ function SessionsLayout() {
                   projectTag: byRole(query.chip) || searchTerms(query.q ?? '').roles.length > 0,
                   places,
                   replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
+                  tabs: tabsActive,
                 }}
                 extra={({ daemon, session }) =>
                   session.needs_attention && session.pending ? (
@@ -325,8 +333,11 @@ function SessionsLayout() {
           ) : null}
         </Pane>
       </Drawer>
-      <div className={cn('min-w-0 flex-1', open ? 'flex' : 'hidden md:flex')}>
-        <Outlet />
+      <div className={cn('min-w-0 flex-1 flex-col', open ? 'flex' : 'hidden md:flex')}>
+        {tabsActive && !inboxOpen ? <SessionTabBar entries={entries} activeKey={selectedKey} loading={loading} /> : null}
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <Outlet />
+        </div>
       </div>
     </div>
   )
