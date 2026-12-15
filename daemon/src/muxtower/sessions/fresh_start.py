@@ -14,7 +14,7 @@ kept in the row: never the hook's previous one, unknown after a restart). A comp
 goes on the same conversation, and is never one. The row moves to `handing_over` once (compare-and-set), so a
 repeated hook sends nothing twice. Then, within IDLE_SECONDS, once it is idle at an empty box, the handover is typed
 and the row deleted. No signal within SIGNAL_SECONDS, or never ready: the row is deleted, nothing more is sent, and
-the owner is told (`fresh_start_failed:<id>` on the bus: a push).
+the owner is told (`fresh_start_failed:<id>` on the bus: a push). The hub also sends the requester a task back.
 
 A restart mid-way: each row is settled when the daemon starts (`settle`). The agent id changed meanwhile (or the
 row was handing over): the handover goes as above, its wait counted from now. Unchanged past the signal's time: a
@@ -85,7 +85,7 @@ def finish(text: str, previous: str | None, team_tools: bool) -> str:
         if line.strip():
             kept.append(" ".join(line.split()))
     if separator:
-        kept.append(MESSAGE + " " + prompt)
+        kept.append(MESSAGE + " " + " ".join(prompt.split()))
     return " ".join(kept)
 
 
@@ -188,7 +188,7 @@ class FreshStarts:
             runtime and runtime.config.clear_command and runtime.config.cleared_sources and record.hook_token_hash
         )
 
-    # --- the owner's action ---------------------------------------------------------------------------------------
+    # --- starting fresh ---------------------------------------------------------------------------------------
 
     def preview(self, session_id: str, message: str) -> str:
         """The handover as it would be sent now; Conflict (why) when it cannot start fresh now."""
@@ -250,7 +250,7 @@ class FreshStarts:
         if session.state != AgentState.IDLE:
             raise Conflict("it is at work: start fresh once it is idle")
         if self.box_taken(session_id):
-            raise Conflict("its input box holds text: send or clear it first")
+            raise BoxTaken("its input box holds text: send or clear it first")
         return record
 
     # --- its taking effect ----------------------------------------------------------------------------------------

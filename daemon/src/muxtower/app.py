@@ -412,7 +412,7 @@ def create_app(
     fresh_starts = sessions.fresh_starts = FreshStarts(FreshStartRepository(db), sessions, bus.publish)
     directory.fresh_sender = fresh_starts.repo.remember_sender
     directory.older_fresh_start = lambda name: bool(
-        (node := nodes.all().get(name)) and newer("0.1.351", node.record.version)
+        (node := nodes.all().get(name)) and not newer(node.record.version, "0.1.350")
     )
 
     def fresh_failed(sid: str, why: str) -> None:

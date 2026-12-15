@@ -154,7 +154,7 @@ class McpTools:
     def listed(self, caller: Caller) -> list[Tool]:
         """The tools `caller` sees: everyone's, and the concierge's own after them for the concierge."""
         mine = list(self.concierge_tools.values()) if self.is_concierge(caller) else []
-        return [t for t in [*self.tools.values(), *mine] if t.name != "fresh_start" or self.find(t.name, caller)]
+        return [t for t in [*self.tools.values(), *mine] if self.find(t.name, caller) is not None]
 
     def find(self, name: str, caller: Caller) -> Tool | None:
         if name == "fresh_start" and (not caller.session_id or self.is_concierge(caller)):

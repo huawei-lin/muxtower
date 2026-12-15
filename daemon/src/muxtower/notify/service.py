@@ -221,7 +221,10 @@ class PushService:
     def notify_fresh_start_failed(self, session_id: str, why: str) -> int:
         """A fresh start of a session did not get as far as its handover (`sessions/fresh_start.py`): to every
         device, opening that session; one per session (`notices.fresh_start`)."""
-        self.fresh_failed(session_id, why)
+        try:
+            self.fresh_failed(session_id, why)
+        except Exception:
+            logger.exception("could not tell the caller of a failed fresh start")
         view = self.sessions.find(session_id)
         name = view.name if view else session_id
         return self._to_all("fresh_start", f"Fresh start: {name}"[:80], why[:300], session_id=session_id)

@@ -4,7 +4,7 @@ import time
 
 from pydantic import BaseModel, Field
 
-from muxtower.errors import Conflict, Invalid
+from muxtower.errors import Conflict, Invalid, box_taken
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import NOT_THE_CONCIERGE
 from muxtower.mcp.sender import head
@@ -46,6 +46,8 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
             raise Conflict(f"{s.runtime_label or s.runtime} cannot start fresh in this session")
         if s.needs_attention or s.pending is not None:
             raise Conflict(f"{s.state.value}: it waits on a prompt")
+        if deadline is not None and time.monotonic() >= deadline:
+            raise Conflict(f"{s.state.value}: it did not become idle at an empty input box in time")
         prompt = ""
         if args.prompt and args.prompt.strip():
             headed = head(args.prompt.strip(), label(me, caller.actor))
@@ -56,13 +58,11 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
                 directory.fresh_start(sid, False, prompt=prompt, sender=caller.session_id)
                 return f"Clear command typed for {sid}. The handover follows when its new conversation is ready."
             except Conflict as exc:
-                if deadline is None or "input box" not in str(exc):
+                if deadline is None or not box_taken(exc):
                     raise
         elif deadline is None:
             if not args.force or s.state != AgentState.BUSY:
                 raise Conflict(f"{s.state.value}: fresh_start needs an idle teammate")
             directory.interrupt(sid)
             deadline = time.monotonic() + WAIT_SECONDS
-        if deadline is not None and time.monotonic() >= deadline:
-            raise Conflict(f"{s.state.value}: it did not become idle at an empty input box in time")
         time.sleep(0.2)
