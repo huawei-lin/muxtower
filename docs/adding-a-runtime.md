@@ -76,8 +76,10 @@ against the installed CLI and its documented interfaces.
 
 ### Global hook boundary
 
-The explicit `muxtower local-hook agy-events install` command is the exception
-to the global configuration rule. It adds one tagged entry to
+The PM approved an exception to the global configuration rule for Antigravity
+because it has no per-launch hook path. A new runtime needs the same explicit PM
+approval before adding a global hook. The opt-in command
+`muxtower local-hook agy-events install` adds one tagged entry to
 `~/.gemini/config/hooks.json`. The [CLI hook](https://antigravity.google/docs/hooks/)
 does nothing outside managed panes. It records only event name, conversation ID,
 transcript path and time under the session ID in the daemon's hooks directory.

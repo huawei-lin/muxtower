@@ -1,4 +1,9 @@
-"""Standalone command hook. Never copy prompt text or tool arguments to disk."""
+"""Standalone command hook, copied to the daemon's hooks directory as agy_event.py.
+
+Keep this contract for installed hooks across upgrades. Run with no arguments under Python -I -S,
+read one JSON object on stdin, return {} on stdout. With MUXTOWER_SESSION_ID and MUXTOWER_EVENT_DIR
+append only event, conversationId, transcriptPath and ts to <id>.events. Never store prompts or tool
+arguments. A different contract needs a new copy name, leaving the previous copy available."""
 
 import json
 import os

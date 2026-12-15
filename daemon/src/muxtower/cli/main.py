@@ -211,7 +211,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     if args.command == "local-hook":
         try:
-            FILE_HOOKS[args.plugin](args.action == "remove")
+            FILE_HOOKS[args.plugin](args.action == "remove", load_settings().state_dir)
         except (OSError, ValueError):
             p.error("cannot update local hooks safely")
         return

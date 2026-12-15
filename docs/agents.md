@@ -148,8 +148,11 @@ tool summaries and errors from the matching conversation's `transcript.jsonl` un
 Archived conversations remain readable while agy keeps their logs.
 
 For hook-driven state, run `muxtower local-hook agy-events install` on the machine
-where you run agy, then start a new session. Remove the entry with
-`muxtower local-hook agy-events remove` before moving the installation.
+where you run agy, then start a new session. This opt-in exception adds a tagged
+entry in `~/.gemini/config/hooks.json`. Events are unauthenticated. Screen dialogs
+stay authoritative. The command runs a private script copy in muxtower's state
+directory. Run install again to refresh it or repair an older entry. Remove the
+entry with `muxtower local-hook agy-events remove`.
 Without hooks, muxtower recognizes the terminal prompt and cancellation hint.
 The CLI has no permission event. Check permission requests in the terminal.
 
