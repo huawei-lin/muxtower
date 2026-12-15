@@ -23,10 +23,11 @@ from muxtower.concierge.store import CONCIERGE_FILES
 from muxtower.continuing.login import check_login
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
 from muxtower.hooks.events import HookEvent, apply_event
+from muxtower.hooks.guard_file import guard_file, guard_text, read_guard
 from muxtower.hooks.harnesses import harness
 from muxtower.hooks.linked import LinkedEvent, apply_linked
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_SERVER, MCP_TOKEN_ENV, HookLaunch, session_token
-from muxtower.hooks.relay import sweep_private
+from muxtower.hooks.relay import sweep_private, write_private
 from muxtower.infra.requirements import tmux_missing
 from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
@@ -85,8 +86,8 @@ def guarded_tools(
 ) -> tuple[str, ...] | None:
     """The only tools a session may use, for its hooks' guard: the concierge's, from its runtime's [concierge]
     (muxtower's alone if that table is gone), muxtower's by their exact names when `ours` lists them (its MCP
-    tools: a tool added later is blocked until it starts again); None for any other session. Conflict when its
-    harness has no guard: the concierge never runs unguarded."""
+    tools: a tool added later reaches a running concierge's guard file in place, `update_guard`); None for any
+    other session. Conflict when its harness has no guard: the concierge never runs unguarded."""
     if not concierge:
         return None
     table = runtime.config.concierge
@@ -98,6 +99,9 @@ def guarded_tools(
         exact = [f"mcp__{MCP_SERVER}__{name}" for name in ours()]
         allowed = [*exact, *(a for a in allowed if a != MUXTOWER_TOOLS)]
     return tuple(allowed)
+
+
+Names = list[str]  # said outside the class, whose `list` method would shadow the builtin
 
 
 class SessionService:
@@ -500,6 +504,23 @@ class SessionService:
                 allowed = guarded_tools(runtime, self.is_concierge(record.id), self.muxtower_tools)
                 harnessed.launch_args(HookLaunch(record.id, hook_token, url, self.hook_files, mcp_url, allowed))
         self.repo.upsert(record)
+
+    def update_guard(self, session_id: str, allowed: tuple[str, ...]) -> tuple[Names, Names] | None:
+        """A running session's guard file (`hooks/guard.py`) brought to `allowed` in place: written whole beside it
+        at 0600 and moved over it (`write_private`), so the guard, which reads it on every call, finds the old list
+        or the new one, never half a file or none. None when it holds them already; else the names added and
+        removed."""
+        path = guard_file(self.hook_files, session_id)
+        before = read_guard(path)
+        if before == list(allowed):
+            return None
+        write_private(path, guard_text(allowed))
+        kept = set(before or ())
+        return sorted(set(allowed) - kept), sorted(kept - set(allowed))
+
+    def guard_of(self, session_id: str) -> Names | None:
+        """What a session's guard file allows now (None: none, or unreadable)."""
+        return read_guard(guard_file(self.hook_files, session_id))
 
     def forget(self, session_id: str) -> None:
         if self.linker is not None:

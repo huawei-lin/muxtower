@@ -11,7 +11,7 @@ from muxtower.auth.service import TokenService
 from muxtower.concierge.launch import choose, command, first_prompt, restarted
 from muxtower.concierge.ports import ConciergeState, ConciergeStore
 from muxtower.concierge.prompt import INSTRUCTIONS
-from muxtower.concierge.stamp import launch_stamp
+from muxtower.concierge.stamp import launch_stamp, legacy_stamp
 from muxtower.concierge.verified import Run, notice_text, run_version, unverified
 from muxtower.config import ConciergeSettings
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
@@ -19,14 +19,15 @@ from muxtower.runtimes.concierge_config import ConciergeConfig
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
-from muxtower.sessions.service import SessionService
+from muxtower.sessions.service import SessionService, guarded_tools
 
 logger = logging.getLogger("muxtower.concierge")
 
 # How it is started now: 2 on its runtime's [concierge], with its own session token; 3 guarded by its hooks (Claude
 # in Chrome off, nothing asked: `dontAsk`, the owner's settings files ignored). A concierge started before is
 # started again, once, when the daemon is upgraded past it. A change to what confines it (the guard, its runtime's
-# [concierge], the tools allowed) needs no raise here: the launch stamp (`stamp.py`) holds them too.
+# [concierge]) needs no raise here: the launch stamp (`stamp.py`) holds them too. A new muxtower tool changes neither:
+# it reaches the running one's guard file in place (`keep_guard`).
 LAUNCH = 3
 # The device token concierges reached MCP with before launch 2 (a device's name, not a secret), and the file that
 # held it: revoked and removed once (`retire_token`).
@@ -77,6 +78,7 @@ class ConciergeStarts:
         # Whether the owner set `concierge.name` (the config file, or the app): one set is never replaced by a default.
         self.name_given: Callable[[], bool] = lambda: True
         self._name_noted = False
+        self._guard_kept: tuple[str, tuple[str, ...]] | None = None  # the session and the tools its file holds
 
     def ensure(self) -> bool:
         """Blocking. Starts the concierge if none runs; True when one started. An interrupted one waits to be
@@ -89,15 +91,57 @@ class ConciergeStarts:
         record = self.sessions.repo.get(running) if running else None
         if running and record:
             self.directory.concierge_id = running
-            current = self._stamp(self.sessions.runtimes.get(record.runtime))
+            runtime = self.sessions.runtimes.get(record.runtime)
+            current = self._stamp(runtime)
+            if self.state.launch == LAUNCH and self.state.stamp != current:
+                self._adopt_legacy(running, runtime, current)
             stale = self.state.launch != LAUNCH or self.state.stamp != current
             if stale:
                 return self.relaunch(f"the upgrade to v{self.version}")
             if self.launched_name() != self.settings.name:  # its title is given at launch only: a new one has it
                 return self.relaunch(f"its new name, {self.settings.name}")
+            self.keep_guard(running, runtime)
             return False
         self._started(self._start(None))
         return True
+
+    def keep_guard(self, session_id: str, runtime: Runtime | None) -> None:
+        """The running concierge's guard file holds today's muxtower tools: its runtime's patterns expanded to their
+        exact names (`guarded_tools`), which a new muxtower tool changes while its confinement stays. Brought to
+        them in place (`SessionService.update_guard`: the guard reads the file on every call, and never finds it
+        half written or missing), logged; never started again for it. Its command line keeps what it allowed:
+        Claude Code's `--allowedTools=mcp__muxtower` is the whole server, so the new tool is usable at once."""
+        if runtime is None:
+            return
+        try:
+            allowed = guarded_tools(runtime.for_concierge(), True, self.sessions.muxtower_tools)
+        except Conflict:
+            return  # no guard on this runtime: its stamp starts it again
+        if allowed is None or self._guard_kept == (session_id, allowed):
+            return
+        try:
+            changed = self.sessions.update_guard(session_id, allowed)
+        except OSError as exc:
+            logger.warning("could not update the concierge's tool guard; it keeps the tools it had: %s", exc)
+            return
+        self._guard_kept = (session_id, allowed)
+        if changed is not None:
+            added, removed = changed
+            logger.info(
+                "concierge %s: its tool guard now allows %s; no longer %s",
+                session_id,
+                ", ".join(added) or "nothing new",
+                ", ".join(removed) or "nothing dropped",
+            )
+
+    def _adopt_legacy(self, session_id: str, runtime: Runtime | None, current: str) -> None:
+        """A concierge started by a release whose stamp held its tools expanded (`stamp.legacy_stamp`), under the
+        confinement of today: it takes today's stamp, and is not started again."""
+        if self.state.stamp != legacy_stamp(LAUNCH, runtime, self.sessions.guard_of(session_id)):
+            return
+        self.state.stamp = current
+        self.store.save(self.state)
+        logger.info("concierge %s keeps running: its launch stamp no longer holds muxtower's tool names", session_id)
 
     def launched_name(self) -> str:
         """The name the running concierge was started with: kept since 0.1.331; before, the name set then, which
@@ -176,7 +220,7 @@ class ConciergeStarts:
         return session
 
     def _stamp(self, runtime: Runtime | None) -> str:
-        return launch_stamp(LAUNCH, runtime, self.sessions.muxtower_tools)
+        return launch_stamp(LAUNCH, runtime)
 
     def _check_version(self, binary: str, host: ConciergeConfig) -> None:
         """Never stops the start: logged, and the owner told once a version."""

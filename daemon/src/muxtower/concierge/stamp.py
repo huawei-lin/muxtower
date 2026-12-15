@@ -1,22 +1,24 @@
 """The concierge's launch stamp: `LAUNCH` and a hash of everything that confines it as it starts (the guard's code
-and how its hook runs it, its runtime's `[concierge]` confinement, the tools its guard allows, expanded, and what
+and how its hook runs it, its runtime's `[concierge]` confinement, its `allowed_tools` patterns among them, and what
 else its command line and environment take from its runtime: its binary and `CONCIERGE_LAUNCH`; and the settings its
 harness adds beside the guard). A running concierge whose stamp is not the one it would start with now is started
 again, once (`lifecycle.ensure`), so any change to its confinement reaches it without anyone having to raise
-`LAUNCH`."""
+`LAUNCH`.
+
+Not in it: those patterns expanded to muxtower's tools' exact names (`guarded_tools`). A new muxtower tool changes
+that expansion, never the confinement: the running concierge's guard file is brought to it in place
+(`lifecycle.ConciergeStarts.keep_guard`), and starting it again for that would lose its conversation for nothing.
+Until 0.1.339 the stamp held the expansion too (`legacy_stamp`)."""
 
 import hashlib
 import json
 import shlex
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
-from muxtower.errors import Conflict
 from muxtower.hooks.guard import GUARD, guard_command
 from muxtower.hooks.harnesses import harness
 from muxtower.runtimes.spec import CONCIERGE_LAUNCH, Runtime
-from muxtower.sessions.service import guarded_tools
 
 # Where the guard's command names files, said the same each time: the stamp is about its shape, not a session.
 _TARGET = Path("/{files}/{session}.guard.json")
@@ -31,17 +33,24 @@ def guard_shape() -> str:
     return command
 
 
-def launch_stamp(launch: int, runtime: Runtime | None, ours: Callable[[], list[str]] | None) -> str:
+def launch_stamp(launch: int, runtime: Runtime | None) -> str:
     """`launch` and a hash of the concierge's confinement on `runtime` (None: a runtime gone, which no running
     concierge's stamp matches)."""
+    return _stamp(launch, runtime, None)
+
+
+def legacy_stamp(launch: int, runtime: Runtime | None, allowed: list[str] | None) -> str:
+    """The stamp a release up to 0.1.339 gave a concierge started on `runtime` whose guard allowed `allowed` (as its
+    guard file holds them): its expansion of the patterns was in the hash. A running concierge whose stamp is this
+    one was started under today's confinement, and takes today's stamp instead of being started again."""
+    return _stamp(launch, runtime, {"allowed": sorted(allowed) if allowed is not None else None})
+
+
+def _stamp(launch: int, runtime: Runtime | None, legacy: dict[str, object] | None) -> str:
     runtime = runtime.for_concierge() if runtime is not None else None
     if runtime is None or runtime.config.concierge is None:
         return f"{launch}:none"
     table = runtime.config.concierge
-    try:
-        allowed = guarded_tools(runtime, True, ours)
-    except Conflict:
-        allowed = None
     defined = {
         "guard": hashlib.sha256(GUARD.read_bytes()).hexdigest(),
         "command": guard_shape(),
@@ -52,10 +61,10 @@ def launch_stamp(launch: int, runtime: Runtime | None, ours: Callable[[], list[s
         "confine_args": table.confine_args,
         "allowed_tools": table.allowed_tools,
         "reserved_args": table.reserved_args,
-        "allowed": sorted(allowed) if allowed is not None else None,
         # What else goes on its command line or into its environment: the binary, and the shipped launch fields.
         "binary": runtime.config.binary,
         "launch": {k: runtime.config.model_dump(mode="json")[k] for k in CONCIERGE_LAUNCH},
+        **(legacy or {}),
     }
     digest = hashlib.sha256(json.dumps(defined, sort_keys=True).encode()).hexdigest()[:16]
     return f"{launch}:{digest}"

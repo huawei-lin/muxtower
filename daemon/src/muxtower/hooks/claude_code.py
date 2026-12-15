@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from muxtower.hooks.events import AskingTools, HookEvent
 from muxtower.hooks.guard import guard_command, install_guard
+from muxtower.hooks.guard_file import guard_file, guard_text
 from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch
 from muxtower.hooks.relay import relay_command, write_private, write_target
 
@@ -73,9 +74,9 @@ class ClaudeCodeHooks:
         )
         guard = None
         if launch.allowed_tools is not None:
-            allowed = json.dumps({"allowed": list(launch.allowed_tools)})
             install_guard(launch.files)
-            guard = guard_command(write_private(launch.files / f"{launch.session_id}.guard.json", allowed))
+            allowed = write_private(guard_file(launch.files, launch.session_id), guard_text(launch.allowed_tools))
+            guard = guard_command(allowed)
         settings.write_text(json.dumps(hook_settings(relay_command(target), guard, self.guarded_settings)))
         args = ["--settings", str(settings)]
         if launch.mcp_url:
