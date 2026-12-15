@@ -137,10 +137,10 @@ jobs:
       HOMEBREW_NO_ANALYTICS: "1"
       TAP: ${{ vars.HOMEBREW_TAP || 'jiaton/homebrew-muxtower' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.TAP }}
           path: tap
@@ -149,7 +149,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/homebrew/rc-resources.sh "$GITHUB_SHA" "$RUNNER_TEMP/rc"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: sdist
           path: ${{ runner.temp }}/dist
@@ -186,7 +186,7 @@ jobs:
         run: brew install --build-from-source local/test/muxtower
       - if: steps.newer.outputs.go == 'true'
         run: brew test local/test/muxtower
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.newer.outputs.go == 'true'
         with:
           name: homebrew-formula
@@ -211,10 +211,10 @@ jobs:
     env:
       TAP: ${{ vars.HOMEBREW_TAP || 'jiaton/homebrew-muxtower' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.TAP }}
           ref: main

@@ -41,7 +41,7 @@ Resolving runs third-party build hooks, so nothing else crosses from it.
 | Variable | Effect |
 |---|---|
 | `DEPLOY_HOMEBREW` | `true`: the homebrew jobs run, and the release candidate's gate requires them. Anything else: they are skipped. |
-| `HOMEBREW_RC_REQUIRED` | `false`: the release candidate's homebrew jobs still run, but a failure does not stop the gate. This is the escape for a release that cannot wait on a broken formula (a security fix). The tag then finds no passing formula, its `homebrew-build` fails, and **the tap skips that version**: the next release brings it up to date. Unset it again afterwards. |
+| `HOMEBREW_RC_REQUIRED` | `false`: the release candidate's homebrew jobs still run, but a failure does not stop the gate. This is the escape for a release that cannot wait on a broken formula (a security fix). The tag then finds no passing formula (`scripts/homebrew/rc-resources.sh` requires every homebrew job of that run to have passed, and each OS's `homebrew-rc-passed-<os>` mark, which only a passing build uploads), its `homebrew-build` fails, and **the tap skips that version**: the next release brings it up to date. Unset it again afterwards. |
 | `HOMEBREW_TAP` | The tap repository, when it is not `jiaton/homebrew-muxtower`. |
 
 ## When the tap update fails

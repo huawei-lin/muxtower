@@ -184,7 +184,7 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ANALYTICS: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
         with:
           daemon: "true"
@@ -207,13 +207,13 @@ jobs:
             --extra-packages "$(python3 -I scripts/homebrew/render.py deps daemon/pyproject.toml)" local/test/muxtower
           python3 -I scripts/homebrew/render.py extract "$formula" -o resources.json
           echo "Resolved $(jq length resources.json) resources" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: homebrew-resources # read by release.yml's homebrew jobs, from this run of the tag's commit
           path: resources.json
           if-no-files-found: error
           overwrite: true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: homebrew-sdist
           path: daemon/dist/muxtower-*.tar.gz
@@ -238,11 +238,11 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ANALYTICS: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: homebrew-resources
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: homebrew-sdist
           path: dist
@@ -258,6 +258,16 @@ jobs:
       - run: brew audit --strict --formula local/test/muxtower
       - run: brew install --build-from-source local/test/muxtower
       - run: brew test local/test/muxtower
+      # Its last step, so it exists only when every step above passed: rc-resources.sh at the tag requires one per OS,
+      # whatever GitHub says of a job that failed under continue-on-error (the escape).
+      - name: Mark the formula as passed on ${{ matrix.os }}
+        run: echo "${{ matrix.os }}" > passed.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homebrew-rc-passed-${{ matrix.os }}
+          path: passed.txt
+          if-no-files-found: error
+          overwrite: true
 
   gate:
     # The one job the land script waits on, and the one check a ruleset could require: success only when every job

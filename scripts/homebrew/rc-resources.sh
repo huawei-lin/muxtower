@@ -16,5 +16,14 @@ if ! printf '%s\n' "$jobs" | jq -e 'length >= 3 and all(.[]; .conclusion == "suc
   echo "rc-resources: the formula did not pass in release-candidate run $run: the tap skips this version" >&2
   exit 1
 fi
+# And each OS's mark, uploaded by homebrew-rc's last step only (keep in step with its matrix): a second sign of the
+# same, which does not depend on how GitHub reports a job that failed under continue-on-error.
+names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" --jq '[.artifacts[].name]')
+for mark in homebrew-resources homebrew-rc-passed-macos-latest homebrew-rc-passed-ubuntu-latest; do
+  if ! printf '%s\n' "$names" | jq -e --arg m "$mark" 'index($m) != null' >/dev/null; then
+    echo "rc-resources: release-candidate run $run has no $mark: the tap skips this version" >&2
+    exit 1
+  fi
+done
 gh run download "$run" -R "$GITHUB_REPOSITORY" -n homebrew-resources -D "$dir"
 test -s "$dir/resources.json"
