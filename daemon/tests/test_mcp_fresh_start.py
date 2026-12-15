@@ -138,13 +138,15 @@ def test_older_hub(team: Any) -> None:
     assert not pane.sent
 
 
-def test_force_leaves_a_draft_alone(team: Any, monkeypatch: Any) -> None:
+def test_force_refuses_a_draft_but_stop_still_works(team: Any, monkeypatch: Any) -> None:
     app, _, me, sid, pane, hooks = team
     _hook(app, hooks, hook_event_name="UserPromptSubmit")
     monkeypatch.setattr(app.state.terminal, "box_taken", lambda sid: True)
     with pytest.raises(Conflict, match="input box"):
         _call(app, me, sid, force=True)
     assert not pane.sent
+    app.state.directory.interrupt(sid)
+    assert pane.sent == [("key", "Escape")]
 
 
 def test_force_times_out_without_clearing(team: Any, monkeypatch: Any) -> None:

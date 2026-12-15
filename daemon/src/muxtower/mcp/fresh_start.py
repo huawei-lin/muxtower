@@ -14,6 +14,7 @@ from muxtower.teams.service import TeamService
 from muxtower.teams.tasks import TEXT_CHARS, label
 
 WAIT_SECONDS = 5.0
+DRAFT = "its input box holds text: send or clear it first"
 
 
 class FreshArgs(BaseModel):
@@ -33,6 +34,7 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
     if sid == directory.concierge_id:
         raise Invalid(NOT_THE_CONCIERGE)
     deadline = None
+    waiting_for_box = False
     while True:
         me, target = teams.find(caller.session_id), teams.find(sid)
         s = target.session
@@ -47,6 +49,8 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
         if s.needs_attention or s.pending is not None:
             raise Conflict(f"{s.state.value}: it waits on a prompt")
         if deadline is not None and time.monotonic() >= deadline:
+            if waiting_for_box and s.state == AgentState.IDLE:
+                raise Conflict(DRAFT)
             raise Conflict(f"{s.state.value}: it did not become idle at an empty input box in time")
         prompt = ""
         if args.prompt and args.prompt.strip():
@@ -60,9 +64,12 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
             except Conflict as exc:
                 if deadline is None or not box_taken(exc):
                     raise
+                waiting_for_box = True
         elif deadline is None:
             if not args.force or s.state != AgentState.BUSY:
                 raise Conflict(f"{s.state.value}: fresh_start needs an idle teammate")
+            if not s.node and directory.terminal.box_taken(sid):
+                raise Conflict(DRAFT)
             directory.interrupt(sid)
             deadline = time.monotonic() + WAIT_SECONDS
         time.sleep(0.2)

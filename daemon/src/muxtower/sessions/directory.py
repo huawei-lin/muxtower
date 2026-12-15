@@ -1208,8 +1208,6 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             current = self.get(session_id)
             if current.state != AgentState.BUSY or current.pending is not None or current.needs_attention:
                 return current.state
-            if self.terminal.box_taken(session_id):
-                raise Conflict("its input box holds text: send or clear it first")
             send_steps(self.local.tmux, record.pane, steps)
         return session.state
 

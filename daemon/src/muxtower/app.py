@@ -162,6 +162,7 @@ from muxtower.usage.sampler import UsageSampler
 from muxtower.writes.tracker import WriteTracker, Writing
 
 logger = logging.getLogger("muxtower")
+LAST_SHORT_HANDOVER = "0.1.350"  # Nodes through this version reject a long handover after clearing.
 TEAM_TRUST_ASK_SECONDS = 2.0  # a node waits this long for its hub to say a session's team folders
 
 
@@ -412,7 +413,7 @@ def create_app(
     fresh_starts = sessions.fresh_starts = FreshStarts(FreshStartRepository(db), sessions, bus.publish)
     directory.fresh_sender = fresh_starts.repo.remember_sender
     directory.older_fresh_start = lambda name: bool(
-        (node := nodes.all().get(name)) and not newer(node.record.version, "0.1.350")
+        (node := nodes.all().get(name)) and not newer(node.record.version, LAST_SHORT_HANDOVER)
     )
 
     def fresh_failed(sid: str, why: str) -> None:
