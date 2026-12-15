@@ -68,7 +68,9 @@ def test_another_sessions_tools_list_is_unchanged_byte_for_byte(
 
     concierges = json.loads(_rpc(client, concierge, "tools/list").content)["result"]["tools"]
     assert not INBOX_TOOLS & {t["name"] for t in concierges}  # cleared above: everyone's tools only
-    assert len(concierges) == len(json.loads(with_inbox[worker])["result"]["tools"])
+    # ... but the one an ordinary session alone may call (`Tool.sessions_only`).
+    everyones = {t["name"] for t in json.loads(with_inbox[worker])["result"]["tools"]}
+    assert everyones ^ {t["name"] for t in concierges} == {"fresh_start"}
 
 
 def test_the_concierge_alone_lists_and_calls_them(
