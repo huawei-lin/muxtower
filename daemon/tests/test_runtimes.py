@@ -421,6 +421,15 @@ def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Pa
         "  ⏵⏵ auto mode on · 2 local agents · 1 shell · ↓ to manage\n"
     )
     assert cc.background_tasks_of(multi_cc) == ["2 local agents", "1 shell"]
+    comma_cc = (
+        "✻ Cooked for 1s · done 8:02 AM · 1 shell, 1 monitor still running\n"
+        "──────────────────────────────────────────────────\n"
+        "❯ 还有多久\n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage\n"
+    )
+    assert cc.background_tasks_of(comma_cc) == ["1 shell", "1 monitor"]
+    assert cc.config.background_tasks is not None and cc.config.background_tasks.keeps_busy is True
     # Text typed inside the prompt box or quoted above it is never taken as a live background task.
     draft_only = (
         "● Summary: 3 background tasks completed earlier.\n"
@@ -440,6 +449,11 @@ def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Pa
     assert cx.background_tasks_of("› \n  2 background terminals running · /ps to view\n") == [
         "2 background terminals running"
     ]
+    assert cx.background_tasks_of("› \n  1 background terminal running, 1 subagent running · /ps to view\n") == [
+        "1 background terminal running",
+        "1 subagent running",
+    ]
+    assert cx.config.background_tasks is not None and cx.config.background_tasks.keeps_busy is True
     assert cx.background_tasks_of("1 background terminal running\n" + "\n" * 6 + "› \n  gpt-5 · ~/repo\n") == []
 
     # Custom runtime with per-line bullet tasks and a footer count fallback.

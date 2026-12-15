@@ -178,6 +178,9 @@ class BackgroundTasksConfig(BaseModel):
     above_prompt_lines: int = Field(default=0, ge=0)
     require_prompt: bool = False
     max_items: int = Field(default=8, ge=1, le=20)
+    # When true, visible background tasks keep an otherwise-idle session in BUSY even after a Stop hook
+    # (for runtimes like Claude Code and Codex whose Stop hook does not report whether background work remains).
+    keeps_busy: StrictBool = False
 
     @field_validator("lines", "fallback")
     @classmethod

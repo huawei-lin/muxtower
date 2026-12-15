@@ -143,6 +143,7 @@ class SessionService:
             c.busy_stale_seconds,
             c.busy_stale_hidden,
             has_background_tasks=bool(live.background_tasks),
+            background_keeps_busy=bool(c.background_tasks and c.background_tasks.keeps_busy),
         )
 
     def view(self, record: SessionRecord) -> Session:

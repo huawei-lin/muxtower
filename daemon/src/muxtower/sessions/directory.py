@@ -552,11 +552,17 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         said = runtime.config.suggestion if runtime else None
         if runtime is None or said is None:
             raise Conflict("this agent suggests no prompts")
-        if self.get(session_id).state not in (AgentState.IDLE, AgentState.UNKNOWN):
+        session = self.get(session_id)
+        if session.state not in (AgentState.IDLE, AgentState.UNKNOWN) and not (
+            session.state == AgentState.BUSY and session.background_tasks
+        ):
             raise Conflict("it is not waiting at its prompt")
         ansi = self.local.tmux.capture(record.pane, ansi=True) or ""
-        if runtime.classify(ANSI.sub("", ansi)).state in PROMPT_STATES:
+        screen_state = runtime.classify(ANSI.sub("", ansi)).state
+        if screen_state in PROMPT_STATES:
             raise Conflict("it is showing a dialog")
+        if screen_state == AgentState.BUSY:
+            raise Conflict("it is not waiting at its prompt")
         if runtime.suggestion_of(ansi) != text.strip():
             raise Conflict("that suggestion is no longer there")
         for step in said.accept:

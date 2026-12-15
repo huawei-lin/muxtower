@@ -253,11 +253,12 @@ steer = [{ key = "Enter" }, { key = "C-x", delay = 0.2 }, { key = "C-s" }]
 
 [background_tasks]
 # Running background shells, tasks, agents, or monitors shown in the status bar under the prompt box
-# (e.g. "⏵⏵ auto mode on · 1 shell · ↓ to manage", "2 local agents · 1 shell · ↓ to manage").
+# (e.g. "⏵⏵ auto mode on · 1 shell · ↓ to manage", "⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage").
 lines = [
-  '(?i)(?:^|·)[ \t]*(\d+[ \t]+(?:background[ \t]+tasks?|local[ \t]+agents?|remote[ \t]+agents?|agents?|shells?|bash(?:es)?|monitors?|tasks?)(?:[ \t]+running)?)[ \t]*(?=·|$|\()',
+  '(?i)(?:^|[·,])[ \t]*(\d+[ \t]+(?:background[ \t]+tasks?|local[ \t]+agents?|remote[ \t]+agents?|agents?|shells?|bash(?:es)?|monitors?|tasks?)(?:[ \t]+running)?)[ \t]*(?=[·,]|$|\()',
 ]
 last_lines = 4
+keeps_busy = true
 
 [submit]
 # Characters that reach it in one read take it for a paste past about 64 (CJK or not), and an Enter in that read

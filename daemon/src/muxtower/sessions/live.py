@@ -147,6 +147,7 @@ def merge(
     busy_stale: float = 0.0,
     busy_stale_hidden: float = 0.0,
     has_background_tasks: bool = False,
+    background_keeps_busy: bool = False,
 ) -> Effective:
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
@@ -204,16 +205,19 @@ def merge(
         and hook.state == AgentState.BUSY
         and busy_stale
         and screen is not None
-        and not (hook.background and has_background_tasks)
+        and not (has_background_tasks and (hook.background or background_keeps_busy))
     ):
         # Without the box the screen may hide work (a view of the agent's own): only a far longer wait ends it.
-        # While an agent explicitly waits on background work (`hook.background`) and live background tasks remain
-        # visible on screen, the hook never expires; once those tasks clear on an idle prompt box (or on a regular
-        # foreground turn where an unrelated background shell sits in the status bar), expire on `busy_stale`.
+        # While an agent explicitly waits on background work (`hook.background`) or its runtime treats visible
+        # background tasks as active work (`background_keeps_busy`), live tasks keep BUSY alive; once they clear
+        # on an idle prompt box, expire on `busy_stale`.
         wait = busy_stale_hidden if screen.classification.box_missing else busy_stale
         if wait and now - max(hook.at, screen.since) > wait:
             # No Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work.
             return Effective(screen_state, StateSource.STALE_HOOK, None, None)
+    if has_background_tasks and background_keeps_busy:
+        if hook is None or hook.state in (AgentState.IDLE, AgentState.BUSY, AgentState.UNKNOWN):
+            return Effective(AgentState.BUSY, StateSource.SCREEN, "background-tasks", None)
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)
     return Effective(screen_state, StateSource.DEFAULT, None, None)
