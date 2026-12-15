@@ -54,7 +54,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
   const emojiProbe = useRef<HTMLDivElement>(null)
   const shown = useRef<string[]>([])
   const above = useRef(0) // lines pushed off the top, still shown above `shown` while the reader is scrolled up
-  const pendingRestore = useRef<number | null>(scrollKey ? (getTerminalScroll(scrollKey)?.top ?? null) : null)
+  const pendingRestore = useRef<{ top: number; fromBottom: number } | null>(scrollKey ? (getTerminalScroll(scrollKey) ?? null) : null)
   const atBottom = useRef(pendingRestore.current === null)
   const [behind, setBehind] = useState(false)
   const [tooWide, setTooWide] = useState(false)
@@ -122,9 +122,10 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     shown.current = lines
 
     setTooWide(scrollBox.scrollWidth > scrollBox.clientWidth + 2)
-    if (pendingRestore.current !== null && scrollBox.scrollHeight > scrollBox.clientHeight) {
+    if (pendingRestore.current !== null && !stale && scrollBox.scrollHeight > scrollBox.clientHeight) {
       const max = Math.max(0, scrollBox.scrollHeight - scrollBox.clientHeight)
-      scrollBox.scrollTop = Math.min(pendingRestore.current, max)
+      const target = Math.max(0, Math.min(max, max - pendingRestore.current.fromBottom))
+      scrollBox.scrollTop = target
       atBottom.current = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight < BOTTOM_SLACK
       pendingRestore.current = null
     } else if (atBottom.current) {
@@ -133,7 +134,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
       if (delta) scrollBox.scrollTop += delta // only a real correction: a write mid-gesture stops its momentum
       if (changedBelow) setBehind(true)
     }
-  }, [lines])
+  }, [lines, stale])
 
   // Fit: how many cells across and lines down this scrollBox shows at the current font size, measured again
   // when the scrollBox resizes or fonts arrive. The probe is one line of ten cells in the same font and line
@@ -194,10 +195,11 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
 
   const onScroll = () => {
     const scrollBox = scroller.current!
-    atBottom.current = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight < BOTTOM_SLACK
+    const fromBottom = Math.max(0, scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight)
+    atBottom.current = fromBottom < BOTTOM_SLACK
     if (atBottom.current) setBehind(false)
-    if (scrollKey && pendingRestore.current === null) {
-      setTerminalScroll(scrollKey, atBottom.current ? null : { top: scrollBox.scrollTop })
+    if (scrollKey && pendingRestore.current === null && !stale) {
+      setTerminalScroll(scrollKey, atBottom.current ? null : { top: scrollBox.scrollTop, fromBottom })
     }
     if (scrollBox.scrollTop < scrollBox.clientHeight && onNeedMore && !loadingMore) onNeedMore()
   }

@@ -138,53 +138,88 @@ test('phone: hides the session tab bar', async ({ browser }) => {
   await ctx.close()
 })
 
-test('desktop: switching tabs preserves the reader’s scroll position in a long conversation and follows the end when left at the bottom', async ({
-  browser,
-}) => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-  const page = await ctx.newPage()
-  await page.goto(`${DEMO}?long=400#/d/demo/s/plan-launch`)
-  const log = page.getByRole('log', { name: 'Conversation' })
-  await expect(log.locator('[data-seq="400"]')).toBeVisible({ timeout: 30_000 })
-
-  // Scroll up to the middle of the 400-item conversation and wait for VirtualRows to draw the rows there.
-  await log.evaluate((el) => {
-    el.scrollTop = Math.floor(el.scrollHeight * 0.4)
+async function topVisibleSeq(log: ReturnType<Page['getByRole']>) {
+  return log.evaluate((el) => {
+    const scrollerTop = el.getBoundingClientRect().top
+    const row = [...el.querySelectorAll<HTMLElement>('[data-seq]')].find((r) => r.getBoundingClientRect().bottom > scrollerTop + 1)
+    if (!row?.dataset.seq) return null
+    return {
+      seq: row.dataset.seq,
+      relTop: Math.round(row.getBoundingClientRect().top - scrollerTop),
+      scrollTop: Math.round(el.scrollTop),
+    }
   })
-  let readingSeq: string | null = null
-  await expect
-    .poll(async () => {
-      readingSeq = await log.evaluate((el) => {
-        const top = el.getBoundingClientRect().top
-        const row = [...el.querySelectorAll<HTMLElement>('[data-seq]')].find((r) => r.getBoundingClientRect().bottom > top + 1)
-        return row?.dataset.seq ?? null
-      })
-      return readingSeq ? Number(readingSeq) : 999
+}
+
+for (const [label, itemCount] of [
+  ['short (<40 items)', 35],
+  ['long (400 items)', 400],
+] as const) {
+  test(`desktop: switching tabs preserves exact pixel scroll position in a ${label} conversation and follows the end when left at the bottom`, async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const page = await ctx.newPage()
+    await page.goto(`${DEMO}?long=${itemCount}#/d/demo/s/plan-launch`)
+    const log = page.getByRole('log', { name: 'Conversation' })
+    await expect(log.locator(`[data-seq="${itemCount}"]`)).toBeVisible({ timeout: 30_000 })
+
+    // Scroll partway up (mid-item offset too) and let the layout settle.
+    await log.evaluate((el) => {
+      el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) * 0.43) + 17
     })
-    .toBeLessThan(350)
-  await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(500)
+    await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(250)
+    // Wait a couple frames so VirtualRows finishes any measurement corrections at the scroll position.
+    await page.waitForTimeout(250)
+    const before = await topVisibleSeq(log)
+    expect(before).not.toBeNull()
+    expect(Number(before!.seq)).toBeLessThan(itemCount)
 
-  // Open a second tab via Ctrl+click, then switch back to the first tab via the tab bar.
-  const other = page.locator('[data-component="session list"] [data-row-link]').first()
-  await other.click({ modifiers: ['Control'] })
-  await expect(tabBar(page)).toBeVisible()
-  await expect.poll(() => tabIds(page)).toHaveLength(2)
+    // Open a second tab via Ctrl+click, then switch back to the first tab via the tab bar.
+    const other = page.locator('[data-component="session list"] [data-row-link]').first()
+    await other.click({ modifiers: ['Control'] })
+    await expect(tabBar(page)).toBeVisible()
+    await expect.poll(() => tabIds(page)).toHaveLength(2)
+    await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
 
-  await tabBar(page).locator('[data-tab-id="demo/plan-launch"] a').click()
-  await expect(log.locator(`[data-seq="${readingSeq}"]`)).toBeInViewport({ timeout: 10_000 })
-  expect(await log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(500)
-  await expect(page.getByRole('button', { name: 'New messages' })).toHaveCount(0)
+    const secondTabId = (await tabIds(page))[1]!
+    await tabBar(page).locator('[data-tab-id="demo/plan-launch"] a').click()
+    await expect(log.locator(`[data-seq="${before!.seq}"]`)).toBeInViewport({ timeout: 10_000 })
+    // Wait past idle overscan expansion to verify the view never drifts after landing.
+    await page.waitForTimeout(400)
+    const afterFirst = await log.evaluate((el, seq) => {
+      const scrollerTop = el.getBoundingClientRect().top
+      const row = el.querySelector<HTMLElement>(`[data-seq="${seq}"]`)
+      return row ? Math.round(row.getBoundingClientRect().top - scrollerTop) : null
+    }, before!.seq)
+    expect(afterFirst).not.toBeNull()
+    expect(Math.abs(afterFirst! - before!.relTop)).toBeLessThanOrEqual(2)
+    await expect(page.getByRole('button', { name: 'New messages' })).toHaveCount(0)
 
-  // Now scroll back to the bottom, switch to tab 2 and back: it stays at the bottom.
-  await log.evaluate((el) => {
-    el.scrollTop = el.scrollHeight
+    // Switch away and back a second time without scrolling: exact position must still hold.
+    await tabBar(page).locator(`[data-tab-id="${secondTabId}"] a`).click()
+    await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
+    await tabBar(page).locator('[data-tab-id="demo/plan-launch"] a').click()
+    await expect(log.locator(`[data-seq="${before!.seq}"]`)).toBeInViewport({ timeout: 10_000 })
+    await page.waitForTimeout(400)
+    const afterSecond = await log.evaluate((el, seq) => {
+      const scrollerTop = el.getBoundingClientRect().top
+      const row = el.querySelector<HTMLElement>(`[data-seq="${seq}"]`)
+      return row ? Math.round(row.getBoundingClientRect().top - scrollerTop) : null
+    }, before!.seq)
+    expect(afterSecond).not.toBeNull()
+    expect(Math.abs(afterSecond! - before!.relTop)).toBeLessThanOrEqual(2)
+
+    // Now scroll back to the bottom, switch to tab 2 and back: it stays at the bottom.
+    await log.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(24)
+    await tabBar(page).locator(`[data-tab-id="${secondTabId}"] a`).click()
+    await tabBar(page).locator('[data-tab-id="demo/plan-launch"] a').click()
+    await expect(log.locator(`[data-seq="${itemCount}"]`)).toBeInViewport({ timeout: 10_000 })
+    await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(24)
+
+    await ctx.close()
   })
-  await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(24)
-  const secondTabId = (await tabIds(page))[1]!
-  await tabBar(page).locator(`[data-tab-id="${secondTabId}"] a`).click()
-  await tabBar(page).locator('[data-tab-id="demo/plan-launch"] a').click()
-  await expect(log.locator('[data-seq="400"]')).toBeInViewport({ timeout: 10_000 })
-  await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(24)
-
-  await ctx.close()
-})
+}
