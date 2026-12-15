@@ -9,6 +9,7 @@ from muxtower.hooks import agy_event, file_events
 from muxtower.hooks.events import apply_event
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import load_runtimes
+from muxtower.sessions.live import HookState, ScreenState, merge
 from tests import screens
 
 
@@ -52,3 +53,10 @@ def test_file_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert file_events.read_events(path, offset) == (offset, [])
     file_events.configure(True)
     assert list(json.loads(config.read_text()).items()) == list(other.items())
+
+
+@pytest.mark.parametrize("state", [AgentState.BUSY, AgentState.IDLE])
+def test_hook_behind_workspace_trust(state: AgentState) -> None:
+    runtime = load_runtimes(None)["antigravity"]
+    screen = ScreenState(runtime.classify(screens.AGY_TRUST), screens.AGY_TRUST, 1, dialog_authoritative=True)
+    assert merge(HookState(state, 2), screen, 3).state == AgentState.NEEDS_TRUST

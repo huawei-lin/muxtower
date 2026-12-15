@@ -166,7 +166,7 @@ class Monitor(Reconciler):
                 ansi = svc.tmux.capture(record.pane, ansi=True, history=max(wanted))
                 if ansi is not None and (previous is None or previous.ansi != ansi):
                     result.screens[record.id] = ansi
-            live.screen = ScreenState(classification, text, since, ansi)
+            live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
             if runtime is not None and self._suggest(record, live, runtime, classification, text, ansi):
                 result.sessions_changed = True
             queue = runtime.queue_of(text) if runtime else Queue.NONE

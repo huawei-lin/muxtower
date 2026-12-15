@@ -77,6 +77,8 @@ class ScreenState:
     text: str
     since: float  # monotonic time the classified state was first seen
     ansi: str | None = None
+    # File hooks can fire behind a blocking dialog and never report its dismissal.
+    dialog_authoritative: bool = False
 
 
 @dataclass
@@ -125,6 +127,8 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
     if hook is None or hook.state in ATTENTION_STATES:
         return False
     state = screen.classification.state
+    if screen.dialog_authoritative and state in APPROVABLE_STATES:
+        return False
     if screen.classification.kind == DIALOG:
         return hook.state == AgentState.BUSY and hook.at >= screen.since
     if state == AgentState.ERROR:  # an error the agent went on from: its Stop comes with it, a later hook after
