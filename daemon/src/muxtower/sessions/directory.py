@@ -170,6 +170,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
+        self.older_fresh_start: Callable[[str], bool] = lambda _: False
+        self.fresh_sender: Callable[[str, str | None], None] = lambda _sid, _sender: None
         self.fresh_start_message: Callable[[], str] = lambda: DEFAULT_MESSAGE  # set by the app: the owner's setting
         # The owner said no to a session's prompt, given as it was then (`notify/ended.py`); set by the app.
         self.declined: Callable[[Session], None] = lambda _: None
@@ -1144,7 +1146,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         state, picked = source.approve(session_id, option, answers, expected)
         return ApprovalResult(session_id=session_id, state=state, option=picked)
 
-    def fresh_start(self, session_id: str, check_only: bool, message: str | None = None) -> FreshStartMessage:
+    def fresh_start(
+        self,
+        session_id: str,
+        check_only: bool,
+        message: str | None = None,
+        *,
+        prompt: str = "",
+        sender: str | None = None,
+    ) -> FreshStartMessage:
         """Blocking. Starts it fresh (`sessions/fresh_start.py`), or with `check_only` says what its handover would be;
         Conflict (why) when it cannot now. `message`: the handover with its role filled in (a hub's, to its node);
         None: this daemon's setting, with the role this daemon knows."""
@@ -1155,6 +1165,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             message = with_role(self.fresh_start_message(), session.team_role)
             if not self.has_playbook(session.project):
                 message = without_playbook(message)
+            if prompt:
+                message += "\n" + prompt
         source = self.source_of(session_id)
         if source is not None:
             if not isinstance(source, FreshStarting):
@@ -1164,6 +1176,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict("this session cannot start fresh from muxtower")
         else:
             said = starts.preview(session_id, message) if check_only else starts.start(session_id, message)
+        if not check_only:
+            self.fresh_sender(session_id, sender)
         return FreshStartMessage(session_id=session_id, message=said)
 
     def interrupt(self, session_id: str) -> AgentState:
@@ -1191,6 +1205,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict("this session cannot be interrupted from muxtower")
         record = self.local.record(session_id)
         with self._input_lock(session_id):
+            current = self.get(session_id)
+            if current.state != AgentState.BUSY or current.pending is not None or current.needs_attention:
+                return current.state
+            if self.terminal.box_taken(session_id):
+                raise Conflict("its input box holds text: send or clear it first")
             send_steps(self.local.tmux, record.pane, steps)
         return session.state
 

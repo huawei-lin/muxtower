@@ -88,7 +88,7 @@ from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.repository import SqliteNodeRepository
 from muxtower.nodes.source import NodeSource
 from muxtower.nodes.store import HubStore
-from muxtower.nodes.update import Updater
+from muxtower.nodes.update import Updater, newer
 from muxtower.notify import notices
 from muxtower.notify.ended import EndedWatch
 from muxtower.notify.repository import SqliteShownStore, SqliteSubscriptionRepository
@@ -410,6 +410,16 @@ def create_app(
     token_usage = LocalTokens(db, sessions, archive, lambda: settings.inbox.zone())  # each session's tokens
     directory.token_context, directory.token_detail = token_usage.service.context, token_usage.detail
     fresh_starts = sessions.fresh_starts = FreshStarts(FreshStartRepository(db), sessions, bus.publish)
+    directory.fresh_sender = fresh_starts.repo.remember_sender
+    directory.older_fresh_start = lambda name: bool(
+        (node := nodes.all().get(name)) and newer("0.1.351", node.record.version)
+    )
+
+    def fresh_failed(sid: str, why: str) -> None:
+        if sender := fresh_starts.repo.take_sender(sid):
+            team_tasks.bounce(sender, f"Fresh start of {sid} failed: {why}")
+
+    push.fresh_failed = fresh_failed
     fresh_starts.send = lambda sid, body: directory.send_input(sid, body, fresh_start=True)
     fresh_starts.box_taken = directory.terminal.box_taken
     fresh_starts.resuming = lambda: archive.repo.holds().keys()

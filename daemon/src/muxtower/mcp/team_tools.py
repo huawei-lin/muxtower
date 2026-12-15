@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from muxtower.errors import Invalid, Unavailable
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, device, named, owner_mark
+from muxtower.mcp.fresh_start import FreshArgs, fresh_start
 from muxtower.mcp.tool import Tool
 from muxtower.playbook.service import PlaybookStore, headed, pointer, render
 from muxtower.sessions.models import Session
@@ -36,6 +37,7 @@ muxtower runs the owner's coding agent sessions, on this machine and others, and
   rules go in its note. muxtower only keeps them: decide whom to ask for what by their roles.
 - Your team is every session of your project; it has no name of its own. Your project and role stay as
   they are when you cd elsewhere or edit files in another repository.
+- a teammate stuck or confused: fresh_start it, don't start a new one
 - Starting a teammate? It joins your project unless you give another (its exact name, as list_sessions shows it).
 - Wrong project? Move a session with set_project, or rename yours for all its sessions (rename=true).
 - Messages that start with "[muxtower task from …]" are work a teammate sent you; "[muxtower message from …]"
@@ -158,7 +160,13 @@ class TeamTools:
                 return here(args)
             try:
                 answered = self.forward(name, args.model_dump(), CALLER.get().session_id)
+            except Invalid as exc:
+                if name == "fresh_start" and "no team tool" in str(exc):
+                    raise Unavailable("update the hub to use fresh_start") from exc
+                raise
             except Unavailable as exc:
+                if name == "fresh_start":
+                    raise Unavailable("the hub did not answer: check the session before retrying") from exc
                 if name not in READS:  # the hub keeps team data: written here, the two would part ways
                     raise Unavailable(
                         f"the hub is unreachable now ({exc}): try again when it is back; nothing was changed"
@@ -183,6 +191,15 @@ class TeamTools:
                  ProjectArgs, self.set_project),
         ]  # fmt: skip
         if self.tasks is not None:
+            found.append(
+                Tool(
+                    "fresh_start",
+                    "Clear a teammate's conversation context. It may lose sight of commands still running "
+                    "in its shell. force interrupts a busy turn.",
+                    FreshArgs,
+                    lambda args: fresh_start(self.teams, args),
+                )
+            )
             found.append(
                 Tool("send_task", "Write to a teammate (the default): work, reports, anything long. Arrives headed "
                      "[muxtower task from <you>]; queued while it is on a prompt; kept on record.", TaskArgs,
