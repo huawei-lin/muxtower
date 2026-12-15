@@ -1,4 +1,7 @@
 import type { ComponentType } from 'react'
+import { Button } from '@/components/ui/button'
+import { reloadApp } from '@/lib/reload-app'
+import { useControlSize } from '@/lib/use-control-size'
 import { ink } from '@/components/ui/intents'
 import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
@@ -117,6 +120,12 @@ const MIC: DeviceRowSpec = {
   label: 'Microphone',
   help: 'What Live listens with. Applies the next time Live starts.',
 }
+const RELOAD: DeviceRowSpec = {
+  key: 'device.reload',
+  group: 'device.app',
+  label: 'Reload app',
+  help: 'Fetches the app again from the hub; you stay paired',
+}
 const DETAILS: DeviceRowSpec = {
   key: 'device.live_details',
   group: 'device.live',
@@ -213,6 +222,36 @@ export const DEVICE_ROWS: DeviceRow[] = [
               </option>
             ))}
           </Select>
+        </SettingRow>
+      )
+    },
+  },
+  {
+    ...RELOAD,
+    Row: ({ scope }) => {
+      const size = useControlSize()
+      const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
+      const busy = state === 'busy'
+      return (
+        <SettingRow
+          id={RELOAD.key}
+          label={RELOAD.label}
+          help={RELOAD.help}
+          scope={scope}
+          error={state === 'failed' ? 'Could not reload the app. Check your connection and try again.' : undefined}
+        >
+          <Button
+            variant="outline"
+            size={size}
+            aria-label={RELOAD.label}
+            disabled={busy}
+            onClick={() => {
+              setState('busy')
+              void reloadApp().catch(() => setState('failed'))
+            }}
+          >
+            {busy ? 'Reloading…' : 'Reload'}
+          </Button>
         </SettingRow>
       )
     },
