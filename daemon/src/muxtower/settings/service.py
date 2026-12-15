@@ -62,6 +62,7 @@ class SettingsService:
         hidden: dict[str, Callable[[], bool]] | None = None,
         label_of: dict[str, Callable[[], str | None]] | None = None,
         usable: dict[str, Callable[[], set[str]]] | None = None,
+        notes: dict[str, Callable[[], str]] | None = None,
         offers: dict[str, Callable[["SettingsService"], bool]] | None = None,
     ) -> None:  # fmt: skip
         self.settings = settings
@@ -75,6 +76,7 @@ class SettingsService:
         # Of a choice's choices, those a change may pick now (installed, signed in), by key. One set before stays
         # (a lapsed login does not unset it), and is listed while it is the value.
         self.usable_of = usable or {}
+        self.notes = notes or {}
         self.offers_of = offers or {}  # whether a setting is offered now (`SettingView.offer`), by key
         self.db = db
         self.audit = audit or AuditLog(db)
@@ -248,13 +250,14 @@ class SettingsService:
         if given is not None and key in self.usable_of:
             can = self.usable_of[key]()
             given = {k: v for k, v in given.items() if k in can or k == value}
+        note = self.notes[key]() if key in self.notes else ""
         return SettingView(
-            key=key, section=field.section, label=label, help=field.help, kind=field.kind,
+            key=key, section=field.section, label=label, help=note or field.help, kind=field.kind,
             choices=list(given or field.choices), choice_labels=list(given.values() if given else field.labels),
             runtime_choices=self.modes() if per_runtime else {}, runtime_labels=self.labels() if per_runtime else {},
             value=value, default=default, source=source, applies=field.applies,
             pending=field.applies == "restart" and value != self.running.get(key), hub_only=field.hub_only,
-            group=field.group, more=field.more, switch_off=field.switch_off, switch_none=field.switch_none,
+            group=field.group, more=field.more and not note, switch_off=field.switch_off, switch_none=field.switch_none,
             switch_on=self.switch_on_of[key]() if key in self.switch_on_of else None,
             hidden=self.hidden_of[key]() if key in self.hidden_of else False,
             offer=self.offers_of[key](self) if key in self.offers_of else False,

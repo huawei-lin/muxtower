@@ -15,29 +15,67 @@ TAG = "muxtower-agy-v1"
 logger = logging.getLogger(__name__)
 
 
-def configure(remove: bool) -> None:
-    path = Path.home() / ".gemini/config/hooks.json"
-    data = json.loads(path.read_text()) if path.exists() else {}
-    if not isinstance(data, dict) or path.is_symlink():
-        raise ValueError("unsupported hooks file")
+def _path() -> Path:
+    return Path.home() / ".gemini/config/hooks.json"
+
+
+def _entry() -> dict[str, object]:
     command = shlex.join([sys.executable, "-I", "-S", agy_event.__file__])
     handler = {"type": "command", "command": command}
-    entry = {
+    return {
         name: [{"matcher": ".*", "hooks": [handler]} if name.endswith("ToolUse") else handler]
         for name in agy_event.EVENTS
     }
+
+
+def installed_note() -> str:
+    try:
+        data = json.loads(_path().read_bytes())
+    except (OSError, ValueError):
+        return ""
+    if isinstance(data, dict) and data.get(TAG) == _entry():
+        return "agy: muxtower hook installed in ~/.gemini/config/hooks.json"
+    return ""
+
+
+def configure(remove: bool) -> None:
+    path = _path()
+    if path.is_symlink():
+        raise ValueError("unsupported hooks file")
+    original = path.read_bytes().decode() if path.exists() else None
+    data = json.loads(original) if original is not None else {}
+    if not isinstance(data, dict):
+        raise ValueError("unsupported hooks file")
+    entry = _entry()
     if TAG in data and data[TAG] != entry:
         raise ValueError("modified hook entry")
+    # Append before the closing brace, preserving every byte of existing hook definitions.
+    pair = json.dumps(TAG) + ": " + json.dumps(entry)
+    standalone = "{" + pair + "}\n"
     if remove:
-        if TAG not in data:
+        if TAG not in data or original is None:
+            return
+        if original == standalone:
+            path.unlink()
             return
         del data[TAG]
+        suffix = ("," if data else "") + "\n  " + pair + "\n"
+        before, _, after = original.rpartition("}")
+        updated = (
+            before.removesuffix(suffix) + "}" + after if before.endswith(suffix) else json.dumps(data, indent=2) + "\n"
+        )
+    elif TAG in data:
+        return
+    elif original is None:
+        updated = standalone
     else:
-        data[TAG] = entry
-    write_private(path, json.dumps(data, indent=2) + "\n")
+        before, _, after = original.rpartition("}")
+        updated = before + ("," if data else "") + "\n  " + pair + "\n}" + after
+    write_private(path, updated)
 
 
 FILE_HOOKS = {"agy-events": configure}
+HOOK_NOTES = {"agy-events": installed_note}
 
 
 def read_events(path: Path, offset: int) -> tuple[int, list[HookEvent]]:

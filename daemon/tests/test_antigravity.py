@@ -38,6 +38,7 @@ def test_file_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     other = {"first": {}, "second": {}}
     config.write_text(json.dumps(other))
     file_events.configure(False)
+    assert file_events.installed_note()
     assert list(json.loads(config.read_text())) == [*other, file_events.TAG]
     monkeypatch.setenv("MUXTOWER_EVENT_DIR", str(tmp_path))
     monkeypatch.delenv("MUXTOWER_SESSION_ID", raising=False)
@@ -54,7 +55,12 @@ def test_file_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert [apply_event(None, e).state for e in events] == [AgentState.BUSY, AgentState.IDLE]
     assert file_events.read_events(path, offset) == (offset, [])
     file_events.configure(True)
-    assert list(json.loads(config.read_text()).items()) == list(other.items())
+    assert config.read_text() == json.dumps(other)
+    assert not file_events.installed_note()
+    config.unlink()
+    file_events.configure(False)
+    file_events.configure(True)
+    assert not config.exists()
 
 
 @pytest.mark.parametrize("state", [AgentState.BUSY, AgentState.IDLE])

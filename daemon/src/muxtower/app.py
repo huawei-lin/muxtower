@@ -58,6 +58,7 @@ from muxtower.continuing.repository import SqliteJobStore
 from muxtower.continuing.service import Continuer
 from muxtower.diagnostics.service import DiagnosticsService
 from muxtower.errors import Conflict, Unavailable
+from muxtower.hooks.file_events import HOOK_NOTES
 from muxtower.inbox.firing import InboxWork
 from muxtower.inbox.models import NewInboxItem
 from muxtower.inbox.schedule import InboxSchedule
@@ -215,6 +216,8 @@ def create_app(
         switch_on={"summaries.provider": lambda: first_usable(runtimes, summarizers)},
         hidden=concierge_rows["hidden"], label_of=concierge_rows["label_of"],
         usable={"summaries.provider": lambda: {"off", *(n for n in summarizers if is_usable(n))}},
+        notes={f"launch.args.{name}": HOOK_NOTES[hook] for name, rt in runtimes.items()
+               if (hook := rt.config.hooks) and hook in HOOK_NOTES},
         offers={"concierge.enabled": lambda service: offered(service, concierge_default)},
     )  # fmt: skip
     daemon_name = settings.name or socket.gethostname()
