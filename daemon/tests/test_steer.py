@@ -259,3 +259,49 @@ def test_steer_setting_persists_is_hub_only_and_forwards_to_nodes(
     res = client.post("/v1/sessions/laptop~s1/input", json={"text": "steer this", "enter": True}, headers=auth)
     assert res.status_code == 204
     assert len(forwarded) == 1 and forwarded[0].steer is True
+
+
+def test_background_wait_sessions_submit_with_plain_enter_even_when_steer_is_on(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+) -> None:
+    """When an agent is waiting at an idle prompt box on background tasks (Antigravity BackgroundWait,
+    Claude Code '1 shell, 1 monitor', or Codex '1 background terminal running'), owner messages submit with
+    plain Enter rather than active-turn steer/queue shortcuts."""
+    _set_steer(client, auth, True)
+
+    # Antigravity: hook.state == BUSY with background=True at an idle prompt box must send Enter, not M-m.
+    agy_pane, agy_sid = _pane(app, tmux, "agy", screens.ANTIGRAVITY_BACKGROUND_WAIT)
+    app.state.sessions.live_of(agy_sid).hook = HookState(state=AgentState.BUSY, at=time.monotonic(), background=True)
+    app.state.monitor.tick()
+    assert app.state.directory.get(agy_sid).state == AgentState.BUSY
+    agy_pane.sent.clear()
+    res = client.post(f"/v1/sessions/{agy_sid}/input", json={"text": "status?", "enter": True}, headers=auth)
+    assert res.status_code == 204
+    assert agy_pane.sent == [("text", "status?"), ("key", "Enter")]
+
+    # Claude Code: idle prompt box with live background tasks ("1 shell, 1 monitor") sends Enter, not C-x C-s.
+    cc_bg = (
+        "──────────────────────────────────────────────────\n"
+        "❯ \n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage\n"
+    )
+    cc_pane, cc_sid = _pane(app, tmux, "claude", cc_bg)
+    _set_hook(app, cc_sid, AgentState.IDLE)
+    app.state.monitor.tick()
+    assert app.state.directory.get(cc_sid).state == AgentState.BUSY
+    cc_pane.sent.clear()
+    res = client.post(f"/v1/sessions/{cc_sid}/input", json={"text": "eta?", "enter": True}, headers=auth)
+    assert res.status_code == 204
+    assert cc_pane.sent == [("text", "eta?"), ("key", "Enter")]
+
+    # Codex: idle composer with background terminal running sends Enter even when steer=False (queue=Tab).
+    _set_steer(client, auth, False)
+    cx_pane, cx_sid = _pane(app, tmux, "codex", "› \n\n  1 background terminal running · /ps to view\n")
+    _set_hook(app, cx_sid, AgentState.IDLE)
+    app.state.monitor.tick()
+    assert app.state.directory.get(cx_sid).state == AgentState.BUSY
+    cx_pane.sent.clear()
+    res = client.post(f"/v1/sessions/{cx_sid}/input", json={"text": "check logs", "enter": True}, headers=auth)
+    assert res.status_code == 204
+    assert cx_pane.sent == [("text", "check logs"), ("key", "Enter")]

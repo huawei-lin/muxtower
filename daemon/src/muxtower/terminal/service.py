@@ -52,7 +52,7 @@ class TerminalService:
             if classified.state != runtime.config.default_state:
                 return False
             live = self.sessions.live_of(record.id)
-            if live.hook is not None and live.hook.state == AgentState.BUSY:
+            if live.hook is not None and live.hook.state == AgentState.BUSY and not live.hook.background:
                 return self.sessions.effective(record).state == AgentState.BUSY
             return False
         return self.sessions.effective(record).state == AgentState.BUSY
