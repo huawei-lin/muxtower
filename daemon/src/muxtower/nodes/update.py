@@ -80,15 +80,27 @@ def installer(requirement: str) -> list[str]:
     return [sys.executable, "-m", "pip", "install", "--no-cache-dir", requirement]
 
 
+NOT_ON_INDEX = (
+    "no matching distribution found for ",  # pip (pipx passes on pip's words)
+    "could not find a version that satisfies the requirement ",  # pip
+    "no version of ",  # uv
+)
+
+
 def not_on_index(output: str, version: str) -> bool:
     """Whether an install failed because the index does not list muxtower `version` (yet), as pip says it (pipx
-    passes on pip's words) or uv does; never any other failure."""
-    requirement = re.escape(f"muxtower=={version}")
-    return bool(
-        re.search(rf"No matching distribution found for {requirement}\b", output)  # pip
-        or re.search(rf"Could not find a version that satisfies the requirement {requirement}\b", output)  # pip
-        or re.search(rf"no version of {requirement}\b", output, re.IGNORECASE)  # uv
-    )
+    passes on pip's words) or uv does; never any other failure, nor another version's (0.1.34 is not 0.1.341).
+    Plain text, case-folded: no pattern is built from it (`matching.py`)."""
+    text = output.casefold()
+    for phrase in NOT_ON_INDEX:
+        said = f"{phrase}muxtower=={version}".casefold()
+        start = text.find(said)
+        while start >= 0:
+            after = text[start + len(said) : start + len(said) + 1]
+            if not (after.isdigit() or after == "." or after.isalpha()):
+                return True
+            start = text.find(said, start + 1)
+    return False
 
 
 class Updater:

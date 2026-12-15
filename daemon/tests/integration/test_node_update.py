@@ -131,6 +131,12 @@ UV_NOT_YET = "  × No solution found when resolving dependencies:\n  ╰─▶ B
 def test_not_on_the_index_is_told_from_pip_s_and_uv_s_words_alone() -> None:
     assert not_on_index(PIP_NOT_YET, "0.1.339") and not_on_index(UV_NOT_YET, "0.1.339")
     assert not not_on_index(PIP_NOT_YET, "0.1.33")  # another version's
+    assert not not_on_index(PIP_NOT_YET, "0.1.3")
+    assert not_on_index("No matching distribution found for muxtower==0.1.34 ", "0.1.34")
+    assert not not_on_index("No matching distribution found for muxtower==0.1.341", "0.1.34")  # a longer one
+    assert not not_on_index("No matching distribution found for muxtower==0.1.34.post1", "0.1.34")
+    assert not not_on_index("No matching distribution found for muxtower==0.1.34rc1", "0.1.34")
+    assert not_on_index(PIP_NOT_YET.upper(), "0.1.339")  # case-folded
     assert not not_on_index("ERROR: No matching distribution found for pydantic>=9", "0.1.339")  # a dependency's
     assert not not_on_index("ERROR: Could not install packages due to an OSError", "0.1.339")
 
