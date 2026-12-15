@@ -24,7 +24,7 @@ from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
-from muxtower.infra.restart import Restarter, sweep_children
+from muxtower.infra.restart import Restarter, self_command, sweep_children
 from muxtower.updates.eligible import Eligibility, eligibility
 from muxtower.updates.install import Install
 from muxtower.updates.installer import HubInstaller
@@ -853,3 +853,35 @@ def test_pipx_s_own_uv_is_asked_of_its_interpreter(tmp_path: Path) -> None:
     py.write_text("#!/bin/sh\nexit 1\n")  # an interpreter without the uv package
     assert bundled_uv(str(pipx)) is None
     assert bundled_uv(str(tmp_path / "missing")) is None
+
+
+# --- How it starts itself again (`infra/restart.self_command`) ----------------------------------------------
+
+
+def _script(path: Path, text: str = "#!/opt/venv/bin/python\nfrom muxtower.cli.main import main\nmain()\n") -> Path:
+    path.write_text(text)
+    path.chmod(0o755)
+    return path
+
+
+def test_started_by_its_console_script_it_starts_itself_again_by_it(tmp_path: Path) -> None:
+    """After an update it was `python -m muxtower serve` (named "python"): pipx and uv keep `bin/muxtower` at
+    the same path, so the same script, the same arguments."""
+    script = _script(tmp_path / "muxtower")
+    argv = self_command([str(script), "serve", "--port", "8741"], python="/opt/venv/bin/python")
+    assert argv == [str(script), "serve", "--port", "8741"]
+
+
+def test_otherwise_it_starts_itself_again_with_python_m(tmp_path: Path) -> None:
+    py = "/opt/venv/bin/python"
+    rest = ["serve", "--dev"]
+    main = tmp_path / "__main__.py"  # what `python -m muxtower` leaves in argv[0]
+    _script(main)
+    assert self_command([str(main), *rest], python=py) == [py, "-m", "muxtower", *rest]
+    assert self_command([str(tmp_path / "gone"), *rest], python=py) == [py, "-m", "muxtower", *rest]  # removed
+    plain = tmp_path / "muxtower-plain"
+    plain.write_text("#!/bin/sh\n")  # not executable
+    assert self_command([str(plain), *rest], python=py) == [py, "-m", "muxtower", *rest]
+    binary = _script(tmp_path / "muxtower-binary", "\x7fELF")  # not a script
+    assert self_command([str(binary), *rest], python=py) == [py, "-m", "muxtower", *rest]
+    assert self_command(["", *rest], python=py) == [py, "-m", "muxtower", *rest]

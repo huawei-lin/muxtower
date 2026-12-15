@@ -91,7 +91,7 @@ export function SettingRow({
           </span>
         ) : null}
       </div>
-      <div className={cn('flex items-center justify-end gap-1', wide && '@md:max-w-[60%]')}>
+      <div className={cn('flex items-center justify-end gap-1', wide && 'min-w-0 @md:max-w-[60%]')}>
         {changed && !off ? (
           <Button
             variant="ghost"

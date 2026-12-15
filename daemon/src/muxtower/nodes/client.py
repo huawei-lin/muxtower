@@ -29,7 +29,7 @@ from muxtower.nodes.api import NodeApi
 from muxtower.nodes.models import HubStatus, NodeClaimResult
 from muxtower.nodes.session import LinkSession
 from muxtower.nodes.store import HubStore, Joined
-from muxtower.nodes.update import RETRY_SECONDS, Updater
+from muxtower.nodes.update import Updater
 from muxtower.sessions.monitor import Monitor
 
 logger = logging.getLogger("muxtower.hub")
@@ -217,7 +217,7 @@ class HubClient:
         """Installs the hub's version (and restarts on it); after a failure, again later while it runs one."""
         while target:
             await asyncio.to_thread(self.updater.install, target)
-            await asyncio.sleep(RETRY_SECONDS)
+            await asyncio.sleep(self.updater.retry_after(target))  # sooner while the index has not listed it yet
             target = self.updater.heard()
 
     # --- asking the hub (blocking, from a request thread) --------------------------------------

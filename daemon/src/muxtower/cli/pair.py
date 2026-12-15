@@ -135,7 +135,7 @@ def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
         # Which address a device will use (LAN, tailnet, a proxy, a tunnel) is not knowable from here, so
         # nothing is baked into a QR code. The device opens whatever address works for it.
         print(f"Pairing code: {code['code']}\n")
-        tailscale = tailscale_url()
+        tailscale = tailscale_url(daemon.settings.port)  # only where it reaches this daemon
         if not tailscale:
             print("No https address yet: `muxtower expose tailscale` gives it one (any app, push notifications).\n")
         print("Open this daemon's address on the new device and enter the code. Addresses seen from here:")

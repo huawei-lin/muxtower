@@ -12,7 +12,18 @@ type Change = (value: unknown) => void
 export const SEGMENTED_MAX = 3
 
 /** Whether a view's control needs the row's width (it stacks under its label on a narrow page). */
-export const isWide = (s: SettingView) => s.kind === 'multiline' || s.kind === 'per_runtime'
+const INLINE_CHOICE_CHARS = 16 // a row of choice buttons whose labels say more than this goes under its label when narrow
+
+/** A control that goes under its label on a narrow width (`SettingRow` wide): a long text, a list per runtime, and a
+ *  row of choice buttons with long labels ("When it needs me · Like any session · Silent"), which beside its label
+ *  on a phone left that label a word a line. Short ones (ask · auto · off) stay beside it. */
+export const isWide = (s: SettingView) =>
+  s.kind === 'multiline' ||
+  s.kind === 'per_runtime' ||
+  (s.kind === 'choice' &&
+    s.switch_off == null &&
+    s.choices.length <= SEGMENTED_MAX &&
+    s.choices.reduce((n, c) => n + labelOf(s, c).length, 0) > INLINE_CHOICE_CHARS)
 
 /** What to show for one of a setting's choices: its label where the daemon gives one, else the choice. */
 export function labelOf(s: SettingView, choice: string): string {

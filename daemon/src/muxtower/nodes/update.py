@@ -5,8 +5,10 @@ On every link the hub says its version (event `hub`), before it refuses a node w
 not speak. Such a node must update: it installs the hub's version from PyPI (pipx, or pip outside
 pipx) and execs itself, the same pid, so a service manager sees no exit. A node that is only older is
 told so (`muxtower`, the app's Settings › Machines) and with `hub.update = "always"` updates itself too;
-`"never"` only tells. A source checkout installs nothing, and a failed install (PyPI may serve a release
-minutes after it is published) is tried again RETRY_SECONDS later, while the hub still runs that version."""
+`"never"` only tells. A source checkout installs nothing, and a failed install is tried again RETRY_SECONDS
+later, while the hub still runs that version. One that failed because the index does not list that version yet
+(PyPI, or its mirror, serves a release minutes after it is published; `not_on_index`) is tried again sooner:
+after NOT_YET_SECONDS (1, 2, then 4 minutes), then every RETRY_SECONDS."""
 
 import importlib.metadata
 import json
@@ -28,6 +30,7 @@ Policy = Literal["always", "incompatible", "never"]
 VERSION = re.compile(r"^(\d+(?:\.\d+)*)(?:\.?(a|b|rc|dev)(\d*))?$")
 INSTALL_SECONDS = 600
 RETRY_SECONDS = 600.0
+NOT_YET_SECONDS = (60.0, 120.0, 240.0)  # after each "not on the index yet", the next try; then RETRY_SECONDS
 PIPX = ("~/.local/bin/pipx", "/opt/homebrew/bin/pipx", "/usr/local/bin/pipx")  # off a service's PATH
 
 
@@ -59,10 +62,13 @@ def from_source() -> bool:
 
 
 def restart() -> None:
-    """This daemon, again, with the code just installed (`muxtower serve …` as it was started)."""
+    """This daemon, again, with the code just installed (`muxtower serve …` as it was started, `self_command`)."""
+    from muxtower.infra.restart import self_command
+
+    argv = self_command()
     sys.stdout.flush()
     sys.stderr.flush()
-    os.execv(sys.executable, [sys.executable, "-m", "muxtower", *sys.argv[1:]])  # noqa: S606 - ourselves
+    os.execv(argv[0], argv)  # noqa: S606 - ourselves
 
 
 def installer(requirement: str) -> list[str]:
@@ -72,6 +78,17 @@ def installer(requirement: str) -> list[str]:
         if found:  # pip's cache of the index can lag a release by minutes
             return [found, "install", "--force", requirement, "--pip-args=--no-cache-dir"]
     return [sys.executable, "-m", "pip", "install", "--no-cache-dir", requirement]
+
+
+def not_on_index(output: str, version: str) -> bool:
+    """Whether an install failed because the index does not list muxtower `version` (yet), as pip says it (pipx
+    passes on pip's words) or uv does; never any other failure."""
+    requirement = re.escape(f"muxtower=={version}")
+    return bool(
+        re.search(rf"No matching distribution found for {requirement}\b", output)  # pip
+        or re.search(rf"Could not find a version that satisfies the requirement {requirement}\b", output)  # pip
+        or re.search(rf"no version of {requirement}\b", output, re.IGNORECASE)  # uv
+    )
 
 
 class Updater:
@@ -84,6 +101,7 @@ class Updater:
         self.restart = restart
         self.clock = time.monotonic
         self._tried: dict[str, float] = {}  # version -> when its install was last tried
+        self._not_yet: dict[str, int] = {}  # version -> its tries in a row the index did not list it in
 
     @property
     def available(self) -> str | None:
@@ -105,20 +123,40 @@ class Updater:
         if not (allowed and target) or self.source:
             return None
         tried = self._tried.get(target)
-        return target if tried is None or self.clock() - tried >= RETRY_SECONDS else None
+        return target if tried is None or self.clock() - tried >= self.retry_after(target) else None
+
+    def retry_after(self, version: str) -> float:
+        """How long after its last try `version` is tried again: sooner while the index has not listed it yet."""
+        missed = self._not_yet.get(version, 0)
+        return NOT_YET_SECONDS[missed - 1] if 0 < missed <= len(NOT_YET_SECONDS) else RETRY_SECONDS
 
     def install(self, version: str) -> None:
         """Blocking: installs that version from PyPI and starts again on it; on failure, stays as it is."""
         self._tried[version] = self.clock()
-        logger.info("installing muxtower %s, the hub's version", version)
+        missed = self._not_yet.get(version, 0)
+        again = f" (retry {missed} of {len(NOT_YET_SECONDS)}: not on the index before)" if missed else ""
+        if missed > len(NOT_YET_SECONDS):
+            again = f" (try {missed + 1}; not on the index before)"
+        logger.info("installing muxtower %s, the hub's version%s", version, again)
         try:
             done = self.run(
                 installer(f"muxtower=={version}"), capture_output=True, text=True, timeout=INSTALL_SECONDS, check=False
             )
         except (OSError, subprocess.SubprocessError) as exc:
+            self._not_yet.pop(version, None)
             logger.warning("could not install muxtower %s: %s", version, exc)
             return
         if done.returncode != 0:
+            said = f"{done.stdout or ''}\n{done.stderr or ''}"
+            if not_on_index(said, version):
+                self._not_yet[version] = missed = missed + 1
+                if missed <= len(NOT_YET_SECONDS):
+                    wait = f"retry {missed} of {len(NOT_YET_SECONDS)} in {NOT_YET_SECONDS[missed - 1] / 60:g} min"
+                else:
+                    wait = f"trying again every {RETRY_SECONDS / 60:g} min"
+                logger.warning("muxtower %s is not on the index yet (just released?): %s", version, wait)
+                return
+            self._not_yet.pop(version, None)
             logger.warning("installing muxtower %s failed: %s", version, (done.stderr or done.stdout).strip()[-800:])
             return
         logger.info("installed muxtower %s; restarting", version)

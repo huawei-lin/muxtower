@@ -110,8 +110,8 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
           <span className={ink.body}>{version ? `v${version}` : 'unknown'}</span>
         </SettingRow>
         {folder ? (
-          <SettingRow label="New sessions in">
-            <code className={`${ink.codeMeta} break-all`}>{folder}</code>
+          <SettingRow label="New sessions in" wide>
+            <code className={`${ink.codeMeta} min-w-0 break-all`}>{folder}</code>
           </SettingRow>
         ) : null}
       </SettingGroup>

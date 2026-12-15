@@ -15,6 +15,7 @@ import sys
 import tomllib
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from muxtower.cli.client import LocalDaemon
 from muxtower.config import config_path
@@ -46,10 +47,36 @@ def machine_name(tailscale: str) -> str | None:
     return (status.get("Self") or {}).get("DNSName", "").rstrip(".") or None
 
 
-def tailscale_url() -> str | None:
+def tailscale_url(port: int) -> str | None:
+    """Where `tailscale serve` puts this daemon (its `port`) on the tailnet over https, as `muxtower expose
+    tailscale` sets it up; None when Tailscale is not up here, or serves nothing or another daemon (a second one
+    on this machine, say) at each of this machine's https ports."""
     tailscale = find_tailscale()
     name = machine_name(tailscale) if tailscale else None
-    return f"https://{name}" if name else None
+    if tailscale is None or name is None:
+        return None
+    web = (_json(tailscale, "serve", "status") or {}).get("Web") or {}
+    for host in web:
+        served_name, _, listen = str(host).partition(":")
+        if served_name != name or not (listen or "443").isdigit():
+            continue
+        https = int(listen or "443")
+        if _proxies_to(served(tailscale, name, https), port):
+            return f"https://{name}" + ("" if https == 443 else f":{https}")
+    return None
+
+
+def _proxies_to(target: str | None, port: int) -> bool:
+    """A proxy target that is this machine's `port` (http://127.0.0.1:8731, localhost, or a bare port)."""
+    if not target:
+        return False
+    if target.isdigit():
+        return int(target) == port
+    parts = urlsplit(target if "://" in target else f"http://{target}")
+    try:
+        return parts.port == port and parts.hostname in ("127.0.0.1", "localhost", "::1")
+    except ValueError:
+        return False
 
 
 def served(tailscale: str, name: str, port: int) -> str | None:

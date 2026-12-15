@@ -92,9 +92,33 @@ def sweep_children(
     return left
 
 
+def self_command(argv: list[str] | None = None, python: str | None = None) -> list[str]:
+    """How this daemon starts itself again, as it was started: by its console script (`bin/muxtower`, which pipx
+    and uv keep at the same path across an install) when that is what started it and it is still there, so tools
+    and owners find it by its name (a process named "muxtower", not "python"); else `python -m muxtower`. Its
+    arguments as they were."""
+    argv = sys.argv if argv is None else argv
+    python = python or sys.executable
+    script = os.path.abspath(argv[0]) if argv and argv[0] else ""
+    if _console_script(script):
+        return [script, *argv[1:]]
+    return [python, "-m", "muxtower", *argv[1:]]
+
+
+def _console_script(path: str) -> bool:
+    """An executable script with a `#!` line, not a Python file (`-m` gives argv[0] as `…/__main__.py`)."""
+    if not path or path.endswith(".py") or not os.path.isfile(path) or not os.access(path, os.X_OK):
+        return False
+    try:
+        with open(path, "rb") as f:
+            return f.read(2) == b"#!"
+    except OSError:
+        return False
+
+
 def exec_self(main_thread: bool = True) -> None:
-    """`muxtower serve …` again, as it was started. Never returns: an exec that fails exits 1."""
-    argv = [sys.executable, "-m", "muxtower", *sys.argv[1:]]
+    """`muxtower serve …` again, as it was started (`self_command`). Never returns: an exec that fails exits 1."""
+    argv = self_command()
     if main_thread:
         for name in ("SIGTERM", "SIGINT", "SIGCHLD"):  # SIG_IGN would survive the exec
             if hasattr(signal, name):
@@ -110,7 +134,7 @@ def exec_self(main_thread: bool = True) -> None:
     sys.stdout.flush()
     sys.stderr.flush()
     try:
-        os.execve(sys.executable, argv, {**os.environ, RESTARTED_ENV: "1"})  # noqa: S606 - ourselves
+        os.execve(argv[0], argv, {**os.environ, RESTARTED_ENV: "1"})  # noqa: S606 - ourselves
     except OSError as exc:
         print(f"muxtower: could not start again: {exc}", file=sys.stderr, flush=True)
     os._exit(1)

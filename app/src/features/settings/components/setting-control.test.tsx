@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { SettingView } from '@/lib/api/types'
-import { SettingControl } from './setting-control'
+import { SettingControl, isWide } from './setting-control'
 
 const view = (over: Partial<SettingView>): SettingView =>
   ({
@@ -65,4 +65,18 @@ it('a number is sent once typed, empty as the default; a long text on leaving it
   fireEvent.change(area, { target: { value: ' new ' } })
   fireEvent.blur(area)
   expect(long).toHaveBeenCalledWith('new')
+})
+
+it('a row of choice buttons with long labels goes under its label when narrow; short ones stay beside it', () => {
+  const long = {
+    kind: 'choice' as const,
+    choices: ['needs', 'all', 'off'],
+    choice_labels: ['When it needs me', 'Like any session', 'Silent'],
+  }
+  expect(isWide(view(long))).toBe(true)
+  expect(isWide(view({ kind: 'choice', choices: ['ask', 'auto', 'off'] }))).toBe(false)
+  expect(isWide(view({ ...long, choices: [...long.choices, 'more'] }))).toBe(false) // a list, not buttons
+  expect(isWide(view({ ...long, switch_off: 'off' }))).toBe(false) // a switch with its choices beside it
+  expect(isWide(view({ kind: 'multiline' }))).toBe(true)
+  expect(isWide(view({ kind: 'text' }))).toBe(false)
 })

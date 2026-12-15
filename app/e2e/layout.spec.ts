@@ -366,3 +366,33 @@ test('plan usage, 900: a resting mouse opens every account with the way to its s
   await page.mouse.move(890, 790)
   await expect(details).toBeHidden()
 })
+
+// The hub's machine page on a phone: a long "New sessions in" path wraps inside its own column, never over its
+// label; a row of choice buttons ("Sessions started by an agent") goes under its label, which keeps its words on a
+// line or two instead of one a line. The path is made long in the page itself: the demo's is short.
+test('phone 412: the hub machine page keeps each label clear of its control', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true })).newPage()
+  await page.goto(`${DEMO}#/settings/machines/demo/build-box`)
+  const folderRow = page.locator('div:has(> div > div > span:text-is("New sessions in"))').last()
+  await expect(folderRow).toBeVisible({ timeout: 20_000 })
+  await folderRow
+    .locator('code')
+    .evaluate((c) => (c.textContent = '/home/dev/projects/acme-web-app-experiments/worktrees/checkout-redesign'))
+  const label = (await folderRow.getByText('New sessions in', { exact: true }).boundingBox())!
+  const path = (await folderRow.locator('code').boundingBox())!
+  const row = (await folderRow.boundingBox())!
+  const apart = label.x + label.width <= path.x + 0.5 || label.y + label.height <= path.y + 0.5
+  expect(apart, 'the path clear of its label').toBe(true)
+  expect(path.x + path.width, 'the path inside its row').toBeLessThanOrEqual(row.x + row.width + 0.5)
+  await page.screenshot({ path: test.info().outputPath('machine-page-folder.png') })
+
+  const agentRow = page.locator('[data-setting="notify.agent_started"]')
+  await agentRow.scrollIntoViewIfNeeded()
+  const words = agentRow.getByText('Sessions started by an agent', { exact: true })
+  const lines = await words.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))
+  expect(lines, 'its label on a line or two').toBeLessThanOrEqual(2)
+  const control = (await agentRow.locator('fieldset').boundingBox())!
+  const box = (await agentRow.boundingBox())!
+  expect(control.x + control.width, 'its control inside the row').toBeLessThanOrEqual(box.x + box.width + 0.5)
+  await agentRow.screenshot({ path: test.info().outputPath('machine-page-agent-started-row.png') })
+})
