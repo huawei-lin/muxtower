@@ -46,7 +46,7 @@ def test_each_shipped_runtime_has_a_shape_of_its_own_and_no_vendors_mark() -> No
     icons = {name: rt.icon for name, rt in shipped.items()}
     assert all(icons.values())
     assert len({icon.id for icon in icons.values() if icon}) == len(icons)
-    assert {rt.config.icon for rt in shipped.values()} == {"asterisk.svg", "hexagon.svg", "braces.svg"}
+    assert {rt.config.icon for rt in shipped.values()} == {"asterisk.svg", "hexagon.svg", "braces.svg", "triangle.svg"}
 
 
 def test_an_owner_copy_without_icon_keeps_the_shipped_mark(tmp_path: Path) -> None:

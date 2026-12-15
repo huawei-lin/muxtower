@@ -1,7 +1,7 @@
 name = "antigravity"
 label = "Antigravity CLI"
 binary = "agy"
-icon = "hexagon.svg"
+icon = "triangle.svg"
 prompt_args = ["--prompt-interactive={prompt}"]
 resume = ["--conversation"]
 interrupt = [{ key = "Escape" }]

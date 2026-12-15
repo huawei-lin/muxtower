@@ -50,8 +50,9 @@ against the installed CLI and its documented interfaces.
 8. **Report plan usage.** Follow `subscriptions/sources.py` and `subscriptions/reader.py`
    for the runtime's `plan` key. Keep account quotas separate from per-session token
    counts. Leave usage unavailable without a supported source.
-9. **Choose a mark.** Reuse `runtimes/defaults/hexagon.svg` with `icon` or follow
-   [Marks](agents.md) for another generic shape.
+9. **Choose a mark.** Add a generic Lucide shape of its own beside the TOML and name it in
+   `icon`: each shipped runtime has a distinct one (`tests/test_runtime_icons.py`). See
+   [Marks](agents.md).
 
 ## Preserve muxtower's guarantees
 
