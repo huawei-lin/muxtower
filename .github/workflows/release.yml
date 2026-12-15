@@ -5,7 +5,8 @@ name: release
 # without it.
 # Then, only once that succeeded and only where the repository variable DEPLOY_PUBLIC_APP is "true",
 # the public hosted app is deployed from the same tag (app/deploy/README.md); and likewise, where
-# DEPLOY_SITE is "true", the website (site/AGENTS.md › Deploy).
+# DEPLOY_SITE is "true", the website (site/AGENTS.md › Deploy); and where DEPLOY_HOMEBREW is "true", the Homebrew
+# tap's formula (docs/release.md › Homebrew), which never holds up or fails the publish.
 on:
   push:
     tags: ["v*"]
@@ -46,6 +47,13 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: daemon/dist/
+      # For homebrew-build: what PyPI serves must be this sdist.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: daemon/dist/*.tar.gz
+          retention-days: 1
+          if-no-files-found: error
 
   public-app:
     # Opt-in, so a fork's tags deploy nothing. Its environment holds the Cloudflare token, the account
@@ -109,3 +117,154 @@ jobs:
           MUXTOWER_SITE_APP_URL: ${{ vars.SITE_APP_URL }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+  homebrew-build:
+    # The Homebrew tap's formula for this release (docs/release.md › Homebrew), in two jobs so the tap's key never
+    # sits where third-party code runs. This one has no environment and no secrets: it composes the formula from the
+    # template at this tag, the release candidate's resources.json and PyPI's sdist, and audits, builds and tests it.
+    # It needs only pypi, and public-app and site need only pypi: a failure here never touches the publish.
+    needs: pypi
+    if: vars.DEPLOY_HOMEBREW == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # the release-candidate run's resources.json
+    outputs:
+      go: ${{ steps.newer.outputs.go }}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      TAP: ${{ vars.HOMEBREW_TAP || 'jiaton/homebrew-muxtower' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TAP }}
+          path: tap
+          persist-credentials: false
+      - name: The release candidate's resources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/homebrew/rc-resources.sh "$GITHUB_SHA" "$RUNNER_TEMP/rc"
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: ${{ runner.temp }}/dist
+      # PyPI can list a release a minute after the upload: asked every 20 s, for up to 10 minutes.
+      - name: PyPI's sdist, the one built here
+        id: sdist
+        run: |
+          found=$(python3 -I scripts/homebrew/render.py sdist "${GITHUB_REF_NAME#v}" --wait 600)
+          { read -r url; read -r sha; } <<<"$found"
+          built=$(sha256sum "$RUNNER_TEMP"/dist/muxtower-*.tar.gz | cut -d' ' -f1)
+          [ "$sha" = "$built" ] || { echo "PyPI's sdist ($sha) is not the one built ($built)"; exit 1; }
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+      # Never a downgrade, never an empty commit: a later tag may have landed first. Stops green otherwise.
+      - name: Newer than the tap's
+        id: newer
+        run: python3 -I scripts/homebrew/newer.py tap/Formula/muxtower.rb "${GITHUB_REF_NAME#v}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: Homebrew/actions/setup-homebrew@9938643fc0d849caeb9950072e7d54294e160eb2 # main, 2026-12-15
+        if: steps.newer.outputs.go == 'true'
+      - name: Compose the formula
+        if: steps.newer.outputs.go == 'true'
+        env:
+          URL: ${{ steps.sdist.outputs.url }}
+          SHA: ${{ steps.sdist.outputs.sha256 }}
+        run: |
+          python3 -I scripts/homebrew/render.py compose --resources "$RUNNER_TEMP/rc/resources.json" \
+            --url "$URL" --sha256 "$SHA" -o muxtower.rb
+          brew tap-new --no-git local/test
+          brew trust local/test
+          cp muxtower.rb "$(brew --repository local/test)/Formula/muxtower.rb"
+      - if: steps.newer.outputs.go == 'true'
+        run: brew audit --strict --online --formula local/test/muxtower
+      - if: steps.newer.outputs.go == 'true'
+        run: brew install --build-from-source local/test/muxtower
+      - if: steps.newer.outputs.go == 'true'
+        run: brew test local/test/muxtower
+      - uses: actions/upload-artifact@v4
+        if: steps.newer.outputs.go == 'true'
+        with:
+          name: homebrew-formula
+          path: muxtower.rb
+          if-no-files-found: error
+
+  homebrew-push:
+    # Pushes the formula homebrew-build tested to the tap, with the tap's deploy key (its environment holds it, and
+    # only tags may deploy from it). No brew, no build, nothing downloaded but data: it composes the formula again
+    # with render.py from this tag and must get the very file that was tested.
+    needs: homebrew-build
+    if: needs.homebrew-build.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: homebrew
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: homebrew-tap
+      cancel-in-progress: false
+    env:
+      TAP: ${{ vars.HOMEBREW_TAP || 'jiaton/homebrew-muxtower' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TAP }}
+          ref: main
+          path: tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      # Again on this checkout: a later tag's push may have landed while this one waited for the group.
+      - name: Newer than the tap's
+        id: newer
+        run: python3 -I scripts/homebrew/newer.py tap/Formula/muxtower.rb "${GITHUB_REF_NAME#v}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compose the formula again, and match it to the tested one
+        if: steps.newer.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/homebrew/rc-resources.sh "$GITHUB_SHA" "$RUNNER_TEMP/rc"
+          found=$(python3 -I scripts/homebrew/render.py sdist "${GITHUB_REF_NAME#v}" --wait 60)
+          { read -r url; read -r sha; } <<<"$found"
+          python3 -I scripts/homebrew/render.py compose --resources "$RUNNER_TEMP/rc/resources.json" \
+            --url "$url" --sha256 "$sha" -o "$RUNNER_TEMP/muxtower.rb"
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n homebrew-formula -D "$RUNNER_TEMP/tested"
+          cmp "$RUNNER_TEMP/muxtower.rb" "$RUNNER_TEMP/tested/muxtower.rb"
+      - name: Push it to the tap
+        if: steps.newer.outputs.go == 'true'
+        working-directory: tap
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir -p Formula
+          cp "$RUNNER_TEMP/muxtower.rb" Formula/muxtower.rb
+          changed=$(git status --porcelain)
+          case "$changed" in
+            " M Formula/muxtower.rb" | "?? Formula/" | "?? Formula/muxtower.rb") ;;
+            *) echo "Only Formula/muxtower.rb may change, not: $changed"; exit 1 ;;
+          esac
+          commit() {
+            git add Formula/muxtower.rb
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "muxtower $version"
+          }
+          commit
+          git push origin HEAD:main && exit 0
+          # Someone else pushed meanwhile: still newer? Then the formula (generated whole) once more on top of theirs.
+          git fetch -q origin main
+          git show origin/main:Formula/muxtower.rb > "$RUNNER_TEMP/remote.rb" 2>/dev/null || rm -f "$RUNNER_TEMP/remote.rb"
+          case $(GITHUB_OUTPUT='' python3 -I ../scripts/homebrew/newer.py "$RUNNER_TEMP/remote.rb" "$version") in
+            go:*)
+              git reset -q --hard origin/main
+              mkdir -p Formula
+              cp "$RUNNER_TEMP/muxtower.rb" Formula/muxtower.rb
+              commit
+              git push origin HEAD:main
+              ;;
+            *) echo "The tap moved past $version meanwhile: nothing to push" ;;
+          esac
