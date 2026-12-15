@@ -1,6 +1,7 @@
 import { ArrowDown, MoveHorizontal } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { countRender } from '@/lib/diagnostics'
+import { getTerminalScroll, setTerminalScroll } from '@/lib/session-scroll'
 import { TOUCH_QUERY } from '@/lib/use-media-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -27,6 +28,8 @@ interface Props {
   /** What shows is the screen as last seen, until the live one replaces it: marked as updating, and
    *  nothing is offered or measured from it (its width may be another size's). */
   stale?: boolean
+  /** Open-tab key whose scroll position is preserved across tab switches (omitted when not in tab mode). */
+  scrollKey?: string
 }
 
 const BOTTOM_SLACK = 24
@@ -41,7 +44,7 @@ const KEPT_ABOVE = 2000
  * the top or older lines added on top are removed/inserted, and the scroll position is corrected by
  * their height so the reader's place never jumps. At the bottom, the view follows new output.
  */
-export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, onFitRequest, stale = false }: Props) {
+export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, onFitRequest, stale = false, scrollKey }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const probe = useRef<HTMLDivElement>(null)
@@ -51,7 +54,8 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
   const emojiProbe = useRef<HTMLDivElement>(null)
   const shown = useRef<string[]>([])
   const above = useRef(0) // lines pushed off the top, still shown above `shown` while the reader is scrolled up
-  const atBottom = useRef(true)
+  const pendingRestore = useRef<number | null>(scrollKey ? (getTerminalScroll(scrollKey)?.top ?? null) : null)
+  const atBottom = useRef(pendingRestore.current === null)
   const [behind, setBehind] = useState(false)
   const [tooWide, setTooWide] = useState(false)
   const drawing = useRef(0) // when the screen now drawn arrived (`lib/diagnostics`: how long drawing takes)
@@ -118,8 +122,14 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     shown.current = lines
 
     setTooWide(scrollBox.scrollWidth > scrollBox.clientWidth + 2)
-    if (atBottom.current) scrollBox.scrollTop = scrollBox.scrollHeight
-    else {
+    if (pendingRestore.current !== null && scrollBox.scrollHeight > scrollBox.clientHeight) {
+      const max = Math.max(0, scrollBox.scrollHeight - scrollBox.clientHeight)
+      scrollBox.scrollTop = Math.min(pendingRestore.current, max)
+      atBottom.current = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight < BOTTOM_SLACK
+      pendingRestore.current = null
+    } else if (atBottom.current) {
+      scrollBox.scrollTop = scrollBox.scrollHeight
+    } else {
       if (delta) scrollBox.scrollTop += delta // only a real correction: a write mid-gesture stops its momentum
       if (changedBelow) setBehind(true)
     }
@@ -186,6 +196,9 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     const scrollBox = scroller.current!
     atBottom.current = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight < BOTTOM_SLACK
     if (atBottom.current) setBehind(false)
+    if (scrollKey && pendingRestore.current === null) {
+      setTerminalScroll(scrollKey, atBottom.current ? null : { top: scrollBox.scrollTop })
+    }
     if (scrollBox.scrollTop < scrollBox.clientHeight && onNeedMore && !loadingMore) onNeedMore()
   }
 
@@ -242,6 +255,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
             scrollBox.scrollTop = scrollBox.scrollHeight
             atBottom.current = true
             setBehind(false)
+            if (scrollKey) setTerminalScroll(scrollKey, null)
           }}
         >
           <ArrowDown /> New output

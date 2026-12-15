@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { mergeWithDefaults } from '@/lib/persist-merge'
 import { safeJSONStorage } from '@/lib/safe-storage'
+import { clearAllSessionScroll, clearSessionScroll } from '@/lib/session-scroll'
 import {
   closeTabInList,
   openTabInList,
@@ -36,13 +37,20 @@ export const useSessionTabs = create<SessionTabsState>()(
       enabled: true,
       tabs: [],
       activeKey: null,
-      setEnabled: (enabled) => set({ enabled }),
+      setEnabled: (enabled) => {
+        if (!enabled) clearAllSessionScroll()
+        set({ enabled })
+      },
       openTab: (target, opts) =>
         set((s) => {
           const tabs = openTabInList(s.tabs, target, {
             ...opts,
             activeKey: opts.activeKey ?? s.activeKey ?? undefined,
           })
+          if (tabs !== s.tabs) {
+            const nextKeys = new Set(tabs.map((t) => t.key))
+            for (const prev of s.tabs) if (!nextKeys.has(prev.key)) clearSessionScroll(prev.key)
+          }
           if (tabs === s.tabs && s.activeKey === target.key) return s
           return { tabs, activeKey: target.key }
         }),
@@ -51,6 +59,7 @@ export const useSessionTabs = create<SessionTabsState>()(
         const effectiveActive = activeKey ?? current.activeKey ?? undefined
         const result = closeTabInList(current.tabs, key, effectiveActive)
         if (result.tabs !== current.tabs) {
+          clearSessionScroll(key)
           const nextActive = result.closedActive
             ? (result.next?.key ?? null)
             : current.activeKey && result.tabs.some((t) => t.key === current.activeKey)

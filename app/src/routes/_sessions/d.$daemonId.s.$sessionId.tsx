@@ -368,6 +368,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                       loadingMore={terminal.loadingMore}
                       onFit={terminal.fit ? terminal.onFit : undefined}
                       onFitRequest={() => setFit(session.id, true)}
+                      scrollKey={canPinTab ? key : undefined}
                     />
                   </>
                 ) : null}
@@ -389,6 +390,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                       source={{ daemonId, sessionId: session.id }}
                       working={session.state === 'busy'}
                       backgroundTasks={session.background_tasks}
+                      scrollKey={canPinTab ? key : undefined}
                     />
                   </>
                 ) : null}
