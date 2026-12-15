@@ -38,6 +38,11 @@ function HubMachines({ daemon, titled }: { daemon: Daemon; titled: boolean }) {
         value={[me?.version ? `v${me.version}` : null, machineSessions(own.sessions, own.archived)].filter(Boolean).join(' · ')}
         link={link(hub)}
       />
+      {me?.lan_warnings?.map((warning) => (
+        <p key={warning} role="alert" className={`${ink.warning} break-words px-4 pb-3`}>
+          {warning}
+        </p>
+      ))}
       {nodes.map((n) => (
         <SettingLink
           key={n.name}

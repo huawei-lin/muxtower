@@ -11,6 +11,7 @@ from pathlib import Path
 import uvicorn
 
 from muxtower.app import create_app
+from muxtower.cli.listeners import listeners
 from muxtower.config import Settings, load_settings
 from muxtower.infra.requirements import tmux_missing
 from muxtower.infra.restart import RESTARTED_ENV, wait_for_port
@@ -130,7 +131,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
     server = uvicorn.Server(config)
     restarter = app.state.restarter
     restarter.bind(lambda: setattr(server, "should_exit", True))
-    server.run()
+    if settings.extra_hosts:
+        app.state.lan_warnings = []
+        with listeners(settings.host, settings.port, settings.extra_hosts, app.state.lan_warnings) as sockets:
+            server.run(sockets=sockets)
+    else:
+        server.run()
     restarter.after_serve()  # execs when an update asked for it; else returns
     return 0
 

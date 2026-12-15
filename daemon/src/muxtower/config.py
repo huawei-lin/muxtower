@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator, model_v
 
 from muxtower.agents.account_models import AccountConfig
 from muxtower.attachments.models import DEFAULT_MAX_MB
+from muxtower.lan import ALL_IPV4, private_ip
 from muxtower.sessions.name_rules import SessionName, plain_name
 
 
@@ -390,6 +391,23 @@ class Settings(BaseModel):
 
     name: str | None = None  # display name in the app; defaults to the hostname
     host: str = "127.0.0.1"
+    extra_hosts: list[str] = Field(default_factory=list)
+
+    @field_validator("extra_hosts", mode="before")
+    @classmethod
+    def valid_listeners(cls, value: object) -> list[str]:
+        if not isinstance(value, list):
+            logger.error("Ignoring extra_hosts: expected an array")
+            return []
+        hosts: list[str] = []
+        for item in value:
+            ip = ALL_IPV4 if item == ALL_IPV4 else private_ip(item)
+            if not ip:
+                logger.error("Ignoring invalid extra_hosts entry")
+            elif ip not in hosts:
+                hosts.append(ip)
+        return hosts
+
     port: int = 8731
     # What pairing links and the bundled /config.json advertise. Required behind a reverse proxy.
     public_url: str | None = None

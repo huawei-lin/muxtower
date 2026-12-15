@@ -3304,6 +3304,21 @@
             "description": "the home directory on this machine",
             "title": "Home Folder"
           },
+          "lan_warnings": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "LAN listeners skipped at last startup",
+            "title": "Lan Warnings"
+          },
           "machine_label": {
             "anyOf": [
               {

@@ -3890,6 +3890,11 @@ export interface components {
              */
             home_folder?: string | null;
             /**
+             * Lan Warnings
+             * @description LAN listeners skipped at last startup
+             */
+            lan_warnings?: string[] | null;
+            /**
              * Machine Label
              * @description this machine's label (PATCH /v1/machines/{name}); null: show `daemon_name`
              */
