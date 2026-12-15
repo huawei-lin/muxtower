@@ -15,6 +15,7 @@ import type { Daemon } from '@/lib/daemons/types'
 import { findRow } from '../model/page-model'
 import { useSettingsPage } from '../model/use-settings-page'
 import { SUB_PAGES } from '../model/words'
+import { VendorMarksPanel } from './vendor-marks'
 import { Car } from './car'
 import { DaemonsHere } from './daemons-here'
 import { JoinPanel, MachinesPanel } from './machines'
@@ -147,6 +148,13 @@ const DRAWN: Omit<Panel, 'page'>[] = [
   { id: 'machines', title: 'Machines', words: 'machines hub nodes computers joined version update', Component: MachinesPanel },
   { id: 'join', title: 'Join a computer', words: 'join computer node code pair', Component: JoinPanel },
   { id: 'devices', title: 'Paired devices', words: 'devices phones browsers paired revoke QR code', Component: DevicesPanel },
+  {
+    id: 'vendor-marks',
+    hub: true,
+    title: 'Use vendor logos',
+    words: 'agent runtime icons marks logos',
+    Component: withHub(VendorMarksPanel),
+  },
   { id: 'install', title: 'Install the app', words: 'install app home screen', Component: () => <InstallApp titled={false} /> },
   { id: 'daemons-here', title: 'Daemons', words: 'daemons pair add forget address', Component: DaemonsHere },
   { id: 'diagnostics', title: 'Diagnostics', words: 'diagnostics errors web usage memory', titled: true, Component: DiagnosticsPanel },

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from muxtower.auth.deps import CurrentDevice
 from muxtower.errors import NotFound
 from muxtower.runtimes.icons import RuntimeIcons
+from muxtower.runtimes.vendor_marks import Choice, Marks, VendorMarks
 
 router = APIRouter(prefix="/v1", tags=["runtimes"])
 
@@ -39,3 +40,27 @@ def get_runtime_icon(icon_id: str, _: CurrentDevice, icons: Annotated[RuntimeIco
     if svg is None:
         raise NotFound("no such mark")
     return Response(svg, media_type=SVG, headers=HEADERS)
+
+
+def _marks(request: Request) -> Marks:
+    marks: Marks = request.app.state.vendor_marks
+    return marks
+
+
+@router.get("/runtimes/marks")
+def vendor_marks(
+    _: CurrentDevice, marks: Annotated[Marks, Depends(_marks)], icons: Annotated[RuntimeIcons, Depends(_icons)]
+) -> VendorMarks:
+    """Display overrides for shipped shapes, including those sent by nodes."""
+    return marks.status(icons)
+
+
+@router.put("/runtimes/marks")
+def set_vendor_marks(
+    choice: Choice,
+    _: CurrentDevice,
+    marks: Annotated[Marks, Depends(_marks)],
+    icons: Annotated[RuntimeIcons, Depends(_icons)],
+) -> VendorMarks:
+    """Fetch vendor logos on this hub or remove its unchanged downloads."""
+    return marks.change(choice.enabled, icons)

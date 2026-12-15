@@ -98,8 +98,10 @@ from muxtower.origins import OriginPolicy
 from muxtower.playbook.service import PlaybookStore
 from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
-from muxtower.runtimes.icons import RuntimeIcons
+from muxtower.runtimes.icons import RuntimeIcons, read_marks
+from muxtower.runtimes.marks_client import download
 from muxtower.runtimes.spec import Runtime, load_runtimes
+from muxtower.runtimes.vendor_marks import Marks
 from muxtower.search.index import SearchIndex
 from muxtower.search.indexer import Indexer
 from muxtower.search.service import SearchService
@@ -185,7 +187,13 @@ def create_app(
     sources: list[LoopedSource] | None = None,
     login_terminal: LoginTerminal | None = None,
 ) -> FastAPI:
-    runtimes = load_runtimes(settings.config_dir / "runtimes", settings.config_dir / "marks")
+    vendor_marks = Marks(settings.config_dir / "marks", download)
+    runtimes = load_runtimes(settings.config_dir / "runtimes")
+    # Managed logos are a display preference. Keep the original shape in sessions and node hellos.
+    owned = vendor_marks.owned()
+    for name, icon in read_marks(vendor_marks.directory, set(runtimes)).items():
+        if owned.get(name, "")[: len(icon.id)] != icon.id:
+            runtimes[name].icon = icon
     accounts = valid_accounts(settings.accounts, runtimes, Path.home())
     db = Database(settings.db_path)
     tokens = build_token_service(settings, db)  # migrates the database first
@@ -730,7 +738,7 @@ def create_app(
         direct=DirectAccess(nodes, node_sessions.call), feature_settings=feature_settings,
         chip_groups=chip_groups, project_order=project_order, playbook=playbook,
         team_marks=team_marks, team_trust=team_trust,
-        project_colours=project_colours, runtime_icons=runtime_icons,
+        project_colours=project_colours, runtime_icons=runtime_icons, vendor_marks=vendor_marks,
         inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
         slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
         search=search, indexer=indexer, listen=listen, tts=tts,

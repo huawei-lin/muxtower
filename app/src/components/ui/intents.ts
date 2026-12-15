@@ -73,6 +73,7 @@ export const ink = {
 
 /** Boxes. */
 export const look = {
+  vendorLogo: 'rounded-full bg-logo',
   /** Set off from the page, quietly: a card inside a card, a placeholder, a tab strip's ground. */
   panel: surface.muted,
   /** Outlined, on the ground around it. */

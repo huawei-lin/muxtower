@@ -1,0 +1,47 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { expect, it, vi } from 'vitest'
+import { AgentMark } from '@/features/sessions/components/agent-mark'
+import { addDaemon, wrapper } from '@/test/render'
+import { DAEMON_URL, server } from '@/test/server'
+import { VendorMarksPanel } from './vendor-marks'
+
+it('switches only matching shapes, preserving custom node marks and showing a partial failure', async () => {
+  const daemonId = addDaemon().id
+  URL.createObjectURL = vi.fn(() => 'blob:mark')
+  server.use(
+    http.put(DAEMON_URL + '/v1/runtimes/marks', async ({ request }) => {
+      const { enabled } = (await request.json()) as { enabled: boolean }
+      return HttpResponse.json({
+        enabled,
+        unavailable: ['Other'],
+        logos: enabled ? { sample: { shape: 'base', icon: 'colour' } } : {},
+        error: enabled ? 'Could not download logos for Example.' : null,
+      })
+    }),
+    http.get(
+      DAEMON_URL + '/v1/runtimes/icons/:id',
+      () =>
+        new HttpResponse('<svg xmlns="http://www.w3.org/2000/svg"><circle r="2"/></svg>', { headers: { 'Content-Type': 'image/svg+xml' } }),
+    ),
+  )
+  const { container } = render(
+    <>
+      <VendorMarksPanel daemonId={daemonId} />
+      {['base', 'custom'].map((id) => (
+        <AgentMark key={id} agent={id} mark={{ daemonId, id, runtime: 'sample' }} />
+      ))}
+    </>,
+    { wrapper: wrapper() },
+  )
+  const toggle = await screen.findByRole('switch', { name: 'Use vendor logos' })
+  expect(toggle).not.toBeChecked()
+  fireEvent.click(toggle)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not download logos for Example.')
+  expect(screen.getByText('No logo available for Other.')).toBeVisible()
+  await waitFor(() => expect(container.querySelectorAll('img')).toHaveLength(1))
+  expect(screen.getByTitle('custom').querySelector('[data-mask-icon]')).not.toBeNull()
+  expect(container.querySelector('svg')).toBeNull()
+  fireEvent.click(toggle)
+  await waitFor(() => expect(container.querySelectorAll('[data-mask-icon]')).toHaveLength(2))
+})

@@ -39,6 +39,7 @@
 }
 
 @theme static {
+  --color-logo: oklch(1 0 0);
   --color-*: initial;
 
   --color-bg: oklch(0.985 0.002 260);

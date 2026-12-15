@@ -197,7 +197,11 @@ export function NewSessionDialog({
                     setRuntime(r.name)
                   }}
                 >
-                  <AgentMark decorative agent={r.label || r.name} mark={r.icon ? { daemonId: current.id, id: r.icon } : null} />
+                  <AgentMark
+                    decorative
+                    agent={r.label || r.name}
+                    mark={r.icon ? { daemonId: current.id, id: r.icon, runtime: r.name } : null}
+                  />
                   {r.label || r.name}
                 </Button>
               ))}

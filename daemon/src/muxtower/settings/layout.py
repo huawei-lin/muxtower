@@ -56,7 +56,7 @@ GROUPS: tuple[Group, ...] = (
     Group("sessions.remote_control", "Remote Control"),
     Group("sessions.codex", "Codex"),
     Group("sessions.attachments", "Attachments"),
-    Group("sessions.list", "Session list"),
+    Group("sessions.list", "Session list", panels=("vendor-marks",)),
     Group("voice.read_aloud", "Read aloud", panels=("tts-status",), mixed=True),
     Group("voice.dictation", "Dictation", panels=("dictionary",)),
     Group("voice.live", "Live mode", panels=("voice-commands", "car")),

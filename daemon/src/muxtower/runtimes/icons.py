@@ -197,6 +197,10 @@ class RuntimeIcons:
         self._own = {icon.id: icon.svg for icon in icons or []}
         self._nodes: dict[str, dict[str, bytes]] = {}
 
+    def add(self, icon: Icon) -> None:
+        with self._lock:
+            self._own[icon.id] = icon.svg
+
     def replace(self, node: str, icons: list[Icon]) -> None:
         """A node's marks are these now, the first NODE_ICONS of them (more are dropped, logged)."""
         if len(icons) > NODE_ICONS:

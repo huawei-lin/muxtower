@@ -724,6 +724,19 @@
         "title": "ChipGroups",
         "type": "object"
       },
+      "Choice": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
       "ClaimRequest": {
         "properties": {
           "code": {
@@ -3004,6 +3017,24 @@
         ],
         "title": "LoginStatus",
         "type": "string"
+      },
+      "Logo": {
+        "properties": {
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "shape": {
+            "title": "Shape",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shape",
+          "icon"
+        ],
+        "title": "Logo",
+        "type": "object"
       },
       "MachineLabel": {
         "properties": {
@@ -8825,6 +8856,47 @@
         "title": "VapidKey",
         "type": "object"
       },
+      "VendorMarks": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "logos": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Logo"
+            },
+            "title": "Logos",
+            "type": "object"
+          },
+          "unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unavailable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "logos",
+          "unavailable",
+          "error"
+        ],
+        "title": "VendorMarks",
+        "type": "object"
+      },
       "WindowKind": {
         "enum": [
           "session",
@@ -11332,6 +11404,68 @@
           }
         },
         "summary": "Get Runtime Icon",
+        "tags": [
+          "runtimes"
+        ]
+      }
+    },
+    "/v1/runtimes/marks": {
+      "get": {
+        "description": "Display overrides for shipped shapes, including those sent by nodes.",
+        "operationId": "vendor_marks_v1_runtimes_marks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorMarks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Vendor Marks",
+        "tags": [
+          "runtimes"
+        ]
+      },
+      "put": {
+        "description": "Fetch vendor logos on this hub or remove its unchanged downloads.",
+        "operationId": "set_vendor_marks_v1_runtimes_marks_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorMarks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Vendor Marks",
         "tags": [
           "runtimes"
         ]

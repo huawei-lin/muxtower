@@ -250,13 +250,14 @@ export const compareAgents = (a: string, b: string) => a.localeCompare(b)
 
 /** A runtime's mark (`RuntimeInfo.icon`, `Session.runtime_icon`) and the daemon that serves it. */
 export interface RuntimeMark {
+  runtime?: string
   daemonId: string
   id: string
 }
 
 /** The mark of a session's runtime, if its daemon has one. */
 export const markOf = (entry: SessionEntry): RuntimeMark | null =>
-  entry.session.runtime_icon ? { daemonId: entry.daemon.id, id: entry.session.runtime_icon } : null
+  entry.session.runtime_icon ? { daemonId: entry.daemon.id, id: entry.session.runtime_icon, runtime: entry.session.runtime } : null
 
 /** The mark of the first of these sessions that has one (they run one agent: a group or a filter of it). */
 export const markAmong = (entries: SessionEntry[]): RuntimeMark | null => {

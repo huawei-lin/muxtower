@@ -16,7 +16,7 @@ const GROUPS: [string, string, Partial<GroupView>?][] = [
   ['sessions.remote_control', 'Remote Control'],
   ['sessions.codex', 'Codex'],
   ['sessions.attachments', 'Attachments'],
-  ['sessions.list', 'Session list'],
+  ['sessions.list', 'Session list', { panels: ['vendor-marks'] }],
   ['voice.read_aloud', 'Read aloud', { panels: ['tts-status'], mixed: true }],
   ['voice.dictation', 'Dictation', { panels: ['dictionary'] }],
   ['voice.live', 'Live mode', { panels: ['voice-commands', 'car'] }],

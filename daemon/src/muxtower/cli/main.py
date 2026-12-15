@@ -200,6 +200,8 @@ def main(argv: list[str] | None = None) -> None:
     restore.add_argument("session_id", nargs="?", help="its Remote Control id (cse_…); none: each such one")
     restore.set_defaults(func=cmd_restore_continued)
 
+    marks = sub.add_parser("marks", help="download vendor logos")
+    marks.add_argument("action", choices=["fetch"])
     add_expose_parser(sub)
 
     add_trigger_parser(sub)
@@ -210,6 +212,17 @@ def main(argv: list[str] | None = None) -> None:
     hook.add_argument("plugin", choices=FILE_HOOKS)
     hook.add_argument("action", choices=("install", "remove"))
     args = p.parse_args(argv)
+    if args.command == "marks":
+        from muxtower.runtimes.icons import RuntimeIcons
+        from muxtower.runtimes.marks_client import download
+        from muxtower.runtimes.vendor_marks import Marks
+
+        result = Marks(load_settings().config_dir / "marks", download).change(True, RuntimeIcons())
+        if result.error:
+            print(result.error, file=sys.stderr)
+            sys.exit(1)
+        print(f"Vendor logos enabled ({len(result.logos)} installed).")
+        return
     if args.command == "local-hook":
         try:
             FILE_HOOKS[args.plugin](args.action == "remove", load_settings().state_dir)
