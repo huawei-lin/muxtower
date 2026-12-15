@@ -41,8 +41,8 @@ export const WHOLE_UNDER = 40
 /** What a list's owner can ask of it. */
 export interface VirtualRowsHandle {
   /** Brings a row into view: once it and the rows it lands among are drawn and measured (off screen, at
-   *  first), written once at their real sizes. */
-  scrollToIndex: (index: number, align?: 'start' | 'center' | 'end') => void
+   *  first), written once at their real sizes. `offset` adds a signed pixel shift when `align === 'start'`. */
+  scrollToIndex: (index: number, align?: 'start' | 'center' | 'end', offset?: number, onLanded?: () => void) => void
   followEnd: (beforeScroll?: () => void) => boolean
   scrollToEnd: () => void
 }
@@ -96,10 +96,19 @@ export function VirtualRows({
   })
   // A jump by code waiting for its rows to be measured (drawn meanwhile), or landed and keeping them drawn
   // for the frame its scroll is reported in.
+  const listBox = useRef<HTMLDivElement>(null)
   const [jump, setJump] = useState<Jump | null>(null)
   const jumps = useRef(0)
   const waitingJump = useRef(false)
   waitingJump.current = !!jump && !jump.landed
+  // After an exact-offset restore lands, keep the anchor row locked against late async layout growth (e.g.
+  // images or fonts finishing load) until the reader scrolls or a short settle window elapses.
+  const pinnedAnchor = useRef<{ key: string; offset: number; target: number; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const clearPinnedAnchor = useCallback(() => {
+    if (!pinnedAnchor.current) return
+    clearTimeout(pinnedAnchor.current.timer)
+    pinnedAnchor.current = null
+  }, [])
   const [, recheck] = useReducer((n: number) => n + 1, 0)
   const settled = useIdle()
   const rangeExtractor = useCallback(
@@ -117,17 +126,17 @@ export function VirtualRows({
   )
 
   // Start at the end before the virtualiser reads the scroller and chooses its first rows.
-  const first = useRef(atEnd)
+  const first = useRef(true)
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    if (first.current) scrollToEnd(el)
+    if (first.current && atEnd) scrollToEnd(el)
     first.current = false
     // The virtualiser anchors rows as they change height.
     const was = el.style.overflowAnchor
     el.style.overflowAnchor = 'none'
     return () => void (el.style.overflowAnchor = was)
-  }, [scroller, scrollToEnd])
+  }, [scroller, scrollToEnd, atEnd])
 
   // The virtualiser subscribes once per scroller, while the follow policy can change.
   const followOnResize = useRef(followEnd)
@@ -172,6 +181,24 @@ export function VirtualRows({
     scrollToFn: (offset, options, instance) => {
       const el = instance.scrollElement
       if (!el) return
+      const anchor = pinnedAnchor.current
+      if (anchor && options.adjustments) {
+        const idx = indexOfKey(anchor.key)
+        const item = idx >= 0 ? instance.getVirtualItems().find((row) => row.index === idx) : undefined
+        if (item) {
+          const target = Math.max(0, item.start + anchor.offset)
+          anchor.target = target
+          extra.current = 0
+          elementScroll(target, { behavior: options.behavior }, instance)
+          acknowledge(el, 'wrote')
+          if (Math.abs(target - (offset + options.adjustments)) > 1) {
+            queueMicrotask(() => {
+              if (pinnedAnchor.current === anchor) instance.scrollToOffset(target)
+            })
+          }
+          return
+        }
+      }
       // The virtualiser's target includes its corrections since the last reported offset, but
       // it cannot include any intervening reader scroll the browser has yet to report.
       extra.current += unreported(el)
@@ -190,18 +217,18 @@ export function VirtualRows({
   })
 
   useLayoutEffect(() => {
-    if (scroller.current) followEnd(scroller.current, 'layout')
+    if (scroller.current && !waitingJump.current) followEnd(scroller.current, 'layout')
   })
 
   // A jump: the rows it lands among, from their sizes as now known; written once all are measured.
   const jumpRows = useCallback(
-    (index: number) =>
+    (index: number, exact = false) =>
       rowsAround({
         index,
         count,
         sizeOf: (i) => virtualizer.itemSizeCache.get(keyOf(i)) ?? estimate(i),
         view: scroller.current?.clientHeight || screenHeight(),
-        overscan: settled ? OVERSCAN : OVERSCAN_FIRST,
+        overscan: exact || settled ? OVERSCAN : OVERSCAN_FIRST,
       }),
     [virtualizer, scroller, count, keyOf, estimate, settled],
   )
@@ -216,33 +243,85 @@ export function VirtualRows({
     for (let i = 0; i < count; i++) if (keyOf(i) === key) return i
     return -1
   }
+  // Release the restore anchor lock as soon as the reader interacts with or moves the scroller.
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const onScroll = () => {
+      const anchor = pinnedAnchor.current
+      if (anchor && Math.abs(el.scrollTop - anchor.target) > 2) clearPinnedAnchor()
+    }
+    el.addEventListener('wheel', clearPinnedAnchor, { passive: true })
+    el.addEventListener('touchstart', clearPinnedAnchor, { passive: true })
+    el.addEventListener('pointerdown', clearPinnedAnchor, { passive: true })
+    el.addEventListener('keydown', clearPinnedAnchor, { passive: true })
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      clearPinnedAnchor()
+      el.removeEventListener('wheel', clearPinnedAnchor)
+      el.removeEventListener('touchstart', clearPinnedAnchor)
+      el.removeEventListener('pointerdown', clearPinnedAnchor)
+      el.removeEventListener('keydown', clearPinnedAnchor)
+      el.removeEventListener('scroll', onScroll)
+    }
+  }, [scroller, clearPinnedAnchor])
+
   const land = useCallback(
-    (index: number, align: Align) => {
-      // An absolute target: nothing the reader did before it is to be added.
+    (index: number, align: Align, offset?: number) => {
+      // An absolute target: stop following the end, and nothing the reader did before it is to be added.
+      stopFollowing()
       if (scroller.current) acknowledge(scroller.current, 'told')
       extra.current = 0
+      if (align === 'start' && offset !== undefined) {
+        const item = virtualizer.getVirtualItems().find((row) => row.index === index)
+        const target = item
+          ? Math.max(0, item.start + offset)
+          : (() => {
+              const computed = virtualizer.getOffsetForIndex(index, 'start')
+              return computed ? Math.max(0, computed[0] + GAP + offset) : null
+            })()
+        if (target !== null) {
+          clearPinnedAnchor()
+          pinnedAnchor.current = {
+            key: keyOf(index),
+            offset,
+            target,
+            timer: setTimeout(clearPinnedAnchor, 1500),
+          }
+          virtualizer.scrollToOffset(target)
+          return
+        }
+      }
+      clearPinnedAnchor()
       virtualizer.scrollToIndex(index, { align })
     },
-    [virtualizer, scroller, acknowledge],
+    [virtualizer, scroller, acknowledge, stopFollowing, clearPinnedAnchor, keyOf],
   )
   // Rows drawn for a jump are measured as they mount (or by the resize observer, while scrolling): once all
-  // are, it is written; measured taller or shorter, the view it lands in may reach rows not drawn yet. After
-  // every render: a measurement changes none of its inputs, only the virtualiser's sizes. It sets state only
-  // when the jump moves on, at most `JUMP_ROUNDS` times, when its row moves, and once to land. Its row is
-  // found again by key each time: history loaded above it moves it on; gone, the jump is dropped.
+  // are, and the container height in the DOM has caught up to their measured total, it is written so the
+  // browser never clamps scrollTop against stale estimated heights.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (!jump || jump.landed) return
     const index = indexOfKey(jump.key)
-    if (index < 0) return setJump(null)
-    const rows = jumpRows(index)
+    if (index < 0) {
+      jump.onLanded?.()
+      return setJump(null)
+    }
+    const rows = count < WHOLE_UNDER ? ([0, count - 1] as [number, number]) : jumpRows(index, jump.offset !== undefined)
     // Its row moved: the rows around it now.
     const wider: [number, number] = index === jump.at ? [Math.min(rows[0], jump.rows[0]), Math.max(rows[1], jump.rows[1])] : rows
-    if (measured(wider) || jump.rounds >= JUMP_ROUNDS || jump.due) {
-      land(index, jump.align)
+    const total = Math.round(virtualizer.getTotalSize())
+    const drawnHeight = listBox.current ? Math.round(listBox.current.offsetHeight) : total
+    const heightReady = drawnHeight === 0 || Math.abs(drawnHeight - total) <= 2
+    if ((measured(wider) && heightReady) || jump.rounds >= JUMP_ROUNDS || jump.due) {
+      land(index, jump.align, jump.offset)
       setJump({ ...jump, at: index, landed: true })
-    } else if (index !== jump.at || wider[0] !== jump.rows[0] || wider[1] !== jump.rows[1])
+    } else if (index !== jump.at || wider[0] !== jump.rows[0] || wider[1] !== jump.rows[1]) {
       setJump({ ...jump, at: index, rows: wider, rounds: jump.rounds + (index === jump.at ? 1 : 0) })
+    } else if (!heightReady) {
+      recheck()
+    }
   })
   // Waiting: after `JUMP_FRAMES` frames it is due, measured or not.
   const waiting = jump && !jump.landed ? jump.id : null
@@ -256,34 +335,83 @@ export function VirtualRows({
     return () => cancelAnimationFrame(frame)
   }, [waiting])
   // Landed: its scroll is reported before the next frame; then only the rows around the view stay drawn.
+  // For exact-offset restores, re-verify once after the scroll report in case rows above measured while the
+  // virtualiser was awaiting readback.
   useEffect(() => {
     if (!jump?.landed) return
-    const frame = requestAnimationFrame(() => setJump(null))
-    return () => cancelAnimationFrame(frame)
-  }, [jump])
+    let innerFrame = 0
+    const frame = requestAnimationFrame(() => {
+      const el = scroller.current
+      if (jump.offset !== undefined && el) {
+        const idx = indexOfKey(jump.key)
+        const item = idx >= 0 ? virtualizer.getVirtualItems().find((row) => row.index === idx) : undefined
+        const target = item ? Math.max(0, item.start + jump.offset) : null
+        if (target !== null && Math.abs(el.scrollTop - target) > 1) {
+          land(idx, jump.align, jump.offset)
+          innerFrame = requestAnimationFrame(() => {
+            jump.onLanded?.()
+            setJump(null)
+          })
+          return
+        }
+      }
+      jump.onLanded?.()
+      setJump(null)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      if (innerFrame) cancelAnimationFrame(innerFrame)
+    }
+  }, [jump]) // eslint-disable-line react-hooks/exhaustive-deps -- runs once per landed jump
 
   useImperativeHandle(
     handle,
     () => ({
-      scrollToIndex: (index, align = 'center') => {
+      scrollToIndex: (index, align = 'center', offset, onLanded) => {
         stopFollowing()
-        if (index < 0 || index >= count) return
-        const rows = jumpRows(index)
-        if ((count < WHOLE_UNDER && settled) || measured(rows)) land(index, align)
-        else setJump({ id: ++jumps.current, key: keyOf(index), at: index, align, rows, rounds: 0, due: false, landed: false })
+        if (index < 0 || index >= count) {
+          onLanded?.()
+          return
+        }
+        const rows = jumpRows(index, offset !== undefined)
+        const total = Math.round(virtualizer.getTotalSize())
+        const drawnHeight = listBox.current ? Math.round(listBox.current.offsetHeight) : total
+        const heightReady = drawnHeight === 0 || Math.abs(drawnHeight - total) <= 2
+        if (offset === undefined && ((count < WHOLE_UNDER && settled) || (measured(rows) && heightReady))) {
+          land(index, align, offset)
+          onLanded?.()
+        } else {
+          setJump({
+            id: ++jumps.current,
+            key: keyOf(index),
+            at: index,
+            align,
+            offset,
+            onLanded,
+            rows,
+            rounds: 0,
+            due: false,
+            landed: false,
+          })
+        }
       },
       followEnd: (beforeScroll) => scroller.current !== null && followEnd(scroller.current, 'content', beforeScroll),
       scrollToEnd: () => {
+        clearPinnedAnchor()
         setJump(null)
         if (scroller.current) scrollToEnd(scroller.current)
       },
     }),
-    [scroller, stopFollowing, followEnd, scrollToEnd, count, keyOf, jumpRows, measured, land, settled],
+    [scroller, stopFollowing, followEnd, scrollToEnd, clearPinnedAnchor, count, keyOf, jumpRows, measured, land, virtualizer, settled],
   )
 
   return (
     // `--row-gap`: the space between its rows, for a row drawn across it (a team group's card, `groupCard`).
-    <div className="relative w-full shrink-0" style={{ height: virtualizer.getTotalSize(), '--row-gap': `${GAP}px` } as CSSProperties}>
+    <div
+      ref={listBox}
+      className="relative w-full shrink-0"
+      style={{ height: virtualizer.getTotalSize(), '--row-gap': `${GAP}px` } as CSSProperties}
+    >
       {virtualizer.getVirtualItems().map((row) => (
         <div
           key={row.key}
@@ -307,6 +435,9 @@ interface Jump {
   key: string
   at: number
   align: Align
+  /** Extra signed pixel shift past the row's start (for restoring an exact scroll position). */
+  offset?: number
+  onLanded?: () => void
   /** The rows drawn for it, first and last. */
   rows: [number, number]
   /** Times `rows` grew. */

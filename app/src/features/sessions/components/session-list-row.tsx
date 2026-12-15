@@ -1,11 +1,19 @@
-import { useMatch } from '@tanstack/react-router'
-import { MoreHorizontal } from 'lucide-react'
+import { useMatch, useNavigate } from '@tanstack/react-router'
+import { MoreHorizontal, PanelTop } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { SwipeAction, SwipeActions } from '@/components/ui/swipe-actions'
 import type { Session } from '@/lib/api/types'
 import type { SessionEntry } from '../model/facets'
+import { makeSessionTab } from '../model/tabs'
+import { useSessionTabs } from '../tabs-store'
 import { SessionActions, type SessionAction } from './session-actions'
 import { SessionActionItems, SessionEndItems } from './session-actions-menu'
 import { NotifyItems } from './notify-items'
@@ -29,6 +37,7 @@ export function SessionListRow({
   children?: ReactNode
 }) {
   const { daemon, session } = entry
+  const navigate = useNavigate()
   // The session shown on the page (not merely marked, as a phone's list marks the one just left): marking
   // it unread, hiding or deleting it from its row leaves it first, or being on screen would read it again.
   // Selected as a boolean: a row draws again only when it becomes, or stops being, the one open (not on
@@ -51,6 +60,16 @@ export function SessionListRow({
     setPressedOnce(true)
     setPressed(at)
   }
+  const openInNewTab = () => {
+    useSessionTabs.getState().openTab(makeSessionTab(daemon.id, session.id, session.name), { mode: 'new' })
+    void navigate({
+      to: '/d/$daemonId/s/$sessionId',
+      params: { daemonId: daemon.id, sessionId: session.id },
+      search: true,
+      replace: context?.replace,
+    })
+  }
+  const onOpenInNewTab = context?.tabs ? openInNewTab : undefined
   return (
     <SwipeActions actions={<RowTray daemonId={daemon.id} session={session} open={open} />}>
       <div
@@ -87,7 +106,7 @@ export function SessionListRow({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <Items daemonId={daemon.id} session={session} actions={actions} />
+                    <Items daemonId={daemon.id} session={session} actions={actions} onOpenInNewTab={onOpenInNewTab} />
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -108,7 +127,7 @@ export function SessionListRow({
                 </DropdownMenuTrigger>
                 {/* Clear of the finger: an item under the press would take the finger's lifting for a choice. */}
                 <DropdownMenuContent align="start" sideOffset={12} onCloseAutoFocus={(e) => e.preventDefault()}>
-                  <Items daemonId={daemon.id} session={session} actions={actions} />
+                  <Items daemonId={daemon.id} session={session} actions={actions} onOpenInNewTab={onOpenInNewTab} />
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -120,9 +139,27 @@ export function SessionListRow({
 }
 
 /** A row's menu: its actions, its notifications, then what ends it. */
-function Items({ daemonId, session, actions }: { daemonId: string; session: Session; actions: SessionAction[] }) {
+function Items({
+  daemonId,
+  session,
+  actions,
+  onOpenInNewTab,
+}: {
+  daemonId: string
+  session: Session
+  actions: SessionAction[]
+  onOpenInNewTab?: () => void
+}) {
   return (
     <>
+      {onOpenInNewTab ? (
+        <>
+          <DropdownMenuItem icon={PanelTop} onSelect={onOpenInNewTab}>
+            Open in new tab
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      ) : null}
       <SessionActionItems session={session} actions={actions} />
       <NotifyItems daemonId={daemonId} session={session} />
       <SessionEndItems session={session} actions={actions} />

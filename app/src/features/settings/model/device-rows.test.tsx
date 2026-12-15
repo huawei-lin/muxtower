@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
 import { deviceRow } from './device-rows'
@@ -48,4 +49,16 @@ it('so does "also when it finishes"', () => {
   push.state.fail = 'Not saved'
   fireEvent.click(screen.getByRole('switch', { name: 'Also when an agent finishes' }))
   expect(screen.getByRole('alert')).toHaveTextContent(/^Not saved$/)
+})
+
+it('toggles the session tabs browser preference from settings', () => {
+  useSessionTabs.setState({ enabled: true })
+  const SessionTabs = deviceRow('device.session_tabs')!.Row
+  render(<SessionTabs />)
+  const toggle = screen.getByRole('switch', { name: 'Open sessions in tabs' })
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  fireEvent.click(toggle)
+  expect(useSessionTabs.getState().enabled).toBe(false)
+  fireEvent.click(toggle)
+  expect(useSessionTabs.getState().enabled).toBe(true)
 })

@@ -1,6 +1,6 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, WifiOff } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { DIALOG_KIND, dialogReason, runtimeLabel } from '@/lib/agent-state'
@@ -31,6 +31,8 @@ import { needsYou } from '@/lib/needs-you'
 import { ringOf, usageTipOf } from '../model/usage'
 import { useNow } from '@/lib/use-now'
 import { UsageDialog } from './usage-dialog'
+import { makeSessionTab } from '../model/tabs'
+import { useSessionTabs } from '../tabs-store'
 
 export interface RowContext {
   /** In a drawer: a session opened replaces the page the drawer opened on (whose Back closed it). */
@@ -47,6 +49,8 @@ export interface RowContext {
   projectTag?: boolean
   /** Where each session belongs, among every known one (`belongingsOf`): what the project tag says. */
   places?: Belongings
+  /** Multi-tab mode active on a wide screen: Cmd/Ctrl+click and middle-click open a new session tab. */
+  tabs?: boolean
 }
 
 /** One line of Markdown as plain text: no emphasis marks, code ticks or heading hashes. */
@@ -88,6 +92,7 @@ export function SessionRow({
   children?: ReactNode
 }) {
   const { daemon, session } = entry
+  const navigate = useNavigate()
   const folder = folderOf(session)
   const line = lineOf(entry)
   const role = session.team_role?.trim()
@@ -101,6 +106,36 @@ export function SessionRow({
   const marks = marksOf(session, context)
   const device = context.hideDevice ? null : (machineShown(session) ?? NO_ENVIRONMENT)
 
+  const openInNewTab = () => {
+    useSessionTabs.getState().openTab(makeSessionTab(daemon.id, session.id, session.name), { mode: 'new' })
+    void navigate({
+      to: '/d/$daemonId/s/$sessionId',
+      params: { daemonId: daemon.id, sessionId: session.id },
+      search: true,
+      replace: context.replace,
+    })
+  }
+  const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (ring && isAvatarPress(e.target)) {
+      e.preventDefault()
+      setUsage(true)
+      return
+    }
+    if (!context.tabs) return
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.button === 0) {
+      e.preventDefault()
+      openInNewTab()
+    }
+  }
+  const handleLinkMouseDown = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (context.tabs && e.button === 1) e.preventDefault()
+  }
+  const handleLinkAuxClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!context.tabs || e.button !== 1) return
+    e.preventDefault()
+    openInNewTab()
+  }
+
   return (
     <div className={listItem({ selected, dim: session.offline })}>
       <Link
@@ -113,11 +148,9 @@ export function SessionRow({
         className={listRow()}
         onFocus={(e) => setFocused(e.currentTarget.matches(':focus-visible'))}
         onBlur={() => setFocused(false)}
-        onClick={(e) => {
-          if (!ring || !isAvatarPress(e.target)) return
-          e.preventDefault()
-          setUsage(true)
-        }}
+        onClick={handleLinkClick}
+        onMouseDown={handleLinkMouseDown}
+        onAuxClick={handleLinkAuxClick}
       >
         <AvatarTile
           corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} />}

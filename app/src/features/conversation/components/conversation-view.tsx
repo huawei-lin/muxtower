@@ -23,6 +23,7 @@ import { TimeDivider } from '@/components/ui/time-divider'
 import { VirtualRows, type VirtualRowsHandle } from '@/components/ui/virtual-rows'
 import { fullTime, timeMarks, type Mark } from '../model/times'
 import { useToday } from '../hooks/use-today'
+import { getConversationOpened, getConversationScroll, setConversationOpened, setConversationScroll } from '@/lib/session-scroll'
 
 const BOTTOM_SLACK = 24
 const FOUND_MS = 2500 // how long the item a search led to stays outlined
@@ -64,6 +65,7 @@ export function ConversationView({
   working = false,
   loaded = true,
   onShowTerminal,
+  scrollKey,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -90,9 +92,16 @@ export function ConversationView({
   /** The session has a terminal too: an empty conversation offers it (an agent stuck on its start screen shows
    *  why there, a model picker or a sign-in error). */
   onShowTerminal?: () => void
+  /** Open-tab key whose reading position is preserved across tab switches (omitted when not in tab mode). */
+  scrollKey?: string
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
+  const [initialScroll] = useState(() => (scrollKey && focus === undefined ? getConversationScroll(scrollKey) : undefined))
+  // `restoreTriggered`: jump has been dispatched once entries arrived; `restoring`: jump has not landed yet
+  // (suppresses intermediate scroll events from overwriting the saved anchor).
+  const restoreTriggered = useRef(!initialScroll)
+  const restoring = useRef(Boolean(initialScroll))
   const [focused, setFocused] = useState<number | undefined>(undefined)
   const [behind, setBehind] = useState(false)
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
@@ -134,13 +143,108 @@ export function ConversationView({
   const entries = useMemo(() => conversationEntries(shown, marks, pending, !!earlier, isOpen), [shown, marks, pending, earlier, isOpen])
   // Text selected while the phone's keyboard goes down (or comes up for Reply) stays under the finger.
   const { release, holding } = useHoldSelection(scroller)
-  // What the reader opened (tool runs, long prompts), by row: a row drawn again opens as it was left.
-  const opened = useRef(new Set<string>())
-  const toggle = useCallback((key: string, open: boolean) => void (open ? opened.current.add(key) : opened.current.delete(key)), [])
+  // What the reader opened (tool runs, long prompts), by row: preserved across virtualisation and open tab switches.
+  const opened = useRef(new Set<string>(scrollKey ? getConversationOpened(scrollKey) : undefined))
+  const toggle = useCallback(
+    (key: string, open: boolean) => {
+      if (open) opened.current.add(key)
+      else opened.current.delete(key)
+      if (scrollKey) setConversationOpened(scrollKey, opened.current)
+    },
+    [scrollKey],
+  )
+  const entriesRef = useRef(entries)
+  useEffect(() => {
+    entriesRef.current = entries
+  }, [entries])
 
+  // Restore a saved reading position for an open tab once its entries are loaded.
   useLayoutEffect(() => {
-    if (focus === undefined && list.current && !list.current.followEnd(release)) setBehind(true)
-  }, [items, pending.length, focus, release])
+    if (!initialScroll || restoreTriggered.current || focus !== undefined || !entries.length) return
+    restoreTriggered.current = true
+    const done = () => {
+      restoring.current = false
+    }
+    const idx = initialScroll.anchorKey ? entries.findIndex((e) => entryKey(e) === initialScroll.anchorKey) : -1
+    if (idx >= 0) {
+      list.current?.scrollToIndex(idx, 'start', initialScroll.anchorOffset ?? 0, done)
+    } else if (scroller.current) {
+      const max = Math.max(0, scroller.current.scrollHeight - scroller.current.clientHeight)
+      scroller.current.scrollTop = Math.min(initialScroll.top, max)
+      done()
+    } else {
+      done()
+    }
+    const newest = entryKey(entries[entries.length - 1]!)
+    if (initialScroll.lastKey && newest !== initialScroll.lastKey) setBehind(true)
+  }, [initialScroll, entries, focus])
+
+  const saveScrollPosition = useCallback(() => {
+    const el = scroller.current
+    if (!el || !scrollKey || restoring.current || el.clientHeight <= 0) return
+    const gap = Math.max(0, el.scrollHeight - el.clientHeight - el.scrollTop)
+    if (gap <= BOTTOM_SLACK) {
+      setConversationScroll(scrollKey, null)
+      return
+    }
+    const listEntries = entriesRef.current
+    const scrollerTop = el.getBoundingClientRect().top
+    let anchorKey: string | undefined
+    let anchorOffset = 0
+    for (const node of el.querySelectorAll<HTMLElement>('[data-index]')) {
+      const rect = node.getBoundingClientRect()
+      if (rect.bottom > scrollerTop + 1) {
+        const idx = Number(node.dataset.index)
+        const entry = listEntries[idx]
+        if (entry) {
+          anchorKey = entryKey(entry)
+          anchorOffset = Math.round(scrollerTop - rect.top)
+        }
+        break
+      }
+    }
+    const lastKey = listEntries.length ? entryKey(listEntries[listEntries.length - 1]!) : undefined
+    setConversationScroll(scrollKey, { top: el.scrollTop, anchorKey, anchorOffset, lastKey })
+  }, [scrollKey])
+
+  // Track the reader's scroll position while reading an open tab; at the bottom, clear so returning follows new items.
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || !scrollKey) return
+    const onUserScrollIntent = () => {
+      restoring.current = false
+    }
+    el.addEventListener('wheel', onUserScrollIntent, { passive: true })
+    el.addEventListener('touchstart', onUserScrollIntent, { passive: true })
+    el.addEventListener('pointerdown', onUserScrollIntent, { passive: true })
+    el.addEventListener('scroll', saveScrollPosition, { passive: true })
+    return () => {
+      el.removeEventListener('wheel', onUserScrollIntent)
+      el.removeEventListener('touchstart', onUserScrollIntent)
+      el.removeEventListener('pointerdown', onUserScrollIntent)
+      el.removeEventListener('scroll', saveScrollPosition)
+    }
+  }, [scrollKey, saveScrollPosition])
+
+  // Refresh the saved anchor from the live DOM right before unmount (while layout geometry is still attached).
+  useLayoutEffect(
+    () => () => {
+      if (scrollKey && !restoring.current && getConversationScroll(scrollKey)) saveScrollPosition()
+    },
+    [scrollKey, saveScrollPosition],
+  )
+
+  const prevContent = useRef({ items, pending: pending.length, hadItems: items.length > 0 })
+  useLayoutEffect(() => {
+    const prev = prevContent.current
+    const changed = prev.items !== items || prev.pending !== pending.length
+    const firstLoad = !prev.hadItems && items.length > 0
+    prevContent.current = { items, pending: pending.length, hadItems: prev.hadItems || items.length > 0 }
+    if (restoring.current || (firstLoad && initialScroll)) return
+    if (focus === undefined && list.current && !list.current.followEnd(release) && (changed || !initialScroll)) {
+      setBehind(true)
+    }
+  }, [items, pending.length, focus, release, initialScroll])
 
   // Led here by a search: to its item (drawn first, if it was not), outlined for a moment.
   const focusAt = focus === undefined ? -1 : entries.findIndex((e) => e.kind === 'row' && rowHas(e.row, focus))
@@ -158,7 +262,11 @@ export function ConversationView({
 
   // The view follows the end while the reader is there, not led here by a search, nor selecting.
   const following = useCallback(() => focus === undefined && !holding(), [focus, holding])
-  const reachedEnd = useCallback(() => setBehind(false), [])
+  const reachedEnd = useCallback(() => {
+    if (restoring.current) return
+    setBehind(false)
+    if (scrollKey) setConversationScroll(scrollKey, null)
+  }, [scrollKey])
   const keyOf = useCallback((i: number) => entryKey(entries[i]!), [entries])
   const estimate = useCallback((i: number) => estimateEntry(entries[i]!), [entries])
   const lastQueued = pending.findLast((m) => m.state === 'queued')?.id
@@ -285,7 +393,7 @@ export function ConversationView({
           estimate={estimate}
           render={render}
           keep={keep}
-          atEnd={focus === undefined}
+          atEnd={focus === undefined && !initialScroll}
           endSlack={BOTTOM_SLACK}
           follow={following}
           onReachEnd={reachedEnd}
@@ -302,6 +410,7 @@ export function ConversationView({
             release()
             list.current?.scrollToEnd()
             setBehind(false)
+            if (scrollKey) setConversationScroll(scrollKey, null)
           }}
         >
           <ArrowDown /> New messages

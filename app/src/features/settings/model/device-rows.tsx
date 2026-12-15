@@ -11,6 +11,7 @@ import { pushSupport, usePushEnabled, useSetPushDone, useTogglePush } from '@/fe
 import { usePlanUsage } from '@/features/plan-usage/api/use-plan-usage'
 import { THRESHOLDS, usePlanUsagePrefs } from '@/features/plan-usage/store'
 import { useChipSwitchPrefs } from '@/features/sessions/store'
+import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { useLiveAudio, type MicSource } from '@/features/voice/live/audio-prefs'
 import { liveDetails, setLiveDetails } from '@/features/voice/live/feedback'
 import { useDaemonsStore } from '@/lib/daemons/store'
@@ -114,6 +115,12 @@ const WHEEL: DeviceRowSpec = {
   label: 'Switch chips with a sideways wheel',
   help: "A mouse's thumb wheel, or Shift and the wheel, over the list picks the chip before or after. [ and ] do it from the keyboard.",
 }
+const SESSION_TABS: DeviceRowSpec = {
+  key: 'device.session_tabs',
+  group: 'sessions.list',
+  label: 'Open sessions in tabs',
+  help: 'Show a tab bar above the session pane on wide screens once two tabs are open (or one is pinned). Click replaces an unpinned tab; pinning a tab, middle-click, Cmd/Ctrl+click, or the row menu opens a new tab.',
+}
 const MIC: DeviceRowSpec = {
   key: 'device.live_mic',
   group: 'voice.live',
@@ -205,6 +212,18 @@ export const DEVICE_ROWS: DeviceRow[] = [
       return (
         <SettingRow id={WHEEL.key} label={WHEEL.label} help={WHEEL.help} scope={scope}>
           <Switch checked={wheel} onCheckedChange={setWheel} aria-label={WHEEL.label} />
+        </SettingRow>
+      )
+    },
+  },
+  {
+    ...SESSION_TABS,
+    Row: ({ scope }) => {
+      const enabled = useSessionTabs((s) => s.enabled)
+      const setEnabled = useSessionTabs((s) => s.setEnabled)
+      return (
+        <SettingRow id={SESSION_TABS.key} label={SESSION_TABS.label} help={SESSION_TABS.help} scope={scope}>
+          <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={SESSION_TABS.label} />
         </SettingRow>
       )
     },

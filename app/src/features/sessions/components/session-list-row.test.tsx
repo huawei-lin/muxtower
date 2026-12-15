@@ -5,6 +5,8 @@ import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { wrapper } from '@/test/render'
 import { SessionListRow } from './session-list-row'
+import { makeSessionTab } from '../model/tabs'
+import { useSessionTabs } from '../tabs-store'
 
 const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' } as Daemon
 const session = {
@@ -161,6 +163,59 @@ describe('a session a restart interrupted', () => {
     expect(screen.getByRole('menuitem', { name: /Start again/ })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: /Archive/ })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /Delete/ })).toBeNull()
+  })
+})
+
+describe('multi-tab opening actions on a session row', () => {
+  it('offers Open in new tab in its menu and opens on Cmd/Ctrl+click and middle-click when tabs are active', async () => {
+    const { Outlet, createRoute } = await import('@tanstack/react-router')
+    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 'existing', 'Existing')] })
+    const root = createRootRoute()
+    const sessions = createRoute({
+      getParentRoute: () => root,
+      id: '_sessions',
+      component: () => (
+        <>
+          <SessionListRow entry={{ key: 'd1/s1', daemon, session }} context={{ tabs: true }} />
+          <Outlet />
+        </>
+      ),
+    })
+    const list = createRoute({ getParentRoute: () => sessions, path: '/' })
+    const page = createRoute({ getParentRoute: () => sessions, path: 'd/$daemonId/s/$sessionId' })
+    const router = createRouter({
+      routeTree: root.addChildren([sessions.addChildren([list, page])]),
+      history: createMemoryHistory({ initialEntries: ['/d/d1/s/existing'] }),
+    })
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <RouterProvider router={router} />
+      </Wrapper>,
+    )
+
+    const link = await screen.findByRole('link')
+    fireEvent.click(link, { ctrlKey: true, button: 0 })
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/existing', 'd1/s1'])
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/d/d1/s/s1'))
+
+    // Reset and verify middle-click
+    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 'existing', 'Existing')] })
+    fireEvent(link, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/existing', 'd1/s1'])
+
+    // Reset and verify menu item
+    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 'existing', 'Existing')] })
+    fireEvent.contextMenu(link, { clientX: 40, clientY: 12 })
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Open in new tab/ }))
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/existing', 'd1/s1'])
+  })
+
+  it('omits Open in new tab from the row menu when tabs are off', async () => {
+    const row = await renderRow()
+    fireEvent.contextMenu(row, { clientX: 40, clientY: 12 })
+    await screen.findByRole('menu')
+    expect(screen.queryByRole('menuitem', { name: /Open in new tab/ })).toBeNull()
   })
 })
 
