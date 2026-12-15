@@ -11,7 +11,7 @@ from muxtower.cli.pair import candidates
 
 def test_a_daemon_on_this_machine_only_marks_its_lan_address_unreachable() -> None:
     found = dict(candidates(8731, "127.0.0.1", None, "192.168.1.20"))
-    assert "this machine only (set `host`)" in found["http://192.168.1.20:8731"]
+    assert "this machine only (run `muxtower expose lan`)" in found["http://192.168.1.20:8731"]
 
 
 def test_a_daemon_on_the_lan_says_a_hosted_app_cannot_use_plain_http() -> None:

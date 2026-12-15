@@ -72,3 +72,44 @@ def test_public_url_is_set_at_the_top_level_only() -> None:
     assert with_public_url("", "https://new") == 'public_url = "https://new"\n'
     with pytest.raises(ValueError, match="by hand"):
         with_public_url('public_url = """\nhttps://a\n"""\n', "https://new")
+
+
+def test_lan_stacks_and_each_target_can_be_removed(
+    tailscale: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from muxtower.cli import pair
+    from muxtower.cli.main import main
+
+    file = tailscale / "config.toml"
+    file.write_text("# keep\nport = 8749\n[listen]\n# also keep\n")
+    monkeypatch.setenv("HOME", str(tailscale))
+    monkeypatch.setenv("MUXTOWER_STATE_DIR", str(tailscale / "state"))
+    fake = {"192.168.1.20": "en0", "fd00::1": "en0"}
+    monkeypatch.setattr("muxtower.cli.expose.lan_addresses", lambda: fake)
+    monkeypatch.setattr(pair, "lan_addresses", lambda: fake)
+    monkeypatch.setattr("builtins.input", lambda _: "1")
+
+    def run(*args: str, status: int = 0) -> str:
+        with pytest.raises(SystemExit) as done:
+            main(["expose", *args])
+        assert done.value.code == status
+        return capsys.readouterr().out
+
+    assert "1. 192.168.1.20" in run("lan")
+    run("lan", "--ip", "fd00::1")
+    run("lan", "--ip", "0.0.0.0", status=1)  # noqa: S104
+    assert expose(tailscale) == 0
+    assert "http://[fd00::1]:8749" in run()
+    monkeypatch.setattr(LocalDaemon, "ensure_running", lambda _: None)
+    monkeypatch.setattr(LocalDaemon, "request", lambda *_: {"code": "example", "expires_at": "2030-01-01T12:00:00Z"})
+    with pytest.raises(SystemExit) as done:
+        main(["pair"])
+    assert done.value.code == 0
+    output = capsys.readouterr().out
+    assert f"https://{NAME}" in output and "LAN: http://192.168.1.20:8749" in output
+    run("lan", "--off")
+    assert "extra_hosts" not in file.read_text() and NAME in file.read_text()
+    assert "every IPv4" in run("lan", "--all")
+    assert expose(tailscale, off=True) == 0
+    assert NAME not in file.read_text() and 'extra_hosts = ["0.0.0.0"]' in file.read_text()
+    assert "# keep\nport = 8749\n[listen]\n# also keep" in file.read_text()

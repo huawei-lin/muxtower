@@ -19,10 +19,10 @@ from urllib.parse import urlsplit
 
 from muxtower.cli.client import LocalDaemon
 from muxtower.config import config_path
+from muxtower.lan import ALL_IPV4, http_url, lan_addresses, private_ip
 
 # The Mac App Store app keeps its command line inside the app bundle, off PATH.
 TAILSCALE_APPS = ("/Applications/Tailscale.app/Contents/MacOS/Tailscale",)
-_PUBLIC_URL = re.compile(r"^\s*public_url\s*=")
 
 
 def find_tailscale() -> str | None:
@@ -90,27 +90,45 @@ def served(tailscale: str, name: str, port: int) -> str | None:
 
 def with_public_url(text: str, url: str | None) -> str:
     """The config file's text with its top-level `public_url` set to `url` (None: removed)."""
+    return _with_key(text, "public_url", url)
+
+
+def _with_key(text: str, key: str, value: str | list[str] | None) -> str:
     lines = text.splitlines()
     top = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
-    found = next((i for i in range(top) if _PUBLIC_URL.match(lines[i])), None)
-    entry = [] if url is None else [f"public_url = {json.dumps(url)}"]
+    found = next((i for i in range(top) if re.match(rf"^\s*{key}\s*=", lines[i])), None)
+    entry = [] if value is None else [f"{key} = {json.dumps(value)}"]
     if found is not None:
+        # Preserve a trailing comment even when removing the key.
+        for index, char in enumerate(lines[found]):
+            if char == "#":
+                try:
+                    tomllib.loads(lines[found][:index])
+                except tomllib.TOMLDecodeError:
+                    continue
+                entry.append(lines[found][index:])
+                break
         lines[found : found + 1] = entry
     else:
         lines[0:0] = entry + ([""] if entry and lines else [])
     result = "\n".join(lines) + "\n" if lines else ""
     try:
-        done = tomllib.loads(result).get("public_url") == url
+        expected = tomllib.loads(text)
+        if value is None:
+            expected.pop(key, None)
+        else:
+            expected[key] = value
+        done = tomllib.loads(result) == expected
     except tomllib.TOMLDecodeError:
         done = False
     if not done:  # a multi-line value, say: leave the file alone
-        raise ValueError("cannot set public_url in the config file; set it by hand")
+        raise ValueError(f"cannot set {key} in the config file; set it by hand")
     return result
 
 
-def _write_public_url(file: Path, url: str | None) -> bool:
+def _write(file: Path, key: str, value: str | list[str] | None) -> bool:
     try:
-        text = with_public_url(file.read_text() if file.exists() else "", url)
+        text = _with_key(file.read_text() if file.exists() else "", key, value)
     except ValueError as exc:
         print(f"{file}: {exc}", file=sys.stderr)
         return False
@@ -120,6 +138,14 @@ def _write_public_url(file: Path, url: str | None) -> bool:
 
 
 def cmd_expose(args: argparse.Namespace, daemon: LocalDaemon) -> int:
+    if args.via is None:
+        settings = daemon.settings
+        print(f"Primary: {http_url(settings.host, settings.port)}")
+        print("LAN:", ", ".join(http_url(ip, settings.port) for ip in settings.extra_hosts) or "off")
+        print("Public URL:", settings.public_url or "not set")
+        return 0
+    if args.via == "lan":
+        return _lan(args, daemon)
     tailscale = find_tailscale()
     if tailscale is None:
         print("Tailscale is not installed here: https://tailscale.com/download", file=sys.stderr)
@@ -138,7 +164,7 @@ def cmd_expose(args: argparse.Namespace, daemon: LocalDaemon) -> int:
         if now == target:
             subprocess.run([tailscale, "serve", f"--https={port}", "off"], check=False)  # noqa: S603
         print(f"{url} no longer serves muxtower")
-        return 0 if daemon.settings.public_url != url or _write_public_url(file, None) else 1
+        return 0 if daemon.settings.public_url != url or _write(file, "public_url", None) else 1
 
     if now not in (None, target):
         print(
@@ -160,7 +186,7 @@ def cmd_expose(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     print(f"serving {url} → {target} (only devices on your tailnet reach it)")
 
     if daemon.settings.public_url != url:
-        if not _write_public_url(file, url):
+        if not _write(file, "public_url", url):
             return 1
         print(f"public_url = {url} written to {file}")
         if os.environ.get("MUXTOWER_PUBLIC_URL"):
@@ -171,9 +197,67 @@ def cmd_expose(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     return 0
 
 
+CAVEAT = (
+    "Plain HTTP: no installable app or push. Tokens travel unencrypted. "
+    "Avoid shared Wi-Fi; use `muxtower expose tailscale` for HTTPS."
+)
+
+
+def _choose(ip: str | None) -> str:
+    available = lan_addresses()
+    if not available:
+        raise ValueError("No private LAN addresses found.")
+    if ip is not None:
+        address = private_ip(ip)
+        if address not in available or address is None:
+            raise ValueError("Choose a private address on a LAN interface.")
+        return address
+    for number, (address, interface) in enumerate(available.items(), 1):
+        print(f"{number}. {address} ({interface})")
+    try:
+        choice = int(input("LAN address number: "))
+    except (EOFError, ValueError):
+        choice = 0
+    if not 1 <= choice <= len(available):
+        raise ValueError("Choose a number from the list.")
+    return list(available)[choice - 1]
+
+
+def _lan(args: argparse.Namespace, daemon: LocalDaemon) -> int:
+    settings = daemon.settings
+    hosts = settings.extra_hosts.copy()
+    if args.off:
+        hosts.clear()
+        message = "LAN exposure removed."
+    else:
+        try:
+            address = ALL_IPV4 if args.all else _choose(args.ip)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        if address == ALL_IPV4:
+            print("Warning: this exposes muxtower on every IPv4 interface, including public ones.")
+        if address not in hosts:
+            hosts.append(address)
+        message = f"LAN: {http_url(address, settings.port)}"
+    if not _write(config_path(), "extra_hosts", hosts or None):
+        return 1
+    print(message)
+    print("Restart muxtower for the change to take effect.")
+    if not args.off:
+        print(CAVEAT)
+    return 0
+
+
 def add_expose_parser(sub: Any) -> None:
-    expose = sub.add_parser("expose", help="HTTPS for the daemon on your tailnet (tailscale serve)")
-    expose.add_argument("via", choices=["tailscale"], help="how to reach it; only tailscale for now")
-    expose.add_argument("--https-port", type=int, default=443, help="the port on the tailnet (default 443)")
-    expose.add_argument("--off", action="store_true", help="stop serving it and remove public_url")
+    expose = sub.add_parser("expose", help="show configured addresses or expose on LAN or Tailscale")
     expose.set_defaults(func=cmd_expose)
+    targets = expose.add_subparsers(dest="via")
+    lan = targets.add_parser("lan", help="add a private LAN listener")
+    mode = lan.add_mutually_exclusive_group()
+    mode.add_argument("--ip", help="private address on this machine")
+    mode.add_argument("--all", action="store_true", help="listen on every IPv4 interface")
+    mode.add_argument("--off", action="store_true", help="remove all extra listeners")
+    tail = targets.add_parser("tailscale", help="HTTPS on your tailnet")
+    tail.add_argument("--https-port", type=int, default=443, help="the port on the tailnet (default 443)")
+    tail.add_argument("--off", action="store_true", help="stop serving it and remove public_url")

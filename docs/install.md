@@ -31,6 +31,8 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it |
 | `muxtower attach [NAME]` | open a live session in this terminal, never an archived one (a hidden one only when named; one a restart interrupted is started again first) |
 | `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node; `--leave` stops |
+| `muxtower expose` | show the configured primary, LAN and public addresses |
+| `muxtower expose lan` | add a private address on this machine. Restart the daemon to apply it |
 | `muxtower expose tailscale` | serve the daemon over HTTPS on your tailnet (`tailscale serve`) and set `public_url` to that address; `--off` undoes it |
 | `muxtower trigger NAME` | fire one of your triggers from your own script: `--data FILE` (or `-` for stdin) for the event, `--key KEY` for its dedupe key; `--list` lists them. See [Triggers](#triggers) |
 | `muxtower forget-lineage SESSION_ID` | forget where a Remote Control session came from (a fork shown under the wrong session): it is worked out again when the daemon restarts; `--all` for every session |
@@ -52,7 +54,7 @@ It prints one line, such as `deal-watch: delivered → buyer (3f2a…)`, and exi
 
 An agent can make a trigger too, when you ask it to watch something outside muxtower (a mail, a price, a CI webhook, a file appearing; never to hand a teammate work, which is `send_task`) ([Teams](teams.md)). It delivers to that agent's own session, unless you aim it elsewhere when you edit it, and fires nothing until you approve it, from the notification or the session that made it, where it waits as its prompts do; until then its events are logged as `not_approved` and dropped.
 
-From another program, with the trigger's secret (shown once, when it is made or rotated), at the hub's LAN address (it must listen there: `host = "0.0.0.0"`):
+From another program, with the trigger's secret (shown once, when it is made or rotated), at the hub's LAN address (run `muxtower expose lan` and restart first):
 
 ```sh
 curl -X POST "http://192.168.1.10:8731/v1/triggers/TRIGGER_ID/fire?key=item-42" \
@@ -82,6 +84,16 @@ muxtower expose tailscale     # → https://<machine>.<tailnet>.ts.net, written 
 ```
 
 It runs `tailscale serve` for you, which keeps serving across restarts. The first time, Tailscale may ask you to turn on HTTPS for the tailnet; on Linux it needs root or `sudo tailscale set --operator=$USER` once.
+
+## On a trusted LAN
+
+**Plain HTTP sends tokens unencrypted.** Avoid shared Wi-Fi. The app cannot install or receive push notifications over LAN HTTP. For HTTPS, use `muxtower expose tailscale`.
+
+1. Run `muxtower expose lan` and pick a numbered address, or use `muxtower expose lan --ip 192.168.1.20`. Linux needs `ip` (iproute2). macOS uses `ifconfig`.
+2. Restart the daemon yourself. Run `muxtower pair`, open the LAN address directly in the phone's browser and enter the code. With Tailscale enabled, the QR code still points to HTTPS.
+3. Run `muxtower expose` to see the configuration. Repeat the LAN command to add addresses. To clear them, run `muxtower expose lan --off` and restart. This leaves Tailscale alone. Likewise, `muxtower expose tailscale --off` leaves LAN listeners alone.
+
+`muxtower expose lan --all` opens **every IPv4 interface**, including public ones. Prefer a single address. If an address changes, Settings › Machines shows what failed at the last start. Clear stale entries with `--off`, add the new addresses and restart to refresh the warning.
 
 ## Your own domain, reachable from anywhere
 

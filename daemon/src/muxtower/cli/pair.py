@@ -16,8 +16,9 @@ from urllib.parse import quote
 import segno
 
 from muxtower.cli.client import Daemon, LocalDaemon
-from muxtower.cli.expose import tailscale_url
+from muxtower.cli.expose import CAVEAT, tailscale_url
 from muxtower.infra.requirements import tmux_missing
+from muxtower.lan import ALL_IPV4, http_url, lan_addresses
 
 
 def _lan_ip() -> str | None:
@@ -43,7 +44,10 @@ def candidates(
     if lan:
         if host in LOOPBACK:
             found.append(
-                (f"http://{lan}:{port}", "not reachable: the daemon listens on this machine only (set `host`)")
+                (
+                    f"http://{lan}:{port}",
+                    "not reachable: the daemon listens on this machine only (run `muxtower expose lan`)",
+                )
             )
         else:
             found.append((
@@ -123,6 +127,7 @@ def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
         code = {"code": code["code"], "expires_at": datetime.fromtimestamp(time.time() + ttl, UTC).isoformat()}
     expires = code["expires_at"][11:19]
     url = (args.url or daemon.settings.public_url or "").rstrip("/")
+    extras = daemon.settings.extra_hosts
     if url:
         app = (args.app or url).rstrip("/")
         link = f"{app}/pair#u={quote(url, safe='')}&c={code['code']}"
@@ -139,8 +144,20 @@ def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
         if not tailscale:
             print("No https address yet: `muxtower expose tailscale` gives it one (any app, push notifications).\n")
         print("Open this daemon's address on the new device and enter the code. Addresses seen from here:")
-        for candidate, note in candidates(daemon.settings.port, daemon.settings.host, tailscale, _lan_ip()):
+        for candidate, note in candidates(
+            daemon.settings.port, daemon.settings.host, tailscale, None if extras else _lan_ip()
+        ):
             print(f"  {candidate}  ({note})")
         print("\nFor a QR code, pass --url, set public_url in the config, or run `muxtower expose tailscale`.")
+    if extras:
+        try:
+            available = lan_addresses()
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+        else:
+            for ip in available:
+                if ip in extras or (ALL_IPV4 in extras and ":" not in ip):
+                    print(f"LAN: {http_url(ip, daemon.settings.port)}")
+        print(CAVEAT)
     print(f"The code works once and expires at {expires} UTC.")
     return 0

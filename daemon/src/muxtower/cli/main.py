@@ -4,6 +4,7 @@ muxtower                 status: daemon, live sessions (and those a restart inte
 muxtower run AGENT ...   start an agent in a managed tmux session (starts the daemon if needed)
 muxtower attach [NAME]   open a live session in this terminal (one a restart interrupted is started again first)
 muxtower pair            add a device with a one-time code (--join HUB: join a hub as a node)
+muxtower expose lan       add a LAN address alongside loopback
 muxtower expose tailscale HTTPS on your tailnet (tailscale serve), set as public_url
 muxtower trigger NAME    fire one of your triggers from a script (--data FILE|-, --key KEY; --list)
 muxtower serve           run the daemon in the foreground (for systemd, Docker)

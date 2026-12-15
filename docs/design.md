@@ -99,6 +99,10 @@ HTTPS is the expected setup, not an extra: service workers, installing the PWA a
 2. **Cloudflare Tunnel**: a public hostname, no open port, TLS at Cloudflare.
 3. **Caddy** (own domain): `reverse_proxy 127.0.0.1:8731`, certificates issued automatically.
 
+Top-level `extra_hosts` adds RFC 1918 or IPv6 ULA listeners on the same port. Keeping `host` preserves loopback for Tailscale Serve, the CLI and node links. Pairing keeps the HTTPS `public_url` and lists LAN choices separately. Only an explicit `--all` selects the IPv4 wildcard, which also covers IPv4 loopback.
+
+One Uvicorn server shares the same authentication, origin policy and trusted proxies across sockets. A failed extra bind logs an error and appears in authenticated `/v1/me` for Settings › Machines until the next start. The primary bind remains mandatory. Sockets close before an update replaces the process.
+
 A hosted HTTPS app cannot reach a plain-HTTP or private-IP daemon (mixed content, Local Network Access); such daemons use their bundled UI.
 
 ## Hosting the app
