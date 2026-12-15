@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLayoutPrefs } from '@/lib/layout-prefs'
+import { clearAllSessionScroll } from '@/lib/session-scroll'
 import { TerminalView } from './terminal-view'
 
 const LINE_PX = 20
@@ -227,4 +228,24 @@ describe('a deliberate frame change always refits, even back to the size before'
     expect(sizes(onFit)).toEqual(['99x30', '98x30'])
     expect(console.info).toHaveBeenLastCalledWith('[terminal]', 'fitted to 98x30 (content)')
   })
+})
+
+it('restores terminal scroll position by distance from bottom after stale snapshot clears', () => {
+  clearAllSessionScroll()
+  // 100 lines * 20px = 2000px height, boxHeight = 600px -> max scrollTop = 1400
+  const first = render(<TerminalView ansi={output(0, 100)} fontSize={13} scrollKey="d1/s1" />)
+  const log = screen.getByRole('log')
+  log.scrollTop = 900 // fromBottom = 1400 - 900 = 500
+  fireEvent.scroll(log)
+  first.unmount()
+
+  // Remount with a truncated stale snapshot first, then live output with 80 lines (1600px -> max = 1000).
+  const second = render(<TerminalView ansi={output(60, 100)} fontSize={13} stale scrollKey="d1/s1" />)
+  const restoredLog = screen.getByRole('log')
+  // Stale snapshot must not consume the pending restore or overwrite saved scroll.
+  expect(restoredLog.scrollTop).toBe(0)
+
+  second.rerender(<TerminalView ansi={output(20, 100)} fontSize={13} scrollKey="d1/s1" />)
+  // Live output max = 1000; restoring fromBottom = 500 lands at scrollTop = 500 (the exact same line relative to bottom).
+  expect(restoredLog.scrollTop).toBe(500)
 })

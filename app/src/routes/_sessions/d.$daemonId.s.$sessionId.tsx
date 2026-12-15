@@ -21,6 +21,8 @@ import { SessionActionsMenu } from '@/features/sessions/components/session-actio
 import { SessionSkeleton } from '@/features/sessions/components/session-skeleton'
 import { ContinueLink } from '@/features/sessions/components/continue-dialog'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
+import { PinTabButton } from '@/features/sessions/components/pin-tab-button'
+import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
@@ -172,7 +174,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const nowChip = !queuedShown && (session.queue === 'ready' || session.queue === 'draft')
   const setFit = useTerminalPrefs((s) => s.setFit)
   const pullDrawer = useLayoutDrawer((s) => s.pull) // a swipe right on the first page: the panes the layout hides
-  const { listInDrawer } = usePanes(true)
+  const { listInDrawer, split } = usePanes(true)
+  const canPinTab = useSessionTabs((s) => s.enabled) && split
   const both = screen && hasConversation
   // Alt+V: the other view (as the header's switch).
   useShortcut('view', () => setView(view === 'conversation' ? 'terminal' : 'conversation'), both)
@@ -256,6 +259,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         zone={listInDrawer ? <ShowPanes list variant={phone ? 'back' : 'panel'} size="md" /> : null}
         actions={
           <>
+            {canPinTab ? <PinTabButton daemonId={daemonId} sessionId={session.id} name={session.name} size={controlSize} /> : null}
             {phone ? null : <PlayButton {...play} size={controlSize} />}
             {screen && hasConversation ? (
               <Segmented
@@ -351,6 +355,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     loadingMore={terminal.loadingMore}
                     onFit={terminal.fit ? terminal.onFit : undefined}
                     onFitRequest={() => setFit(session.id, true)}
+                    scrollKey={canPinTab ? key : undefined}
                   />
                 </>
               ) : null}
@@ -371,6 +376,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     queued={{ note: now.note, action: nowAction, detail: nowLine }}
                     source={{ daemonId, sessionId: session.id }}
                     working={session.state === 'busy'}
+                    scrollKey={canPinTab ? key : undefined}
                   />
                 </>
               ) : null}
