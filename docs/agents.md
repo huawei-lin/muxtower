@@ -4,6 +4,8 @@
 
 ## Agents
 
+See [Adding a runtime](adding-a-runtime.md) for the adapter implementation guide.
+
 | agent | state from | approve from the phone |
 |---|---|---|
 | Claude Code | hooks (exact tool and command) + screen rules | yes |

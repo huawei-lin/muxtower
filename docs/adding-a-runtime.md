@@ -1,0 +1,68 @@
+# Adding a runtime
+
+Start with [Agents](agents.md) and [State detection](design.md#state-detection-runtime-adapters).
+Paths below are relative to `daemon/src/muxtower/`. Add only capabilities you can verify
+against the installed CLI and its documented interfaces.
+
+## Build the adapter
+
+1. **Declare the runtime.** Copy `runtimes/defaults/opencode.toml` to a new file in that
+   directory. Keep a unique `name`, a display `label` and the executable's `binary`.
+   Remove unsupported fields and plugin keys. Check defaults and overlay behavior in
+   `runtimes/spec.py`. Set `default_state = "unknown"` when silence proves nothing.
+2. **Recognize screens.** Follow the ordered rules in `runtimes/defaults/codex.toml`.
+   Capture a fresh prompt, work in progress, permission and trust dialogs, and a completed
+   turn on an isolated tmux socket. Recreate their layout with fictional text in
+   `daemon/tests/screens.py`. Match the input box with `prompt`, restrict footer rules
+   with `last_lines`, and test quoted dialogs in replies. First match wins. Read choices
+   only through `Runtime.dialog_lines`. Trust is always `needs_trust` and must never be
+   auto-approved. When structured state exists, screens are a fallback and cross-check.
+3. **Start and control a turn.** Follow `runtimes/defaults/codex.toml` for
+   `prompt_args` with a literal `{prompt}` slot, `resume` with the agent's conversation
+   ID appended, and `interrupt` key steps. Verify prompts starting with a dash.
+   Declare every shell escape in `shell_prefixes`. Allow only read-only or conversation-local
+   commands in `agent_slash_commands`. Use `slash_via_terminal` for TUI commands as in OpenCode.
+4. **Connect team tools.** Copy the `mcp_env` pattern in `runtimes/defaults/opencode.toml`
+   or the environment reference in `runtimes/defaults/codex.toml`. Check that the CLI
+   actually expands it. Let the launch wrapper supply the session token. Never put secrets
+   in argv, logs or fixtures. Preserve existing settings. Never write to the agent's global
+   config or the owner's repository. Omit injection if no safe session-scoped path exists.
+5. **Read conversations.** Follow `claude-jsonl` or `opencode-db` in
+   `sessions/transcript_formats.py`. Register a format and select it with `transcript`.
+   Map a pane to an exact conversation ID using a launch ID, event or process plugin
+   (`agents/plugins.py`). For recovery follow `sessions/finding.py` and reject ambiguous
+   matches. The newest file in a shared folder can belong to another pane. Read stores
+   read-only, off the event loop. Test stable sequence numbers, pagination, user and
+   assistant text, tool calls, summarized results and errors. Verify archived access.
+6. **Add structured events.** For hooks copy `hooks/codex.py` and register in
+   `hooks/harnesses.py`. Keep standalone hook scripts stdlib-only like `hooks/relay.py`.
+   For a linked server follow `sources/opencode/` and `sessions/linked.py`. A documented
+   Agent Client Protocol (ACP) connection needs its own adapter for the transport and
+   events. Verify that it controls the same conversation before reporting its state.
+   Never call private vendor APIs unless already vendored and documented here.
+7. **Check login.** Follow `agents/account_readers.py` and the `login_check` entry in
+   `runtimes/defaults/codex.toml`. Prefer a documented non-interactive status command.
+   Never log in on the owner's behalf or read credential or token files beyond the
+   documented login check.
+8. **Report plan usage.** Follow `subscriptions/sources.py` and `subscriptions/reader.py`
+   for the runtime's `plan` key. Keep account quotas separate from per-session token
+   counts. Leave usage unavailable without a supported source.
+9. **Choose a mark.** Reuse `runtimes/defaults/hexagon.svg` with `icon` or follow
+   [Marks](agents.md#marks) for another generic shape.
+
+## Preserve muxtower's guarantees
+
+- Keep runtime and vendor names out of core logic. Select behavior by TOML capabilities
+  and registered plugins. Never match a device or brand to choose behavior.
+- A send must deliver or report an error. Preserve the checks in `terminal/submit.py`,
+  re-read live state before answering, and keep input queued while a blocking dialog is up.
+- Only the owner may send shell escapes. Keep every non-owner path behind
+  `sessions/shell_prefix.py`, including initial prompts and queued tasks.
+- Keep the concierge confined by its shipped launch settings and guards
+  (`concierge/launch.py`). A runtime override cannot grant those privileges.
+- Never use pgrep, pkill or process-name patterns to stop anything. Stop only your
+  recorded PIDs or the private tmux server you started. Never use the live hub.
+- Keep screen patterns in TOML. Use `runtimes/patterns.py` and `matching.py` for
+  configurable patterns. Avoid dynamic regular expressions and unbounded backtracking.
+- Add thin tests for loading, classification and each capability using fake data only.
+  Run focused tests first, then `make check` from the repository root.
