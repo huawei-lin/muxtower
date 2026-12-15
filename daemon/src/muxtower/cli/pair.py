@@ -5,6 +5,7 @@ tunnel). With --url or `public_url` it shows a QR code for that address; otherwi
 code and the addresses it can see, and the device enters the code on whichever address it opened."""
 
 import argparse
+import shutil
 import socket
 import sys
 import time
@@ -16,6 +17,7 @@ import segno
 
 from muxtower.cli.client import Daemon, LocalDaemon
 from muxtower.cli.expose import tailscale_url
+from muxtower.infra.requirements import tmux_missing
 
 
 def _lan_ip() -> str | None:
@@ -103,6 +105,8 @@ def cmd_join(args: argparse.Namespace, daemon: LocalDaemon) -> int:
 
 def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     daemon.ensure_running()
+    if missing := tmux_missing(shutil.which("tmux") is not None):
+        print(f"warning: {missing}", file=sys.stderr)
     if args.join or args.leave:
         return cmd_join(args, daemon)
     if args.revoke:

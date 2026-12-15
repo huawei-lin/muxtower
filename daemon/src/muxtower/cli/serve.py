@@ -12,7 +12,9 @@ import uvicorn
 
 from muxtower.app import create_app
 from muxtower.config import Settings, load_settings
+from muxtower.infra.requirements import tmux_missing
 from muxtower.infra.restart import RESTARTED_ENV, wait_for_port
+from muxtower.infra.tmux import TmuxCli
 
 
 class RedactTokenFilter(logging.Filter):
@@ -76,6 +78,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     redact_logs()
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per Remote Control poll otherwise
+    if missing := tmux_missing(TmuxCli().installed()):  # it serves on: the app, pairing and nodes need no tmux
+        logging.getLogger("muxtower").warning("%s", missing)
+        print(f"warning: {missing}", file=sys.stderr)
     # Client addresses behind proxies are resolved by muxtower.net with its own trusted list.
     if os.environ.pop(RESTARTED_ENV, None):  # started again by an update: the old socket may linger a moment
         wait_for_port(settings.host, settings.port)

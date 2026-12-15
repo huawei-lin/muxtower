@@ -27,6 +27,7 @@ from muxtower.hooks.harnesses import harness
 from muxtower.hooks.linked import LinkedEvent, apply_linked
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_SERVER, MCP_TOKEN_ENV, HookLaunch, session_token
 from muxtower.hooks.relay import sweep_private
+from muxtower.infra.requirements import tmux_missing
 from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
@@ -284,10 +285,7 @@ class SessionService:
         """What `launch` checks before it starts anything: tmux and the binary here, the account and its login,
         the transcript a resume needs in the login folder it would use. Conflict: why it would not start."""
         if not self.tmux.installed():
-            raise Conflict(
-                "tmux is not installed here (not on the PATH muxtower runs with): install it, "
-                "e.g. `brew install tmux` on a Mac, and restart muxtower"
-            )
+            raise Conflict(f"{tmux_missing(False)} (it must be on the PATH muxtower runs with)")
         if not self.tmux.finds(self.config.socket, runtime.config.binary):
             raise Conflict(f"{runtime.config.binary} is not installed here (not on the PATH tmux runs agents with)")
         binding = None

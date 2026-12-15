@@ -4,6 +4,8 @@
 
 ## Quick start
 
+Needs Python 3.11+, tmux (`brew install tmux`, `sudo apt install tmux`, …) and pipx, on the machine your agents run on. Without tmux, `muxtower serve` and `muxtower pair` warn with the command that installs it there, and no session starts.
+
 ```sh
 pipx install muxtower
 cd ~/code/my-project
