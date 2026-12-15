@@ -252,10 +252,10 @@ keys = [{ key = "C-x" }, { key = "C-s" }]
 steer = [{ key = "Enter" }, { key = "C-x", delay = 0.2 }, { key = "C-s" }]
 
 [background_tasks]
-# Running background shells, tasks, agents, or monitors shown in the status bar under the prompt box
+# Running background shells, tasks, agents, monitors, or cron jobs shown in the status bar under the prompt box
 # (e.g. "⏵⏵ auto mode on · 1 shell · ↓ to manage", "⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage").
 lines = [
-  '(?i)(?:^|[·,])[ \t]*(\d+[ \t]+(?:background[ \t]+tasks?|local[ \t]+agents?|remote[ \t]+agents?|agents?|shells?|bash(?:es)?|monitors?|tasks?)(?:[ \t]+running)?)[ \t]*(?=[·,]|$|\()',
+  '(?i)(?:^|[·,])[ \t]*(\d+[ \t]+(?:(?:background|local|remote)[ \t]+)?(?:tasks?|agents?|shells?|bash(?:es)?|monitors?|cron(?:[ \t]+jobs?)?)(?:[ \t]+running)?)[ \t]*(?=[·,]|$|\()',
 ]
 last_lines = 4
 keeps_busy = true

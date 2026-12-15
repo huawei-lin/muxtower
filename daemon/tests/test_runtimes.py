@@ -429,6 +429,13 @@ def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Pa
         "  ⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage\n"
     )
     assert cc.background_tasks_of(comma_cc) == ["1 shell", "1 monitor"]
+    broad_cc = (
+        "──────────────────────────────────────────────────\n"
+        "❯ \n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 1 background shell, 1 background monitor, 1 cron job · ↓ to manage\n"
+    )
+    assert cc.background_tasks_of(broad_cc) == ["1 background shell", "1 background monitor", "1 cron job"]
     assert cc.config.background_tasks is not None and cc.config.background_tasks.keeps_busy is True
     # Text typed inside the prompt box or quoted above it is never taken as a live background task.
     draft_only = (
@@ -453,6 +460,7 @@ def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Pa
         "1 background terminal running",
         "1 subagent running",
     ]
+    assert cx.background_tasks_of("› \n  2 agents running · /ps to view\n") == ["2 agents running"]
     assert cx.config.background_tasks is not None and cx.config.background_tasks.keeps_busy is True
     assert cx.background_tasks_of("1 background terminal running\n" + "\n" * 6 + "› \n  gpt-5 · ~/repo\n") == []
 
