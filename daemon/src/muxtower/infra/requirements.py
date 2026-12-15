@@ -16,6 +16,8 @@ INSTALL_HINTS: list[tuple[frozenset[str], str | None, str]] = [
     (frozenset({"linux"}), "pacman", "sudo pacman -S tmux"),
     (frozenset({"linux"}), "apk", "sudo apk add tmux"),
     (frozenset({"linux"}), "zypper", "sudo zypper install tmux"),
+    # Homebrew on Linux, where muxtower's tap formula installs it (docs/release.md); after the system's own managers
+    (frozenset({"linux"}), "brew", "brew install tmux"),
     (frozenset({"darwin"}), None, "install Homebrew (https://brew.sh), then brew install tmux"),
     (frozenset(), None, "install tmux with your system's package manager"),
 ]

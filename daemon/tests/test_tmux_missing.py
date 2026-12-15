@@ -22,7 +22,8 @@ from tests.fakes import FakeTmux
         ("linux", {"pacman"}, "sudo pacman -S tmux"),
         ("linux", {"apk"}, "sudo apk add tmux"),
         ("linux", {"zypper"}, "sudo zypper install tmux"),
-        ("linux", {"brew"}, "install tmux with your system's package manager"),  # Linuxbrew: not a row (yet)
+        ("linux", {"brew"}, "brew install tmux"),  # Homebrew on Linux (the tap's formula)
+        ("linux", {"apt-get", "brew"}, "sudo apt install tmux"),  # the system's own manager first
         ("freebsd", set(), "install tmux with your system's package manager"),
     ],
 )
