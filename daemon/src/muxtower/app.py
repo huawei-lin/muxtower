@@ -98,7 +98,7 @@ from muxtower.origins import OriginPolicy
 from muxtower.playbook.service import PlaybookStore
 from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
-from muxtower.runtimes.icons import RuntimeIcons, read_marks
+from muxtower.runtimes.icons import RuntimeIcons
 from muxtower.runtimes.marks_client import download
 from muxtower.runtimes.spec import Runtime, load_runtimes
 from muxtower.runtimes.vendor_marks import Marks
@@ -188,12 +188,9 @@ def create_app(
     login_terminal: LoginTerminal | None = None,
 ) -> FastAPI:
     vendor_marks = Marks(settings.config_dir / "marks", download)
-    runtimes = load_runtimes(settings.config_dir / "runtimes")
-    # Managed logos are a display preference. Keep the original shape in sessions and node hellos.
-    owned = vendor_marks.owned()
-    for name, icon in read_marks(vendor_marks.directory, set(runtimes)).items():
-        if owned.get(name, "")[: len(icon.id)] != icon.id:
-            runtimes[name].icon = icon
+    runtimes = load_runtimes(
+        settings.config_dir / "runtimes", vendor_marks.directory, managed=vendor_marks.read().hashes
+    )
     accounts = valid_accounts(settings.accounts, runtimes, Path.home())
     db = Database(settings.db_path)
     tokens = build_token_service(settings, db)  # migrates the database first

@@ -56,3 +56,22 @@ it('shows the generic mark when its mark cannot be had', async () => {
   await waitFor(() => expect(container.querySelector('svg')).not.toBeNull(), { timeout: 5_000 }) // after its one retry
   expect(container.querySelector('[data-mask-icon]')).toBeNull()
 })
+
+it('asks an older hub only once as new marks scroll into view', async () => {
+  const { id: daemonId } = addDaemon()
+  let requests = 0
+  server.use(
+    http.get(DAEMON_URL + '/v1/runtimes/marks', () => {
+      requests++
+      return HttpResponse.json({}, { status: 404 })
+    }),
+    http.get(DAEMON_URL + '/v1/runtimes/icons/:id', () => new HttpResponse(SVG, { headers: { 'Content-Type': 'image/svg+xml' } })),
+  )
+  const row = (index: number) => <AgentMark key={index} agent="Example" mark={{ daemonId, id: String(index), runtime: 'sample' }} />
+  const { container, rerender } = render(row(0), { wrapper: wrapper() })
+  for (let i = 0; i < 12; i++) {
+    rerender(row(i))
+    await waitFor(() => expect(container.querySelector('[data-mask-icon]')).not.toBeNull())
+  }
+  expect(requests).toBe(1)
+})

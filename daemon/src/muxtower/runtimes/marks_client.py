@@ -1,5 +1,6 @@
 """Download only the small, static subset of SVG used for vendor marks."""
 
+import asyncio
 import re
 from urllib.parse import urlsplit
 from xml.parsers import expat
@@ -8,6 +9,7 @@ import httpx
 
 from muxtower.runtimes.icons import MAX_BYTES, Icon, checked_icon
 
+TOTAL_SECONDS = 10
 _ELEMENTS = frozenset({"svg", "title", "g", "circle", "path", "rect"})
 _GEOMETRY = frozenset({"width", "height", "viewBox", "cx", "cy", "r", "x", "y", "rx", "ry"})
 _NS = "http://www.w3.org/2000/svg "
@@ -61,26 +63,29 @@ def download(url: str) -> Icon:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.netloc != "www.niftybuttons.com":
         raise ValueError("unknown source")
+    # CLI and synchronous routes both run outside the event loop. Bound the entire
+    # exchange, including headers and a body that keeps trickling past read timeouts.
     try:
-        with httpx.stream(
-            "GET",
-            url,
-            headers={"User-Agent": "muxtower", "Accept-Encoding": "identity"},
-            timeout=4,
-            follow_redirects=False,
-            trust_env=False,
-        ) as response:
-            if (
-                response.status_code != 200
-                or response.headers.get("content-type", "").partition(";")[0].strip().lower() != "image/svg+xml"
-                or response.headers.get("content-encoding", "identity") != "identity"
-            ):
-                raise ValueError("expected SVG")
-            data = bytearray()
-            for chunk in response.iter_raw(chunk_size=4096):
-                if len(data) + len(chunk) > MAX_BYTES:
-                    raise ValueError("too large")
-                data.extend(chunk)
-            return static_icon(bytes(data))
-    except httpx.HTTPError as exc:
+        return asyncio.run(_download(url))
+    except (TimeoutError, httpx.HTTPError) as exc:
         raise ValueError("download failed") from exc
+
+
+async def _download(url: str) -> Icon:
+    async with (
+        asyncio.timeout(TOTAL_SECONDS),
+        httpx.AsyncClient(timeout=4, follow_redirects=False, trust_env=False) as client,
+        client.stream("GET", url, headers={"User-Agent": "muxtower", "Accept-Encoding": "identity"}) as response,
+    ):
+        if (
+            response.status_code != 200
+            or response.headers.get("content-type", "").partition(";")[0].strip().lower() != "image/svg+xml"
+            or response.headers.get("content-encoding", "identity") != "identity"
+        ):
+            raise ValueError("expected SVG")
+        data = bytearray()
+        async for chunk in response.aiter_raw(chunk_size=4096):
+            if len(data) + len(chunk) > MAX_BYTES:
+                raise ValueError("too large")
+            data.extend(chunk)
+        return static_icon(bytes(data))

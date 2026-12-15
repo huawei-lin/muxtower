@@ -3,6 +3,7 @@ $XDG_CONFIG_HOME/muxtower/runtimes/. An owner's file naming a shipped runtime ov
 changes (`runtimes/overlay.py`), unless it says `replace = true` (then it replaces it, as before); a file with a
 new name adds a runtime."""
 
+import hashlib
 import json
 import logging
 import re
@@ -1395,7 +1396,9 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     )
 
 
-def load_runtimes(user_dir: Path | None, marks_dir: Path | None = None) -> dict[str, Runtime]:
+def load_runtimes(
+    user_dir: Path | None, marks_dir: Path | None = None, *, managed: dict[str, str] | None = None
+) -> dict[str, Runtime]:
     """The shipped runtimes, then the owner's files in `user_dir` over them; then each mark in `marks_dir`
     (`<runtime>.svg`, `read_marks`) over the mark its runtime file gave."""
     defaults = resources.files("muxtower.runtimes") / "defaults"
@@ -1405,7 +1408,9 @@ def load_runtimes(user_dir: Path | None, marks_dir: Path | None = None) -> dict[
         runtimes.update(_load_dir(user_dir, "user", runtimes, shipped_data))
     if marks_dir is not None:
         for name, icon in read_marks(marks_dir, set(runtimes)).items():
-            runtimes[name].icon = icon
+            # Downloads are display overrides. Keep the base shape in sessions and node hellos.
+            if not managed or managed.get(name) != hashlib.sha256(icon.svg).hexdigest():
+                runtimes[name].icon = icon
     return runtimes
 
 

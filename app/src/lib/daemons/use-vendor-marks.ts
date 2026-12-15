@@ -10,6 +10,9 @@ export function useVendorMarks(daemonId: string) {
     enabled: Boolean(daemonId && client),
     staleTime: 60_000,
     retry: false,
+    // Scrolling mounts new rows even while an older or offline hub cannot answer.
+    retryOnMount: false,
+    refetchOnReconnect: true,
     queryFn: async () => unwrap(await client!.GET('/v1/runtimes/marks')),
   })
 }

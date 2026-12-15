@@ -1,7 +1,8 @@
 """A runtime's mark: the single-colour SVG its TOML names in `icon`, kept beside it, or the owner's
 `marks/<runtime>.svg` over it (`read_marks`). Checked once at load (a
 plain `.svg` file name, at most MAX_BYTES, an `<svg>` root, no DOCTYPE), named by its content, served by that
-name (`GET /v1/runtimes/icons/{id}`) and drawn by the app as a mask, never as markup. A node's marks reach its
+name (`GET /v1/runtimes/icons/{id}`). The app uses a mask for shapes and an image for downloaded logos,
+never inline markup. A node's marks reach its
 hub with its hello (`Hello.icons`), checked again there. A bad one is no mark (the app's generic one), logged."""
 
 import hashlib

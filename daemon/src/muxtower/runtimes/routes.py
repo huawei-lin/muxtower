@@ -14,7 +14,7 @@ router = APIRouter(prefix="/v1", tags=["runtimes"])
 
 SVG = "image/svg+xml"
 # Never run, never sniffed: an SVG can carry script (refused at load too). As the shared and media files are.
-# The app draws it as a mask, which runs nothing either.
+# The app uses inert CSS masks for shapes and img elements for downloaded logos.
 HEADERS = {
     "Content-Security-Policy": "sandbox; default-src 'none'",
     "X-Content-Type-Options": "nosniff",

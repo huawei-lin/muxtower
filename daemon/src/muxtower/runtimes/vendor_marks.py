@@ -68,14 +68,9 @@ class Marks:
     def read(self) -> Record:
         try:
             return Record.model_validate_json(_read_plain(self.record) or b"")
-        except FileNotFoundError:
-            return Record(enabled=False)
-
-    def owned(self) -> dict[str, str]:
-        try:
-            return self.read().hashes
         except (OSError, ValueError):
-            return {}
+            # Without a trustworthy record, every existing mark belongs to the owner.
+            return Record(enabled=False)
 
     def _file(self, name: str) -> Path:
         return self.directory / f"{name}.svg"
@@ -108,9 +103,11 @@ class Marks:
     def change(self, enabled: bool, icons: RuntimeIcons) -> VendorMarks:
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
-            fd = os.open(self.directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+            fd = os.open(self.directory, os.O_DIRECTORY)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX)
+                if self.record.is_symlink():
+                    raise ValueError("cannot replace a linked record")
                 self._change(enabled)
             finally:
                 os.close(fd)
@@ -132,8 +129,12 @@ class Marks:
                         path.unlink()
                 elif enabled and name in self.urls and not os.path.lexists(path):
                     icon = self.fetch(self.urls[name])
+                    # Record ownership before publishing the file. Keep the hashes of
+                    # earlier installs even if the process stops partway through the loop.
+                    pending = Record(enabled=True, hashes=old.hashes | new.hashes | {name: _hash(icon.svg)})
+                    _write(self.record, pending.model_dump_json().encode(), replace=True)
                     _write(path, icon.svg)
-                    new.hashes[name] = _hash(icon.svg)
+                    new.hashes[name] = pending.hashes[name]
             except (ValueError, OSError):
                 if name in old.hashes:
                     new.hashes[name] = old.hashes[name]
