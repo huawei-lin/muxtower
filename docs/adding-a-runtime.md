@@ -10,20 +10,23 @@ against the installed CLI and its documented interfaces.
    directory. Keep a unique `name`, a display `label` and the executable's `binary`.
    Remove unsupported fields and plugin keys. Check defaults and overlay behavior in
    `runtimes/spec.py`. Set `default_state = "unknown"` when silence proves nothing.
+   A bad entry in any field or plugin key the runtime adds disables that entry, logged;
+   it never stops the daemon (AGENTS.md).
 2. **Recognize screens.** Follow the ordered rules in `runtimes/defaults/codex.toml`.
    Capture a fresh prompt, work in progress, permission and trust dialogs, and a completed
    turn on an isolated tmux socket. Recreate their layout with fictional text in
    `daemon/tests/screens.py`. Match the input box with `prompt`, restrict footer rules
    with `last_lines`, and test quoted dialogs in replies. First match wins. Read choices
-   only through `Runtime.dialog_lines`. Trust is always `needs_trust` and must never be
-   auto-approved. When structured state exists, screens are a fallback and cross-check.
+   only through `Runtime.dialog_lines`. A trust dialog is always state `needs_trust`, and a
+   shipped runtime never lists it in `auto_approve_states` (only an owner's own copy may). When structured state exists, screens are a fallback and cross-check.
 3. **Start and control a turn.** Follow `runtimes/defaults/codex.toml` for
    `prompt_args` with a literal `{prompt}` slot, `resume` with the agent's conversation
    ID appended, and `interrupt` key steps. Verify prompts starting with a dash.
    Declare every shell escape in `shell_prefixes`. Allow only read-only or conversation-local
    commands in `agent_slash_commands`. Use `slash_via_terminal` for TUI commands as in OpenCode.
 4. **Connect team tools.** Copy the `mcp_env` pattern in `runtimes/defaults/opencode.toml`
-   or the environment reference in `runtimes/defaults/codex.toml`. Check that the CLI
+   or, for a CLI configured by flags, the `-c mcp_servers…` args in `hooks/codex.py` (the
+   token by environment variable name, never its value). Check that the CLI
    actually expands it. Let the launch wrapper supply the session token. Never put secrets
    in argv, logs or fixtures. Preserve existing settings. Never write to the agent's global
    config or the owner's repository. Omit injection if no safe session-scoped path exists.
@@ -39,7 +42,7 @@ against the installed CLI and its documented interfaces.
    For a linked server follow `sources/opencode/` and `sources/linked.py`. A documented
    Agent Client Protocol (ACP) connection needs its own adapter for the transport and
    events. Verify that it controls the same conversation before reporting its state.
-   Never call private vendor APIs unless already vendored and documented here.
+   Never call private vendor APIs unless already vendored and documented in `docs/design.md`.
 7. **Check login.** Follow `agents/account_readers.py` and the `login_check` entry in
    `runtimes/defaults/codex.toml`. Prefer a documented non-interactive status command.
    Never log in on the owner's behalf or read credential or token files beyond the
@@ -53,7 +56,8 @@ against the installed CLI and its documented interfaces.
 ## Preserve muxtower's guarantees
 
 - Keep runtime and vendor names out of core logic. Select behavior by TOML capabilities
-  and registered plugins. Never match a device or brand to choose behavior.
+  and registered plugins (`scripts/check-runtime-names.py`, in `make check`, enforces it).
+  Never match a device or brand to choose behavior.
 - A send must deliver or report an error. Preserve the checks in `terminal/submit.py`,
   re-read live state before answering, and keep input queued while a blocking dialog is up.
 - Only the owner may send shell escapes. Keep every non-owner path behind
@@ -65,4 +69,6 @@ against the installed CLI and its documented interfaces.
 - Keep screen patterns in TOML. Use `runtimes/patterns.py` and `matching.py` for
   configurable patterns. Avoid dynamic regular expressions and unbounded backtracking.
 - Add thin tests for loading, classification and each capability using fake data only.
-  Run focused tests first, then `make check` from the repository root.
+  Run focused tests first, then `make check` from the repository root. A new field that
+  reaches `Capabilities` or any API model needs `make contract`, with the app and glasses
+  change in the same commit.
