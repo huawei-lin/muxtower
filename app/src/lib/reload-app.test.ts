@@ -36,10 +36,11 @@ it('checks fresh files, keeps pairing and push subscriptions, and deletes only s
   vi.stubGlobal('indexedDB', storage)
   await reloadApp(reload)
   expect(request).toHaveBeenCalledTimes(2)
-  for (const [url, options] of request.mock.calls) {
-    expect(url.searchParams.has('muxtower-reload')).toBe(true)
-    expect(options.cache).toBe('no-store')
-  }
+  const [index, script] = request.mock.calls
+  expect(index[0].searchParams.has('muxtower-reload')).toBe(true)
+  expect(index[1].cache).toBe('no-store')
+  expect(script[0].href).toBe(base + 'assets/main.js')
+  expect(script[1]).toMatchObject({ cache: 'reload', headers: { 'X-Muxtower-Reload': '1' } })
   expect(page.unregister).toHaveBeenCalledOnce()
   for (const reg of push) {
     expect(reg.unregister).not.toHaveBeenCalled()

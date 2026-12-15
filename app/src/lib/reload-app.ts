@@ -1,3 +1,4 @@
+import { RELOAD_HEADER } from './sw-routes'
 import { appBaseOf } from './push-click'
 
 // Ordinary fetches miss NavigationRoute. Workbox strips analytics parameters from precache
@@ -15,11 +16,23 @@ async function checkApp(base: URL) {
   const doc = new DOMParser().parseFromString(await index.text(), 'text/html')
   const src = doc.querySelector('script[type="module"][src]')?.getAttribute('src')
   if (doc.title !== 'muxtower' || !doc.getElementById('root') || !src) throw new Error('Unexpected page')
-  const entry = new URL(src, base)
-  if (!entry.href.startsWith(base.href)) throw new Error('Unexpected script')
-  const script = await probe(entry, signal)
-  if (!/javascript|ecmascript/i.test(script.headers.get('content-type') ?? '') || !(await script.text()).trim())
-    throw new Error('Script unavailable')
+  // A navigation reload alone can reuse immutable JS and CSS. Refresh the shell's real
+  // URLs in the HTTP cache too. sw.ts routes these straight to the network before Workbox.
+  const files = new Set([src])
+  for (const link of doc.querySelectorAll('link[rel="modulepreload"],link[rel="stylesheet"]')) {
+    const href = link.getAttribute('href')
+    if (href) files.add(href)
+  }
+  await Promise.all(
+    Array.from(files, async (file) => {
+      const url = new URL(file, base)
+      if (!url.href.startsWith(base.href)) throw new Error('Unexpected asset')
+      const response = await fetch(url, { cache: 'reload', mode: 'same-origin', headers: { [RELOAD_HEADER]: '1' }, signal })
+      const expected = url.pathname.endsWith('.css') ? /text\/css/i : /javascript|ecmascript/i
+      if (!response.ok || !expected.test(response.headers.get('content-type') ?? '') || !(await response.text()).trim())
+        throw new Error('Asset unavailable')
+    }),
+  )
 }
 
 export async function reloadApp(reload = () => location.reload()) {

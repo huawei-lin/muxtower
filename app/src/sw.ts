@@ -5,7 +5,7 @@
 import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
-import { NOT_THE_APP } from './lib/sw-routes'
+import { NOT_THE_APP, RELOAD_HEADER } from './lib/sw-routes'
 import { alertsAgain, clearTags, pushTag, pushUrl, quietText, sessionTag, type CloseOutcome, type PushKind } from './lib/sw-notifications'
 import { noteTags, readTags } from './lib/shown-tags'
 import { logPush, pushRecord, type PushLogEvent } from './lib/push-log'
@@ -18,6 +18,11 @@ declare const self: ServiceWorkerGlobalScope
 // it waits until every tab of the app is closed, which on a phone can be never.
 void self.skipWaiting()
 clientsClaim()
+// Refresh even immutable files at their real HTTP cache keys, before the precache route can answer.
+registerRoute(
+  ({ request, sameOrigin }) => sameOrigin && request.headers.has(RELOAD_HEADER),
+  ({ request }) => fetch(request),
+)
 precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 // A reload of any page (`/d/…/s/…`) is the cached app, not the network: with the daemon's machine down,
