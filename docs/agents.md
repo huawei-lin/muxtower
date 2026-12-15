@@ -138,3 +138,19 @@ start_mode = { claude-code = "auto", codex = "on-request" }
 Until set, each runtime's own `trigger_start_mode` (in its TOML) applies: auto for Claude Code, on-request for Codex; a runtime without one starts in its default.
 
 In an asking mode, team members stop at every permission prompt and tasks sent to them wait meanwhile: turn on auto-approve for such a session, or start it in auto or accept-edits mode.
+
+## Antigravity CLI
+
+Run `muxtower run antigravity` after completing onboarding in `agy`. This adapter
+supports terminal input only. Handle approvals in the terminal. No global hooks
+are installed and conversation history and automatic resume are unavailable.
+
+On headless Linux without a secrets service: agy reads its file-stored login only when SSH_CONNECTION is set.
+Set it locally in `~/.config/muxtower/runtimes/antigravity.toml` if needed.
+The runtime's `[env]` table currently accepts only this variable.
+
+```toml
+name = "antigravity"
+[env]
+SSH_CONNECTION = "127.0.0.1 12345 127.0.0.1 22"
+```

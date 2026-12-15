@@ -345,7 +345,7 @@ class SessionService:
         argv = [runtime.config.binary]
         # What marks the pane as muxtower's goes on tmux's command line; its secrets only into the launch file.
         env = {"MUXTOWER_SESSION_ID": session_id}
-        secret = {HOOK_TOKEN_ENV: hook_token}
+        secret: dict[str, str] = {**runtime.config.env, HOOK_TOKEN_ENV: hook_token}
         if hooks:
             harnessed = harness(runtime.config.hooks)
             mcp = None if brings_mcp(args) else f"{self.config.local_url}/v1/mcp"

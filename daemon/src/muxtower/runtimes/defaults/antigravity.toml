@@ -1,0 +1,22 @@
+name = "antigravity"
+label = "Antigravity CLI"
+binary = "agy"
+icon = "hexagon.svg"
+prompt_args = ["--prompt-interactive={prompt}"]
+resume = ["--conversation"]
+interrupt = [{ key = "Escape" }]
+shell_prefixes = ["!"]
+slash_via_terminal = true
+default_state = "unknown"
+
+# Captured on 1.5.31. The preview includes a simulated tool error.
+[[rules]]
+name = "theme"
+state = "needs_trust"
+pattern = '(?m)^Choose your color scheme:'
+
+# Onboarding text only. Leave consent to the owner in the terminal.
+[[rules]]
+name = "consent"
+state = "needs_trust"
+pattern = '(?im)^\s*(?:Terms of Service|Data Use)\s*$'
