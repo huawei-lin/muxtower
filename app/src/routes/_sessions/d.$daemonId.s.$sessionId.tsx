@@ -21,6 +21,8 @@ import { SessionActionsMenu } from '@/features/sessions/components/session-actio
 import { SessionSkeleton } from '@/features/sessions/components/session-skeleton'
 import { ContinueLink } from '@/features/sessions/components/continue-dialog'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
+import { PinTabMenuItem } from '@/features/sessions/components/pin-tab-menu-item'
+import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
@@ -172,7 +174,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const nowChip = !queuedShown && (session.queue === 'ready' || session.queue === 'draft')
   const setFit = useTerminalPrefs((s) => s.setFit)
   const pullDrawer = useLayoutDrawer((s) => s.pull) // a swipe right on the first page: the panes the layout hides
-  const { listInDrawer } = usePanes(true)
+  const { listInDrawer, split } = usePanes(true)
+  const pinTabItem = useSessionTabs((s) => s.enabled) && split
   const both = screen && hasConversation
   // Alt+V: the other view (as the header's switch).
   useShortcut('view', () => setView(view === 'conversation' ? 'terminal' : 'conversation'), both)
@@ -282,8 +285,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               session={session}
               size={controlSize}
               items={
-                termItems || fullScreen || playItem ? (
+                termItems || fullScreen || playItem || pinTabItem ? (
                   <>
+                    {pinTabItem ? <PinTabMenuItem daemonId={daemonId} sessionId={session.id} name={session.name} /> : null}
                     {playItem ? <PlayMenuItem {...play} /> : null}
                     {termItems ? <TerminalMenuItems sessionId={session.id} fit={terminal.fit} /> : null}
                     {fullScreen ? <FullScreenItem /> : null}
