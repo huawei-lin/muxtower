@@ -144,21 +144,21 @@ name = "tool-permission"
 deliver_after = true
 state = "needs_permission"
 pattern = '(?i:Tab\s+to\s+amend).*(?i:ctrl\+e\s+to\s+explain)'
-last_lines = 4
+last_lines = 6
 
 [[rules]]
 # The tool approval's own prompt and rejection choice together identify it.
 name = "tool-permission-confirm"
 state = "needs_permission"
 deliver_after = true
-pattern = 'Do\s+you\s+want\s+to\s+proceed\?[^\n]*\n[ \t]*❯?[ \t]*1\.[ \t]*Yes\b(?:[^\n]*\n){1,8}?[ \t]*(?:❯[ \t]*)?\d+\.[ \t]*No, and tell Claude what to do differently[^\n]*\Z'
-last_lines = 12
+pattern = 'Do\s+you\s+want\s+to\s+proceed\?[^\n]*\n[ \t]*❯?[ \t]*1\.[ \t]*Yes\b(?:[^\n]*\n){1,12}?[ \t]*(?:❯[ \t]*)?\d+\.[ \t]*No, and tell Claude what to do differently[^\n]*\Z'
+last_lines = 20
 
 [[rules]]
 name = "tool-permission-generic"
 state = "needs_permission"
 pattern = 'Do\s+you\s+want\s+to.*?\n\s*❯?\s*1\.\s*Yes'
-last_lines = 12
+last_lines = 20
 
 [[rules]]
 # AskUserQuestion: "Enter to select · ↑/↓ to navigate · Esc to cancel". Other menus say "to navigate" too
