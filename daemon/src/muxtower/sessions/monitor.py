@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from muxtower.agents.home import AgentHome
+from muxtower.hooks.events import apply_event
+from muxtower.hooks.file_events import FILE_HOOKS, read_events
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
@@ -135,7 +137,9 @@ class Monitor(Reconciler):
             if record.interrupted_at:
                 continue
             pane = self._panes.get((record.pane.socket, record.pane.pane_id))
-            if self._unchanged(record.id, pane, now):
+            runtime = svc.runtime_of(record)
+            local = runtime is not None and runtime.config.hooks in FILE_HOOKS
+            if not local and self._unchanged(record.id, pane, now):
                 continue
             text = svc.tmux.capture(record.pane)
             if text is None:
@@ -145,7 +149,12 @@ class Monitor(Reconciler):
             first_sight = live.screen is None
             before = svc.effective(record)
 
-            runtime = svc.runtime_of(record)
+            if local:
+                live.event_offset, events = read_events(svc.hook_files / f"{record.id}.events", live.event_offset)
+                for event in events:
+                    live.hook = apply_event(live.hook, event)
+                if events and live.hook:
+                    svc.repo.save_hook_state(record.id, live.hook.dump())
             classification = runtime.classify(text) if runtime else Classification(AgentState.UNKNOWN, None)
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])

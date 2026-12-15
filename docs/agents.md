@@ -142,15 +142,27 @@ In an asking mode, team members stop at every permission prompt and tasks sent t
 ## Antigravity CLI
 
 Run `muxtower run antigravity` after completing onboarding in `agy`. This adapter
-supports terminal input only. Handle approvals in the terminal. No global hooks
+supports terminal input only. Handle approvals in the terminal. By default no global hooks
 are installed and conversation history and automatic resume are unavailable.
 
-On headless Linux without a secrets service: agy reads its file-stored login only when SSH_CONNECTION is set.
-Set it locally in `~/.config/muxtower/runtimes/antigravity.toml` if needed.
-The runtime's `[env]` table currently accepts only this variable.
+For hook-driven state, run `muxtower local-hook agy-events install` on the machine
+where you run agy, then start a new session. Remove the entry with
+`muxtower local-hook agy-events remove` before moving the installation.
+Without hooks, muxtower recognizes the terminal prompt and cancellation hint.
+The CLI has no permission event. Check permission requests in the terminal.
+
+On headless Linux without a secrets service, agy may need SSH_CONNECTION to
+find its file-stored login. Save this executable as `~/.local/bin/agy-headless`.
+
+```sh
+#!/bin/sh
+SSH_CONNECTION='127.0.0.1 1 127.0.0.1 22' exec ~/.local/bin/agy "$@"
+```
+
+With that directory on the daemon's PATH, use this overlay in
+`~/.config/muxtower/runtimes/antigravity.toml`. Otherwise use the absolute wrapper path.
 
 ```toml
 name = "antigravity"
-[env]
-SSH_CONNECTION = "127.0.0.1 12345 127.0.0.1 22"
+binary = "agy-headless"
 ```

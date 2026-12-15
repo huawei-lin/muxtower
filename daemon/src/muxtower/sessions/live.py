@@ -95,6 +95,7 @@ class LiveSession:
     effective: Effective | None = None
     remote_id: str | None = None  # the same agent's Remote Control session (see claude_processes.py)
     transcript: str | None = None  # its Claude Code transcript file, when it has one
+    event_offset: int = 0
     hook_transcript: str | None = None  # the transcript its hooks last named
     works_in: str | None = None  # the folder its transcript's latest line was written in (`transcript_cwd.py`)
     title: str | None = None  # the name its Claude Code goes by, when it has one

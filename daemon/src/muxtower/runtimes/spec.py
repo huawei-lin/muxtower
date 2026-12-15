@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
@@ -377,7 +377,7 @@ SHIPPED = Shipped()
 # What a session's command line and environment take from its runtime besides `binary`, its hooks' harness and its
 # accounts: for the concierge always the shipped file's (`Runtime.for_concierge`).
 CONCIERGE_LAUNCH = (
-    "env", "name_args", "name_options", "prompt_args", "resume", "option_values", "mcp_env", "mcp_env_merge", "server",
+    "name_args", "name_options", "prompt_args", "resume", "option_values", "mcp_env", "mcp_env_merge", "server",
 )  # fmt: skip
 LABEL_CHARS = 40  # a runtime's label: longer, it is dropped (its name shows), logged
 
@@ -392,8 +392,6 @@ class RuntimeConfig(BaseModel):
     # None: the app's generic mark. Shipped: its file is read beside the shipped TOML, not the copy (`_load_dir`).
     icon: Annotated[str | None, SHIPPED] = None
     binary: str
-    # Local launch hints, confined to supported variables and passed through the private launch file.
-    env: Annotated[dict[Literal["SSH_CONNECTION"], str], SHIPPED, MERGE_TABLE] = Field(default_factory=dict)
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
     # An agent can connect to the team without reporting hook events. Its inline configuration
     # refers to the session token by environment variable, so it never contains credentials.

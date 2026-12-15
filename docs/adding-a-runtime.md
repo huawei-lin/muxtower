@@ -72,3 +72,12 @@ against the installed CLI and its documented interfaces.
   Run focused tests first, then `make check` from the repository root. A new field that
   reaches `Capabilities` or any API model needs `make contract`, with the app and glasses
   change in the same commit.
+
+### Global hook boundary
+
+The explicit `muxtower local-hook agy-events install` command is the exception
+to the global configuration rule. It adds one tagged entry to
+`~/.gemini/config/hooks.json`. The [CLI hook](https://antigravity.google/docs/hooks/)
+does nothing outside managed panes. It records only event name, conversation ID,
+transcript path and time under the session ID in the daemon's hooks directory.
+It receives no muxtower token. See [Agents](agents.md) for removal.

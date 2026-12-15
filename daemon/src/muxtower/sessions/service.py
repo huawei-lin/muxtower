@@ -23,6 +23,7 @@ from muxtower.concierge.store import CONCIERGE_FILES
 from muxtower.continuing.login import check_login
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
 from muxtower.hooks.events import HookEvent, apply_event
+from muxtower.hooks.file_events import FILE_HOOKS
 from muxtower.hooks.guard_file import guard_file, guard_text, read_guard
 from muxtower.hooks.harnesses import harness
 from muxtower.hooks.linked import LinkedEvent, apply_linked
@@ -345,8 +346,12 @@ class SessionService:
         argv = [runtime.config.binary]
         # What marks the pane as muxtower's goes on tmux's command line; its secrets only into the launch file.
         env = {"MUXTOWER_SESSION_ID": session_id}
-        secret: dict[str, str] = {**runtime.config.env, HOOK_TOKEN_ENV: hook_token}
+        secret = {HOOK_TOKEN_ENV: hook_token}
         if hooks:
+            if runtime.config.hooks in FILE_HOOKS:
+                secret.clear()
+                write_private(self.hook_files / f"{session_id}.events", "")
+                env["MUXTOWER_EVENT_DIR"] = str(self.hook_files)
             harnessed = harness(runtime.config.hooks)
             mcp = None if brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
             allowed = guarded_tools(runtime, concierge, self.muxtower_tools)  # before anything starts

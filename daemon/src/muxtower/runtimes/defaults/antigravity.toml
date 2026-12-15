@@ -8,6 +8,10 @@ interrupt = [{ key = "Escape" }]
 shell_prefixes = ["!"]
 slash_via_terminal = true
 default_state = "unknown"
+hooks = "agy-events"
+prompt = "^>[^\\n]*\\n─{8,}"
+prompt_last_lines = 3
+busy_stale_seconds = 20
 
 # Captured on 1.5.31. The preview includes a simulated tool error.
 [[rules]]
@@ -20,3 +24,21 @@ pattern = '(?m)^Choose your color scheme:'
 name = "consent"
 state = "needs_trust"
 pattern = '(?im)^\s*(?:Terms of Service|Data Use)\s*$'
+
+[[rules]]
+name = "workspace"
+state = "needs_trust"
+last_lines = 12
+pattern = '(?m)^Do you trust the contents of this project\?$'
+
+[[rules]]
+name = "working"
+state = "busy"
+last_lines = 1
+pattern = '^esc to cancel(?: |$)'
+
+[[rules]]
+name = "ready"
+state = "idle"
+last_lines = 3
+pattern = '^>[^\n]*\n─{8,}\n\? for shortcuts(?: |$)'
