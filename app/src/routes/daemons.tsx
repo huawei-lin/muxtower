@@ -13,6 +13,7 @@ import { usePushClearAlert } from '@/features/push/api/use-push-log'
 import { VoiceCommandsSettings } from '@/features/voice/components/voice-commands-settings'
 import { LiveAudioSettings } from '@/features/voice/components/live-audio-settings'
 import { ListSettings } from '@/features/sessions/components/list-settings'
+import { SessionTabsSettings } from '@/features/sessions/components/tab-settings'
 import { PresetWarning } from '@/features/daemons/components/preset-warning'
 import { InstallApp } from '@/features/install/components/install-app'
 import { AddDaemonDialog } from '@/features/pairing/components/add-daemon-dialog'
@@ -73,6 +74,7 @@ function DaemonsPage() {
           <InstallApp />
           <Diagnostics extra={<PushLog />} extraAnchor={PUSH_LOG_ANCHOR} extraAlerts={pushAlert ? [pushAlert] : []} />
           <ListSettings />
+          <SessionTabsSettings />
           <VoiceCommandsSettings />
           <LiveAudioSettings />
           {paired.length ? (

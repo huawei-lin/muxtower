@@ -25,7 +25,10 @@ import { useRecoverSessions } from '../api/use-recovery'
 import { presetForSession } from '../model/new-here'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
+import { SPLIT_QUERY } from '@/lib/use-media-query'
+import { entryKey } from '../model/facets'
 import { useNewSessionRequest } from '../store'
+import { useSessionTabs } from '../tabs-store'
 import { ContinueDialog } from './continue-dialog'
 import { PlaceDialog } from './place-dialog'
 import { RenameDialog } from './rename-dialog'
@@ -79,7 +82,31 @@ export function SessionActions({
   const here = presetForSession(daemonId, session, useNodeNames(daemonId)) // null: not where one can start
   const [dialog, setDialog] = useState<'rename' | 'place' | 'team' | 'continue' | 'archive' | 'delete' | 'resume' | null>(null)
   const ids = { daemonId, sessionId: session.id }
-  const leaving = (then: () => void) => (open ? () => void navigate({ to: '/', search: true }).then(then) : then)
+  const sessionKey = entryKey(daemonId, session.id)
+  const leaving = (then: () => void) => {
+    if (!open) return then
+    return () => {
+      const store = useSessionTabs.getState()
+      const split = typeof window !== 'undefined' && Boolean(window.matchMedia?.(SPLIT_QUERY).matches)
+      if (store.enabled && split && store.tabs.some((t) => t.key === sessionKey)) {
+        const { next } = store.closeTab(sessionKey, sessionKey)
+        if (next) {
+          void navigate({
+            to: '/d/$daemonId/s/$sessionId',
+            params: { daemonId: next.daemonId, sessionId: next.sessionId },
+            search: true,
+          }).then(then)
+          return
+        }
+      }
+      void navigate({ to: '/', search: true }).then(then)
+    }
+  }
+  const onDeleted = () => {
+    const store = useSessionTabs.getState()
+    if (!open) store.closeTab(sessionKey)
+    leaving(() => {})()
+  }
 
   const remove: SessionAction = { id: 'delete', label: 'Delete', icon: Trash2, tone: 'danger', run: () => setDialog('delete') }
   const archive: SessionAction = { id: 'archive', label: 'Archive', icon: Archive, tone: 'neutral', run: () => setDialog('archive') }
@@ -175,7 +202,7 @@ export function SessionActions({
         <ArchiveDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} />
       ) : null}
       {dialog === 'delete' ? (
-        <DeleteDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={leaving(() => {})} />
+        <DeleteDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={onDeleted} />
       ) : null}
     </>
   )

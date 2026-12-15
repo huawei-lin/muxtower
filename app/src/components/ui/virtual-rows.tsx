@@ -39,8 +39,8 @@ export const WHOLE_UNDER = 40
 /** What a list's owner can ask of it. */
 export interface VirtualRowsHandle {
   /** Brings a row into view: once it and the rows it lands among are drawn and measured (off screen, at
-   *  first), written once at their real sizes. */
-  scrollToIndex: (index: number, align?: 'start' | 'center' | 'end') => void
+   *  first), written once at their real sizes. `offset` adds a pixel shift when `align === 'start'`. */
+  scrollToIndex: (index: number, align?: 'start' | 'center' | 'end', offset?: number) => void
   followEnd: (beforeScroll?: () => void) => boolean
   scrollToEnd: () => void
 }
@@ -64,6 +64,7 @@ export function VirtualRows({
   render,
   keep,
   atEnd = false,
+  initialOffset,
   endSlack = 1,
   follow,
   onReachEnd,
@@ -76,6 +77,8 @@ export function VirtualRows({
   render: (index: number) => ReactNode
   keep?: number[]
   atEnd?: boolean
+  /** Initial scroll offset when mounting away from the end (e.g. restoring an open tab's reading position). */
+  initialOffset?: number
   /** Distance from the end that still follows new content and counts as a return to the end. */
   endSlack?: number
   /** Whether the view follows the list's end now: rows measured (taller or shorter than guessed, pictures
@@ -111,18 +114,24 @@ export function VirtualRows({
     [selected, keep, follow, pinned, jump],
   )
 
-  // Start at the end before the virtualiser reads the scroller and chooses its first rows.
-  const first = useRef(atEnd)
+  // Start at the end (or a restored offset) before the virtualiser reads the scroller and chooses its first rows.
+  const first = useRef(true)
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    if (first.current) scrollToEnd(el)
+    if (first.current) {
+      if (atEnd) scrollToEnd(el)
+      else if (initialOffset !== undefined) {
+        el.scrollTop = initialOffset
+        acknowledge(el, 'wrote')
+      }
+    }
     first.current = false
     // The virtualiser anchors rows as they change height.
     const was = el.style.overflowAnchor
     el.style.overflowAnchor = 'none'
     return () => void (el.style.overflowAnchor = was)
-  }, [scroller, scrollToEnd])
+  }, [scroller, scrollToEnd, acknowledge, atEnd, initialOffset])
 
   // The virtualiser subscribes once per scroller, while the follow policy can change.
   const followOnResize = useRef(followEnd)
@@ -182,7 +191,7 @@ export function VirtualRows({
       return sizedRow(el, entry, instance)
     },
     initialRect: { width: 0, height: screenHeight() },
-    initialOffset: (v) => (atEnd ? Math.max(0, v.getTotalSize() - screenHeight()) : 0),
+    initialOffset: (v) => (initialOffset !== undefined ? initialOffset : atEnd ? Math.max(0, v.getTotalSize() - screenHeight()) : 0),
   })
 
   useLayoutEffect(() => {
@@ -213,10 +222,17 @@ export function VirtualRows({
     return -1
   }
   const land = useCallback(
-    (index: number, align: Align) => {
+    (index: number, align: Align, offset = 0) => {
       // An absolute target: nothing the reader did before it is to be added.
       if (scroller.current) acknowledge(scroller.current, 'told')
       extra.current = 0
+      if (align === 'start' && offset !== 0) {
+        const item = virtualizer.measurementsCache[index]
+        if (item) {
+          virtualizer.scrollToOffset(Math.max(0, item.start + offset))
+          return
+        }
+      }
       virtualizer.scrollToIndex(index, { align })
     },
     [virtualizer, scroller, acknowledge],
@@ -235,7 +251,7 @@ export function VirtualRows({
     // Its row moved: the rows around it now.
     const wider: [number, number] = index === jump.at ? [Math.min(rows[0], jump.rows[0]), Math.max(rows[1], jump.rows[1])] : rows
     if (measured(wider) || jump.rounds >= JUMP_ROUNDS || jump.due) {
-      land(index, jump.align)
+      land(index, jump.align, jump.offset)
       setJump({ ...jump, at: index, landed: true })
     } else if (index !== jump.at || wider[0] !== jump.rows[0] || wider[1] !== jump.rows[1])
       setJump({ ...jump, at: index, rows: wider, rounds: jump.rounds + (index === jump.at ? 1 : 0) })
@@ -261,12 +277,12 @@ export function VirtualRows({
   useImperativeHandle(
     handle,
     () => ({
-      scrollToIndex: (index, align = 'center') => {
+      scrollToIndex: (index, align = 'center', offset = 0) => {
         stopFollowing()
         if (index < 0 || index >= count) return
         const rows = jumpRows(index)
-        if (count < WHOLE_UNDER || measured(rows)) land(index, align)
-        else setJump({ id: ++jumps.current, key: keyOf(index), at: index, align, rows, rounds: 0, due: false, landed: false })
+        if (count < WHOLE_UNDER || measured(rows)) land(index, align, offset)
+        else setJump({ id: ++jumps.current, key: keyOf(index), at: index, align, offset, rows, rounds: 0, due: false, landed: false })
       },
       followEnd: (beforeScroll) => scroller.current !== null && followEnd(scroller.current, 'content', beforeScroll),
       scrollToEnd: () => {
@@ -302,6 +318,8 @@ interface Jump {
   key: string
   at: number
   align: Align
+  /** Extra pixel shift past the row's start (for restoring an exact scroll position). */
+  offset: number
   /** The rows drawn for it, first and last. */
   rows: [number, number]
   /** Times `rows` grew. */
