@@ -101,6 +101,13 @@ def test_a_new_muxtower_tool_keeps_it_running_and_reaches_its_guard_file_in_plac
     assert f"now allows {NEW_TOOL}" in caplog.text
     held = target.stat().st_ino
     assert concierge.ensure() is False and target.stat().st_ino == held  # nothing new: not written again
+    # Read at each ensure, never remembered: a file edited or removed since is put right, with no restart.
+    want = read_guard(target)
+    target.write_text(json.dumps({"allowed": ["mcp__muxtower__approve"]}))
+    assert concierge.ensure() is False and read_guard(target) == want
+    target.unlink()
+    assert concierge.ensure() is False and read_guard(target) == want
+    assert concierge.session_id == first and _running(tmux) == 1
     # The next daemon has the tools it had: the name goes again, said so, and still nothing starts.
     caplog.clear()
     later = _app(make_app, tmp_path)

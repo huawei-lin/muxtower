@@ -78,7 +78,6 @@ class ConciergeStarts:
         # Whether the owner set `concierge.name` (the config file, or the app): one set is never replaced by a default.
         self.name_given: Callable[[], bool] = lambda: True
         self._name_noted = False
-        self._guard_kept: tuple[str, tuple[str, ...]] | None = None  # the session and the tools its file holds
 
     def ensure(self) -> bool:
         """Blocking. Starts the concierge if none runs; True when one started. An interrupted one waits to be
@@ -110,21 +109,22 @@ class ConciergeStarts:
         exact names (`guarded_tools`), which a new muxtower tool changes while its confinement stays. Brought to
         them in place (`SessionService.update_guard`: the guard reads the file on every call, and never finds it
         half written or missing), logged; never started again for it. Its command line keeps what it allowed:
-        Claude Code's `--allowedTools=mcp__muxtower` is the whole server, so the new tool is usable at once."""
+        Claude Code's `--allowedTools=mcp__muxtower` is the whole server, so the new tool is usable at once. Read
+        at each `ensure` (one small file), never remembered: a file changed or removed since is put right without
+        a restart."""
         if runtime is None:
             return
         try:
             allowed = guarded_tools(runtime.for_concierge(), True, self.sessions.muxtower_tools)
         except Conflict:
             return  # no guard on this runtime: its stamp starts it again
-        if allowed is None or self._guard_kept == (session_id, allowed):
+        if allowed is None:
             return
         try:
             changed = self.sessions.update_guard(session_id, allowed)
         except OSError as exc:
             logger.warning("could not update the concierge's tool guard; it keeps the tools it had: %s", exc)
             return
-        self._guard_kept = (session_id, allowed)
         if changed is not None:
             added, removed = changed
             logger.info(
@@ -137,6 +137,7 @@ class ConciergeStarts:
     def _adopt_legacy(self, session_id: str, runtime: Runtime | None, current: str) -> None:
         """A concierge started by a release whose stamp held its tools expanded (`stamp.legacy_stamp`), under the
         confinement of today: it takes today's stamp, and is not started again."""
+        # The stored stamp binds the launched list: a changed file never matches.
         if self.state.stamp != legacy_stamp(LAUNCH, runtime, self.sessions.guard_of(session_id)):
             return
         self.state.stamp = current
