@@ -45,9 +45,9 @@ test('desktop: single click replaces active tab; Ctrl+click, middle-click and me
   await second.click()
   await expect(tabBar(page)).toHaveCount(0)
 
-  // Pin the single open tab from the session's ⋯ menu: the tab bar appears and the next single-click opens a new tab instead of replacing it.
-  await page.getByRole('button', { name: 'More actions' }).click()
-  await page.getByRole('menuitem', { name: /Pin tab/ }).click()
+  // Pin the single open tab in one click from the session header: the tab bar appears and the next single-click opens a new tab instead of replacing it.
+  await page.getByRole('button', { name: 'Pin tab', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Unpin tab', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(tabBar(page)).toBeVisible()
   await expect.poll(() => tabIds(page)).toHaveLength(1)
   const [firstId] = await tabIds(page)

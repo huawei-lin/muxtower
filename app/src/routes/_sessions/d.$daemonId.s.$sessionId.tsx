@@ -21,7 +21,7 @@ import { SessionActionsMenu } from '@/features/sessions/components/session-actio
 import { SessionSkeleton } from '@/features/sessions/components/session-skeleton'
 import { ContinueLink } from '@/features/sessions/components/continue-dialog'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
-import { PinTabMenuItem } from '@/features/sessions/components/pin-tab-menu-item'
+import { PinTabButton } from '@/features/sessions/components/pin-tab-button'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
@@ -179,7 +179,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const setFit = useTerminalPrefs((s) => s.setFit)
   const pullDrawer = useLayoutDrawer((s) => s.pull) // a swipe right on the first page: the panes the layout hides
   const { listInDrawer, split } = usePanes(true)
-  const pinTabItem = useSessionTabs((s) => s.enabled) && split
+  const canPinTab = useSessionTabs((s) => s.enabled) && split
   const both = screen && hasConversation
   // Alt+V: the other view (as the header's switch).
   useShortcut('view', () => setView(view === 'conversation' ? 'terminal' : 'conversation'), both)
@@ -271,6 +271,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           zone={listInDrawer ? <ShowPanes list variant={phone ? 'back' : 'panel'} size="md" /> : null}
           actions={
             <>
+              {canPinTab ? <PinTabButton daemonId={daemonId} sessionId={session.id} name={session.name} size={controlSize} /> : null}
               {phone ? null : <PlayButton {...play} size={controlSize} />}
               {canSideChat ? <SideChatButton daemonId={daemonId} sessionId={session.id} sessionKey={key} size={controlSize} /> : null}
               {screen && hasConversation ? (
@@ -298,9 +299,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                 session={session}
                 size={controlSize}
                 items={
-                  termItems || fullScreen || playItem || pinTabItem ? (
+                  termItems || fullScreen || playItem ? (
                     <>
-                      {pinTabItem ? <PinTabMenuItem daemonId={daemonId} sessionId={session.id} name={session.name} /> : null}
                       {playItem ? <PlayMenuItem {...play} /> : null}
                       {termItems ? <TerminalMenuItems sessionId={session.id} fit={terminal.fit} /> : null}
                       {fullScreen ? <FullScreenItem /> : null}
