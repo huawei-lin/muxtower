@@ -11,11 +11,12 @@ async function probe(url: URL, signal: AbortSignal) {
 }
 
 async function checkApp(base: URL) {
-  const signal = AbortSignal.timeout(15000)
+  const signal = AbortSignal.timeout(45_000) // the whole download, on a slow phone connection too
   const index = await probe(new URL(base), signal)
   const doc = new DOMParser().parseFromString(await index.text(), 'text/html')
   const src = doc.querySelector('script[type="module"][src]')?.getAttribute('src')
-  if (doc.title !== 'muxtower' || !doc.getElementById('root') || !src) throw new Error('Unexpected page')
+  // The demo build is titled "muxtower demo".
+  if (!doc.title.startsWith('muxtower') || !doc.getElementById('root') || !src) throw new Error('Unexpected page')
   // A navigation reload alone can reuse immutable JS and CSS. Refresh the shell's real
   // URLs in the HTTP cache too. sw.ts routes these straight to the network before Workbox.
   const files = new Set([src])
@@ -35,9 +36,7 @@ async function checkApp(base: URL) {
   )
 }
 
-export async function reloadApp(reload = () => location.reload()) {
-  const base = new URL(import.meta.env.BASE_URL, location.origin)
-  await checkApp(base)
+async function clearApp(base: URL) {
   const registrations = (await navigator.serviceWorker?.getRegistrations()) ?? []
   const scopes = [base.href]
   for (const registration of registrations) {
@@ -54,5 +53,13 @@ export async function reloadApp(reload = () => location.reload()) {
       scopes.flatMap((scope) => ['workbox-precache-v2', 'workbox-runtime'].map((name) => caches.delete(`${name}-${scope}`))),
     )
   }
+}
+
+/** Throws, with nothing cleared, when the app can't be fetched. Past that check it always reloads: a step of the
+ *  clearing that fails (blocked storage, say) must not leave the page open without its worker. */
+export async function reloadApp(reload = () => location.reload()) {
+  const base = new URL(import.meta.env.BASE_URL, location.origin)
+  await checkApp(base)
+  await clearApp(base).catch(() => undefined)
   reload()
 }

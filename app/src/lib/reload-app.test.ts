@@ -77,3 +77,21 @@ it('reloads on plain HTTP without worker or cache APIs', async () => {
   await reloadApp(reload)
   expect(reload).toHaveBeenCalledOnce()
 })
+
+it('still reloads when clearing fails after the check passed', async () => {
+  const { page, remove, reload } = setup()
+  remove.mockRejectedValue(new Error('blocked'))
+  await reloadApp(reload)
+  expect(page.unregister).toHaveBeenCalledOnce()
+  expect(reload).toHaveBeenCalledOnce()
+})
+
+it('accepts the demo build, whose page has a longer title', async () => {
+  const { request, reload } = setup()
+  request.mockReset()
+  request
+    .mockResolvedValueOnce(new Response(html.replace('<title>muxtower<', '<title>muxtower demo<')))
+    .mockResolvedValueOnce(new Response('export {}', { headers: { 'content-type': 'text/javascript' } }))
+  await reloadApp(reload)
+  expect(reload).toHaveBeenCalledOnce()
+})
