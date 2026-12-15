@@ -5,7 +5,7 @@ It can only in an environment of its own (a venv, pipx's, uv's) that it may writ
 install there is lost when the container is made again: rebuild the image), with the tool that made it found
 (pipx at least 1.4; proved on 1.4.3, 1.17.10 and 1.21.4, each with the backends it has: its `upgrade` keeps the
 record unpinned and the venv in place, `steps.py`).
-Never a system Python (sudo, PEP 668), never a `--user` install."""
+Never a system Python (sudo, PEP 668), never a `--user` install, never a Homebrew keg (brew owns the Cellar)."""
 
 import os
 import re
@@ -93,6 +93,11 @@ def eligibility(
 ) -> Eligibility:
     if system == "nt":  # an exec there is a new process: a service manager would take the old one for ended
         return Eligibility(None, "updating from the app is not supported on Windows: run the command")
+    if install.kind == InstallKind.BREW:
+        return Eligibility(
+            None, f"Homebrew manages muxtower here: run `{install.commands[0]}`, then restart muxtower (brew removes"
+            " the running version at once)"
+        )  # fmt: skip
     if install.kind == InstallKind.UNKNOWN:
         return Eligibility(None, "how muxtower was installed here is not known: run the command that matches it")
     if "container" in environ or any(exists(mark) for mark in CONTAINER_MARKS):

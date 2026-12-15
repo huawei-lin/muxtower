@@ -11,6 +11,7 @@ class InstallKind(StrEnum):
     UV_TOOL = "uv_tool"
     PIP = "pip"
     UV_PIP = "uv_pip"
+    BREW = "brew"
     UNKNOWN = "unknown"
 
 

@@ -2773,6 +2773,7 @@
           "uv_tool",
           "pip",
           "uv_pip",
+          "brew",
           "unknown"
         ],
         "title": "InstallKind",

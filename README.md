@@ -38,6 +38,7 @@ Needs Python 3.11+, tmux, pipx, and Claude Code or Codex.
 
 ```sh
 pipx install muxtower          # then `pipx ensurepath` and a new shell, if `muxtower` is not found
+                               # or: brew install jiaton/muxtower/muxtower (brings tmux too)
 cd ~/code/my-project
 muxtower run claude            # starts the daemon, opens Claude Code in a managed tmux session
 muxtower expose tailscale      # an HTTPS address on your tailnet (or put any proxy in front)

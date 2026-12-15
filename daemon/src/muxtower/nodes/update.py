@@ -5,10 +5,11 @@ On every link the hub says its version (event `hub`), before it refuses a node w
 not speak. Such a node must update: it installs the hub's version from PyPI (pipx, or pip outside
 pipx) and execs itself, the same pid, so a service manager sees no exit. A node that is only older is
 told so (`muxtower`, the app's Settings › Machines) and with `hub.update = "always"` updates itself too;
-`"never"` only tells. A source checkout installs nothing, and a failed install is tried again RETRY_SECONDS
-later, while the hub still runs that version. One that failed because the index does not list that version yet
-(PyPI, or its mirror, serves a release minutes after it is published; `not_on_index`) is tried again sooner:
-after NOT_YET_SECONDS (1, 2, then 4 minutes), then every RETRY_SECONDS."""
+`"never"` only tells. A source checkout installs nothing, nor does a Homebrew install (brew owns its Cellar: it only
+tells, with brew's command, and never retries), and a failed install is tried again RETRY_SECONDS later, while the
+hub still runs that version. One that failed because the index does not list that version yet (PyPI, or its
+mirror, serves a release minutes after it is published; `not_on_index`) is tried again sooner: after
+NOT_YET_SECONDS (1, 2, then 4 minutes), then every RETRY_SECONDS."""
 
 import importlib.metadata
 import json
@@ -23,6 +24,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from muxtower import __version__
+from muxtower.updates.install import BREW_COMMAND, brew_prefix
 
 logger = logging.getLogger("muxtower.update")
 
@@ -109,6 +111,7 @@ class Updater:
         self.version = version
         self.hub: str | None = None  # the hub's version, as it last said
         self.source = from_source()
+        self.brew = brew_prefix(sys.prefix) is not None  # updated with brew by hand, never pip into its keg
         self.run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
         self.restart = restart
         self.clock = time.monotonic
@@ -132,7 +135,7 @@ class Updater:
 
     def _target(self, allowed: bool) -> str | None:
         target = self.available
-        if not (allowed and target) or self.source:
+        if not (allowed and target) or self.source or self.brew:
             return None
         tried = self._tried.get(target)
         return target if tried is None or self.clock() - tried >= self.retry_after(target) else None
@@ -176,6 +179,8 @@ class Updater:
 
     def advice(self) -> str:
         """What to do when the hub refused this node's protocol."""
+        if self.available and self.brew:
+            return f"the hub runs muxtower {self.hub}: run `{BREW_COMMAND}` here, then restart muxtower"
         if self.available:
             return f"the hub runs muxtower {self.hub}: run `pipx install --force muxtower=={self.hub}` here"
         return f"the hub runs an older muxtower ({self.hub or 'unknown'}): update the hub"

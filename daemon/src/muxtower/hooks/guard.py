@@ -23,15 +23,18 @@ BLOCK = 2  # the exit code that blocks a PreToolUse call (Claude Code's hooks)
 
 def guard_command(target: Path) -> str:
     """Runs the guard from its own copy beside `target` (`install_guard`), never from this install, with this
-    daemon's Python while it is there, else `python3` (an upgrade may move or remove either: a new Python, a
-    rebuilt environment); any exit but "go on" (0) becomes a block (2), so a guard that cannot run blocks too."""
+    daemon's Python while it is there (`stable_python`: brew's `opt` path, which outlives an upgrade), else
+    `python3` (an upgrade may move or remove either: a new Python, a rebuilt environment); any exit but "go on"
+    (0) becomes a block (2), so a guard that cannot run blocks too."""
     import shlex
     import subprocess
 
+    from muxtower.updates.install import stable_python
+
     copy = target.parent / GUARD_COPY
     if os.name == "nt":
-        return subprocess.list2cmdline([sys.executable, "-I", "-S", str(copy), str(target)])
-    python, script, given = (shlex.quote(str(p)) for p in (sys.executable, copy, target))
+        return subprocess.list2cmdline([stable_python(), "-I", "-S", str(copy), str(target)])
+    python, script, given = (shlex.quote(str(p)) for p in (stable_python(), copy, target))
     return f'p={python}; [ -x "$p" ] || p=python3; "$p" -I -S {script} {given} || exit {BLOCK}'
 
 

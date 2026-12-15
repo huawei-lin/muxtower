@@ -3668,7 +3668,7 @@ export interface components {
          * InstallKind
          * @enum {string}
          */
-        InstallKind: "pipx" | "uv_tool" | "pip" | "uv_pip" | "unknown";
+        InstallKind: "pipx" | "uv_tool" | "pip" | "uv_pip" | "brew" | "unknown";
         /** InstallRequest */
         InstallRequest: {
             /**

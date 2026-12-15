@@ -13,7 +13,6 @@ Until 0.1.339 the stamp held the expansion too (`legacy_stamp`)."""
 import hashlib
 import json
 import shlex
-import sys
 from pathlib import Path
 
 from muxtower.hooks.guard import GUARD, guard_command
@@ -27,8 +26,10 @@ _TARGET = Path("/{files}/{session}.guard.json")
 def guard_shape() -> str:
     """The guard's command line with this daemon's Python and a placeholder file: what changes only when muxtower
     changes how the guard is run (not when a session or the interpreter's path differs)."""
+    from muxtower.updates.install import stable_python
+
     command = guard_command(_TARGET)
-    for python in (shlex.quote(sys.executable), sys.executable):
+    for python in (shlex.quote(stable_python()), stable_python()):
         command = command.replace(python, "{python}")
     return command
 

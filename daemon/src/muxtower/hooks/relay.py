@@ -3,10 +3,15 @@
 and a log file.
 
 It runs for every event, so it starts in milliseconds: the standard library only, run by path with
-`python -I -S`. It waits for the daemon's answer, so events arrive in the order they happen, and never
-fails the agent: whatever goes wrong, it prints nothing and exits 0. A daemon restarting refuses the
-connection for a moment: tried again for about two seconds, then the event is let go (the screen rules see what it would
-have said) and a line goes to the log. An agent shown "hook error: ECONNREFUSED" took muxtower for gone."""
+`python -I -S`, from a copy of itself among the hook files (`install_relay`, as the guard), with this daemon's
+interpreter by a path that outlives an upgrade (`stable_python`): a session started before an upgrade, even one that
+removes this install (brew's), keeps its hooks. Sessions started before run the newest copy, so its contract stays
+as it is: `relay.py <target>`, the event on stdin, the target file's url, session, token and log. Should it ever
+change, the copy takes a new name (RELAY_COPY), and the old copy stays for the sessions that name it.
+It waits for the daemon's answer, so events arrive in the order they happen, and never fails the agent: whatever
+goes wrong, it prints nothing and exits 0. A daemon restarting refuses the connection for a moment: tried again for
+about two seconds, then the event is let go (the screen rules see what it would have said) and a line goes to the
+log. An agent shown "hook error: ECONNREFUSED" took muxtower for gone."""
 
 import json
 import os
@@ -19,14 +24,23 @@ from urllib.parse import urlsplit
 TIMEOUT_SECONDS = 2  # within the 3 s Codex gives the hook
 RETRIES = (0.3, 0.7, 1.0)  # seconds before each try again, while the daemon refuses the connection
 RELAY = Path(__file__)
+RELAY_COPY = "relay.py"  # its copy, beside the sessions' hook files; a new contract would be a new name
+
+
+def install_relay(folder: Path) -> Path:
+    """This relay's copy in `folder` (0600, replaced whole, never seen half written): what `relay_command` runs."""
+    return write_private(folder / RELAY_COPY, RELAY.read_text(encoding="utf-8"))
 
 
 def relay_command(target: Path) -> str:
-    """Runs the relay with this daemon's Python, isolated and without site-packages: standard library only."""
+    """Runs the relay's copy beside `target` (installed now), isolated and without site-packages: standard library
+    only. The same for every kind of install."""
     import shlex
     import subprocess
 
-    argv = [sys.executable, "-I", "-S", str(RELAY), str(target)]
+    from muxtower.updates.install import stable_python
+
+    argv = [stable_python(), "-I", "-S", str(install_relay(target.parent)), str(target)]
     return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
 
 
