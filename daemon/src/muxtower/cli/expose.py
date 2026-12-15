@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from muxtower.cli.client import LocalDaemon
 from muxtower.config import config_path
-from muxtower.lan import ALL_IPV4, http_url, lan_addresses, private_ip
+from muxtower.lan import ALL_IPV4, http_url, lan_addresses, menu_addresses, private_ip
 
 # The Mac App Store app keeps its command line inside the app bundle, off PATH.
 TAILSCALE_APPS = ("/Applications/Tailscale.app/Contents/MacOS/Tailscale",)
@@ -202,15 +202,15 @@ CAVEAT = (
 )
 
 
-def _choose(ip: str | None) -> str:
-    available = lan_addresses()
-    if not available:
-        raise ValueError("No private LAN addresses found.")
+def _choose(ip: str | None, assigned: dict[str, str]) -> str:
     if ip is not None:
         address = private_ip(ip)
-        if address not in available or address is None:
+        if address is None or address not in assigned:
             raise ValueError("Choose a private address on a LAN interface.")
         return address
+    available = menu_addresses(assigned)
+    if not available:
+        raise ValueError("No suggested LAN addresses found. Use --ip with a private address on this machine.")
     for number, (address, interface) in enumerate(available.items(), 1):
         print(f"{number}. {address} ({interface})")
     try:
@@ -224,23 +224,36 @@ def _choose(ip: str | None) -> str:
 
 def _lan(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     settings = daemon.settings
-    hosts = settings.extra_hosts.copy()
+    dropped: list[str] = []
+    hosts: list[str] = []
     if args.off:
-        hosts.clear()
         message = "LAN exposure removed."
     else:
         try:
-            address = ALL_IPV4 if args.all else _choose(args.ip)
+            assigned = lan_addresses()
+            address = ALL_IPV4 if args.all else _choose(args.ip, assigned)
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 1
+        for stored in settings.extra_hosts:
+            if stored == ALL_IPV4 or stored in assigned:
+                hosts.append(stored)
+            else:
+                dropped.append(stored)
         if address == ALL_IPV4:
             print("Warning: this exposes muxtower on every IPv4 interface, including public ones.")
+        elif ALL_IPV4 in hosts:
+            print(
+                "Warning: muxtower still listens on every IPv4 interface. "
+                "To narrow it, run `muxtower expose lan --off` first, then add the address."
+            )
         if address not in hosts:
             hosts.append(address)
         message = f"LAN: {http_url(address, settings.port)}"
     if not _write(config_path(), "extra_hosts", hosts or None):
         return 1
+    for old in dropped:
+        print(f"Removed LAN address {old}: not on this machine now.")
     print(message)
     print("Restart muxtower for the change to take effect.")
     if not args.off:

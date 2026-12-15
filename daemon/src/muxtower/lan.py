@@ -9,7 +9,8 @@ PRIVATE = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.
 VIRTUAL = (
     "lo",
     "docker",
-    "br",
+    "br-",
+    "bridge",
     "virbr",
     "veth",
     "vmnet",
@@ -55,10 +56,16 @@ def addresses(output: str) -> dict[str, str]:
         if not line[0].isspace():
             name = fields[1] if fields[0].endswith(":") and fields[0][:-1].isdigit() and len(fields) > 1 else fields[0]
             interface = name.rstrip(":").split("@")[0]
-        elif interface and not interface.startswith(VIRTUAL) and len(fields) > 1 and fields[0] in ("inet", "inet6"):
+        elif interface and len(fields) > 1 and fields[0] in ("inet", "inet6"):
             if ip := private_ip(fields[1].split("/")[0]):
-                found[ip] = interface
+                if ip not in found or not interface.startswith(VIRTUAL):
+                    found[ip] = interface
     return found
+
+
+def menu_addresses(assigned: dict[str, str]) -> dict[str, str]:
+    """Only suggestions hide virtual interfaces. An explicit choice can use any assigned private IP."""
+    return {ip: name for ip, name in assigned.items() if not name.startswith(VIRTUAL)}
 
 
 def lan_addresses() -> dict[str, str]:

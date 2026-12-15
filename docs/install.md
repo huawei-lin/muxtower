@@ -89,11 +89,11 @@ It runs `tailscale serve` for you, which keeps serving across restarts. The firs
 
 **Plain HTTP sends tokens unencrypted.** Avoid shared Wi-Fi. The app cannot install or receive push notifications over LAN HTTP. For HTTPS, use `muxtower expose tailscale`.
 
-1. Run `muxtower expose lan` and pick a numbered address, or use `muxtower expose lan --ip 192.168.1.20`. Linux needs `ip` (iproute2). macOS uses `ifconfig`.
+1. Run `muxtower expose lan` and pick a numbered address, or use `muxtower expose lan --ip 192.168.1.20`. The menu skips common virtual interfaces. `--ip` accepts a private address on any interface. Linux needs `ip` (iproute2). macOS uses `ifconfig`.
 2. Restart the daemon yourself. Run `muxtower pair`, open the LAN address directly in the phone's browser and enter the code. With Tailscale enabled, the QR code still points to HTTPS.
 3. Run `muxtower expose` to see the configuration. Repeat the LAN command to add addresses. To clear them, run `muxtower expose lan --off` and restart. This leaves Tailscale alone. Likewise, `muxtower expose tailscale --off` leaves LAN listeners alone.
 
-`muxtower expose lan --all` opens **every IPv4 interface**, including public ones. Prefer a single address. If an address changes, Settings › Machines shows what failed at the last start. Clear stale entries with `--off`, add the new addresses and restart to refresh the warning.
+`muxtower expose lan --all` opens **every IPv4 interface**, including public ones. Prefer a single address. If an address changes, Settings › Machines shows what failed at the last start. Run `muxtower expose lan` again to pick the new address. It removes addresses the machine no longer has. Restart to refresh the warning. To narrow `--all`, run `muxtower expose lan --off` before adding the addresses you want.
 
 ## Your own domain, reachable from anywhere
 

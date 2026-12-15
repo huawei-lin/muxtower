@@ -18,7 +18,7 @@ import segno
 from muxtower.cli.client import Daemon, LocalDaemon
 from muxtower.cli.expose import CAVEAT, tailscale_url
 from muxtower.infra.requirements import tmux_missing
-from muxtower.lan import ALL_IPV4, http_url, lan_addresses
+from muxtower.lan import ALL_IPV4, http_url, lan_addresses, menu_addresses
 
 
 def _lan_ip() -> str | None:
@@ -155,9 +155,14 @@ def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
         except ValueError as exc:
             print(exc, file=sys.stderr)
         else:
+            suggested = menu_addresses(available)
             for ip in available:
-                if ip in extras or (ALL_IPV4 in extras and ":" not in ip):
-                    print(f"LAN: {http_url(ip, daemon.settings.port)}")
+                if ALL_IPV4 in extras and ":" not in ip:
+                    show = ip in suggested
+                else:
+                    show = ip in extras
+                if show:
+                    print(f"LAN: {http_url(ip, daemon.settings.port)} (after a restart, if you just added it)")
         print(CAVEAT)
     print(f"The code works once and expires at {expires} UTC.")
     return 0

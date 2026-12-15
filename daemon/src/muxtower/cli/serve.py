@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 
 import uvicorn
@@ -105,8 +106,15 @@ GRACEFUL_SECONDS = 10  # open connections given this long when the daemon stops 
 
 def cmd_serve(args: argparse.Namespace) -> int:
     settings = _settings(args)
-    exposed = settings.host not in ("127.0.0.1", "localhost", "::1")
-    if exposed and not (settings.public_url or "").startswith("https://"):
+    if settings.extra_hosts:
+        print(
+            f"warning: LAN listeners ({', '.join(settings.extra_hosts)}) use plain HTTP. "
+            "Tokens travel unencrypted. Avoid shared Wi-Fi and use `muxtower expose tailscale` for HTTPS.",
+            file=sys.stderr,
+        )
+    elif settings.host not in ("127.0.0.1", "localhost", "::1") and not (settings.public_url or "").startswith(
+        "https://"
+    ):
         print(
             f"warning: listening on {settings.host} without an https public_url. Put HTTPS in front "
             "(Tailscale serve, Cloudflare Tunnel, Caddy): the app needs it to install and to push.",
@@ -133,7 +141,14 @@ def cmd_serve(args: argparse.Namespace) -> int:
     restarter.bind(lambda: setattr(server, "should_exit", True))
     if settings.extra_hosts:
         app.state.lan_warnings = []
-        with listeners(settings.host, settings.port, settings.extra_hosts, app.state.lan_warnings) as sockets:
+        with ExitStack() as stack:
+            try:
+                sockets = stack.enter_context(
+                    listeners(settings.host, settings.port, settings.extra_hosts, app.state.lan_warnings)
+                )
+            except OSError as exc:
+                print(f"Cannot listen on {settings.host} port {settings.port}: {exc}", file=sys.stderr)
+                return 1
             server.run(sockets=sockets)
     else:
         server.run()

@@ -84,7 +84,7 @@ def test_lan_stacks_and_each_target_can_be_removed(
     file.write_text("# keep\nport = 8749\n[listen]\n# also keep\n")
     monkeypatch.setenv("HOME", str(tailscale))
     monkeypatch.setenv("MUXTOWER_STATE_DIR", str(tailscale / "state"))
-    fake = {"192.168.1.20": "en0", "fd00::1": "en0"}
+    fake = {"192.168.1.20": "br0", "fd00::1": "utun0", "10.0.0.2": "docker0"}
     monkeypatch.setattr("muxtower.cli.expose.lan_addresses", lambda: fake)
     monkeypatch.setattr(pair, "lan_addresses", lambda: fake)
     monkeypatch.setattr("builtins.input", lambda _: "1")
@@ -95,7 +95,8 @@ def test_lan_stacks_and_each_target_can_be_removed(
         assert done.value.code == status
         return capsys.readouterr().out
 
-    assert "1. 192.168.1.20" in run("lan")
+    menu = run("lan")
+    assert "1. 192.168.1.20 (br0)" in menu and "utun0" not in menu and "docker0" not in menu
     run("lan", "--ip", "fd00::1")
     run("lan", "--ip", "0.0.0.0", status=1)  # noqa: S104
     assert expose(tailscale) == 0
@@ -107,9 +108,35 @@ def test_lan_stacks_and_each_target_can_be_removed(
     assert done.value.code == 0
     output = capsys.readouterr().out
     assert f"https://{NAME}" in output and "LAN: http://192.168.1.20:8749" in output
+    assert "http://[fd00::1]:8749 (after a restart, if you just added it)" in output
     run("lan", "--off")
     assert "extra_hosts" not in file.read_text() and NAME in file.read_text()
     assert "every IPv4" in run("lan", "--all")
+    assert "expose lan --off" in run("lan", "--ip", "10.0.0.2")
+    with pytest.raises(SystemExit) as done:
+        main(["pair"])
+    assert done.value.code == 0
+    output = capsys.readouterr().out
+    assert "LAN: http://192.168.1.20:8749" in output and "10.0.0.2" not in output
+    del fake["10.0.0.2"]
+    assert "Removed LAN address 10.0.0.2" in run("lan", "--all")
     assert expose(tailscale, off=True) == 0
     assert NAME not in file.read_text() and 'extra_hosts = ["0.0.0.0"]' in file.read_text()
     assert "# keep\nport = 8749\n[listen]\n# also keep" in file.read_text()
+
+
+def test_lan_replaces_unassigned_addresses_after_dhcp_change(
+    tailscale: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tailscale / "config.toml"
+    file.write_text('extra_hosts = ["192.168.1.20", "fd00::1"]\n')
+    monkeypatch.setenv("HOME", str(tailscale))
+    monkeypatch.setattr("muxtower.cli.expose.lan_addresses", lambda: {"192.168.1.21": "en0"})
+    monkeypatch.setattr("builtins.input", lambda _: "1")
+    settings = load_settings(config_file=file, env={}, overrides={"port": 8749, "state_dir": tailscale / "state"})
+    args = argparse.Namespace(via="lan", ip=None, off=False, all=False)
+    assert cmd_expose(args, LocalDaemon(settings)) == 0
+    assert file.read_text() == 'extra_hosts = ["192.168.1.21"]\n'
+    output = capsys.readouterr().out
+    for old in settings.extra_hosts:
+        assert f"Removed LAN address {old}: not on this machine now." in output

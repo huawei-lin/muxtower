@@ -15,7 +15,9 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/features/daemons/api/use-daemon-me', () => ({
   useDaemonMe: () => ({
     data: {
-      lan_warnings: ['LAN address 192.168.1.20 is gone; run muxtower expose lan'],
+      lan_warnings: [
+        'LAN address 192.168.1.20 was not available at start: restart muxtower once the network is up, or run muxtower expose lan if it changed',
+      ],
       daemon_name: 'nas',
       version: '0.1.67',
       default_folder: '/home/me',
@@ -54,7 +56,9 @@ beforeEach(() => {
 
 it('lists the hub and each joined computer, each a row to its page: version, sessions, offline, an update', () => {
   render(<MachinesPanel hubs={[hub]} />)
-  expect(screen.getByRole('alert')).toHaveTextContent('LAN address 192.168.1.20 is gone; run muxtower expose lan')
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'LAN address 192.168.1.20 was not available at start: restart muxtower once the network is up, or run muxtower expose lan if it changed',
+  )
   expect(row(/^nas: its page/)).toHaveAttribute('href', '/settings/machines/h1/nas')
   expect(row(/^nas: its page/).textContent).toContain('nas · hub')
   expect(row(/^nas: its page/).textContent).toContain('v0.1.67 · 2 sessions · 1 archived') // hidden counted, archived apart
