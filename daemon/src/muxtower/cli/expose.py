@@ -8,7 +8,6 @@ code and iPhones accept the daemon's notifications. `--off` undoes both."""
 import argparse
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -96,7 +95,7 @@ def with_public_url(text: str, url: str | None) -> str:
 def _with_key(text: str, key: str, value: str | list[str] | None) -> str:
     lines = text.splitlines()
     top = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
-    found = next((i for i in range(top) if re.match(rf"^\s*{key}\s*=", lines[i])), None)
+    found = next((i for i in range(top) if lines[i].partition("=")[0].strip() == key), None)
     entry = [] if value is None else [f"{key} = {json.dumps(value)}"]
     if found is not None:
         # Preserve a trailing comment even when removing the key.
