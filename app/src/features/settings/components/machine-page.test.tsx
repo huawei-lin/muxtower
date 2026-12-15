@@ -29,6 +29,7 @@ vi.mock('@/lib/daemons/use-nodes', () => ({
     data: [
       { name: 'mac', online: true, version: '0.1.66', update: '0.1.67', default_folder: '/Users/me/work', last_seen: null },
       { name: 'old', online: false, version: '0.1.60', update: null, last_seen: '2026-11-01T10:00:00Z' },
+      { name: 'lab', label: 'Studio', online: true, version: '0.1.67', update: null, last_seen: null },
     ],
   }),
 }))
@@ -133,4 +134,10 @@ it("a second hub's page: all its settings, the hub's own too, and its sub-pages 
   // Its playbook, dictionary and triggers: of this hub, not the first.
   for (const page of ['Team playbook', 'Dictionary', 'Triggers'])
     expect(JSON.parse(screen.getByRole('link', { name: page }).getAttribute('href')!).search).toEqual({ hub: 'h2' })
+})
+
+it('a labelled node: removing it names its label with its name, its key', () => {
+  render(<MachinePage daemonId="h1" machine="lab" />)
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Studio (lab)…' }))
+  expect(screen.getByRole('alertdialog', { name: 'Remove Studio (lab)?' })).toBeInTheDocument()
 })

@@ -21,8 +21,10 @@ test('a machine renamed in Settings is shown so on its sessions', async ({ brows
   await expect(box).toHaveValue('laptop')
   await box.fill('Studio')
   await box.press('Enter')
-  await expect(page.getByText('(laptop)')).toBeVisible()
+  await expect(page.getByText('(laptop)', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Studio' }).first()).toBeVisible() // titled by it too
+  await expect(page.getByText('Machines · via build-box')).toBeVisible() // the hub it was reached through
+  await expect(page.getByRole('button', { name: 'Remove Studio (laptop)…' })).toBeVisible()
   if (process.env.MUXTOWER_E2E_SHOTS) await page.screenshot({ path: `${process.env.MUXTOWER_E2E_SHOTS}/machine-rename.png` })
 
   while (!(await list.isVisible())) await page.goBack()

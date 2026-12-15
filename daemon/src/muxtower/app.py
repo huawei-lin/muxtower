@@ -279,6 +279,9 @@ def create_app(
     nodes = Nodes(SqliteNodeRepository(db), bus)
     machine_labels = MachineLabels(db)  # the owner's labels for the machines, shown in place of their names
     nodes.removed.append(machine_labels.forget)
+    if stale_labels := machine_labels.keep_only([daemon_name, *nodes.all()]):
+        logger.info("forgot the labels of machines that are no more: %s", ", ".join(stale_labels))
+    nodes.taken = lambda: {daemon_name.lower(), *(label.lower() for label in machine_labels.all().values())}
     icons = [rt.icon for rt in runtimes.values() if rt.icon]
     runtime_icons = nodes.icons = RuntimeIcons(icons)  # this daemon's runtimes' marks, and its nodes'
     node_sessions = NodeSource(nodes, lambda name: sessions.resolve_runtime(name).config.resume)

@@ -96,6 +96,9 @@ class Nodes:
         self.linked: list[Callable[[str], None]] = []  # told a node's name each time it connects (event loop)
         self.plans: Callable[[str, Any], None] | None = None  # a node's `plan_usage` event (event loop)
         self.removed: list[Callable[[str], None]] = []  # told a node's name when it is removed
+        # Names a new node may not take besides the nodes' own (lowercased): the hub's name and every machine's label
+        # (`nodes/labels.py`), so a name or a label always means one machine.
+        self.taken: Callable[[], set[str]] = set
         # A node's session that it no longer lists, as it was listed here (`notify/ended.py`; event loop).
         self.vanished: Callable[[Session], None] = lambda _: None
         self.icons: RuntimeIcons | None = None  # where the marks its nodes' runtimes have go, to be served here
@@ -136,7 +139,8 @@ class Nodes:
         with self._lock:
             base, n = slug(wanted), 2
             name = base
-            while name in self.nodes:
+            taken = self.taken()
+            while name in self.nodes or name.lower() in taken:
                 name, n = f"{base}-{n}", n + 1
             record = NodeRecord(name=name, token_hash=token_hash(token), joined_at=datetime.now(UTC))
             self.repo.add(record)

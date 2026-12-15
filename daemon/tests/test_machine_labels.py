@@ -69,3 +69,27 @@ def test_sessions_and_agents_see_the_label_and_may_give_it(
     assert tools._node("lab") == node and tools._node(f"@{node}") == node and tools._node("Desk") is None
     refused = _tool(client, token, "start_session", runtime="claude", machine="elsewhere")
     assert f"Lab ({node})" in refused and "Desk (" in refused, refused
+
+
+def test_a_node_joining_later_never_takes_a_label_or_the_hubs_name(
+    app: FastAPI, client: TestClient, auth: dict[str, str]
+) -> None:
+    hub = app.state.daemon_name
+    assert _label(client, auth, hub, "build-box").status_code == 200
+    node, _ = app.state.nodes.claim("Build Box")
+    assert node == "build-box-2"
+    assert app.state.mcp.session_tools._node("build-box") is None  # still the hub
+    named_like_the_hub, _ = app.state.nodes.claim(hub)
+    assert named_like_the_hub != hub  # its sessions' ids (name~…) never collide with the hub's
+
+
+def test_a_refusal_says_which_machine_holds_it_and_stale_labels_go(
+    app: FastAPI, client: TestClient, auth: dict[str, str]
+) -> None:
+    node, _ = app.state.nodes.claim("build-box")
+    _label(client, auth, node, "Lab")
+    refused = _label(client, auth, app.state.daemon_name, "lab")
+    assert refused.status_code == 409 and f"Lab ({node})" in refused.text, refused.text
+    labels = app.state.machine_labels
+    assert labels.keep_only([app.state.daemon_name]) == [node]  # the hub renamed in config, a node gone
+    assert labels.label(node) is None

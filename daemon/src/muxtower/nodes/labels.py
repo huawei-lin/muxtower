@@ -66,10 +66,12 @@ class MachineLabels:
                 for other in known:
                     if other == machine:
                         continue
+                    held = self._labels.get(other)
+                    holder = f"{held} ({other})" if held else other
                     if other.lower() == new.lower():
-                        raise Conflict(f"{new} is the name of another machine")
-                    if (self._labels.get(other) or "").lower() == new.lower():
-                        raise Conflict(f"{other} is already labelled {self._labels[other]}")
+                        raise Conflict(f"{new} is the name of another machine: {holder}")
+                    if (held or "").lower() == new.lower():
+                        raise Conflict(f"{new} is already the label of another machine: {holder}")
             old = self._labels.get(machine)
             with self.db.connect() as conn:
                 if new is None:
@@ -85,6 +87,16 @@ class MachineLabels:
             else:
                 self._labels[machine] = new
             return old, new
+
+    def keep_only(self, machines: Iterable[str]) -> list[str]:
+        """At start: forgets the labels of machines that are no more (the hub's name changed in its config, a node
+        removed while this was down). Returns their names."""
+        known = set(machines)
+        with self._lock:
+            gone = sorted(m for m in self._labels if m not in known)
+        for machine in gone:
+            self.forget(machine)
+        return gone
 
     def forget(self, machine: str) -> None:
         """A node removed: its label goes with it (joined again, it starts with its name)."""

@@ -28,18 +28,20 @@ function useTrail(): { title: string; subtitle?: string; back?: { to: string; la
     machine?: string
     daemonId?: string
   }
-  // A machine's page names its hub: which one, where there are several.
+  // A node's page says which hub it was reached through (by the hub's label, as the hub's own page is titled).
   const hubName = useDaemon(daemonId ?? '')?.name
   // A machine is titled by its label, as everywhere it is shown (its name stays in the URL: its key).
   const me = useDaemonMe(daemonId ?? '').data
   const nodes = useNodes(daemonId ?? '', Boolean(machine)).data
-  const label = machine === me?.daemon_name ? me?.machine_label : nodes?.find((n) => n.name === machine)?.label
+  const isHub = machine === me?.daemon_name
+  const label = isHub ? me?.machine_label : nodes?.find((n) => n.name === machine)?.label
+  const hub = me?.machine_label ?? me?.daemon_name ?? hubName
   const { categories } = useSettingsPage()
   const titleOf = (id: string) => categories.find((c) => c.id === id)?.title ?? id
   if (machine)
     return {
       title: label ?? machine,
-      subtitle: hubName ? `${titleOf('machines')} · ${hubName}` : titleOf('machines'),
+      subtitle: isHub || !hub ? titleOf('machines') : `${titleOf('machines')} · via ${hub}`,
       back: { to: '/settings/$category', params: { category: 'machines' }, label: 'Back to Machines' },
     }
   if (category && page)

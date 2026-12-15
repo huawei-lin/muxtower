@@ -88,6 +88,8 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
   const online = isHubMachine || Boolean(node?.online)
   const version = isHubMachine ? me.data?.version : node?.version
   const folder = isHubMachine ? me.data?.default_folder : node?.default_folder
+  // What an action on its name (its key) says: its label, with the name, as the Name row shows them.
+  const named = node?.label ? `${node.label} (${machine})` : machine
   return (
     <div className="flex flex-col gap-4">
       <SettingGroup title="About">
@@ -125,18 +127,18 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
             </span>
           ) : null}
           <Button variant="ghost" size="sm" className="self-start" onClick={() => setConfirm(true)}>
-            <Trash2 /> Remove {machine}…
+            <Trash2 /> Remove {named}…
           </Button>
         </div>
       ) : null}
       {confirm ? (
         <ConfirmDialog
           weight="destructive"
-          title={`Remove ${machine}?`}
+          title={`Remove ${named}?`}
           description="Its sessions leave the lists, and it can only join again with a new code."
           action={
             <>
-              <Trash2 /> Remove {machine}
+              <Trash2 /> Remove {named}
             </>
           }
           progress={remove}
