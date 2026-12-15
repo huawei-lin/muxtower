@@ -1,7 +1,7 @@
 import { playbook, save, versions } from './playbook'
 import type { components } from '@/lib/api/schema'
 import { APP_VERSION } from '@/lib/app-update'
-import type { MachineUsage, NodeInfo, RuntimeInfo, Session, TeamTask } from '@/lib/api/types'
+import type { MachineUsage, NodeInfo, RuntimeInfo, Session, TeamTask, UpdateState } from '@/lib/api/types'
 import { DEMO_DAEMON, HOME, NODE } from './scenes/session'
 import { countsOf } from '@/features/daemons/model/machine-sessions'
 import { startedScene } from './scenes/started'
@@ -30,6 +30,11 @@ const empty = () => new Response(null, { status: 204 })
 const refuse = (status: number, detail: string) => json({ detail }, status)
 const NOT_IN_DEMO = 'Not part of the demo: on your own daemon this works.'
 const SETTINGS = new DemoSettings()
+/** The demo's update state: current, looked on PyPI a minute ago. */
+const demoUpdate = (): UpdateState => {
+  const asked = new Date(Date.now() - 60_000).toISOString()
+  return { enabled: true, notice: null, available: null, run: null, asked_at: asked, answered_at: asked, stale: false }
+}
 
 const ME: Me = {
   token_name: 'This browser',
@@ -306,7 +311,9 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
     return json({ groups: chipGroups(world) })
   },
   'GET /v1/plan-usage': (world) => json(planUsage(world, SETTINGS.value('plan_usage.enabled') !== false)),
-  'GET /v1/update': () => json({ enabled: true, notice: null }), // the demo's daemon is always current
+  // The demo's daemon is always current, and looked on PyPI a moment ago ("Check for updates" says so again).
+  'GET /v1/update': () => json(demoUpdate()),
+  'POST /v1/update/check': () => json(demoUpdate()),
   'GET /v1/project-order': (world) => json({ projects: projectOrder(world) }),
   'PUT /v1/project-order': (world, body) => {
     const projects = Array.isArray(body.projects) ? body.projects.filter((p): p is string => typeof p === 'string') : []

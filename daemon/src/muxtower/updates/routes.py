@@ -9,9 +9,12 @@ router = APIRouter(prefix="/v1", tags=["updates"])
 
 def _state(request: Request) -> UpdateState:
     check, installer = request.app.state.update_check, request.app.state.hub_installer
+    enabled = check.enabled()
+    asked, answered = check.checked() if enabled else (None, None)
     return UpdateState(
-        enabled=check.enabled(), notice=check.notice(), available=installer.available(), run=installer.run()
-    )
+        enabled=enabled, notice=check.notice(), available=installer.available(), run=installer.run(),
+        asked_at=asked, answered_at=answered, stale=check.stale(),
+    )  # fmt: skip
 
 
 @router.get("/update")
@@ -29,6 +32,16 @@ def dismiss(request: Request, device: CurrentDevice) -> UpdateState:
     dismissed = request.app.state.update_check.dismiss()
     if dismissed is not None:
         request.app.state.audit.record(device.name, "update.dismiss", None, dismissed)
+    return _state(request)
+
+
+@router.post("/update/check", responses={409: {"model": ConflictResponse}})
+def check_now(request: Request, _: CurrentDevice) -> UpdateState:
+    """Looks on PyPI now ("Check for updates", or the hub's page opened with `stale`), then says what it found, as
+    `GET /v1/update`: a newer release is in `available` at once. At most once a minute: inside it, the last answer.
+    Any paired device but the local CLI's token (409, as for anything it may not write). Off (`updates.check`, a
+    node, a source checkout): nothing asked, `enabled` false. The day's own look goes on as before."""
+    request.app.state.update_check.check_now()
     return _state(request)
 
 

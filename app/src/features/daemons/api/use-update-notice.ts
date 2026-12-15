@@ -29,7 +29,10 @@ export function useUpdateNotice(daemonId: string) {
 
 /** All the hub says about updates: the notice, a newer release it could install itself (`available`), and the
  *  update it runs or ran (`run`), asked every 2 s while one is open: through the restart too, when the hub does
- *  not answer for a few seconds, until it answers again and says how it went. */
+ *  not answer for a few seconds, until it answers again and says how it went. The hub's machine page reads it:
+ *  where the hub's last look on PyPI is over an hour old (`stale`), reading it asks the hub to look now
+ *  (`POST /v1/update/check`), so a release out since then shows at once, not after the hub's daily look. A hub
+ *  too old for that answers an error there: what it said stands. */
 export function useUpdateState(daemonId: string) {
   const client = useDaemonClient(daemonId)
   return useQuery({
@@ -38,7 +41,22 @@ export function useUpdateState(daemonId: string) {
     retry: false,
     refetchInterval: (query) => (openRun(query.state.data?.run) ? RUN_MS : CHECK_MS),
     refetchIntervalInBackground: true,
-    queryFn: async (): Promise<UpdateState> => unwrap(await client!.GET('/v1/update')),
+    queryFn: async (): Promise<UpdateState> => {
+      const state = unwrap(await client!.GET('/v1/update'))
+      if (!state.enabled || !state.stale || openRun(state.run)) return state
+      const checked = await client!.POST('/v1/update/check')
+      return checked.data ?? state
+    },
+  })
+}
+
+/** "Check for updates": the hub looks on PyPI now (at most once a minute: inside it, its last answer). */
+export function useCheckForUpdates(daemonId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () => unwrap(await client!.POST('/v1/update/check')),
+    onSuccess: (state) => queryClient.setQueryData(daemonKey(daemonId, 'update'), state),
   })
 }
 

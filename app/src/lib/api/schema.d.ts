@@ -2211,6 +2211,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Now
+         * @description Looks on PyPI now ("Check for updates", or the hub's page opened with `stale`), then says what it found, as
+         *     `GET /v1/update`: a newer release is in `available` at once. At most once a minute: inside it, the last answer.
+         *     Any paired device but the local CLI's token (409, as for anything it may not write). Off (`updates.check`, a
+         *     node, a source checkout): nothing asked, `enabled` false. The day's own look goes on as before.
+         */
+        post: operations["check_now_v1_update_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/update/dismiss": {
         parameters: {
             query?: never;
@@ -6138,6 +6161,16 @@ export interface components {
         };
         /** UpdateState */
         UpdateState: {
+            /**
+             * Answered At
+             * @description when PyPI last answered: `asked_at` later than this means the last look failed
+             */
+            answered_at?: string | null;
+            /**
+             * Asked At
+             * @description when the hub last looked on PyPI, answered or not (null: never, or off)
+             */
+            asked_at?: string | null;
             /** @description a newer release exists (whatever its age or a dismissal): the hub page's button */
             available?: components["schemas"]["Available"] | null;
             /**
@@ -6149,6 +6182,12 @@ export interface components {
             notice: components["schemas"]["UpdateNotice"] | null;
             /** @description the update running, or the last one (for a while) */
             run?: components["schemas"]["UpdateRun"] | null;
+            /**
+             * Stale
+             * @description the last look is over an hour old: the hub's page asks again (`POST /v1/update/check`)
+             * @default false
+             */
+            stale: boolean;
         };
         /**
          * UpdateTeam
@@ -10592,6 +10631,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+        };
+    };
+    check_now_v1_update_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
                 };
             };
         };

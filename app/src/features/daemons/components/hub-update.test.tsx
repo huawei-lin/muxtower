@@ -5,7 +5,7 @@ import type { UpdateAvailable, UpdateNotice, UpdateRun, UpdateState } from '@/li
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { openRun } from '../api/use-update-notice'
-import { HubUpdate, runWords } from './hub-update'
+import { HubUpdate, checkedAt, runWords } from './hub-update'
 
 const NOW = new Date('2026-12-14T12:00:00Z')
 
@@ -119,4 +119,74 @@ it('which runs are still open, and their words', () => {
   expect(['fetching', 'installing', 'verifying', 'restarting'].every((s) => openRun(run({ state: s as UpdateRun['state'] })))).toBe(true)
   expect(openRun(run({ state: 'done' })) || openRun(run({ state: 'failed' }))).toBe(false)
   expect(runWords(run({ state: 'verifying' }))).toBe('Checking 0.1.331…')
+})
+
+// --- When the hub last looked, and "Check for updates" -----------------------------------------------------
+
+const AT = NOW.toISOString()
+const HOUR_AGO = new Date(NOW.getTime() - 60 * 60_000 - 1).toISOString()
+
+/** The hub: GET as `state`, and a check answering `checked` (counted). */
+function hub(state: Partial<UpdateState>, checked: Partial<UpdateState>) {
+  const checks = { count: 0 }
+  const base = { enabled: true, notice: null, available: null, run: null }
+  server.use(
+    http.get(`${DAEMON_URL}/v1/update`, () => HttpResponse.json({ ...base, ...state })),
+    http.post(`${DAEMON_URL}/v1/update/check`, () => {
+      checks.count += 1
+      return HttpResponse.json({ ...base, ...checked })
+    }),
+  )
+  return checks
+}
+
+it('says when it was last checked: the time today, the date before', () => {
+  expect(checkedAt(AT, NOW.getTime())).toMatch(/^\d\d:\d\d$/)
+  expect(checkedAt(new Date(NOW.getTime() - 3 * 86_400_000).toISOString(), NOW.getTime())).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d\d:\d\d$/)
+})
+
+it('up to date: says when it checked, and nothing is asked while that is under an hour old', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  const checks = hub({ asked_at: AT, answered_at: AT, stale: false }, {})
+  show()
+  expect(await screen.findByText(`Up to date (checked ${checkedAt(AT, NOW.getTime())})`)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled()
+  expect(checks.count).toBe(0)
+})
+
+it('a look PyPI did not answer says so', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  hub({ asked_at: AT, answered_at: HOUR_AGO, stale: false }, {})
+  show()
+  expect(await screen.findByText(`Could not reach PyPI (tried ${checkedAt(AT, NOW.getTime())})`)).toBeInTheDocument()
+})
+
+it('"Check for updates": the hub looks now, and a newer release shows its button at once', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  const checks = hub({ asked_at: AT, answered_at: AT, stale: false }, { asked_at: AT, answered_at: AT, available: available() })
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'Check for updates' }))
+  expect(await screen.findByRole('button', { name: 'Update to 0.1.331' })).toBeInTheDocument()
+  expect(checks.count).toBe(1)
+  expect(screen.queryByText(/^Up to date/)).toBeNull()
+})
+
+it('nothing seeded: opened with a look over an hour old, it looks at once, and the update button appears', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  // The hub's last look was before the release came out; nothing in this test says a release exists until it looks.
+  const checks = hub({ asked_at: HOUR_AGO, answered_at: HOUR_AGO, stale: true }, { asked_at: AT, answered_at: AT, available: available() })
+  show()
+  expect(await screen.findByRole('button', { name: 'Update to 0.1.331' })).toBeInTheDocument()
+  expect(checks.count).toBe(1)
+})
+
+it('a hub that does not look for updates (a node, or turned off): no check, no line', async () => {
+  const checks = hub({ enabled: false, stale: false }, {})
+  show()
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull())
+  expect(checks.count).toBe(0)
 })

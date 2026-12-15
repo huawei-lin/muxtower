@@ -509,6 +509,91 @@ def test_the_api_any_paired_device_but_never_the_cli_a_session_or_a_node(wired: 
     assert phone.get("/v1/update").json()["run"]["state"] == "restarting"
 
 
+# --- "Check for updates": asked now, from the app ------------------------------------------------------------
+
+
+def _hub_asked_before_the_release(db: Database, tmp_path: Path, clock: Clock) -> tuple[HubInstaller, FakeReleases]:
+    """A hub that looked on PyPI (its own daily look, nothing seeded) when only the installed release was out."""
+    releases = FakeReleases(pypi(**{OLD.replace(".", "_"): NOW - timedelta(days=9)}))
+    check = UpdateCheck(
+        releases, SqliteKnownStore(db), lambda: True, _install(InstallKind.PIPX), installed=OLD, clock=clock
+    )
+    check.tick()
+    runner = Runner()
+    hub = HubInstaller(
+        check, _install(InstallKind.PIPX), SqliteRunStore(db), tmp_path / "update", Fakes().restart, AuditLog(db),
+        lambda: Eligibility("/bin/pipx", None), lambda: False, False, runner, installed=OLD, clock=clock,
+        spawn=lambda work: work(),
+    )  # fmt: skip
+    return hub, releases
+
+
+def test_check_now_asks_at_most_once_a_minute_and_the_day_goes_on(db: Database, tmp_path: Path) -> None:
+    clock = Clock()
+    hub, releases = _hub_asked_before_the_release(db, tmp_path, clock)
+    check = hub.check
+    assert releases.asked == ["pypi"]  # the daily look
+    check.check_now()
+    assert releases.asked == ["pypi"]  # inside the minute since that look: its answer stands
+    clock.now = NOW + timedelta(seconds=59)
+    check.check_now()
+    assert releases.asked == ["pypi"]
+    clock.now = NOW + timedelta(minutes=1)
+    check.check_now()
+    assert releases.asked == ["pypi", "pypi"]
+    clock.now = NOW + timedelta(minutes=1, seconds=30)
+    check.check_now()  # a second press: the last answer, nothing asked
+    assert releases.asked == ["pypi", "pypi"]
+    check.tick()  # the day's own look counts from the last ask
+    assert releases.asked == ["pypi", "pypi"]
+    clock.now = NOW + timedelta(days=1, minutes=1)
+    check.tick()
+    assert releases.asked == ["pypi", "pypi", "pypi"]
+
+
+def test_check_now_says_when_pypi_could_not_be_reached(db: Database, tmp_path: Path) -> None:
+    clock = Clock()
+    hub, releases = _hub_asked_before_the_release(db, tmp_path, clock)
+    clock.now = NOW + timedelta(minutes=5)
+    releases.answer = Unavailable("pypi.org: ConnectError")
+    hub.check.check_now()
+    assert hub.check.checked() == (NOW + timedelta(minutes=5), NOW)  # asked now; answered at the daily look
+
+
+def test_from_an_old_look_to_the_update_button_without_seeding_anything(
+    make_app: Callable[..., FastAPI], tmp_path: Path
+) -> None:
+    app = make_app()
+    clock = Clock()
+    hub, releases = _hub_asked_before_the_release(app.state.feature_settings.db, tmp_path, clock)
+    app.state.hub_installer, app.state.update_check = hub, hub.check
+    _, token = app.state.tokens.create("phone")
+    phone = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    # Two hours on, the release is out; the hub's last look was before it.
+    clock.now = NOW + timedelta(hours=2)
+    releases.answer = pypi(
+        **{OLD.replace(".", "_"): NOW - timedelta(days=9), NEW.replace(".", "_"): NOW + timedelta(hours=1)}
+    )
+    state = phone.get("/v1/update").json()
+    assert state["available"] is None and state["stale"] is True  # the hub's page then checks
+    hub.check.tick()  # the daily schedule alone would wait for tomorrow
+    assert phone.get("/v1/update").json()["available"] is None
+    checked = phone.post("/v1/update/check")
+    assert checked.status_code == 200
+    body = checked.json()
+    assert body["available"]["latest"] == NEW and body["available"]["can_install"] is True  # at once
+    assert body["stale"] is False and body["asked_at"] == body["answered_at"]
+    assert phone.get("/v1/update").json()["available"]["latest"] == NEW
+
+
+def test_check_now_any_paired_device_but_never_the_cli(wired: tuple[FastAPI, Fakes]) -> None:
+    app, _ = wired
+    cli = TestClient(app, headers={"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"})
+    assert cli.post("/v1/update/check").status_code == 409  # a valid token: no 403
+    assert cli.get("/v1/update").status_code == 200  # reading stays open to it
+    assert TestClient(app).post("/v1/update/check").status_code == 401
+
+
 def test_no_mcp_tool_and_no_link_method_can_update() -> None:
     root = Path(__file__).resolve().parents[1] / "src" / "muxtower"
     for folder in ("mcp", "nodes"):

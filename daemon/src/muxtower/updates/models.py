@@ -74,3 +74,13 @@ class UpdateState(BaseModel):
         default=None, description="a newer release exists (whatever its age or a dismissal): the hub page's button"
     )
     run: UpdateRun | None = Field(default=None, description="the update running, or the last one (for a while)")
+    asked_at: datetime | None = Field(
+        default=None, description="when the hub last looked on PyPI, answered or not (null: never, or off)"
+    )
+    answered_at: datetime | None = Field(
+        default=None, description="when PyPI last answered: `asked_at` later than this means the last look failed"
+    )
+    stale: bool = Field(
+        default=False,
+        description="the last look is over an hour old: the hub's page asks again (`POST /v1/update/check`)",
+    )

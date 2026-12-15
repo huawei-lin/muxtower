@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpCircle } from 'lucide-react'
+import { ArrowUpCircle, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
@@ -7,9 +7,9 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Spinner } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
 import { TextLink } from '@/components/ui/text-link'
-import type { UpdateAvailable, UpdateRun } from '@/lib/api/types'
+import type { UpdateAvailable, UpdateRun, UpdateState } from '@/lib/api/types'
 import { daemonKey } from '@/lib/query'
-import { openRun, useInstallUpdate, useUpdateState } from '../api/use-update-notice'
+import { openRun, useCheckForUpdates, useInstallUpdate, useUpdateState } from '../api/use-update-notice'
 import { CopyCommand } from './update-notice'
 
 const BACK_WITHIN_MS = 2 * 60_000 // a restart takes seconds: past this, say so
@@ -78,9 +78,55 @@ function Progress({ run, down }: { run: UpdateRun; down: boolean }) {
   )
 }
 
+/** When the hub looked, in this device's zone: "14:05" today, else "Dec 3, 14:05". */
+export function checkedAt(iso: string, now: number): string {
+  const when = new Date(iso)
+  const time = when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  if (when.toDateString() === new Date(now).toDateString()) return time
+  return `${when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`
+}
+
+/** What the hub's last look on PyPI found, and "Check for updates": "Up to date (checked 14:05)" when it answered
+ *  and nothing is newer; that PyPI could not be reached when the last look failed. The button asks the hub now
+ *  (at most once a minute there: a press inside it gives the last answer). */
+function CheckLine({ daemonId, state }: { daemonId: string; state: UpdateState }) {
+  const check = useCheckForUpdates(daemonId)
+  const asked = state.asked_at ?? null
+  const answered = state.answered_at ?? null
+  const failed = asked !== null && (answered === null || Date.parse(asked) > Date.parse(answered))
+  const line = check.isPending
+    ? null
+    : failed
+      ? `Could not reach PyPI (tried ${checkedAt(asked, Date.now())})`
+      : !state.available && answered !== null
+        ? `Up to date (checked ${checkedAt(answered, Date.now())})`
+        : null
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {line ? (
+        <p className={failed ? ink.warning : ink.meta} role="status">
+          {line}
+        </p>
+      ) : null}
+      {check.isPending ? (
+        <p className={`${ink.meta} flex items-center gap-1.5`} role="status">
+          <Spinner tone="accent" /> Checking…
+        </p>
+      ) : null}
+      <Button variant="secondary" size="sm" disabled={check.isPending} onClick={() => check.mutate()}>
+        <RefreshCw /> Check for updates
+      </Button>
+      {check.isError ? (
+        <p className={ink.noteDanger}>The hub could not check: {check.error instanceof Error ? check.error.message : 'no answer'}</p>
+      ) : null}
+    </div>
+  )
+}
+
 /** The hub's machine page: "Update to X" as soon as a newer muxtower exists (the quiet line on Settings ›
  *  Machines keeps its week; `docs/design.md` › Newer releases), with a confirmation, the run's progress through
- *  the restart and how it ended. Where the hub cannot install it itself, why, and the commands. */
+ *  the restart and how it ended. Where the hub cannot install it itself, why, and the commands. Under it, when it
+ *  last looked and "Check for updates"; opened with a look over an hour old, it looks now (`useUpdateState`). */
 export function HubUpdate({ daemonId }: { daemonId: string }) {
   const state = useUpdateState(daemonId)
   const install = useInstallUpdate(daemonId)
@@ -144,6 +190,7 @@ export function HubUpdate({ daemonId }: { daemonId: string }) {
           {!available.can_install || run?.state === 'failed' ? <Commands available={available} /> : null}
         </>
       ) : null}
+      {state.data?.enabled ? <CheckLine daemonId={daemonId} state={state.data} /> : null}
       {confirm && available ? (
         <ConfirmDialog
           weight="normal"

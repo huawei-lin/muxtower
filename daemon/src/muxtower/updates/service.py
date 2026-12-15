@@ -26,6 +26,8 @@ from muxtower.updates.releases import important_releases, pypi_releases
 logger = logging.getLogger("muxtower.updates")
 
 ASK_EVERY = timedelta(days=1)
+CHECK_NOW_EVERY = timedelta(minutes=1)  # "Check for updates" asks at most this often; inside it, the last answer
+STALE_AFTER = timedelta(hours=1)  # the hub's Machines page asks again when the last ask is older (`stale`)
 QUIET_FOR = timedelta(days=7)  # an installed release younger than this is left alone
 DISMISS_FOR = timedelta(days=7)
 TICK_SECONDS = 3600.0
@@ -58,12 +60,32 @@ class UpdateCheck:
 
     def tick(self) -> None:
         """Asks PyPI when it is on and a day has passed since the last attempt; silent on failure."""
+        self._ask_if_older(ASK_EVERY)
+
+    def check_now(self) -> None:
+        """Asks PyPI now, the owner having asked (`POST /v1/update/check`): at most once a minute, so a second press
+        inside it gives the last answer. The day's schedule goes on from this ask."""
+        self._ask_if_older(CHECK_NOW_EVERY)
+
+    def stale(self) -> bool:
+        """Whether the last ask is over an hour old (or there was none): the hub's Machines page then checks."""
+        if not self.enabled():
+            return False
+        asked = self.store.load().asked_at
+        return asked is None or self.clock() - asked >= STALE_AFTER
+
+    def checked(self) -> tuple[datetime | None, datetime | None]:
+        """When it last asked, and when PyPI last answered."""
+        known = self.store.load()
+        return known.asked_at, known.answered_at
+
+    def _ask_if_older(self, every: timedelta) -> None:
         if not self.enabled():
             return
         with self._lock:
             known = self.store.load()
             now = self.clock()
-            if known.asked_at is not None and now - known.asked_at < ASK_EVERY:
+            if known.asked_at is not None and now - known.asked_at < every:
                 return
             known.asked_at = now
             try:
@@ -72,6 +94,7 @@ class UpdateCheck:
                 logger.debug("update check: %s", exc)  # no internet is no news
                 self.store.save(known)
                 return
+            known.answered_at = now
             if releases:
                 known.releases = releases
             if any(newer(v, self.installed) for v in known.releases):

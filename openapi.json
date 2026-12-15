@@ -8248,6 +8248,32 @@
       },
       "UpdateState": {
         "properties": {
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when PyPI last answered: `asked_at` later than this means the last look failed",
+            "title": "Answered At"
+          },
+          "asked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the hub last looked on PyPI, answered or not (null: never, or off)",
+            "title": "Asked At"
+          },
           "available": {
             "anyOf": [
               {
@@ -8285,6 +8311,12 @@
               }
             ],
             "description": "the update running, or the last one (for a while)"
+          },
+          "stale": {
+            "default": false,
+            "description": "the last look is over an hour old: the hub's page asks again (`POST /v1/update/check`)",
+            "title": "Stale",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14524,6 +14556,38 @@
           }
         },
         "summary": "Update",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/v1/update/check": {
+      "post": {
+        "description": "Looks on PyPI now (\"Check for updates\", or the hub's page opened with `stale`), then says what it found, as\n`GET /v1/update`: a newer release is in `available` at once. At most once a minute: inside it, the last answer.\nAny paired device but the local CLI's token (409, as for anything it may not write). Off (`updates.check`, a\nnode, a source checkout): nothing asked, `enabled` false. The day's own look goes on as before.",
+        "operationId": "check_now_v1_update_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Check Now",
         "tags": [
           "updates"
         ]
