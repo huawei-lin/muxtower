@@ -124,7 +124,7 @@ const RELOAD: DeviceRowSpec = {
   key: 'device.reload',
   group: 'device.app',
   label: 'Reload app',
-  help: 'Fetches the app again from the hub; you stay paired',
+  help: 'Fetches the app again; you stay paired',
 }
 const DETAILS: DeviceRowSpec = {
   key: 'device.live_details',
