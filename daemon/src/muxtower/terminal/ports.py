@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -98,6 +98,11 @@ class TmuxPort(Protocol):
     def inherited(self, socket: str, name: str) -> str | None:
         """The value of `name` a new session of that server inherits (the server's global environment, or
         this daemon's when no server runs yet); None when it has none."""
+        ...
+
+    def tidy_server(self, socket: str, patterns: Iterable[str]) -> tuple[list[str], bool]:
+        """A running server's provider names this daemon would not give it, unset there; and whether its environment
+        marks a Claude Code session (`infra/tmux.py`)."""
         ...
 
     def server_id(self, socket: str) -> str | None:

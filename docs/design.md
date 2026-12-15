@@ -162,6 +162,11 @@ for an explicit account or a Default override. A named login-check adapter
 provides the check, label reader and process factory, selected as hook harnesses are. A runtime without
 these declarations has no selectable accounts. Validate each config entry's
 `runtime` against the registered runtimes that support accounts on this machine.
+A daemon started inside a Claude Code session (its markers in the daemon's own env) passes no name in the
+runtimes' `inherited_provider_env` (`ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_*`, …) to its tmux server or any
+launch (but for one the launch sets), unsets them in a server already running that has them when the daemon
+doesn't, and `serve` warns: that session's sandbox carries over too, which nothing unset can undo. Outside one,
+those names are never touched: they may be the owner's own provider. `muxtower run` never autostarts a daemon there.
 A third CLI adds a runtime spec and adapter entry without changing the config
 schema or launch dispatch.
 

@@ -12,6 +12,12 @@ from typing import Any, Protocol
 from muxtower.builders import local_cli_token
 from muxtower.config import Settings
 from muxtower.hooks.ports import MCP_TOKEN_ENV
+from muxtower.infra.tmux import STARTED_INSIDE_CLAUDE
+
+NOT_INSIDE_CLAUDE = (
+    "not starting the muxtower daemon from inside Claude Code (its sandbox and provider settings would carry into "
+    "every session): run `muxtower serve` or `muxtower run …` in a normal terminal"
+)
 
 
 class DaemonError(Exception):
@@ -79,10 +85,13 @@ class LocalDaemon:
         except OSError:
             return False
 
-    def ensure_running(self) -> None:
-        """Starts `muxtower serve` in the background when nothing answers on the local URL."""
+    def ensure_running(self, inside: bool | None = None) -> None:
+        """Starts `muxtower serve` in the background when nothing answers on the local URL; never from inside a
+        Claude Code session, whose sandbox and provider settings the daemon would keep (`inside`: tests)."""
         if self.running():
             return
+        if STARTED_INSIDE_CLAUDE if inside is None else inside:
+            raise DaemonError(NOT_INSIDE_CLAUDE)
         log = self.settings.state_dir / "daemon.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("ab") as out:

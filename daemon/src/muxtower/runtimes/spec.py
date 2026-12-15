@@ -407,6 +407,10 @@ class RuntimeConfig(BaseModel):
     account_home_env: Annotated[str | None, SHIPPED] = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     account_default_folder: Annotated[str | None, SHIPPED] = None
     auth_overrides: Annotated[list[str], SHIPPED, MERGE_SET] = Field(default_factory=list)
+    # What a Claude Code session passes to the processes it starts (its provider, its gateway, its models), as
+    # names or `*` patterns: not passed on to the tmux server or any agent when the daemon was started inside one
+    # (`infra/tmux.py` `drop_provider_env`), and unset in a server that still has them. Never touched otherwise.
+    inherited_provider_env: Annotated[list[str], SHIPPED, MERGE_SET] = Field(default_factory=list)
     login_command: Annotated[str | None, SHIPPED] = None
     login_check: Annotated[str | None, SHIPPED] = None
     # The subscription its logins are signed into, whose usage is read (`subscriptions/`: "claude", "codex");
@@ -481,6 +485,8 @@ class RuntimeConfig(BaseModel):
                 raise ValueError("account_default_folder must be relative to the user's home")
             if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in self.auth_overrides):
                 raise ValueError("auth_overrides must contain environment variable names")
+        if any(not re.fullmatch(r"[A-Za-z_*][A-Za-z0-9_*]*", name) for name in self.inherited_provider_env):
+            raise ValueError("inherited_provider_env holds environment variable names, `*` allowed")
         return self
 
     default_state: AgentState = AgentState.UNKNOWN

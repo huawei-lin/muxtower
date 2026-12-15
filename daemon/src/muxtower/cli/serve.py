@@ -14,7 +14,8 @@ from muxtower.app import create_app
 from muxtower.config import Settings, load_settings
 from muxtower.infra.requirements import tmux_missing
 from muxtower.infra.restart import RESTARTED_ENV, wait_for_port
-from muxtower.infra.tmux import TmuxCli
+from muxtower.infra.tmux import STARTED_INSIDE_CLAUDE, TmuxCli, drop_provider_env
+from muxtower.runtimes.spec import load_runtimes
 
 
 class RedactTokenFilter(logging.Filter):
@@ -63,6 +64,31 @@ def _settings(args: argparse.Namespace) -> Settings:
     return load_settings(config_file=args.config, overrides=overrides)
 
 
+INSIDE_CLAUDE_WARNING = (
+    "muxtower (or its tmux server) was started inside Claude Code, which may sandbox it: logins can't reach the "
+    "Keychain. Start `muxtower serve` from a normal terminal, and restart its tmux server with "
+    "`tmux -L muxtower kill-server` (this ends muxtower's sessions)."
+)
+
+
+def inside_claude_code(settings: Settings, tmux: TmuxCli | None = None, inside: bool | None = None) -> str | None:
+    """Started inside a Claude Code session (this daemon, or the tmux server it finds running): the provider
+    settings that session passes on are kept from every agent (`drop_provider_env`, a running server's unset), and
+    the warning to say, as unsetting them can't undo its sandbox. None otherwise."""
+    log = logging.getLogger("muxtower")
+    runtimes = load_runtimes(settings.config_dir / "runtimes")
+    patterns = sorted({p for rt in runtimes.values() for p in rt.config.inherited_provider_env})
+    inside = STARTED_INSIDE_CLAUDE if inside is None else inside
+    if dropped := drop_provider_env(patterns, inside):
+        log.info(
+            "not passing on the provider settings of the Claude Code session it started in: %s", ", ".join(dropped)
+        )
+    stale, marked = (tmux or TmuxCli()).tidy_server(settings.tmux_socket, patterns)
+    if stale:
+        log.info("unset in the running tmux server, from a Claude Code session: %s", ", ".join(stale))
+    return INSIDE_CLAUDE_WARNING if inside or marked or stale else None
+
+
 GRACEFUL_SECONDS = 10  # open connections given this long when the daemon stops (an update's restart)
 
 
@@ -81,6 +107,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if missing := tmux_missing(TmuxCli().installed()):  # it serves on: the app, pairing and nodes need no tmux
         logging.getLogger("muxtower").warning("%s", missing)
         print(f"warning: {missing}", file=sys.stderr)
+    if warning := inside_claude_code(settings):
+        logging.getLogger("muxtower").warning("%s", warning)
+        print(f"warning: {warning}", file=sys.stderr)
     # Client addresses behind proxies are resolved by muxtower.net with its own trusted list.
     if os.environ.pop(RESTARTED_ENV, None):  # started again by an update: the old socket may linger a moment
         wait_for_port(settings.host, settings.port)

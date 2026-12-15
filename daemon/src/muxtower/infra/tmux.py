@@ -6,7 +6,8 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from muxtower.infra import secret_env
@@ -37,15 +38,50 @@ def inside_claude(name: str) -> bool:
     return name in INSIDE_CLAUDE or name.startswith(INSIDE_CLAUDE_PREFIXES)
 
 
-def without_inside_claude(argv: list[str], names: set[str]) -> list[str]:
-    """`argv` run with those of `names` that mark another Claude Code session unset."""
-    unset = [arg for name in sorted(names) if inside_claude(name) for arg in ("-u", name)]
+def without_inside_claude(argv: list[str], names: set[str], given: Iterable[str] = ()) -> list[str]:
+    """`argv` run with those of `names` that mark another Claude Code session unset, and the provider settings it
+    passed on when this daemon was started inside one (`drop_provider_env`), but for those the launch `given`."""
+    kept = set(given)
+    unset = [
+        arg
+        for name in sorted(names)
+        if inside_claude(name) or (_dropped(name) and name not in kept)
+        for arg in ("-u", name)
+    ]
     return ["env", *unset, *argv] if unset else argv
 
+
+# Whether this daemon was started inside a Claude Code session: its own environment, before anything is taken out
+# of it. Such a daemon (and the tmux server it starts) also carries that session's sandbox, if it had one, which
+# nothing here can undo: `muxtower serve` says so (`cli/serve.py`).
+STARTED_INSIDE_CLAUDE = any(inside_claude(name) for name in os.environ)
 
 # A daemon started from inside tmux inherits $TMUX, which would make plain `tmux` (the "default" socket)
 # talk to that server instead of the user's default one.
 _ENV = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE") and not inside_claude(k)}
+_DROPPED: tuple[str, ...] = ()  # the provider names not passed on (`drop_provider_env`): patterns
+
+
+def matches(name: str, patterns: Iterable[str]) -> bool:
+    return any(fnmatchcase(name, pattern) for pattern in patterns)
+
+
+def _dropped(name: str) -> bool:
+    return matches(name, _DROPPED)
+
+
+def drop_provider_env(patterns: Iterable[str], inside: bool | None = None) -> list[str]:
+    """Started inside Claude Code: the provider and auth settings it passes to its children (the runtimes'
+    `inherited_provider_env`) go neither to the tmux server this daemon starts nor to any agent it launches. Never
+    otherwise: the owner's own (a company's Bedrock) are theirs. The names dropped, sorted."""
+    global _DROPPED
+    if not (STARTED_INSIDE_CLAUDE if inside is None else inside):
+        return []
+    _DROPPED = tuple(patterns)
+    gone = sorted(name for name in _ENV if _dropped(name))
+    for name in gone:
+        del _ENV[name]
+    return gone
 
 
 class TmuxError(Exception):
@@ -123,7 +159,7 @@ class TmuxCli:
         # Several command arguments make tmux exec them directly, without a shell. Its pane stays when what
         # runs in it ends, till `started` has seen it start (or read why not). The secrets come through the
         # wrapper, which execs the rest: never on this command line.
-        command = without_inside_claude(argv, names)
+        command = without_inside_claude(argv, names, env)
         if launch_file is not None:
             command = [sys.executable, "-I", "-S", str(SECRET_ENV), str(launch_file), "--", *command]
         command = [literal(arg) for arg in command]
@@ -173,6 +209,22 @@ class TmuxCli:
         shown = self._run(socket, "display-message", "-p", "#{pid}:#{start_time}", check=False)
         told = shown.stdout.strip() if shown.returncode == 0 else ""
         return told if ":" in told and told.split(":")[0].isdigit() else None
+
+    def tidy_server(self, socket: str, patterns: Iterable[str]) -> tuple[list[str], bool]:
+        """At start, a server that already runs: those of the provider names (`patterns`) its global environment has
+        and this daemon would not give it are unset there (new panes no longer get them). (The names unset, whether
+        its environment marks a Claude Code session): either is a sign it was started inside one."""
+        try:
+            if self.server_id(socket) is None:
+                return [], False
+            shown = self._run(socket, "show-environment", "-g", check=False).stdout
+        except TmuxError:  # no tmux here, or it doesn't answer: nothing to tidy
+            return [], False
+        names = [line.split("=", 1)[0] for line in shown.splitlines() if "=" in line and not line.startswith("-")]
+        stale = sorted(name for name in names if matches(name, patterns) and name not in _ENV)
+        for name in stale:
+            self._run(socket, "set-environment", "-gu", name, check=False)
+        return stale, any(inside_claude(name) for name in names)
 
     def installed(self) -> bool:
         return shutil.which(self.binary, path=_ENV.get("PATH")) is not None
