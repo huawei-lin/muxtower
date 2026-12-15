@@ -161,6 +161,11 @@ class SessionMarks:
             changes.update(notify=notify, auto_read=True)
         self._change(session_id, **changes)
 
+    def started_by(self, starter: str) -> list[str]:
+        """Session ids recorded as started by `starter`."""
+        with self._lock:
+            return [sid for sid, record in self._records.items() if record.started_by == starter]
+
     def carry(self, old: str, new: str, unread: bool) -> None:
         """A session that goes on as another (Continue in terminal): hidden, pinned, its pushes and auto-read
         as they were, and unread if it was (else read now). Marks the new session already has of its own stay:

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import socket
 import sys
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -712,7 +713,13 @@ def create_app(
             audit.record("archive", "trigger_reject", t.id, f"{t.name} (its session was archived)")
 
     archiver.archived = settle_triggers
+    archiver.keep_child = continuer.continuing
+    archiver.child_archived = lambda child_id, starter_id: audit.record(
+        "archive", "archive_child", child_id, f"starter {starter_id} was archived"
+    )
     told_of_list = directory.listed
+    seen_active: set[str] = set()
+    seen_lock = threading.Lock()
 
     def listed(found: list[Session]) -> None:
         """Also a fallback for a session archived where it runs (a node's own daemon, never through this hub's
@@ -721,9 +728,20 @@ def create_app(
         its triggers go on with the pane then (`reaim`), or stay for Retry."""
         if told_of_list is not None:
             told_of_list(found)
+        newly_archived: list[str] = []
+        with seen_lock:
+            for s in found:
+                if s.archived_at is None:
+                    seen_active.add(s.id)
+                elif s.id in seen_active:
+                    seen_active.discard(s.id)
+                    newly_archived.append(s.id)
         for s in found:
             if s.archived_at is not None and triggers.asks(s.id) and not continuer.continuing(s.id):
                 settle_triggers(s.id)
+        for sid in newly_archived:
+            if not continuer.continuing(sid) and marks.started_by(sid):
+                threading.Thread(target=archiver.archive_children, args=(sid,), daemon=True).start()
 
     directory.listed = listed
     trigger_tools = TriggerTools(triggers, team_tasks, audit, ask_owner, hub.team_tool)

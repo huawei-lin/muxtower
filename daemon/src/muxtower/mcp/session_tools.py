@@ -121,7 +121,8 @@ class SessionTools:
         found = [
             Tool("start_session", "Start an agent session in tmux, here or on another machine: new, or resuming "
                  "a conversation. Returns once it runs (prompt sent, not waited for). The same start within 2 "
-                 "minutes returns the same session; after an error, check list_sessions before retrying.",
+                 "minutes returns the same session; after an error, check list_sessions before retrying. "
+                 "Archive sub-agents you start with archive_session when done.",
                  StartArgs, self.start_session),
             Tool("rename_session", "Rename a session.", RenameArgs, self.rename_session),
         ]  # fmt: skip
@@ -297,9 +298,10 @@ class SessionTools:
         if args.prompt and node is None and not self._says_prompt(args.runtime):
             notes.append("its prompt was passed as `-- <prompt>`; this runtime does not say how it takes a prompt")
         default = "" if args.cwd else " (the machine's default folder)"
+        cleanup = " Archive it with archive_session once its task is done." if starter is not None else ""
         note = "".join(f" NOTE: {n}." for n in notes)
         folder = self._started_folder(created)
-        text = f"Started {created.name} ({created.id}) on {node or self.hub} in {folder}{default}.{team}{note}"
+        text = f"Started {created.name} ({created.id}) on {node or self.hub} in {folder}{default}.{team}{cleanup}{note}"
         return text, created.id
 
     def _resume(self, args: StartArgs, starter: str | None, written: str | None) -> tuple[str, str]:

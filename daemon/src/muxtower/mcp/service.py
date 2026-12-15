@@ -227,6 +227,20 @@ class McpTools:
             out.append("No conversation yet.")
         if s.last_message:
             out.append(f"Latest reply: {_clip(s.last_message, REPLY_CHARS)}")
+        caller = CALLER.get().session_id
+        marks = getattr(self.directory, "marks", None)
+        if (
+            caller is not None
+            and s.archived_at is None
+            and s.state is AgentState.IDLE
+            and not s.needs_attention
+            and marks is not None
+            and marks.get(s.id).started_by == caller
+        ):
+            out.append(
+                f"Note: you started this session ({s.id}) and it is idle — "
+                f'call archive_session(session_id="{s.id}") once its task is done.'
+            )
         return "\n".join(out)
 
     def _not_a_trust_prompt(self, s: Session) -> None:

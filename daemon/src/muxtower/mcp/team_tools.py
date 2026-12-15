@@ -40,6 +40,8 @@ muxtower runs the owner's coding agent sessions, on this machine and others, and
   they are when you cd elsewhere or edit files in another repository.
 - a teammate stuck or confused: fresh_start it, don't start a new one
 - Starting a teammate? It joins your project unless you give another (its exact name, as list_sessions shows it).
+- Clean up sub-agents you start: archive them with archive_session when done (do not stop at unwatch_session;
+  archived sessions stay readable and resumable).
 - Wrong project? Move a session with set_project, or rename yours for all its sessions (rename=true).
 - Messages that start with "[muxtower task from …]" are work a teammate sent you; "[muxtower message from …]"
   is a teammate (or a device) writing to you, not the owner. Relaying the owner's words? Say so in the text.

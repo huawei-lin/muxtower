@@ -41,10 +41,22 @@ class WatchTools:
         if watcher is None:
             assert self.concierge is not None
             self.concierge.unwatch(session_id)
-        else:
-            assert self.watches is not None
-            if not self.watches.unwatch(watcher, session_id) and self.watches.directory.find(session_id) is None:
-                raise NotFound(f"unknown session {session_id}")  # watched through the hub, if anywhere
+            return "Stopped watching."
+        assert self.watches is not None
+        if not self.watches.unwatch(watcher, session_id) and self.watches.directory.find(session_id) is None:
+            raise NotFound(f"unknown session {session_id}")  # watched through the hub, if anywhere
+        target = self.watches.directory.find(session_id)
+        marks = getattr(self.watches.directory, "marks", None)
+        if (
+            target is not None
+            and target.archived_at is None
+            and marks is not None
+            and marks.get(target.id).started_by == watcher
+        ):
+            return (
+                f"Stopped watching. Note: you started {target.id} and it is still running — "
+                f'call archive_session(session_id="{target.id}") once its task is done.'
+            )
         return "Stopped watching."
 
     def list_events(self, after: int) -> str:
@@ -68,7 +80,8 @@ def watch_tools(tools: WatchTools, session_arg: type, events_arg: type) -> list[
         Tool("watch_session", "Be told (a [muxtower event #N · time] line with its id, state and where its new "
              "items start, typed into your session once you show no prompt) when this session finishes a turn, "
              "needs the owner or ends.", session_arg, lambda a: tools.watch(a.session_id)),
-        Tool("unwatch_session", "Stop being told about this session.", session_arg,
+        Tool("unwatch_session", "Stop being told about this session (does not end it; call archive_session to "
+             "clean up a sub-agent).", session_arg,
              lambda a: tools.unwatch(a.session_id)),
         Tool("list_events", "The [muxtower event] lines recorded for you after an event number, to catch up when "
              "one may be missed.", events_arg, lambda a: tools.list_events(a.after)),
