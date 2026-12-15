@@ -32,7 +32,9 @@ export function useUpdateNotice(daemonId: string) {
  *  not answer for a few seconds, until it answers again and says how it went. The hub's machine page reads it:
  *  where the hub's last look on PyPI is over an hour old (`stale`), reading it asks the hub to look now
  *  (`POST /v1/update/check`), so a release out since then shows at once, not after the hub's daily look. A hub
- *  too old for that answers an error there: what it said stands. */
+ *  too old for that answers an error there: what it said stands. Nothing here limits how often it asks (several
+ *  tabs, a refetch each half hour): that is the hub's own lock and once-a-minute limit (`CHECK_NOW_EVERY`), which
+ *  must stay however cheap a check looks. */
 export function useUpdateState(daemonId: string) {
   const client = useDaemonClient(daemonId)
   return useQuery({

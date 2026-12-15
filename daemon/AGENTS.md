@@ -182,6 +182,9 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - Anything read off the screen as a prompt or a menu goes through `Runtime.dialog_lines` (with or without the panel's frame), never the whole screen: the conversation above the input box quotes dialogs and echoes past prompts ("❯ " and its wrapped lines) that line up like choices.
 - Screen rules are tested against screen samples in `tests/screens.py`, shaped like real captures (no side borders, full-width separators); a new rule or a rule fix adds a sample. Never commit a real capture: it contains someone's conversation.
 - A bug fixed gets a regression test.
+- A scheduled check (a look on a timer, as the update check's daily look) has one test from an empty store through
+  the schedule, nothing seeded: a test that seeds the store cannot see a schedule that waits too long
+  (`tests/test_hub_update.py`, the old look to the Update button).
 
 ## Forbidden
 
