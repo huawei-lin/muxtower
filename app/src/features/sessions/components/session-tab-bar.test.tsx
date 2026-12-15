@@ -68,8 +68,12 @@ describe('SessionTabBar', () => {
     useSessionTabs.setState({ enabled: true, tabs: [] })
   })
 
-  it('renders nothing when no tabs are open', async () => {
+  it('renders nothing when fewer than two tabs are open', async () => {
     await renderBar([])
+    expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
+
+    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 's1', 'Only one')] })
+    await renderBar([entry('s1', 'Only one')])
     expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
   })
 
@@ -94,21 +98,22 @@ describe('SessionTabBar', () => {
     expect(screen.getByRole('link', { name: 'Removed' })).toBeInTheDocument()
   })
 
-  it('closes the active tab with × or middle-click and navigates to the adjacent tab or /', async () => {
+  it('closes the active tab with × or middle-click, navigates to the adjacent tab, and hides once one tab remains', async () => {
     useSessionTabs.setState({
       enabled: true,
-      tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two')],
+      tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two'), makeSessionTab('d1', 's3', 'Three')],
     })
-    const { router } = await renderBar([entry('s1', 'One'), entry('s2', 'Two')], '/d/d1/s/s1')
+    const { router } = await renderBar([entry('s1', 'One'), entry('s2', 'Two'), entry('s3', 'Three')], '/d/d1/s/s1')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Close One' }))
-    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s2'])
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s2', 'd1/s3'])
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/d/d1/s/s2'))
 
     const twoTab = (await screen.findByRole('link', { name: /Two/ })).parentElement!
     fireEvent(twoTab, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
-    expect(useSessionTabs.getState().tabs).toEqual([])
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s3'])
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/d/d1/s/s3'))
+    expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
   })
 
   it('reorders tabs with Alt+ArrowRight and Alt+ArrowLeft from the keyboard', async () => {

@@ -18,6 +18,8 @@ interface SessionTabsState {
   enabled: boolean
   /** Open session tabs in display order (persisted per browser). */
   tabs: SessionTab[]
+  /** Last active tab key: preserved across folder/scope switches so normal clicks replace it instead of adding tabs. */
+  activeKey: string | null
   setEnabled: (enabled: boolean) => void
   openTab: (target: SessionTab, opts: OpenTabOptions) => void
   closeTab: (key: string, activeKey?: string) => CloseTabResult
@@ -31,15 +33,29 @@ export const useSessionTabs = create<SessionTabsState>()(
     (set, get) => ({
       enabled: true,
       tabs: [],
+      activeKey: null,
       setEnabled: (enabled) => set({ enabled }),
       openTab: (target, opts) =>
         set((s) => {
-          const tabs = openTabInList(s.tabs, target, opts)
-          return tabs === s.tabs ? s : { tabs }
+          const tabs = openTabInList(s.tabs, target, {
+            ...opts,
+            activeKey: opts.activeKey ?? s.activeKey ?? undefined,
+          })
+          if (tabs === s.tabs && s.activeKey === target.key) return s
+          return { tabs, activeKey: target.key }
         }),
       closeTab: (key, activeKey) => {
-        const result = closeTabInList(get().tabs, key, activeKey)
-        if (result.tabs !== get().tabs) set({ tabs: result.tabs })
+        const current = get()
+        const effectiveActive = activeKey ?? current.activeKey ?? undefined
+        const result = closeTabInList(current.tabs, key, effectiveActive)
+        if (result.tabs !== current.tabs) {
+          const nextActive = result.closedActive
+            ? (result.next?.key ?? null)
+            : current.activeKey && result.tabs.some((t) => t.key === current.activeKey)
+              ? current.activeKey
+              : (result.tabs.at(-1)?.key ?? null)
+          set({ tabs: result.tabs, activeKey: nextActive })
+        }
         return result
       },
       reorderTabs: (fromKey, toKey) =>
@@ -57,14 +73,18 @@ export const useSessionTabs = create<SessionTabsState>()(
       name: 'muxtower.session-tabs',
       version: 1,
       storage: safeJSONStorage(),
-      partialize: (s) => ({ enabled: s.enabled, tabs: s.tabs }),
+      partialize: (s) => ({ enabled: s.enabled, tabs: s.tabs, activeKey: s.activeKey }),
       merge: (persisted, current) => {
         const out = mergeWithDefaults(persisted, current)
         const raw = persisted && typeof persisted === 'object' ? (persisted as Record<string, unknown>) : {}
+        const tabs = sanitizeTabs(raw.tabs)
+        const activeKey =
+          typeof raw.activeKey === 'string' && tabs.some((t) => t.key === raw.activeKey) ? raw.activeKey : (tabs.at(-1)?.key ?? null)
         return {
           ...out,
           enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
-          tabs: sanitizeTabs(raw.tabs),
+          tabs,
+          activeKey,
         }
       },
     },

@@ -50,8 +50,9 @@ export function sanitizeTabs(raw: unknown): SessionTab[] {
 /**
  * Opens `target` in the tab list without creating duplicates:
  * - Already open: keeps its position (refreshing its cached name if provided).
- * - `mode: 'replace'` with an active tab in the list: replaces that active tab in place.
- * - `mode: 'new'`, or no active tab in the list: appends `target` at the end.
+ * - `mode: 'replace'`: replaces the active tab (or the last tab if `activeKey` is missing) in place,
+ *   never growing an existing tab list; appends only when the list is empty.
+ * - `mode: 'new'`: appends `target` at the end.
  */
 export function openTabInList(tabs: readonly SessionTab[], target: SessionTab, opts: OpenTabOptions): SessionTab[] {
   const existing = tabs.findIndex((t) => t.key === target.key)
@@ -60,9 +61,10 @@ export function openTabInList(tabs: readonly SessionTab[], target: SessionTab, o
     if (!target.name || target.name === current.name) return tabs as SessionTab[]
     return tabs.map((t, i) => (i === existing ? { ...t, name: target.name } : t))
   }
-  if (opts.mode === 'replace' && opts.activeKey) {
-    const activeIdx = tabs.findIndex((t) => t.key === opts.activeKey)
-    if (activeIdx >= 0) return tabs.map((t, i) => (i === activeIdx ? target : t))
+  if (opts.mode === 'replace' && tabs.length > 0) {
+    const activeIdx = opts.activeKey ? tabs.findIndex((t) => t.key === opts.activeKey) : -1
+    const replaceIdx = activeIdx >= 0 ? activeIdx : tabs.length - 1
+    return tabs.map((t, i) => (i === replaceIdx ? target : t))
   }
   return [...tabs, target]
 }

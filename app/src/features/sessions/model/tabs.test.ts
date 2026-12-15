@@ -17,9 +17,9 @@ describe('session tabs model', () => {
     expect(next).toEqual([c, b])
   })
 
-  it('appends when replacing with no active tab in the list', () => {
-    expect(openTabInList([a, b], c, { mode: 'replace' })).toEqual([a, b, c])
-    expect(openTabInList([a, b], c, { mode: 'replace', activeKey: 'd9/missing' })).toEqual([a, b, c])
+  it('replaces the last tab when replacing without a matching activeKey, never growing the list', () => {
+    expect(openTabInList([a, b], c, { mode: 'replace' })).toEqual([a, c])
+    expect(openTabInList([a, b], c, { mode: 'replace', activeKey: 'd9/missing' })).toEqual([a, c])
   })
 
   it('appends on explicit new-tab mode without clobbering the active tab', () => {
@@ -75,7 +75,7 @@ describe('session tabs model', () => {
 describe('useSessionTabs store', () => {
   beforeEach(() => {
     localStorage.clear()
-    useSessionTabs.setState({ enabled: true, tabs: [] })
+    useSessionTabs.setState({ enabled: true, tabs: [], activeKey: null })
   })
 
   it('defaults to enabled and persists enabled state and open tabs', () => {

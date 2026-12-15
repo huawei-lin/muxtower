@@ -65,7 +65,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
     }
   }, [activeKey, tabs.length])
 
-  if (!tabs.length) return null
+  if (tabs.length < 2) return null
 
   const handleClose = (tab: SessionTab) => {
     const { closedActive, next } = closeTab(tab.key, activeKey)

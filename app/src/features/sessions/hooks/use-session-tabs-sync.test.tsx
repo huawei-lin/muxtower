@@ -18,7 +18,7 @@ const makeEntry = (id: string, name: string): SessionEntry => ({
 describe('useSessionTabsSync', () => {
   beforeEach(() => {
     localStorage.clear()
-    useSessionTabs.setState({ enabled: true, tabs: [] })
+    useSessionTabs.setState({ enabled: true, tabs: [], activeKey: null })
   })
 
   it('opens on first session, replaces active on normal switch, and keeps explicit new tabs', () => {
@@ -49,10 +49,10 @@ describe('useSessionTabsSync', () => {
     rerender({ open: { daemonId: 'd1', sessionId: 's2' }, list: entries, active: true })
     expect(useSessionTabs.getState().tabs).toEqual([makeSessionTab('d1', 's2', 'Two'), makeSessionTab('d1', 's3', 'Three')])
 
-    // Leaving session then opening s1 appends without clobbering existing tabs
+    // Switching folders/scopes (open becomes undefined) then clicking s1 replaces the last active tab (s2), never adding a new tab
     rerender({ open: undefined, list: entries, active: true })
     rerender({ open: { daemonId: 'd1', sessionId: 's1' }, list: entries, active: true })
-    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s2', 'd1/s3', 'd1/s1'])
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s1', 'd1/s3'])
   })
 
   it('syncs live renames and leaves tabs untouched while inactive', () => {

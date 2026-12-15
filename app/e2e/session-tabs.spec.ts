@@ -15,8 +15,9 @@ test('desktop: single click replaces active tab; Ctrl+click, middle-click and me
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   const page = await ctx.newPage()
   await page.goto(`${DEMO}#/d/demo/s/web-app`)
-  await expect(tabBar(page)).toBeVisible({ timeout: 20_000 })
-  await expect.poll(() => tabIds(page)).toEqual(['demo/web-app'])
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
+  // Only one session is open: tab bar stays hidden until 2+ tabs exist.
+  await expect(tabBar(page)).toHaveCount(0)
 
   const rows = page.locator('[data-component="session list"] [data-row-link]')
   const second = rows.nth(1)
@@ -24,14 +25,31 @@ test('desktop: single click replaces active tab; Ctrl+click, middle-click and me
   const fourth = rows.nth(3)
   await expect(fourth).toBeVisible()
 
-  // Single click replaces the active tab in place.
+  // Single click replaces the active tab in place (still only 1 tab, so tab bar remains hidden).
   await second.click()
-  await expect.poll(() => tabIds(page)).toHaveLength(1)
-  const [firstId] = await tabIds(page)
+  await expect(tabBar(page)).toHaveCount(0)
 
-  // Ctrl+click opens a second tab alongside it.
+  // Switching to another folder/project in the sidebar and clicking a session still replaces the current tab (no extra tab opened).
+  await page
+    .getByRole('navigation', { name: 'Sessions' })
+    .getByRole('link', { name: /^acme\/shop-api/ })
+    .first()
+    .click()
+  await page.locator('[data-component="session list"] [data-row-link]').first().click()
+  await expect(tabBar(page)).toHaveCount(0)
+  await page
+    .getByRole('navigation', { name: 'Sessions' })
+    .getByRole('link', { name: /^All sessions/ })
+    .click()
+  await expect(fourth).toBeVisible()
+  await second.click()
+  await expect(tabBar(page)).toHaveCount(0)
+
+  // Ctrl+click opens a second tab alongside it, revealing the tab bar with both tabs.
   await third.click({ modifiers: ['Control'] })
+  await expect(tabBar(page)).toBeVisible()
   await expect.poll(() => tabIds(page)).toHaveLength(2)
+  const [firstId] = await tabIds(page)
 
   // Middle-click opens a third tab alongside them.
   await fourth.click({ button: 'middle' })
@@ -67,15 +85,26 @@ test('desktop: single click replaces active tab; Ctrl+click, middle-click and me
   await expect.poll(async () => (await tabIds(page))[count - 2]).toBe(beforeReload[count - 1])
   await expect(page.locator('.cursor-grabbing')).toHaveCount(0)
 
-  // Close the active tab via its × button.
+  // Close tabs down to 1: the tab bar hides once only a single tab remains.
   const countBeforeClose = (await tabIds(page)).length
   await tabBar(page)
     .locator('[data-tab-active="true"]')
     .getByRole('button', { name: /^Close / })
     .click()
   await expect.poll(async () => (await tabIds(page)).length).toBe(countBeforeClose - 1)
+  while ((await tabBar(page).count()) > 0 && (await tabIds(page)).length > 1) {
+    await tabBar(page)
+      .locator('[data-tab-active="true"]')
+      .getByRole('button', { name: /^Close / })
+      .click()
+    await expect.poll(async () => ((await tabBar(page).count()) ? (await tabIds(page)).length : 1)).toBeLessThan(countBeforeClose)
+    if ((await tabBar(page).count()) === 0) break
+  }
+  await expect(tabBar(page)).toHaveCount(0)
 
-  // Disable in Daemons › Session tabs (this browser) and return via sidebar (same visit, no demo reset).
+  // Open a second tab again, then disable in Daemons › Session tabs (this browser).
+  await third.click({ modifiers: ['Control'] })
+  await expect(tabBar(page)).toBeVisible()
   await page.getByRole('link', { name: /Daemons/ }).click()
   const toggle = page.getByRole('checkbox', { name: 'Open sessions in tabs' })
   await expect(toggle).toBeChecked()
