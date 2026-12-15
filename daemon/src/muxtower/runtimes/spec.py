@@ -722,28 +722,39 @@ class Runtime:
             items = collect(self.background_task_fallback)
         return items
 
+    def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
+        """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;
+        None when the box does not show, or that is not known."""
+        if self.config.submit is None or self.submit_box is None:
+            return None
+        tail = lines[-self.config.submit.last_lines :]
+        found = self.submit_box.search("\n".join(tail))
+        if found is None or found is TIMED_OUT:
+            return None
+        offset = len(lines) - len(tail)
+        pos = found.start(1) if found.start(1) >= 0 else found.start(0)
+        at = offset + found.string.count("\n", 0, pos)
+        return found.group(1) or "", at
+
     def typed_in(self, screen: str) -> str | None:
         """What is typed in the input box at the bottom (`SubmitConfig.box`, group 1); None when the box does not
         show, or that is not known."""
-        if self.config.submit is None or self.submit_box is None:
-            return None
-        lines = screen.rstrip().splitlines()[-self.config.submit.last_lines :]
-        found = self.submit_box.search("\n".join(lines))
-        return None if found is None or found is TIMED_OUT else found.group(1) or ""
+        matched = self._typed_match(screen.rstrip().splitlines())
+        return None if matched is None else matched[0]
 
     def typed_text(self, ansi: str) -> str | None:
         """What is typed in the input box, read on a capture with colours: "" when it holds nothing, or only a
         placeholder or a suggestion (`SubmitConfig.placeholder`); None when no box shows."""
         raw = ansi.rstrip().splitlines()
         plain = [ANSI.sub("", line) for line in raw]
-        typed = self.typed_in("\n".join(plain))
-        if typed is None or not typed.strip():
-            return None if typed is None else ""
-        first = typed.strip().splitlines()[0].strip()
-        if self.submit_placeholder is not None:
-            at = next((i for i in range(len(plain) - 1, -1, -1) if first in plain[i]), None)
-            if at is not None and self.submit_placeholder.search(raw[at]):
-                return ""
+        matched = self._typed_match(plain)
+        if matched is None:
+            return None
+        typed, at = matched
+        if not typed.strip():
+            return ""
+        if self.submit_placeholder is not None and self.submit_placeholder.search(raw[at]):
+            return ""
         return typed
 
     def context_of(

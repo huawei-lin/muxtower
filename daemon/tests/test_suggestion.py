@@ -19,6 +19,23 @@ def test_the_suggestion_is_the_faint_text_of_the_empty_input_line() -> None:
     assert claude.suggestion_of(screens.TYPED_ANSI) is None  # typed there: drawn plain, no suggestion
     assert claude.suggestion_of(screens.SUGGESTION_ANSI.replace("yes, open it", "")) is None
 
+    # Claude Code 2.1.347+ draws an inverse-video cursor on the first character followed by combined dim `\x1b[0;2m`.
+    inverse_ascii = screens.SUGGESTION_ANSI.replace("\x1b[2myes, open it\x1b[0m", "\x1b[7my\x1b[0;2mes, open it\x1b[0m")
+    assert claude.suggestion_of(inverse_ascii) == "yes, open it"
+    inverse_cjk = screens.SUGGESTION_ANSI.replace(
+        "\x1b[2myes, open it\x1b[0m", "\x1b[7m帮\x1b[0;2m我补充单元测试\x1b[0m"
+    )
+    assert claude.suggestion_of(inverse_cjk) == "帮我补充单元测试"
+    # Inverse cursor on typed text (no dim after it), truecolor/256-color index 2, or a faint hint after typed words.
+    for not_suggested in (
+        "\x1b[7my\x1b[0mes, open it",
+        "\x1b[38;2;200;200;200myes, open it\x1b[0m",
+        "\x1b[38;5;2myes, open it\x1b[0m",
+        "/rename \x1b[2m[name]\x1b[0m",
+    ):
+        screen = screens.SUGGESTION_ANSI.replace("\x1b[2myes, open it\x1b[0m", not_suggested)
+        assert claude.suggestion_of(screen) is None, not_suggested
+
 
 def test_it_is_listed_and_sent_as_it_is_once_read_again(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
