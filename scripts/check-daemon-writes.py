@@ -2,7 +2,7 @@
 """Every prompt the daemon types into a session, or starts one with, says whose words it is: everything the owner
 did not write opens with muxtower's own head (`teams/heads.py`), and the conversation folds it as team traffic.
 
-Finds each call in daemon/src that hands an agent text (`SendInput(text=…)`) or a first prompt (a `prompt=`
+Finds each call in daemon/src that hands an agent text (`SendInput(text=…)` or `SendInput.model_construct(text=…)`) or a first prompt (a `prompt=`
 keyword) and fails unless its file and enclosing function are in daemon-writes-allowed.txt, either with the head
 function it goes through (`head: <name>`, which must appear in that file) or with why it has none (`none: <why>`:
 the owner's route, a slash command, a node forwarding what its hub wrote). An entry that no longer matches fails
@@ -18,8 +18,7 @@ ALLOWED = ROOT / "scripts" / "daemon-writes-allowed.txt"
 SKIP = ("muxtower/vendor/",)
 
 
-def _callee(call: ast.Call) -> str:
-    f = call.func
+def _name(f: ast.expr) -> str:
     return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
 
 
@@ -34,7 +33,10 @@ def findings(source: str) -> list[tuple[int, str]]:
                 inner = [*scope, child.name]
             if isinstance(child, ast.Call):
                 words = {k.arg for k in child.keywords}
-                if (_callee(child) == "SendInput" and "text" in words) or "prompt" in words:
+                callee = child.func
+                if isinstance(callee, ast.Attribute) and callee.attr == "model_construct":
+                    callee = callee.value
+                if (_name(callee) == "SendInput" and "text" in words) or "prompt" in words:
                     found.append((child.lineno, ".".join(scope) or "<module>"))
             visit(child, inner)
 
@@ -68,8 +70,9 @@ class Starter:
     def fit(self):
         return Fit(words_in_prompt=3)
 SendInput(text="top")
+SendInput.model_construct(text="handover", enter=True)
 """
-    assert findings(source) == [(3, "tell"), (7, "Starter.start"), (10, "<module>")], findings(source)
+    assert findings(source) == [(3, "tell"), (7, "Starter.start"), (10, "<module>"), (11, "<module>")], findings(source)
     assert {"tell", "SendInput", "words"} <= names_in(source)
 
 

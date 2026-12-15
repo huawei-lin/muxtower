@@ -411,13 +411,13 @@ def create_app(
     token_usage = LocalTokens(db, sessions, archive, lambda: settings.inbox.zone())  # each session's tokens
     directory.token_context, directory.token_detail = token_usage.service.context, token_usage.detail
     fresh_starts = sessions.fresh_starts = FreshStarts(FreshStartRepository(db), sessions, bus.publish)
-    directory.fresh_sender = fresh_starts.repo.remember_sender
+    directory.fresh_sender = lambda sid, sender: fresh_starts.repo.remember_sender(sid, sender, fresh_starts.clock())
     directory.older_fresh_start = lambda name: bool(
         (node := nodes.all().get(name)) and not newer(node.record.version, LAST_SHORT_HANDOVER)
     )
 
     def fresh_failed(sid: str, why: str) -> None:
-        if sender := fresh_starts.repo.take_sender(sid):
+        if sender := fresh_starts.repo.take_sender(sid, fresh_starts.clock()):
             team_tasks.bounce(sender, f"Fresh start of {sid} failed: {why}")
 
     push.fresh_failed = fresh_failed

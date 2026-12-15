@@ -156,3 +156,55 @@ def test_force_times_out_without_clearing(team: Any, monkeypatch: Any) -> None:
     with pytest.raises(Conflict, match="in time"):
         _call(app, me, sid, force=True)
     assert pane.sent == [("key", "Escape")]
+
+
+def test_lost_node_reply_replaces_sender_but_refusal_keeps_it(
+    make_app: Any, tmux: Any, tmp_path: Path, monkeypatch: Any
+) -> None:
+    clock = Clock()
+    _, _, _, _, api, hub, name = _node_session(make_app, tmux, tmp_path, clock)
+    directory = hub.state.directory
+    hub.state.sessions.fresh_starts.clock = clock
+
+    async def run() -> None:
+        _link(hub, api, name, [], PROTOCOL)
+        [target] = directory.list()
+        sid = target.id
+        source = directory.source_of(sid)
+        directory.fresh_sender(sid, "earlier")
+
+        def lost(*args: Any) -> None:
+            raise Unavailable("reply lost")
+
+        def refused(*args: Any) -> None:
+            raise Conflict("already under way")
+
+        monkeypatch.setattr(source, "fresh_start", lost)
+        with pytest.raises(Unavailable):
+            directory.fresh_start(sid, False, sender="worker")
+        monkeypatch.setattr(source, "fresh_start", refused)
+        with pytest.raises(Conflict):
+            directory.fresh_start(sid, False, sender="later")
+        hub.state.push.notify_fresh_start_failed(sid, "no signal")
+        [task] = hub.state.team_tasks.repo.held()
+        assert task.to_id == "worker"
+
+    asyncio.run(run())
+
+
+def test_old_sender_expires(team: Any) -> None:
+    app, clock, me, sid, _, _ = team
+    _call(app, me, sid)
+    clock.advance(301)
+    app.state.push.notify_fresh_start_failed(sid, "no signal")
+    assert not app.state.team_tasks.repo.held()
+
+
+def test_force_never_interrupts_a_fresh_start(team: Any) -> None:
+    app, _, me, sid, pane, hooks = team
+    _call(app, me, sid)
+    _hook(app, hooks, hook_event_name="UserPromptSubmit")
+    before = pane.sent.copy()
+    with pytest.raises(Conflict, match="under way"):
+        _call(app, me, sid, force=True)
+    assert pane.sent == before

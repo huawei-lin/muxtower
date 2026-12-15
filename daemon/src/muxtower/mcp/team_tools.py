@@ -4,6 +4,7 @@ answered for all projects, since it is no session."""
 
 from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -198,6 +199,7 @@ class TeamTools:
                     "in its shell. force interrupts a busy turn.",
                     FreshArgs,
                     lambda args: fresh_start(self.teams, args),
+                    sessions_only=True,
                 )
             )
             found.append(
@@ -205,7 +207,7 @@ class TeamTools:
                      "[muxtower task from <you>]; queued while it is on a prompt; kept on record.", TaskArgs,
                      self.send_task)
             )  # fmt: skip
-        return [Tool(t.name, t.description, t.args, self._via_hub(t.name, t.run)) for t in found]
+        return [replace(t, run=self._via_hub(t.name, t.run)) for t in found]
 
     def _target(self, session_id: str | None) -> str:
         target = session_id or CALLER.get().session_id

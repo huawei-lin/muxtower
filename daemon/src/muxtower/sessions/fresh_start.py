@@ -29,7 +29,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from muxtower.config import DEFAULT_FRESH_START_MESSAGE
@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("muxtower.fresh_start")
 
+SENDER_TTL = timedelta(minutes=5)  # covers both waits and time for a node to report the failure
 SIGNAL_SECONDS = 30.0  # from typing the command to its SessionStart
 IDLE_SECONDS = 120.0  # from the new conversation to idle at an empty box, for the handover
 UNDER_WAY = "a fresh start of this session is under way: wait for its handover"
@@ -104,17 +105,22 @@ class FreshStartRepository:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def remember_sender(self, sid: str, sender: str | None) -> None:
-        """The latest accepted start per target on the hub. An owner's start supersedes a teammate's."""
+    def remember_sender(self, sid: str, sender: str | None, now: datetime) -> None:
+        """The latest accepted or unconfirmed start per target on the hub. An owner's start supersedes a teammate's."""
         with self.db.transaction() as conn:
             conn.execute("DELETE FROM fresh_senders WHERE target = ?", (sid,))
             if sender:
-                conn.execute("INSERT INTO fresh_senders(target, sender) VALUES (?, ?)", (sid, sender))
+                conn.execute(
+                    "INSERT INTO fresh_senders(target, sender, requested_at) VALUES (?, ?, ?)",
+                    (sid, sender, now.isoformat()),
+                )
 
-    def take_sender(self, sid: str) -> str | None:
+    def take_sender(self, sid: str, now: datetime) -> str | None:
         with self.db.transaction() as conn:
-            row = conn.execute("DELETE FROM fresh_senders WHERE target = ? RETURNING sender", (sid,)).fetchone()
-            return str(row[0]) if row else None
+            row = conn.execute(
+                "DELETE FROM fresh_senders WHERE target = ? RETURNING sender, requested_at", (sid,)
+            ).fetchone()
+            return str(row[0]) if row and now - datetime.fromisoformat(row[1]) <= SENDER_TTL else None
 
     def list(self) -> list[Row]:
         with self.db.connect() as conn:

@@ -9,6 +9,7 @@ from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import NOT_THE_CONCIERGE
 from muxtower.mcp.sender import head
 from muxtower.runtimes.models import AgentState
+from muxtower.sessions.fresh_start import UNDER_WAY
 from muxtower.sessions.shell_prefix import BREAKS
 from muxtower.teams.service import TeamService
 from muxtower.teams.tasks import TEXT_CHARS, label
@@ -46,6 +47,8 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
             raise Conflict(f"{s.node} runs an older muxtower: update it for teammate fresh starts")
         if not s.capabilities.fresh_start:
             raise Conflict(f"{s.runtime_label or s.runtime} cannot start fresh in this session")
+        if s.fresh_start:
+            raise Conflict(UNDER_WAY)
         if s.needs_attention or s.pending is not None:
             raise Conflict(f"{s.state.value}: it waits on a prompt")
         if deadline is not None and time.monotonic() >= deadline:

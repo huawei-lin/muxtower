@@ -1171,7 +1171,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if source is not None:
             if not isinstance(source, FreshStarting):
                 raise Conflict("this session cannot start fresh from muxtower")
-            said = source.fresh_start(session_id, message, check_only)
+            try:
+                said = source.fresh_start(session_id, message, check_only)
+            except Unavailable as exc:
+                # The node may have typed the command before its reply was lost.
+                if not check_only and not isinstance(exc, NotSent):
+                    self.fresh_sender(session_id, sender)
+                raise
         elif (starts := self.local.fresh_starts) is None:
             raise Conflict("this session cannot start fresh from muxtower")
         else:

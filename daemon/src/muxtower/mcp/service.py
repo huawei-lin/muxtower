@@ -157,10 +157,10 @@ class McpTools:
         return [t for t in [*self.tools.values(), *mine] if self.find(t.name, caller) is not None]
 
     def find(self, name: str, caller: Caller) -> Tool | None:
-        if name == "fresh_start" and (not caller.session_id or self.is_concierge(caller)):
-            return None
-        if name in self.tools:
-            return self.tools[name]
+        if tool := self.tools.get(name):
+            if tool.sessions_only and (not caller.session_id or self.is_concierge(caller)):
+                return None
+            return tool
         return self.concierge_tools.get(name) if self.is_concierge(caller) else None
 
     def _target(self, session_id: str) -> Session:
