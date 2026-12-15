@@ -36,7 +36,7 @@ against the installed CLI and its documented interfaces.
    assistant text, tool calls, summarized results and errors. Verify archived access.
 6. **Add structured events.** For hooks copy `hooks/codex.py` and register in
    `hooks/harnesses.py`. Keep standalone hook scripts stdlib-only like `hooks/relay.py`.
-   For a linked server follow `sources/opencode/` and `sessions/linked.py`. A documented
+   For a linked server follow `sources/opencode/` and `sources/linked.py`. A documented
    Agent Client Protocol (ACP) connection needs its own adapter for the transport and
    events. Verify that it controls the same conversation before reporting its state.
    Never call private vendor APIs unless already vendored and documented here.
@@ -48,7 +48,7 @@ against the installed CLI and its documented interfaces.
    for the runtime's `plan` key. Keep account quotas separate from per-session token
    counts. Leave usage unavailable without a supported source.
 9. **Choose a mark.** Reuse `runtimes/defaults/hexagon.svg` with `icon` or follow
-   [Marks](agents.md#marks) for another generic shape.
+   [Marks](agents.md) for another generic shape.
 
 ## Preserve muxtower's guarantees
 
