@@ -148,3 +148,28 @@ export function CsvPreviewTable({ text, delimiter }: { text: string; delimiter: 
     </div>
   )
 }
+
+const MAX_LINE_NODES = 5000
+
+/** Plain text / source preview with per-line `data-line` markers (up to 5,000 lines) so `#L5-L42` links can
+ *  scroll to and highlight the exact target lines. */
+export function TextLinesPreview({ text }: { text: string }) {
+  const lines = text.split('\n')
+  if (lines.length > MAX_LINE_NODES) {
+    return <pre className={cn(look.output, 'overflow-x-auto p-3 break-words whitespace-pre-wrap')}>{text}</pre>
+  }
+  return (
+    <pre
+      className={cn(
+        look.output,
+        'overflow-x-auto p-3 break-words whitespace-pre-wrap [&_[data-preview-highlight=true]]:rounded-sm [&_[data-preview-highlight=true]]:bg-accent/15',
+      )}
+    >
+      {lines.map((line, i) => (
+        <div key={i} data-line={i + 1} data-line-end={i + 1} className="min-h-[1.25em]">
+          {line || '\n'}
+        </div>
+      ))}
+    </pre>
+  )
+}

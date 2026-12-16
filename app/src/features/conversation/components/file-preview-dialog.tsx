@@ -1,12 +1,12 @@
 import { AppWindow, Code, Download, Eye, Maximize2, Minimize2, PanelRight, RotateCw } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { CsvPreviewTable, HtmlPreviewFrame, PdfPreviewFrame } from '@/components/ui/file-preview-frame'
+import { CsvPreviewTable, HtmlPreviewFrame, PdfPreviewFrame, TextLinesPreview } from '@/components/ui/file-preview-frame'
 import { Spinner } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
 import { Markdown } from '@/components/ui/markdown'
-import { MarkdownLinkContext } from '@/components/ui/markdown-link'
+import { MarkdownLinkContext, resolveRelativePath, slugifyHeading, type MarkdownLinkHandler } from '@/components/ui/markdown-link'
 import { PreviewPane } from '@/components/ui/preview-pane'
 import { VideoPlayer } from '@/components/ui/video'
 import { ZoomableImage } from '@/components/ui/zoomable-image'
@@ -16,7 +16,7 @@ import { saveBlob } from '@/lib/save-blob'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useObjectUrl } from '@/lib/use-object-url'
 import { useSessionFile } from '../api/use-session-file'
-import { DEFAULT_FILE_PREVIEW_STATE, filePreviewKey, useFilePreviewStore } from '../file-preview-store'
+import { DEFAULT_FILE_PREVIEW_STATE, filePreviewKey, useFilePreviewStore, type FilePreviewLocation } from '../file-preview-store'
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
 const BINARY_PROBE_BYTES = 8192
@@ -177,6 +177,52 @@ function PdfPreview({ blob, name, fullscreen }: { blob: Blob; name: string; full
  *  HTML, CSV, SVG, and text synchronously on the first frame without flashing a loading spinner. */
 const decodedPreviewByBlob = new WeakMap<Blob, Exclude<Preview, { kind: 'loading' }>>()
 
+const HIGHLIGHT_MS = 2200
+
+/** Finds matching DOM element(s) inside a rendered preview for a `#L5-L42` line range or `#heading` anchor. */
+function findLocationElements(container: HTMLElement, location: FilePreviewLocation): HTMLElement[] {
+  if (location.anchor) {
+    const headings = Array.from(container.querySelectorAll<HTMLElement>('[data-heading]'))
+    const raw = location.anchor.trim().toLowerCase()
+    const slug = slugifyHeading(location.anchor)
+    const exact = headings.find((el) => (el.dataset.heading ?? '') === slug)
+    if (exact) return [exact]
+    if (slug) {
+      const prefix = headings.find((el) => {
+        const h = el.dataset.heading ?? ''
+        return h.startsWith(`${slug}-`) || h.startsWith(slug)
+      })
+      if (prefix) return [prefix]
+    }
+    const textMatch = headings.find((el) => (el.textContent ?? '').toLowerCase().includes(raw))
+    if (textMatch) return [textMatch]
+    const sectionNum = raw.match(/\d+(?:\.\d+)+/)?.[0]
+    if (sectionNum) {
+      const byNum = headings.find((el) => (el.textContent ?? '').includes(sectionNum))
+      if (byNum) return [byNum]
+    }
+    return []
+  }
+
+  if (location.line !== undefined) {
+    const startTarget = location.line
+    const endTarget = location.endLine ?? location.line
+    const nodes = Array.from(container.querySelectorAll<HTMLElement>('[data-line]'))
+    if (nodes.length === 0) return []
+    const overlapping = nodes.filter((el) => {
+      const s = Number(el.dataset.line)
+      const e = Number(el.dataset.lineEnd ?? el.dataset.line)
+      return s <= endTarget && e >= startTarget
+    })
+    if (overlapping.length > 0) return overlapping
+    const firstAfter = nodes.find((el) => Number(el.dataset.line) >= startTarget)
+    if (firstAfter) return [firstAfter]
+    return [nodes[nodes.length - 1]!]
+  }
+
+  return []
+}
+
 function FilePreviewContent({
   daemonId,
   sessionId,
@@ -201,11 +247,17 @@ function FilePreviewContent({
   const showSource = useFilePreviewStore((s) => s.byKey[sessionKey]?.showSource ?? DEFAULT_FILE_PREVIEW_STATE.showSource)
   const paneWidth = useFilePreviewStore((s) => s.byKey[sessionKey]?.paneWidth ?? DEFAULT_FILE_PREVIEW_STATE.paneWidth)
   const scrollTop = useFilePreviewStore((s) => s.byKey[sessionKey]?.scrollTop ?? DEFAULT_FILE_PREVIEW_STATE.scrollTop)
+  const location = useFilePreviewStore((s) => s.byKey[sessionKey]?.location ?? null)
+  const openFile = useFilePreviewStore((s) => s.open)
+  const clearLocation = useFilePreviewStore((s) => s.clearLocation)
   const setMode = useFilePreviewStore((s) => s.setMode)
   const setFullscreen = useFilePreviewStore((s) => s.setFullscreen)
   const setShowSource = useFilePreviewStore((s) => s.setShowSource)
   const setPaneWidth = useFilePreviewStore((s) => s.setPaneWidth)
   const setScrollTop = useFilePreviewStore((s) => s.setScrollTop)
+  const bodyRootRef = useRef<HTMLDivElement>(null)
+  const highlightCleanupRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => highlightCleanupRef.current?.(), [])
   const [decoded, setDecoded] = useState<{ blob: Blob; preview: Exclude<Preview, { kind: 'loading' }> } | null>(() => {
     const cached = query.data ? decodedPreviewByBlob.get(query.data) : undefined
     return query.data && cached ? { blob: query.data, preview: cached } : null
@@ -246,8 +298,49 @@ function FilePreviewContent({
     (preview.kind === 'html' || preview.kind === 'pdf' || preview.kind === 'image' || preview.kind === 'svg' || preview.kind === 'video')
   const frameFullscreen = !inPane && fullscreen
 
+  const handleInternalLink = useCallback<MarkdownLinkHandler>(
+    (target) => {
+      const nextPath = target.path ? resolveRelativePath(path, target.path) : path
+      openFile(sessionKey, { path: nextPath, line: target.line, endLine: target.endLine, anchor: target.anchor })
+    },
+    [openFile, path, sessionKey],
+  )
+
+  useEffect(() => {
+    if (!location || query.isPending || preview.kind === 'loading') return
+    const root = bodyRootRef.current
+    if (!root) return
+    const scope = root.querySelector<HTMLElement>(showSource ? '[data-preview-source="true"]' : '[data-preview-rendered="true"]') ?? root
+    const matches = findLocationElements(scope, location)
+    clearLocation(sessionKey)
+    if (matches.length === 0) return
+    const first = matches[0]!
+    const scroller = root.closest<HTMLElement>('[data-preview-scroll="true"]')
+    if (scroller) {
+      const top = Math.max(
+        0,
+        Math.round(first.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16),
+      )
+      scroller.scrollTop = top
+      setScrollTop(sessionKey, top)
+    } else {
+      first.scrollIntoView?.({ block: 'start' })
+    }
+    highlightCleanupRef.current?.()
+    for (const el of matches) el.dataset.previewHighlight = 'true'
+    const timer = window.setTimeout(() => {
+      for (const el of matches) delete el.dataset.previewHighlight
+      highlightCleanupRef.current = null
+    }, HIGHLIGHT_MS)
+    highlightCleanupRef.current = () => {
+      window.clearTimeout(timer)
+      for (const el of matches) delete el.dataset.previewHighlight
+      highlightCleanupRef.current = null
+    }
+  }, [location, query.isPending, preview.kind, showSource, clearLocation, sessionKey, setScrollTop])
+
   const body = (
-    <div className={`flex flex-col gap-3 px-4 pb-4 ${lockHeight ? 'h-full' : 'min-h-full'}`}>
+    <div ref={bodyRootRef} className={`flex flex-col gap-3 px-4 pb-4 ${lockHeight ? 'h-full' : 'min-h-full'}`}>
       {query.data ? (
         <div className={`${look.rule.bottom} flex shrink-0 items-center justify-end gap-2 pb-2`}>
           {hasSource ? (
@@ -278,11 +371,13 @@ function FilePreviewContent({
       ) : (
         <>
           {hasSource && showSource ? (
-            <pre className={`${look.output} overflow-x-auto p-3 break-words whitespace-pre-wrap`}>{preview.text}</pre>
+            <div data-preview-source="true">
+              <TextLinesPreview text={preview.text} />
+            </div>
           ) : null}
           {preview.kind === 'markdown' ? (
-            <div className={showSource ? 'hidden' : ink.body}>
-              <MarkdownLinkContext.Provider value={null}>
+            <div data-preview-rendered="true" className={showSource ? 'hidden' : ink.body}>
+              <MarkdownLinkContext.Provider value={handleInternalLink}>
                 <Markdown>{preview.text}</Markdown>
               </MarkdownLinkContext.Provider>
             </div>
@@ -291,11 +386,13 @@ function FilePreviewContent({
           ) : preview.kind === 'svg' ? (
             <ZoomableImage src={preview.dataUrl} alt={name} fullscreen={frameFullscreen} hidden={showSource} />
           ) : preview.kind === 'csv' ? (
-            <div className={showSource ? 'hidden' : undefined}>
+            <div data-preview-rendered="true" className={showSource ? 'hidden' : undefined}>
               <CsvPreviewTable text={preview.text} delimiter={preview.delimiter} />
             </div>
           ) : preview.kind === 'text' ? (
-            <pre className={`${look.output} overflow-x-auto p-3 break-words whitespace-pre-wrap`}>{preview.text}</pre>
+            <div data-preview-rendered="true">
+              <TextLinesPreview text={preview.text} />
+            </div>
           ) : preview.kind === 'image' ? (
             <ImagePreview blob={preview.blob} name={name} fullscreen={frameFullscreen} />
           ) : preview.kind === 'video' ? (

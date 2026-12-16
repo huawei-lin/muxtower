@@ -1,7 +1,7 @@
 import { ArrowDown } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { MarkdownLinkContext, type MarkdownLinkHandler } from '@/components/ui/markdown-link'
+import { MarkdownLinkContext, type MarkdownLinkHandler, type MarkdownLinkTarget } from '@/components/ui/markdown-link'
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
@@ -86,7 +86,7 @@ export function ConversationView({
   /** The agent is at work: a team group at the end is still going on. */
   working?: boolean
   /** Optional host handler for local file links (lets the session page dock the preview beside the whole pane). */
-  onOpenFile?: (path: string) => void
+  onOpenFile?: (target: MarkdownLinkTarget) => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -97,7 +97,7 @@ export function ConversationView({
   const openStoredFile = useFilePreviewStore((s) => s.open)
   const closeStoredFile = useFilePreviewStore((s) => s.close)
   const openFile = useCallback<MarkdownLinkHandler>(
-    ({ path }) => (onOpenFile ? onOpenFile(path) : previewKey ? openStoredFile(previewKey, path) : undefined),
+    (target) => (onOpenFile ? onOpenFile(target) : previewKey ? openStoredFile(previewKey, target) : undefined),
     [onOpenFile, previewKey, openStoredFile],
   )
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])

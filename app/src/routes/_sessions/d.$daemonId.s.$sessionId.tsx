@@ -382,7 +382,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                       queued={{ note: now.note, action: nowAction, detail: nowLine }}
                       source={{ daemonId, sessionId: session.id }}
                       working={session.state === 'busy'}
-                      onOpenFile={(path) => openPreviewFile(key, path)}
+                      onOpenFile={(target) => openPreviewFile(key, target)}
                     />
                   </>
                 ) : null}
