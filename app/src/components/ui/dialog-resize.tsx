@@ -34,21 +34,26 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /** Eight invisible edge/corner drag handles (plus a subtle bottom-right grip) for freely resizing a centered
- *  dialog from `sm` up. Symmetric 2× delta keeps the dragged edge glued to the pointer; double-click resets. */
+ *  dialog from `sm` up. Symmetric 2× delta keeps the dragged edge glued to the pointer; Esc cancels an active
+ *  drag without closing the dialog; double-click resets. */
 export function DialogResizeHandles({
   target,
+  currentSize,
   onResize,
   onReset,
   onResizingChange,
 }: {
   target: RefObject<HTMLDivElement | null>
-  onResize: (size: DialogSize) => void
+  currentSize: DialogSize | null
+  onResize: (size: DialogSize | null) => void
   onReset: () => void
   onResizingChange: (active: boolean) => void
 }) {
   const cleanupRef = useRef<(() => void) | null>(null)
   const callbacksRef = useRef({ onResize, onResizingChange })
-  callbacksRef.current = { onResize, onResizingChange }
+  useEffect(() => {
+    callbacksRef.current = { onResize, onResizingChange }
+  })
 
   useEffect(() => () => cleanupRef.current?.(), [])
 
@@ -64,6 +69,7 @@ export function DialogResizeHandles({
     const startY = e.clientY
     const startW = rect.width || 640
     const startH = rect.height || 480
+    const initialSize = currentSize
     const pointerId = e.pointerId
     const prevCursor = document.body.style.cursor
     const prevSelect = document.body.style.userSelect
@@ -81,6 +87,8 @@ export function DialogResizeHandles({
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onEnd)
       window.removeEventListener('pointercancel', onEnd)
+      window.removeEventListener('blur', stop)
+      window.removeEventListener('keydown', onKeyDown, true)
       document.body.style.cursor = prevCursor
       document.body.style.userSelect = prevSelect
       cleanupRef.current = null
@@ -92,6 +100,14 @@ export function DialogResizeHandles({
       stop()
     }
 
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return
+      ev.preventDefault()
+      ev.stopPropagation()
+      callbacksRef.current.onResize(initialSize)
+      stop()
+    }
+
     cleanupRef.current?.()
     cleanupRef.current = stop
     document.body.style.cursor = edge.cursor
@@ -100,6 +116,8 @@ export function DialogResizeHandles({
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onEnd)
     window.addEventListener('pointercancel', onEnd)
+    window.addEventListener('blur', stop)
+    window.addEventListener('keydown', onKeyDown, true)
   }
 
   return (

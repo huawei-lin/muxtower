@@ -148,8 +148,12 @@ function VideoPreview({ blob, name, fullscreen }: { blob: Blob; name: string; fu
   const url = useObjectUrl(blob)
   if (!url) return null
   return (
-    <div className="flex justify-center">
-      <VideoPlayer src={url} label={name} className={fullscreen ? 'max-h-[82dvh]' : undefined} />
+    <div className="flex min-h-0 flex-1 items-center justify-center">
+      <VideoPlayer
+        src={url}
+        label={name}
+        className={fullscreen ? 'max-h-full' : 'max-h-[65dvh] group-data-[sized=true]/dialog:max-h-full'}
+      />
     </div>
   )
 }
@@ -166,20 +170,8 @@ function PdfPreview({ blob, name, fullscreen }: { blob: Blob; name: string; full
   return <PdfPreviewFrame src={url} title={name} fullscreen={fullscreen} />
 }
 
-/** In-app preview dialog for a local file linked in a session's conversation: renders Markdown, sandboxed HTML,
- *  zoomable images & SVG, playable video & audio, PDF, CSV/TSV tables, and text/code, with fullscreen and Download. */
-export function FilePreviewDialog({
-  daemonId,
-  sessionId,
-  path,
-  onClose,
-}: {
-  daemonId: string
-  sessionId: string
-  path: string | null
-  onClose: () => void
-}) {
-  const name = useMemo(() => (path ? fileNameOf(path) : ''), [path])
+function FilePreviewContent({ daemonId, sessionId, path }: { daemonId: string; sessionId: string; path: string }) {
+  const name = useMemo(() => fileNameOf(path), [path])
   const query = useSessionFile(daemonId, sessionId, path)
   const [fullscreen, setFullscreen] = useState(false)
   const [showSource, setShowSource] = useState(false)
@@ -200,102 +192,121 @@ export function FilePreviewDialog({
 
   const preview: Preview = query.data && decoded?.blob === query.data ? decoded.preview : { kind: 'loading' }
   const failed = query.isError ? errorMessage(query.error) : null
-  const description = path ? (query.data ? `${path} · ${formatSize(query.data.size)}` : path) : undefined
+  const description = query.data ? `${path} · ${formatSize(query.data.size)}` : path
   const fullscreenLabel = fullscreen ? 'Exit full screen' : 'Full screen'
   const hasSource = preview.kind === 'markdown' || preview.kind === 'html' || preview.kind === 'svg' || preview.kind === 'csv'
+  const lockHeight =
+    !showSource &&
+    (preview.kind === 'html' || preview.kind === 'pdf' || preview.kind === 'image' || preview.kind === 'svg' || preview.kind === 'video')
 
   return (
-    <Dialog
-      open={path !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          setFullscreen(false)
-          setShowSource(false)
-          onClose()
-        }
-      }}
+    <DialogContent
+      fill
+      resizable
+      fullscreen={fullscreen}
+      title={name || 'File'}
+      description={description}
+      className="sm:max-w-3xl"
+      headerActions={
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={fullscreenLabel}
+          aria-pressed={fullscreen}
+          title={fullscreenLabel}
+          onClick={() => setFullscreen((v) => !v)}
+        >
+          {fullscreen ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+        </Button>
+      }
     >
-      <DialogContent
-        fill
-        resizable
-        fullscreen={fullscreen}
-        title={name || 'File'}
-        description={description}
-        className="sm:max-w-3xl"
-        headerActions={
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={fullscreenLabel}
-            aria-pressed={fullscreen}
-            title={fullscreenLabel}
-            onClick={() => setFullscreen((v) => !v)}
-          >
-            {fullscreen ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
-          </Button>
-        }
-      >
-        <div className="flex h-full min-h-full flex-col gap-3 px-4 pb-4">
-          {query.data ? (
-            <div className={`${look.rule.bottom} flex items-center justify-end gap-2 pb-2`}>
-              {hasSource ? (
-                <Button size="sm" variant="ghost" onClick={() => setShowSource((v) => !v)}>
-                  {showSource ? <Eye aria-hidden /> : <Code aria-hidden />}
-                  {showSource ? 'Preview' : 'Source'}
-                </Button>
-              ) : null}
-              <Button size="sm" variant="secondary" onClick={() => saveBlob(query.data, name)}>
-                <Download aria-hidden /> Download
+      <div className={`flex flex-col gap-3 px-4 pb-4 ${lockHeight ? 'h-full' : 'min-h-full'}`}>
+        {query.data ? (
+          <div className={`${look.rule.bottom} flex shrink-0 items-center justify-end gap-2 pb-2`}>
+            {hasSource ? (
+              <Button size="sm" variant="ghost" onClick={() => setShowSource((v) => !v)}>
+                {showSource ? <Eye aria-hidden /> : <Code aria-hidden />}
+                {showSource ? 'Preview' : 'Source'}
               </Button>
-            </div>
-          ) : null}
-          {failed ? (
-            <div className="flex flex-col items-start gap-2 py-4">
-              <p className={ink.noteDanger}>{failed.message}</p>
-              {failed.retryable ? (
-                <Button size="sm" variant="secondary" onClick={() => void query.refetch()}>
-                  <RotateCw aria-hidden /> Retry
-                </Button>
-              ) : null}
-            </div>
-          ) : query.isPending || preview.kind === 'loading' ? (
-            <div className="flex items-center gap-2 py-6">
-              <Spinner />
-              <span className={ink.quiet}>Loading file…</span>
-            </div>
-          ) : hasSource && showSource ? (
-            <pre className={`${look.output} overflow-x-auto p-3 break-words whitespace-pre-wrap`}>{preview.text}</pre>
-          ) : preview.kind === 'markdown' ? (
-            <div className={ink.body}>
-              <MarkdownLinkContext.Provider value={null}>
-                <Markdown>{preview.text}</Markdown>
-              </MarkdownLinkContext.Provider>
-            </div>
-          ) : preview.kind === 'html' ? (
-            <HtmlPreviewFrame html={preview.text} title={name} fullscreen={fullscreen} />
-          ) : preview.kind === 'svg' ? (
-            <ZoomableImage src={preview.dataUrl} alt={name} fullscreen={fullscreen} />
-          ) : preview.kind === 'csv' ? (
-            <CsvPreviewTable text={preview.text} delimiter={preview.delimiter} />
-          ) : preview.kind === 'text' ? (
-            <pre className={`${look.output} overflow-x-auto p-3 break-words whitespace-pre-wrap`}>{preview.text}</pre>
-          ) : preview.kind === 'image' ? (
-            <ImagePreview blob={preview.blob} name={name} fullscreen={fullscreen} />
-          ) : preview.kind === 'video' ? (
-            <VideoPreview blob={preview.blob} name={name} fullscreen={fullscreen} />
-          ) : preview.kind === 'audio' ? (
-            <AudioPreview blob={preview.blob} name={name} />
-          ) : preview.kind === 'pdf' ? (
-            <PdfPreview blob={preview.blob} name={name} fullscreen={fullscreen} />
-          ) : (
-            <p className={`${ink.quiet} py-4`}>
-              {preview.kind === 'too-large'
-                ? 'This file is too large to preview inline. Use Download to open it locally.'
-                : 'Binary file — use Download to open it locally.'}
-            </p>
-          )}
-        </div>
-      </DialogContent>
+            ) : null}
+            <Button size="sm" variant="secondary" onClick={() => saveBlob(query.data, name)}>
+              <Download aria-hidden /> Download
+            </Button>
+          </div>
+        ) : null}
+        {failed ? (
+          <div className="flex flex-col items-start gap-2 py-4">
+            <p className={ink.noteDanger}>{failed.message}</p>
+            {failed.retryable ? (
+              <Button size="sm" variant="secondary" onClick={() => void query.refetch()}>
+                <RotateCw aria-hidden /> Retry
+              </Button>
+            ) : null}
+          </div>
+        ) : query.isPending || preview.kind === 'loading' ? (
+          <div className="flex items-center gap-2 py-6">
+            <Spinner />
+            <span className={ink.quiet}>Loading file…</span>
+          </div>
+        ) : (
+          <>
+            {hasSource && showSource ? (
+              <pre className={`${look.output} overflow-x-auto p-3 break-words whitespace-pre-wrap`}>{preview.text}</pre>
+            ) : null}
+            {preview.kind === 'markdown' ? (
+              <div className={showSource ? 'hidden' : ink.body}>
+                <MarkdownLinkContext.Provider value={null}>
+                  <Markdown>{preview.text}</Markdown>
+                </MarkdownLinkContext.Provider>
+              </div>
+            ) : preview.kind === 'html' ? (
+              <HtmlPreviewFrame html={preview.text} title={name} fullscreen={fullscreen} hidden={showSource} />
+            ) : preview.kind === 'svg' ? (
+              <ZoomableImage src={preview.dataUrl} alt={name} fullscreen={fullscreen} hidden={showSource} />
+            ) : preview.kind === 'csv' ? (
+              <div className={showSource ? 'hidden' : undefined}>
+                <CsvPreviewTable text={preview.text} delimiter={preview.delimiter} />
+              </div>
+            ) : preview.kind === 'text' ? (
+              <pre className={`${look.output} overflow-x-auto p-3 break-words whitespace-pre-wrap`}>{preview.text}</pre>
+            ) : preview.kind === 'image' ? (
+              <ImagePreview blob={preview.blob} name={name} fullscreen={fullscreen} />
+            ) : preview.kind === 'video' ? (
+              <VideoPreview blob={preview.blob} name={name} fullscreen={fullscreen} />
+            ) : preview.kind === 'audio' ? (
+              <AudioPreview blob={preview.blob} name={name} />
+            ) : preview.kind === 'pdf' ? (
+              <PdfPreview blob={preview.blob} name={name} fullscreen={fullscreen} />
+            ) : (
+              <p className={`${ink.quiet} py-4`}>
+                {preview.kind === 'too-large'
+                  ? 'This file is too large to preview inline. Use Download to open it locally.'
+                  : 'Binary file — use Download to open it locally.'}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </DialogContent>
+  )
+}
+
+/** In-app preview dialog for a local file linked in a session's conversation: renders Markdown, sandboxed HTML,
+ *  zoomable images & SVG, playable video & audio, PDF, CSV/TSV tables, and text/code, with fullscreen and Download. */
+export function FilePreviewDialog({
+  daemonId,
+  sessionId,
+  path,
+  onClose,
+}: {
+  daemonId: string
+  sessionId: string
+  path: string | null
+  onClose: () => void
+}) {
+  return (
+    <Dialog open={path !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+      {path !== null ? <FilePreviewContent key={path} daemonId={daemonId} sessionId={sessionId} path={path} /> : null}
     </Dialog>
   )
 }

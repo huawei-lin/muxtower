@@ -72,7 +72,13 @@ export function DialogContent({
   const [resizing, setResizing] = useState(false)
   const sized = resizable && !fullscreen && customSize !== null
   const mergedStyle = sized
-    ? { ...style, width: `${customSize.width}px`, height: `${customSize.height}px`, maxWidth: 'none', maxHeight: 'none' }
+    ? {
+        ...style,
+        width: `${customSize.width}px`,
+        height: `${customSize.height}px`,
+        maxWidth: 'calc(100vw - 1.5rem)',
+        maxHeight: 'calc(100dvh - 1.5rem)',
+      }
     : style
   return (
     <DialogPrimitive.Portal>
@@ -80,10 +86,11 @@ export function DialogContent({
       <DialogPrimitive.Content
         ref={contentRef}
         data-fullscreen={fullscreen ? 'true' : undefined}
+        data-sized={sized ? 'true' : undefined}
         data-resizing={resizing ? 'true' : undefined}
         style={mergedStyle}
         className={cn(
-          'fixed inset-x-0 bottom-0 z-[80] flex max-h-[90dvh] flex-col gap-4 overflow-y-auto rounded-t-lg border border-border bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-card',
+          'group/dialog fixed inset-x-0 bottom-0 z-[80] flex max-h-[90dvh] flex-col gap-4 overflow-y-auto rounded-t-lg border border-border bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-card',
           'sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg',
           fill && 'h-[85dvh] gap-2 overflow-hidden px-0 pb-0 sm:h-auto sm:max-h-[80dvh]',
           className,
@@ -92,7 +99,7 @@ export function DialogContent({
         )}
         onEscapeKeyDown={(e) => {
           onEscapeKeyDown?.(e)
-          if (escapeForPopup(e.target)) e.preventDefault()
+          if (resizing || escapeForPopup(e.target)) e.preventDefault()
         }}
         onCloseAutoFocus={(e) => {
           onCloseAutoFocus?.(e)
@@ -131,6 +138,7 @@ export function DialogContent({
         {resizable && !fullscreen ? (
           <DialogResizeHandles
             target={contentRef}
+            currentSize={customSize}
             onResize={setCustomSize}
             onReset={() => setCustomSize(null)}
             onResizingChange={setResizing}
