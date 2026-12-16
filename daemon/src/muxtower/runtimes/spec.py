@@ -86,6 +86,10 @@ class RuleConfig(BaseModel):
     takes_text: StrictBool = False
     login: StrictBool = False
     deliver_after: StrictBool = False
+    # A question dialog the owner may skip by typing in the message box instead of picking an option:
+    # sending text dismisses it (`deny` keys), waits for the prompt box, and sends the text (falling back
+    # to held auto-delivery if the dialog is slow to close). Implies `deliver_after` and `hold_input`.
+    dismiss_on_input: StrictBool = False
     # This dialog (or panel) replaces the normal input box, so it cannot be one above it: not tried while the box shows.
     replaces_prompt: StrictBool = False
     # What kind of prompt it is, when the app shows it its own way (`peer_message`: a message from another
@@ -121,11 +125,13 @@ class RuleConfig(BaseModel):
 
     @model_validator(mode="after")
     def dialog_flags(self) -> "RuleConfig":
-        if (self.takes_text or self.login or self.deliver_after) and self.state not in APPROVABLE_STATES:
+        if (
+            self.takes_text or self.login or self.deliver_after or self.dismiss_on_input
+        ) and self.state not in APPROVABLE_STATES:
             raise ValueError("dialog flags require a dialog state")
         if self.kind == PANEL and (self.state in APPROVABLE_STATES or self.takes_text or self.login or self.sender):
             raise ValueError("a panel asks nothing: give it a state that is no prompt, and no dialog flags")
-        if self.deliver_after and (self.takes_text or self.login):
+        if (self.deliver_after or self.dismiss_on_input) and (self.takes_text or self.login):
             raise ValueError("text and login dialogs cannot deliver held input")
         if (self.deny is not None or self.hold_input) and self.state not in APPROVABLE_STATES:
             raise ValueError("deny and hold_input are for a dialog: give it a dialog state")
@@ -630,6 +636,7 @@ class Classification:
     takes_text: bool = False
     login: bool = False
     deliver_after: bool = False
+    dismiss_on_input: bool = False
     # The runtime names an input box (`prompt`) and it does not show at the bottom: the agent may be in a view of
     # its own (Claude Code's transcript, ctrl+o) that hides its work, so an idle screen is no sign it stopped.
     box_missing: bool = False
@@ -725,7 +732,7 @@ class Runtime:
         self.rules = [(r, one(f"rule {r.name}", r.pattern, DOTALL)) for r in config.rules]
         self.senders = {r.name: one(f"rule {r.name} sender", r.sender, MULTILINE) for r in config.rules if r.sender}
         self.details = {r.name: each(f"rule {r.name} detail", r.detail) for r in config.rules if r.detail is not None}
-        self.deliver_after = frozenset(r.name for r, _ in self.rules if r.deliver_after)
+        self.deliver_after = frozenset(r.name for r, _ in self.rules if r.deliver_after or r.dismiss_on_input)
         self.trust_options = {
             r.name: one(f"rule {r.name} trust_option", r.trust_option) for r in config.rules if r.trust_option
         }
@@ -862,7 +869,8 @@ class Runtime:
                         detail,
                         rule.kind,
                         sender,
-                        deliver_after=rule.deliver_after,
+                        deliver_after=rule.deliver_after or rule.dismiss_on_input,
+                        dismiss_on_input=rule.dismiss_on_input,
                         box_missing=missing,
                     )
                 return Classification(rule.state, rule.name, menu, slowest, kind=rule.kind, box_missing=missing)
@@ -1058,7 +1066,9 @@ class Runtime:
 
     def holds_input(self, rule: str | None) -> bool:
         """Whether text sent while the dialog `rule` matched shows waits for it to close."""
-        return self.config.hold_dialog_input or any(r.hold_input for r in self.config.rules if r.name == rule)
+        return self.config.hold_dialog_input or any(
+            r.hold_input or r.dismiss_on_input for r in self.config.rules if r.name == rule
+        )
 
     def has_own_deny(self, rule: str | None) -> bool:
         return any(r.deny is not None for r in self.config.rules if r.name == rule)

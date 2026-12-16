@@ -621,6 +621,20 @@ class SessionService:
             self.repo.save_hook_state(session_id, live.hook.dump() if live.hook else None)
             return self.refresh(record, live, before)
 
+    def clear_question_hook(self, session_id: str, *, before: float) -> None:
+        """Clears a stale question hook after the owner's input dismissed the question dialog on screen."""
+        record = self.repo.get(session_id)
+        if record is None:
+            return
+        live = self.live_of(session_id)
+        with live.writing:
+            if live.hook is None or live.hook.state != AgentState.NEEDS_ANSWER or live.hook.at > before:
+                return
+            prev = self.effective(record).state
+            live.hook = None
+            self.repo.save_hook_state(session_id, None)
+            self.refresh(record, live, prev)
+
     def refresh(self, record: SessionRecord, live: LiveSession, before: AgentState) -> bool:
         effective = self._merge(record, live)
         if effective != live.effective:

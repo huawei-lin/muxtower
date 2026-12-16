@@ -123,6 +123,7 @@ pattern = 'Do\s+you\s+want\s+to\s+approve\s+network\s+access'
 [[rules]]
 name = "question"
 state = "needs_answer"
+dismiss_on_input = true
 # Its footer, in either case, with or without "to" (0.177 words other footers "enter continue").
 pattern = 'Question\s+\d+/\d+.*\n(?s:.*)(?i:enter\s+(?:to\s+)?submit\s+answer)'
 

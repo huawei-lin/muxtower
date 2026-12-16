@@ -165,12 +165,14 @@ last_lines = 12
 # (/config, /mcp, a multi-select): those are panels or dialogs (below), not a question.
 name = "question"
 state = "needs_answer"
+dismiss_on_input = true
 pattern = '(?i:Enter\s+to\s+select)\b[^\n]*\b(?i:to\s+navigate)'
 last_lines = 4
 
 [[rules]]
 name = "question-multi-step"
 state = "needs_answer"
+dismiss_on_input = true
 pattern = '☐[^\n]*✔\s*Submit'
 last_lines = 40
 
