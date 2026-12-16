@@ -55,6 +55,7 @@ To try it without a phone, open http://127.0.0.1:8731 on this machine; HTTPS is 
 | Live terminal and conversation | each session's screen and its conversation, with an input bar, voice and pictures; a voice dictionary of your words and corrections, kept on the hub |
 | Sessions you already run | agents started in plain tmux are found by themselves; Claude's Remote Control and Codex's app-server sessions are listed too |
 | [More than one computer](https://github.com/jiaton/muxtower/blob/main/docs/multi-machine.md) | one hub lists every computer's sessions; a node needs no address; direct fallback while the hub is down |
+| [Todo](https://github.com/jiaton/muxtower/blob/main/docs/teams.md#todo) | track what to do or review across projects, set reminders, and hand tasks to a session or role |
 | [Teams](https://github.com/jiaton/muxtower/blob/main/docs/teams.md) | roles, projects, `send_task`, watching another session, warnings when two write in one worktree; MCP tools and a concierge |
 | [Agents and permission modes](https://github.com/jiaton/muxtower/blob/main/docs/agents.md) | Claude Code, Codex, screen rules as TOML, a permission mode per session |
 | [The web app](https://github.com/jiaton/muxtower/blob/main/docs/web-app.md) | served by the daemon, or hosted by you, or [app.muxtower.dev](https://app.muxtower.dev); and a [glasses app](https://github.com/jiaton/muxtower/blob/main/docs/g2.md) |

@@ -23,6 +23,7 @@ from muxtower.inbox.service import FROM as INBOX
 from muxtower.infra.db import Database
 from muxtower.mcp.caller import CALLER, UNKNOWN, Caller
 from muxtower.mcp.team_tools import TaskArgs
+from muxtower.mcp.tool import Tool
 from muxtower.nodes.asked import _team_tool
 from muxtower.nodes.client import HubClient
 from muxtower.runtimes.spec import RuntimeConfig
@@ -259,7 +260,7 @@ def _hub_caller(params: dict[str, object]) -> Caller:
         seen.append(CALLER.get())
         return ""
 
-    tools: Any = SimpleNamespace(tools={"send_task": SimpleNamespace(args=TaskArgs, run=run)})
+    tools: Any = SimpleNamespace(tools={"send_task": Tool("send_task", "", TaskArgs, run)})
     contextvars.copy_context().run(
         _team_tool, tools, "build-box", {"tool": "send_task", "arguments": {"to": "x", "text": "y"}, **params}
     )
