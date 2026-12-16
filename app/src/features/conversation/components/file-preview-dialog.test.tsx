@@ -1,3 +1,4 @@
+import { focusManager, onlineManager } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, it, vi } from 'vitest'
@@ -196,4 +197,151 @@ it('shows plain text for code files and clear errors with retry when a node is o
   expect(await screen.findByText('worker is offline')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(await screen.findByText('Back Online')).toBeTruthy()
+})
+
+it('preserves HTML iframe, zoom, and video DOM state across fullscreen, resize, Source toggle, and focus/reconnect, while refetching on reopen', async () => {
+  URL.createObjectURL = vi.fn(() => 'blob:stable-media')
+  URL.revokeObjectURL = vi.fn()
+  const daemon = addDaemon()
+  let htmlRequests = 0
+  let svgRequests = 0
+  let videoRequests = 0
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions/worker~s1/file`, ({ request }) => {
+      const path = new URL(request.url).searchParams.get('path')
+      if (path === '/srv/slides.html') {
+        htmlRequests += 1
+        return new HttpResponse(`<h1>Slide Deck v${htmlRequests}</h1>`, {
+          headers: { 'content-type': 'application/octet-stream' },
+        })
+      }
+      if (path === '/srv/chart.svg') {
+        svgRequests += 1
+        return new HttpResponse('<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>', {
+          headers: { 'content-type': 'application/octet-stream' },
+        })
+      }
+      videoRequests += 1
+      return new HttpResponse(new Uint8Array([0, 0, 0, 24]), {
+        headers: { 'content-type': 'application/octet-stream' },
+      })
+    }),
+  )
+
+  render(
+    <ConversationView
+      items={[
+        {
+          seq: 1,
+          kind: 'reply',
+          text: '[slides.html](file:///srv/slides.html) [chart.svg](file:///srv/chart.svg) [demo.mp4](file:///srv/demo.mp4)',
+        },
+      ]}
+      source={{ daemonId: daemon.id, sessionId: 'worker~s1' }}
+    />,
+    { wrapper: wrapper() },
+  )
+
+  // Open HTML slides and verify the exact same <iframe> DOM node survives every interaction
+  fireEvent.click(screen.getByRole('button', { name: 'slides.html' }))
+  const dialog = await screen.findByRole('dialog', { name: 'slides.html' })
+  const iframe = await screen.findByTitle('slides.html')
+  expect(htmlRequests).toBe(1)
+
+  // Simulate focus returning from iframe / tab switch / network reconnect
+  focusManager.setFocused(false)
+  focusManager.setFocused(true)
+  onlineManager.setOnline(false)
+  onlineManager.setOnline(true)
+  fireEvent(window, new Event('focus'))
+  fireEvent(document, new Event('visibilitychange'))
+  fireEvent(window, new Event('online'))
+  await Promise.resolve()
+  expect(htmlRequests).toBe(1)
+  expect(screen.getByTitle('slides.html')).toBe(iframe)
+
+  // Toggle Full screen and back
+  fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+  expect(dialog.getAttribute('data-fullscreen')).toBe('true')
+  expect(screen.getByTitle('slides.html')).toBe(iframe)
+  fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }))
+  expect(dialog.getAttribute('data-fullscreen')).toBeNull()
+  expect(screen.getByTitle('slides.html')).toBe(iframe)
+
+  // Drag resize, verify data-sized + viewport max bounds, and Escape cancels an active drag without closing
+  vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({
+    width: 600,
+    height: 480,
+    top: 0,
+    left: 0,
+    right: 600,
+    bottom: 480,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  })
+  const se = dialog.querySelector('[data-resize-handle="se"]') as HTMLElement
+  fireEvent.pointerDown(se, { pointerId: 1, button: 0, pointerType: 'mouse', clientX: 600, clientY: 480 })
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 660, clientY: 510 })
+  fireEvent.pointerUp(window, { pointerId: 1 })
+  expect(dialog.getAttribute('data-sized')).toBe('true')
+  expect(dialog.style.width).toBe('720px')
+  expect(dialog.style.maxWidth).toBe('calc(100vw - 1.5rem)')
+  expect(screen.getByTitle('slides.html')).toBe(iframe)
+
+  // Start another drag and cancel with Escape: restores 720px and keeps dialog open
+  fireEvent.pointerDown(se, { pointerId: 2, button: 0, pointerType: 'mouse', clientX: 600, clientY: 480 })
+  fireEvent.pointerMove(window, { pointerId: 2, clientX: 700, clientY: 560 })
+  expect(dialog.style.width).toBe('800px')
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.getByRole('dialog', { name: 'slides.html' })).toBe(dialog)
+  expect(dialog.getAttribute('data-resizing')).toBeNull()
+  expect(dialog.style.width).toBe('720px')
+  expect(screen.getByTitle('slides.html')).toBe(iframe)
+
+  // Window blur during drag cleanly ends resizing state
+  fireEvent.pointerDown(se, { pointerId: 3, button: 0, pointerType: 'mouse', clientX: 600, clientY: 480 })
+  expect(dialog.getAttribute('data-resizing')).toBe('true')
+  fireEvent(window, new Event('blur'))
+  expect(dialog.getAttribute('data-resizing')).toBeNull()
+
+  // Toggle Source -> Preview keeps the exact same <iframe> mounted
+  fireEvent.click(screen.getByRole('button', { name: 'Source' }))
+  expect(screen.getByText(/Slide Deck v1/)).toBeTruthy()
+  expect(screen.getByTitle('slides.html')).toBe(iframe)
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  expect(screen.getByTitle('slides.html')).toBe(iframe)
+  expect(htmlRequests).toBe(1)
+
+  // Closing and reopening fetches fresh disk content
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  fireEvent.click(screen.getByRole('button', { name: 'slides.html' }))
+  const reopened = await screen.findByTitle('slides.html')
+  expect(htmlRequests).toBe(2)
+  expect(reopened.getAttribute('srcdoc')).toContain('Slide Deck v2')
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+  // SVG keeps zoom level across fullscreen, focus, and Source -> Preview toggle
+  fireEvent.click(screen.getByRole('button', { name: 'chart.svg' }))
+  expect(await screen.findByRole('img', { name: 'chart.svg' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+  expect(screen.getByTestId('zoom-level').textContent).toBe('150%')
+  fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+  focusManager.setFocused(false)
+  focusManager.setFocused(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Source' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  expect(screen.getByTestId('zoom-level').textContent).toBe('150%')
+  expect(svgRequests).toBe(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+  // Video keeps exact same <video> DOM node across fullscreen and window focus
+  fireEvent.click(screen.getByRole('button', { name: 'demo.mp4' }))
+  const video = await screen.findByLabelText('demo.mp4', { selector: 'video' })
+  fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+  focusManager.setFocused(false)
+  focusManager.setFocused(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }))
+  expect(screen.getByLabelText('demo.mp4', { selector: 'video' })).toBe(video)
+  expect(videoRequests).toBe(1)
 })

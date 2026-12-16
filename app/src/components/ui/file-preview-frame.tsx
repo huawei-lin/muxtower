@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { cn } from '@/lib/cn'
 import { ink, look } from './intents'
 
@@ -58,28 +59,59 @@ export function parseDelimited(text: string, delimiter: ',' | '\t', maxRows = MA
 /** Sandboxed iframe for rendering HTML artifacts: `allow-scripts` WITHOUT `allow-same-origin` gives an opaque
  *  null origin so interactive charts and pages work while remaining completely isolated from the app's origin,
  *  tokens, and storage. */
-export function HtmlPreviewFrame({ html, title, fullscreen = false }: { html: string; title: string; fullscreen?: boolean }) {
+export const HtmlPreviewFrame = memo(function HtmlPreviewFrame({
+  html,
+  title,
+  fullscreen = false,
+  hidden = false,
+}: {
+  html: string
+  title: string
+  fullscreen?: boolean
+  hidden?: boolean
+}) {
   return (
     <iframe
       title={title}
       srcDoc={html}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      className={cn(look.frame, 'w-full flex-1 bg-surface', fullscreen ? 'min-h-[82dvh]' : 'min-h-[60dvh]')}
+      className={cn(
+        look.frame,
+        'w-full flex-1 bg-surface',
+        fullscreen
+          ? 'h-full min-h-0'
+          : 'min-h-[min(60dvh,calc(80dvh-8.5rem))] group-data-[sized=true]/dialog:h-full group-data-[sized=true]/dialog:min-h-0',
+        hidden && 'hidden',
+      )}
     />
   )
-}
+})
 
 /** Embedded PDF preview frame. */
-export function PdfPreviewFrame({ src, title, fullscreen = false }: { src: string; title: string; fullscreen?: boolean }) {
+export const PdfPreviewFrame = memo(function PdfPreviewFrame({
+  src,
+  title,
+  fullscreen = false,
+}: {
+  src: string
+  title: string
+  fullscreen?: boolean
+}) {
   return (
     <iframe
       title={title}
       src={src}
-      className={cn(look.frame, 'w-full flex-1 bg-surface-muted', fullscreen ? 'min-h-[82dvh]' : 'min-h-[60dvh]')}
+      className={cn(
+        look.frame,
+        'w-full flex-1 bg-surface-muted',
+        fullscreen
+          ? 'h-full min-h-0'
+          : 'min-h-[min(60dvh,calc(80dvh-8.5rem))] group-data-[sized=true]/dialog:h-full group-data-[sized=true]/dialog:min-h-0',
+      )}
     />
   )
-}
+})
 
 /** Scrollable table view for CSV and TSV artifacts. */
 export function CsvPreviewTable({ text, delimiter }: { text: string; delimiter: ',' | '\t' }) {
