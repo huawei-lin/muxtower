@@ -16,6 +16,7 @@ import { saveBlob } from '@/lib/save-blob'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useObjectUrl } from '@/lib/use-object-url'
 import { useSessionFile } from '../api/use-session-file'
+import { DEFAULT_FILE_PREVIEW_STATE, filePreviewKey, useFilePreviewStore } from '../file-preview-store'
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
 const BINARY_PROBE_BYTES = 8192
@@ -172,37 +173,58 @@ function PdfPreview({ blob, name, fullscreen }: { blob: Blob; name: string; full
   return <PdfPreviewFrame src={url} title={name} fullscreen={fullscreen} />
 }
 
+/** Decoded preview keyed by the cached `Blob` instance so returning to an open session tab renders Markdown,
+ *  HTML, CSV, SVG, and text synchronously on the first frame without flashing a loading spinner. */
+const decodedPreviewByBlob = new WeakMap<Blob, Exclude<Preview, { kind: 'loading' }>>()
+
 function FilePreviewContent({
   daemonId,
   sessionId,
+  sessionKey,
   path,
+  openId,
   canDock,
-  paneWidth,
-  onPaneWidthChange,
   onClose,
 }: {
   daemonId: string
   sessionId: string
+  sessionKey: string
   path: string
+  openId: number
   canDock: boolean
-  paneWidth: number | null
-  onPaneWidthChange: (width: number | null) => void
   onClose: () => void
 }) {
   const name = useMemo(() => fileNameOf(path), [path])
-  const query = useSessionFile(daemonId, sessionId, path)
-  const [mode, setMode] = useState<'pane' | 'window'>('pane')
-  const [fullscreen, setFullscreen] = useState(false)
-  const [showSource, setShowSource] = useState(false)
-  const [decoded, setDecoded] = useState<{ blob: Blob; preview: Exclude<Preview, { kind: 'loading' }> } | null>(null)
+  const query = useSessionFile(daemonId, sessionId, path, openId)
+  const mode = useFilePreviewStore((s) => s.byKey[sessionKey]?.mode ?? DEFAULT_FILE_PREVIEW_STATE.mode)
+  const fullscreen = useFilePreviewStore((s) => s.byKey[sessionKey]?.fullscreen ?? DEFAULT_FILE_PREVIEW_STATE.fullscreen)
+  const showSource = useFilePreviewStore((s) => s.byKey[sessionKey]?.showSource ?? DEFAULT_FILE_PREVIEW_STATE.showSource)
+  const paneWidth = useFilePreviewStore((s) => s.byKey[sessionKey]?.paneWidth ?? DEFAULT_FILE_PREVIEW_STATE.paneWidth)
+  const scrollTop = useFilePreviewStore((s) => s.byKey[sessionKey]?.scrollTop ?? DEFAULT_FILE_PREVIEW_STATE.scrollTop)
+  const setMode = useFilePreviewStore((s) => s.setMode)
+  const setFullscreen = useFilePreviewStore((s) => s.setFullscreen)
+  const setShowSource = useFilePreviewStore((s) => s.setShowSource)
+  const setPaneWidth = useFilePreviewStore((s) => s.setPaneWidth)
+  const setScrollTop = useFilePreviewStore((s) => s.setScrollTop)
+  const [decoded, setDecoded] = useState<{ blob: Blob; preview: Exclude<Preview, { kind: 'loading' }> } | null>(() => {
+    const cached = query.data ? decodedPreviewByBlob.get(query.data) : undefined
+    return query.data && cached ? { blob: query.data, preview: cached } : null
+  })
 
   useEffect(() => {
     const blob = query.data
     if (!blob || !name) return
+    const cached = decodedPreviewByBlob.get(blob)
+    if (cached) {
+      setDecoded((prev) => (prev?.blob === blob ? prev : { blob, preview: cached }))
+      return
+    }
     let cancelled = false
     void blob.arrayBuffer().then((buffer) => {
       if (cancelled) return
-      setDecoded({ blob, preview: classifyFile(name, new Uint8Array(buffer)) })
+      const classified = classifyFile(name, new Uint8Array(buffer))
+      decodedPreviewByBlob.set(blob, classified)
+      setDecoded({ blob, preview: classified })
     })
     return () => {
       cancelled = true
@@ -210,7 +232,11 @@ function FilePreviewContent({
   }, [query.data, name])
 
   const inPane = canDock && mode === 'pane'
-  const preview: Preview = query.data && decoded?.blob === query.data ? decoded.preview : { kind: 'loading' }
+  const preview: Preview = query.data
+    ? decoded?.blob === query.data
+      ? decoded.preview
+      : (decodedPreviewByBlob.get(query.data) ?? { kind: 'loading' })
+    : { kind: 'loading' }
   const failed = query.isError ? errorMessage(query.error) : null
   const description = query.data ? `${path} · ${formatSize(query.data.size)}` : path
   const fullscreenLabel = fullscreen ? 'Exit full screen' : 'Full screen'
@@ -225,7 +251,7 @@ function FilePreviewContent({
       {query.data ? (
         <div className={`${look.rule.bottom} flex shrink-0 items-center justify-end gap-2 pb-2`}>
           {hasSource ? (
-            <Button size="sm" variant="ghost" onClick={() => setShowSource((v) => !v)}>
+            <Button size="sm" variant="ghost" onClick={() => setShowSource(sessionKey, !showSource)}>
               {showSource ? <Eye aria-hidden /> : <Code aria-hidden />}
               {showSource ? 'Preview' : 'Source'}
             </Button>
@@ -296,10 +322,19 @@ function FilePreviewContent({
         title={name || 'File'}
         description={description}
         width={paneWidth}
-        onWidthChange={onPaneWidthChange}
+        onWidthChange={(width) => setPaneWidth(sessionKey, width)}
+        scrollTop={scrollTop}
+        scrollReady={!query.isPending && preview.kind !== 'loading'}
+        onScrollTopChange={(top) => setScrollTop(sessionKey, top)}
         onClose={onClose}
         headerActions={
-          <Button size="icon-sm" variant="ghost" aria-label="Open in window" title="Open in window" onClick={() => setMode('window')}>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Open in window"
+            title="Open in window"
+            onClick={() => setMode(sessionKey, 'window')}
+          >
             <AppWindow aria-hidden />
           </Button>
         }
@@ -327,8 +362,8 @@ function FilePreviewContent({
                 aria-label="Dock to side"
                 title="Dock to side"
                 onClick={() => {
-                  setFullscreen(false)
-                  setMode('pane')
+                  setFullscreen(sessionKey, false)
+                  setMode(sessionKey, 'pane')
                 }}
               >
                 <PanelRight aria-hidden />
@@ -340,7 +375,7 @@ function FilePreviewContent({
               aria-label={fullscreenLabel}
               aria-pressed={fullscreen}
               title={fullscreenLabel}
-              onClick={() => setFullscreen((v) => !v)}
+              onClick={() => setFullscreen(sessionKey, !fullscreen)}
             >
               {fullscreen ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
             </Button>
@@ -370,17 +405,18 @@ export function FilePreviewDialog({
   dockable?: boolean
 }) {
   const wide = useMediaQuery(SPLIT_QUERY)
-  const [paneWidth, setPaneWidth] = useState<number | null>(null)
+  const sessionKey = filePreviewKey(daemonId, sessionId)
+  const openId = useFilePreviewStore((s) => s.byKey[sessionKey]?.openId ?? 0)
   if (path === null) return null
   return (
     <FilePreviewContent
-      key={path}
+      key={`${sessionKey}:${path}:${openId}`}
       daemonId={daemonId}
       sessionId={sessionId}
+      sessionKey={sessionKey}
       path={path}
+      openId={openId}
       canDock={dockable && wide}
-      paneWidth={paneWidth}
-      onPaneWidthChange={setPaneWidth}
       onClose={onClose}
     />
   )

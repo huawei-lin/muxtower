@@ -5,17 +5,16 @@ import { daemonKey } from '@/lib/query'
 
 /** A local file linked in a session's conversation (`GET /v1/sessions/{session_id}/file?path=...`), fetched
  *  with the daemon's token from the machine the session runs on (proxied over the node link when remote).
- *  Fetched fresh each time the dialog opens (`gcTime: 0`, `refetchOnMount: 'always'`), but never refetched in
- *  the background while open so interactive previews (HTML slides, video, audio, PDF, zoom) keep their state
- *  when focus moves between an iframe and the dialog chrome or across windows. */
-export function useSessionFile(daemonId: string, sessionId: string, path: string | null) {
+ *  Keyed by `openId` so explicitly closing and reopening fetches fresh disk content, while staying open across
+ *  session/tab switches reuses the cached blob with no reload flash or focus-triggered refetch. */
+export function useSessionFile(daemonId: string, sessionId: string, path: string | null, openId = 0) {
   const client = useDaemonClient(daemonId)
   return useQuery<Blob>({
-    queryKey: daemonKey(daemonId, 'session-file', sessionId, path),
+    queryKey: daemonKey(daemonId, 'session-file', sessionId, path, openId),
     enabled: client !== null && path !== null,
     staleTime: Infinity,
-    gcTime: 0,
-    refetchOnMount: 'always',
+    gcTime: 10 * 60_000,
+    refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: false,

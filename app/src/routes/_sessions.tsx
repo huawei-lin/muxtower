@@ -42,7 +42,9 @@ import { searchTerms } from '@/features/sessions/model/filter'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs, useNewSessionRequest } from '@/features/sessions/store'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
+import { useFilePreviewStore } from '@/features/conversation/file-preview-store'
 import { cn } from '@/lib/cn'
+import { registerSessionTabCleanup } from '@/lib/session-scroll'
 import { useUnpairedDaemons } from '@/lib/daemons/store'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import {
@@ -91,6 +93,14 @@ function SessionsLayout() {
   const tabsEnabled = useSessionTabs((s) => s.enabled)
   const tabsActive = tabsEnabled && panes.split
   useSessionTabsSync(open?.params, entries, tabsActive)
+  useEffect(
+    () =>
+      registerSessionTabCleanup((key) => {
+        if (key === null) useFilePreviewStore.getState().clearAll()
+        else useFilePreviewStore.getState().clear(key)
+      }),
+    [],
+  )
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const dockedList = panes.split && !asDrawer
   const splitContainer = useRef<HTMLDivElement>(null)

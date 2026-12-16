@@ -11,6 +11,7 @@ import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
 import { FilePreviewDialog } from './file-preview-dialog'
+import { filePreviewKey, useFilePreviewStore } from '../file-preview-store'
 import { NextStepCard } from './next-step-card'
 import { TeamGroupRow, TeamPrompt } from './team-group'
 import { groupHas, teamKey } from '../model/team'
@@ -104,8 +105,14 @@ export function ConversationView({
   const restoring = useRef(Boolean(initialScroll))
   const [focused, setFocused] = useState<number | undefined>(undefined)
   const [behind, setBehind] = useState(false)
-  const [previewPath, setPreviewPath] = useState<string | null>(null)
-  const openFile = useCallback<MarkdownLinkHandler>(({ path }) => (onOpenFile ? onOpenFile(path) : setPreviewPath(path)), [onOpenFile])
+  const previewKey = source ? filePreviewKey(source.daemonId, source.sessionId) : ''
+  const previewPath = useFilePreviewStore((s) => (previewKey ? (s.byKey[previewKey]?.path ?? null) : null))
+  const openStoredFile = useFilePreviewStore((s) => s.open)
+  const closeStoredFile = useFilePreviewStore((s) => s.close)
+  const openFile = useCallback<MarkdownLinkHandler>(
+    ({ path }) => (onOpenFile ? onOpenFile(path) : previewKey ? openStoredFile(previewKey, path) : undefined),
+    [onOpenFile, previewKey, openStoredFile],
+  )
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
   // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
   const today = useToday()
@@ -436,7 +443,7 @@ export function ConversationView({
             daemonId={source.daemonId}
             sessionId={source.sessionId}
             path={previewPath}
-            onClose={() => setPreviewPath(null)}
+            onClose={() => previewKey && closeStoredFile(previewKey)}
           />
         </div>
       )}

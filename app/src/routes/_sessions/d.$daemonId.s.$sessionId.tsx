@@ -15,6 +15,7 @@ import { useConversation, useConversationFrom } from '@/features/conversation/ap
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
 import { FilePreviewDialog } from '@/features/conversation/components/file-preview-dialog'
+import { useFilePreviewStore } from '@/features/conversation/file-preview-store'
 import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
 import { useSlashSource } from '@/features/slash-commands/hooks/use-slash-source'
@@ -247,7 +248,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // conversation's Markdown), come in a render of their own right after, which React does in the
   // background: the click that opened the session paints first, and a quick click on to another session
   // is not held up by this one's views. Their room is kept meanwhile, so nothing moves.
-  const [previewPath, setPreviewPath] = useState<string | null>(null)
+  const previewPath = useFilePreviewStore((s) => s.byKey[key]?.path ?? null)
+  const openPreviewFile = useFilePreviewStore((s) => s.open)
+  const closePreviewFile = useFilePreviewStore((s) => s.close)
   const viewsReady = useDeferredValue(true, false)
   const fullScreen = canFullScreen()
   // What the header shows follows the width (a phone's keeps the view switch and the menu; read aloud goes into
@@ -393,7 +396,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                       working={session.state === 'busy'}
                       backgroundTasks={session.background_tasks}
                       scrollKey={canPinTab ? key : undefined}
-                      onOpenFile={setPreviewPath}
+                      onOpenFile={(path) => openPreviewFile(key, path)}
                     />
                   </>
                 ) : null}
@@ -489,7 +492,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           </FooterBar>
         ) : null}
       </Pane>
-      <FilePreviewDialog daemonId={daemonId} sessionId={session.id} path={previewPath} onClose={() => setPreviewPath(null)} />
+      <FilePreviewDialog daemonId={daemonId} sessionId={session.id} path={previewPath} onClose={() => closePreviewFile(key)} />
       <SideChatPanel daemonId={daemonId} sessionId={session.id} sessionKey={key} enabled={canSideChat} />
     </div>
   )

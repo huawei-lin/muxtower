@@ -1,11 +1,16 @@
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
+import { useFilePreviewStore } from '../file-preview-store'
 import { ConversationView } from './conversation-view'
 import { classifyFile } from './file-preview-dialog'
+
+beforeEach(() => {
+  useFilePreviewStore.getState().clearAll()
+})
 
 it('classifies markdown, html, svg, csv, json, media, pdf, plain text, binary, and oversized files safely', () => {
   const enc = new TextEncoder()
@@ -447,6 +452,110 @@ it('opens in a resizable right sidebar on wide screens and toggles cleanly betwe
     // Close and reopen: opens in right sidebar by default again
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('complementary', { name: 'slides.html' })).toBeNull()
+  } finally {
+    window.matchMedia = originalMatchMedia
+  }
+})
+
+it('preserves each session’s open file preview, mode, width, Source toggle, and scroll position across session switches without refetching', async () => {
+  const originalMatchMedia = window.matchMedia
+  window.matchMedia = vi.fn((query: string) => ({
+    matches: query === '(min-width: 48rem)',
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as typeof window.matchMedia
+
+  try {
+    const daemon = addDaemon()
+    let s1Requests = 0
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/worker~s1/file`, () => {
+        s1Requests += 1
+        return new HttpResponse(`# Plan v${s1Requests}\n\nParagraph content for session one.\n`, {
+          headers: { 'content-type': 'application/octet-stream' },
+        })
+      }),
+    )
+
+    const Wrapper = wrapper()
+    const view1 = render(
+      <Wrapper>
+        <ConversationView
+          key="s1"
+          items={[{ seq: 1, kind: 'reply', text: 'See [plan.md](file:///srv/plan.md).' }]}
+          source={{ daemonId: daemon.id, sessionId: 'worker~s1' }}
+        />
+      </Wrapper>,
+    )
+
+    // Open plan.md in right sidebar, resize it, toggle Source, and scroll it down.
+    fireEvent.click(screen.getByRole('button', { name: 'plan.md' }))
+    const pane1 = await screen.findByRole('complementary', { name: 'plan.md' })
+    expect(await screen.findByText('Plan v1')).toBeTruthy()
+    expect(s1Requests).toBe(1)
+
+    vi.spyOn(pane1, 'getBoundingClientRect').mockReturnValue({
+      width: 500,
+      height: 700,
+      top: 0,
+      left: 500,
+      right: 1000,
+      bottom: 700,
+      x: 500,
+      y: 0,
+      toJSON: () => {},
+    })
+    const handle = pane1.querySelector('[data-pane-resize="left"]') as HTMLElement
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, pointerType: 'mouse', clientX: 500, clientY: 200 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 380, clientY: 200 })
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    expect(pane1.style.width).toBe('620px')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }))
+    expect(screen.getByText(/# Plan v1/)).toBeTruthy()
+
+    const scroller1 = pane1.lastElementChild as HTMLElement
+    scroller1.scrollTop = 240
+    fireEvent.scroll(scroller1)
+
+    // Switch to session 2: session 2 has no preview open.
+    view1.rerender(
+      <Wrapper>
+        <ConversationView
+          key="s2"
+          items={[{ seq: 1, kind: 'reply', text: 'Second session.' }]}
+          source={{ daemonId: daemon.id, sessionId: 'worker~s2' }}
+        />
+      </Wrapper>,
+    )
+    expect(screen.queryByRole('complementary', { name: 'plan.md' })).toBeNull()
+
+    // Switch back to session 1: right sidebar, custom width, Source mode, scroll position, and content all stay intact with zero refetch!
+    view1.rerender(
+      <Wrapper>
+        <ConversationView
+          key="s1"
+          items={[{ seq: 1, kind: 'reply', text: 'See [plan.md](file:///srv/plan.md).' }]}
+          source={{ daemonId: daemon.id, sessionId: 'worker~s1' }}
+        />
+      </Wrapper>,
+    )
+    const restoredPane = await screen.findByRole('complementary', { name: 'plan.md' })
+    expect(restoredPane.style.width).toBe('620px')
+    expect(screen.getByText(/# Plan v1/)).toBeTruthy()
+    expect((restoredPane.lastElementChild as HTMLElement).scrollTop).toBe(240)
+    expect(s1Requests).toBe(1)
+
+    // Explicitly closing and reopening fetches fresh content (v2) and resets Source/scroll.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'plan.md' }))
+    expect(await screen.findByText('Plan v2')).toBeTruthy()
+    expect(s1Requests).toBe(2)
   } finally {
     window.matchMedia = originalMatchMedia
   }

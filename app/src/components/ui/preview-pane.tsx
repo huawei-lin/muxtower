@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 
 const MIN_WIDTH = 320
@@ -20,6 +20,9 @@ export function PreviewPane({
   headerActions,
   width,
   onWidthChange,
+  scrollTop = 0,
+  scrollReady = true,
+  onScrollTopChange,
   onClose,
   children,
 }: {
@@ -28,18 +31,42 @@ export function PreviewPane({
   headerActions?: ReactNode
   width: number | null
   onWidthChange: (width: number | null) => void
+  /** Initial scroll offset to restore once `scrollReady` is true (e.g. returning to an open session tab). */
+  scrollTop?: number
+  scrollReady?: boolean
+  onScrollTopChange?: (scrollTop: number) => void
   onClose: () => void
   children: ReactNode
 }) {
   const paneRef = useRef<HTMLElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const restoredScroll = useRef(false)
   const cleanupRef = useRef<(() => void) | null>(null)
-  const callbacksRef = useRef({ onWidthChange })
+  const callbacksRef = useRef({ onWidthChange, onScrollTopChange })
   useEffect(() => {
-    callbacksRef.current = { onWidthChange }
+    callbacksRef.current = { onWidthChange, onScrollTopChange }
   })
   const [resizing, setResizing] = useState(false)
 
   useEffect(() => () => cleanupRef.current?.(), [])
+
+  useLayoutEffect(() => {
+    const el = bodyRef.current
+    if (!el || !scrollReady || restoredScroll.current) return
+    restoredScroll.current = true
+    if (scrollTop > 0) el.scrollTop = scrollTop
+  }, [scrollReady, scrollTop])
+
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const onScroll = () => {
+      if (!restoredScroll.current) return
+      callbacksRef.current.onScrollTopChange?.(el.scrollTop)
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [])
 
   const maxWidthNow = () => {
     const parentW = paneRef.current?.parentElement?.getBoundingClientRect().width || window.innerWidth
@@ -166,7 +193,10 @@ export function PreviewPane({
           </button>
         </div>
       </div>
-      <div className={cn('min-h-0 flex-1 overflow-y-auto pt-3 pb-[env(safe-area-inset-bottom)]', resizing && 'pointer-events-none')}>
+      <div
+        ref={bodyRef}
+        className={cn('min-h-0 flex-1 overflow-y-auto pt-3 pb-[env(safe-area-inset-bottom)]', resizing && 'pointer-events-none')}
+      >
         {children}
       </div>
     </aside>
