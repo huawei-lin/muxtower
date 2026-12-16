@@ -345,3 +345,109 @@ it('preserves HTML iframe, zoom, and video DOM state across fullscreen, resize, 
   expect(screen.getByLabelText('demo.mp4', { selector: 'video' })).toBe(video)
   expect(videoRequests).toBe(1)
 })
+
+it('opens in a resizable right sidebar on wide screens and toggles cleanly between sidebar and window mode', async () => {
+  const originalMatchMedia = window.matchMedia
+  window.matchMedia = vi.fn((query: string) => ({
+    matches: query === '(min-width: 48rem)',
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as typeof window.matchMedia
+
+  try {
+    const daemon = addDaemon()
+    let mdRequests = 0
+    let htmlRequests = 0
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/worker~s1/file`, ({ request }) => {
+        const path = new URL(request.url).searchParams.get('path')
+        if (path === '/srv/plan.md') {
+          mdRequests += 1
+          return new HttpResponse('# Side-by-side Plan\n\nRead while replying.\n', {
+            headers: { 'content-type': 'application/octet-stream' },
+          })
+        }
+        htmlRequests += 1
+        return new HttpResponse('<h1>Deck</h1>', { headers: { 'content-type': 'application/octet-stream' } })
+      }),
+    )
+
+    render(
+      <ConversationView
+        items={[{ seq: 1, kind: 'reply', text: 'Check [plan.md](file:///srv/plan.md) and [slides.html](file:///srv/slides.html).' }]}
+        source={{ daemonId: daemon.id, sessionId: 'worker~s1' }}
+      />,
+      { wrapper: wrapper() },
+    )
+
+    // Opens docked in right sidebar by default on wide screens (no modal dialog)
+    fireEvent.click(screen.getByRole('button', { name: 'plan.md' }))
+    const pane = await screen.findByRole('complementary', { name: 'plan.md' })
+    expect(pane.getAttribute('data-component')).toBe('file-preview-pane')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await screen.findByText('Side-by-side Plan')).toBeTruthy()
+    expect(mdRequests).toBe(1)
+
+    // Drag left edge to widen the right sidebar, and verify Escape cancels an active drag
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue({
+      width: 500,
+      height: 700,
+      top: 0,
+      left: 500,
+      right: 1000,
+      bottom: 700,
+      x: 500,
+      y: 0,
+      toJSON: () => {},
+    })
+    const handle = pane.querySelector('[data-pane-resize="left"]') as HTMLElement
+    expect(handle).toBeTruthy()
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, pointerType: 'mouse', clientX: 500, clientY: 200 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 400, clientY: 200 })
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    expect(pane.style.width).toBe('600px')
+
+    fireEvent.pointerDown(handle, { pointerId: 2, button: 0, pointerType: 'mouse', clientX: 400, clientY: 200 })
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 350, clientY: 200 })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(pane.style.width).toBe('600px')
+
+    // Switch to another file while docked: keeps width and preserves iframe across pane resize
+    fireEvent.click(screen.getByRole('button', { name: 'slides.html' }))
+    const htmlPane = await screen.findByRole('complementary', { name: 'slides.html' })
+    const iframe = await screen.findByTitle('slides.html')
+    expect(htmlPane.style.width).toBe('600px')
+    expect(htmlRequests).toBe(1)
+    const htmlHandle = htmlPane.querySelector('[data-pane-resize="left"]') as HTMLElement
+    fireEvent.doubleClick(htmlHandle)
+    expect(htmlPane.style.width).toBe('')
+    expect(screen.getByTitle('slides.html')).toBe(iframe)
+
+    // Toggle Source, then pop out to Window mode: zero extra fetch and preserves Source state
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }))
+    expect(screen.getByText('<h1>Deck</h1>')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Open in window' }))
+    expect(screen.queryByRole('complementary', { name: 'slides.html' })).toBeNull()
+    const dialog = await screen.findByRole('dialog', { name: 'slides.html' })
+    expect(dialog).toBeTruthy()
+    expect(screen.getByText('<h1>Deck</h1>')).toBeTruthy()
+    expect(htmlRequests).toBe(1)
+
+    // Dock back to right sidebar without refetching
+    fireEvent.click(screen.getByRole('button', { name: 'Dock to side' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await screen.findByRole('complementary', { name: 'slides.html' })).toBeTruthy()
+    expect(htmlRequests).toBe(1)
+
+    // Close and reopen: opens in right sidebar by default again
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('complementary', { name: 'slides.html' })).toBeNull()
+  } finally {
+    window.matchMedia = originalMatchMedia
+  }
+})
