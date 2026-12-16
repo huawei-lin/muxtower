@@ -75,6 +75,7 @@ class Monitor(Reconciler):
         self._captured: dict[str, tuple[float, float]] = {}  # session id -> when last read (wall, monotonic)
         self._seen_servers: dict[str, str] = {}  # socket -> the tmux server seen alive there this run
         self._not_ours: dict[tuple[str, str, int], tuple[float, bool]] = {}  # mxt- panes skipped: (when, leave_alone)
+        self._protected: set[tuple[str, str, int]] = set()  # launched panes with `remain-on-exit failed` set
         self._loop: asyncio.AbstractEventLoop | None = None
         self._woken: asyncio.Event | None = None
         self._sessions_changed = threading.Event()

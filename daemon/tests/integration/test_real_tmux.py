@@ -251,3 +251,58 @@ def test_launch_marks_read_what_muxtower_left_on_a_pane(tmp_path: Path) -> None:
         assert tmux.launch_marks(pane) is None
     finally:
         _drop(socket)
+
+
+def test_sigkilled_session_is_kept_interrupted_and_clean_exit_is_dropped(tmp_path: Path) -> None:
+    import signal
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "agent.toml").write_text('name = "agent"\nbinary = "sh"\n')
+    settings = load_settings(
+        config_file=tmp_path / "none.toml",
+        env={},
+        overrides={
+            "state_dir": tmp_path / "state",
+            "config_dir": tmp_path / "config",
+            "tmux_socket": socket,
+            "adopt_sockets": [],
+            "serve_ui": False,
+        },
+    )
+    app = create_app(settings, run_loops=False)
+    client = TestClient(app)
+    _, token = app.state.tokens.create("test")
+    auth = {"Authorization": f"Bearer {token}"}
+    try:
+        killed = client.post("/v1/sessions", json={"runtime": "agent", "cwd": str(tmp_path)}, headers=auth).json()
+        clean = client.post("/v1/sessions", json={"runtime": "agent", "cwd": str(tmp_path)}, headers=auth).json()
+        app.state.monitor.tick()
+
+        # Verify remain-on-exit failed was applied on the launched pane.
+        opt = subprocess.run(
+            ["tmux", "-L", socket, "show-options", "-w", "-v", "-t", killed["tmux_pane"], "remain-on-exit"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()  # fmt: skip
+        assert opt == "failed"
+
+        # Simulate OOM SIGKILL on the first session and normal exit 0 on the second.
+        panes = {p.pane_id: p for p in app.state.sessions.tmux.list_panes(socket)}
+        os.kill(panes[killed["tmux_pane"]].pid, signal.SIGKILL)
+        client.post(f"/v1/sessions/{clean['id']}/input", json={"text": "exit 0", "enter": True}, headers=auth)
+
+        deadline = time.monotonic() + 5
+        while True:
+            app.state.monitor.tick()
+            kept_rec = app.state.sessions.repo.get(killed["id"])
+            clean_rec = app.state.sessions.repo.get(clean["id"])
+            if kept_rec is not None and kept_rec.interrupted_at is not None and clean_rec is None:
+                break
+            assert time.monotonic() < deadline, "expected killed session interrupted and clean session gone"
+            time.sleep(0.1)
+
+        assert app.state.sessions.tmux.list_panes(socket) == []  # dead pane cleaned up
+        assert [s.id for s in app.state.recovery.interrupted()] == [killed["id"]]
+    finally:
+        _drop(socket)

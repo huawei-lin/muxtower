@@ -14,6 +14,7 @@ from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.models import Capabilities, Session, StateSource
 from muxtower.sessions.ports import SessionRecord
+from muxtower.terminal.ports import PaneInfo
 
 UUID_AT_END = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -83,6 +84,16 @@ def agent_id_of(transcript: str | None) -> str | None:
             if parent_match:
                 return parent_match.group(0)
     return None
+
+
+def abnormal_exit(pane: PaneInfo, *, resumable: bool) -> bool:
+    """Whether a dead pane ended abnormally (killed by a signal such as OOM SIGKILL, or a resumable agent
+    exiting with a non-zero status), rather than a normal exit."""
+    if not pane.dead:
+        return False
+    if pane.dead_signal is not None:
+        return True
+    return pane.dead_status is not None and pane.dead_status != 0 and resumable
 
 
 def interrupted_view(record: SessionRecord) -> Session:
