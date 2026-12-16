@@ -49,6 +49,43 @@ def _paths(text: str) -> Iterator[tuple[int, str]]:
             yield start.start(), text[start.start() : at]
 
 
+def _norm_media_path(path: str) -> str:
+    """Normalize a local media path for deduplication (strip `file://` prefix and leading `./`)."""
+    p = path[7:] if path[:8].lower() == "file:///" else path
+    while p.startswith("./"):
+        p = p[2:]
+    return p
+
+
+def same_media_path(a: str, b: str) -> bool:
+    """Whether two local paths name the same file (exact match after normalization, or a relative path that is
+    a trailing path suffix of an absolute/`~/` path)."""
+    na, nb = _norm_media_path(a), _norm_media_path(b)
+    if na == nb:
+        return True
+    a_abs = na.startswith(("/", "~/"))
+    b_abs = nb.startswith(("/", "~/"))
+    if a_abs != b_abs:
+        abs_p, rel_p = (na, nb) if a_abs else (nb, na)
+        if rel_p and abs_p.endswith("/" + rel_p):
+            return True
+    return False
+
+
+def dedupe_media_paths(paths: Iterable[str]) -> list[str]:
+    """Deduplicate media paths in order of first appearance, preferring the absolute/`~/` spelling when both a
+    relative and an absolute path point to the same file."""
+    out: list[str] = []
+    for path in paths:
+        norm = _norm_media_path(path)
+        matched = next((idx for idx, existing in enumerate(out) if same_media_path(existing, path)), None)
+        if matched is None:
+            out.append(path)
+        elif norm.startswith(("/", "~/")) and not _norm_media_path(out[matched]).startswith(("/", "~/")):
+            out[matched] = path
+    return out
+
+
 def shown_media(kind: str, tool_name: str | None, text: str | None) -> list[str]:
     """The image and video paths an item shows, as written, in the order it names them, each once: from what the
     owner and the agent wrote, and the files an image tool looked at or sent. Never another tool's input."""
@@ -56,7 +93,7 @@ def shown_media(kind: str, tool_name: str | None, text: str | None) -> list[str]
         return []
     found = [(m.start(1), m.group(1)) for m in _MARKDOWN.finditer(text) if ":" not in m.group(1)]
     found += [(start, path) for start, path in _paths(text) if "/" in path]
-    return list(dict.fromkeys(path for _, path in sorted(found)))
+    return dedupe_media_paths(path for _, path in sorted(found))
 
 
 def is_video(path: str) -> bool:

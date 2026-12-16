@@ -6,7 +6,7 @@ import { useObjectUrl } from '@/lib/use-object-url'
 import { useSessionImage } from '../api/use-session-image'
 import { useSessionMedia, useUnshownMedia, type MediaTarget } from '../api/use-session-media'
 import { isGone, useSharedFile } from '../api/use-shared-file'
-import { isExpired, withoutKeys, type GalleryMedia } from '../model/gallery'
+import { isExpired, sameMediaPath, withoutKeys, type GalleryMedia } from '../model/gallery'
 import { mediaProblem, PROBLEM_TEXT, type MediaProblem } from '../model/media-state'
 import { Spinner } from '@/components/ui/indicators'
 import { Button } from '@/components/ui/button'
@@ -96,13 +96,14 @@ export function ConversationGallery({
   const media = useMemo(() => withoutKeys(all, unshown), [all, unshown])
   const [index, setIndex] = useState<number | null>(null)
   const open = useCallback(
-    (key: string) =>
-      setIndex(
-        Math.max(
-          0,
-          media.findIndex((m) => m.key === key),
-        ),
-      ),
+    (key: string) => {
+      let at = media.findIndex((m) => m.key === key)
+      if (at < 0) {
+        const path = key.startsWith('file:') ? key.slice(5) : key
+        at = media.findIndex((m) => (m.from === 'file' || m.from === 'path') && sameMediaPath(m.path, path))
+      }
+      setIndex(Math.max(0, at))
+    },
     [media],
   )
   return (

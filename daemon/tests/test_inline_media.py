@@ -106,3 +106,16 @@ def test_a_remote_control_sessions_inline_image_is_read_again_from_its_log() -> 
     assert source.inline("rc1", 7 * SLOTS, 0) == data
     with pytest.raises(NotFound):
         source.inline("rc1", 7 * SLOTS, 1)
+
+
+def test_duplicate_relative_and_absolute_paths_and_read_tool_inline_are_deduplicated() -> None:
+    from muxtower.sessions.images import shown_media
+    from muxtower.sessions.inline import with_inline
+
+    reply = "Updated docs/slides/slide_01.png -> /home/dev/proj/docs/slides/slide_01.png and ./out/a.png vs out/a.png"
+    assert shown_media("reply", None, reply) == ["/home/dev/proj/docs/slides/slide_01.png", "./out/a.png"]
+
+    tool = ConversationItem(seq=5, kind=ConversationItemKind.TOOL, tool_name="Read", text="/srv/shot.png")
+    assert [m.source for m in tool.media] == [MediaSource.FILE]
+    updated = with_inline(tool, [("image/png", "AAAA")])
+    assert [(m.source, m.index) for m in updated.media] == [(MediaSource.INLINE, 0)]
