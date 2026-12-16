@@ -66,6 +66,7 @@ export function ConversationView({
   working = false,
   backgroundTasks = [],
   scrollKey,
+  onOpenFile,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -91,6 +92,8 @@ export function ConversationView({
   backgroundTasks?: string[]
   /** Open-tab key whose reading position is preserved across tab switches (omitted when not in tab mode). */
   scrollKey?: string
+  /** Optional host handler for local file links (lets the session page dock the preview beside the whole pane). */
+  onOpenFile?: (path: string) => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -102,7 +105,7 @@ export function ConversationView({
   const [focused, setFocused] = useState<number | undefined>(undefined)
   const [behind, setBehind] = useState(false)
   const [previewPath, setPreviewPath] = useState<string | null>(null)
-  const openFile = useCallback<MarkdownLinkHandler>(({ path }) => setPreviewPath(path), [])
+  const openFile = useCallback<MarkdownLinkHandler>(({ path }) => (onOpenFile ? onOpenFile(path) : setPreviewPath(path)), [onOpenFile])
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
   // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
   const today = useToday()
@@ -420,10 +423,23 @@ export function ConversationView({
   )
   return source ? (
     <MarkdownLinkContext.Provider value={openFile}>
-      <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
-        {view}
-      </ConversationGallery>
-      <FilePreviewDialog daemonId={source.daemonId} sessionId={source.sessionId} path={previewPath} onClose={() => setPreviewPath(null)} />
+      {onOpenFile ? (
+        <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
+          {view}
+        </ConversationGallery>
+      ) : (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
+            {view}
+          </ConversationGallery>
+          <FilePreviewDialog
+            daemonId={source.daemonId}
+            sessionId={source.sessionId}
+            path={previewPath}
+            onClose={() => setPreviewPath(null)}
+          />
+        </div>
+      )}
     </MarkdownLinkContext.Provider>
   ) : (
     view
