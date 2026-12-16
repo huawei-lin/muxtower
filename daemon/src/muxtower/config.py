@@ -266,8 +266,8 @@ class TriggerSettings(BaseModel):
 
 
 class InboxSettings(BaseModel):
-    """`[inbox]`: the owner's Inbox (`inbox/`), kept on the hub. `cleanup`: once a week the concierge is sent
-    the items nobody touched for `stale_days`, to ask the owner about. A due date alone falls due at
+    """`[inbox]`: Todo (`inbox/`), kept on the hub. `cleanup`: once a week the concierge is sent
+    IDs of items unchanged for `stale_days`, to ask the owner about. A due date alone falls due at
     `due_hour` (0 to 23), in `timezone` (IANA, e.g. Europe/Berlin; empty: this machine's own zone)."""
 
     cleanup: bool = True

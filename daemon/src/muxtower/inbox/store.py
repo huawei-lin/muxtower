@@ -1,4 +1,4 @@
-"""The Inbox's SQLite tables (`042_inbox.sql`): items, each project's default hand-off role, and small facts.
+"""Todo's SQLite tables (`042_inbox.sql`): items, each project's default hand-off role, and small facts.
 Every write of an item writes the whole row and bumps its version; history past `HISTORY_DAYS` is deleted as
 the list is read."""
 
@@ -110,7 +110,7 @@ class InboxStore:
         with self.db.connect() as conn:
             found = conn.execute(SELECT + " WHERE id = ?", (item_id,)).fetchone()
         if found is None:
-            raise NotFound(f"no Inbox item {item_id}")
+            raise NotFound(f"no Todo item {item_id}")
         return _row(found)
 
     def add(self, row: Row) -> Row:
@@ -118,7 +118,7 @@ class InboxStore:
         with self.db.connect() as conn:
             count = conn.execute("SELECT COUNT(*) FROM inbox_items WHERE status != 'done'").fetchone()[0]
             if count >= MAX_ITEMS:
-                raise Invalid(f"the Inbox holds at most {MAX_ITEMS} open items: close some first")
+                raise Invalid(f"Todo holds at most {MAX_ITEMS} open items. Close some first.")
             first = conn.execute("SELECT MIN(position) FROM inbox_items WHERE status != 'done'").fetchone()[0]
             row = replace(row, position=(first - 1) if first is not None else 0)
             cursor = conn.execute(INSERT, _values(row))
@@ -129,7 +129,7 @@ class InboxStore:
         with self.db.connect() as conn:
             found = conn.execute("SELECT version FROM inbox_items WHERE id = ?", (row.id,)).fetchone()
             if found is None:
-                raise NotFound(f"no Inbox item {row.id}")
+                raise NotFound(f"no Todo item {row.id}")
             if if_version is not None and found["version"] != if_version:
                 return None
             written = replace(row, version=found["version"] + 1)
@@ -139,7 +139,7 @@ class InboxStore:
     def delete(self, item_id: int) -> None:
         with self.db.connect() as conn:
             if conn.execute("DELETE FROM inbox_items WHERE id = ?", (item_id,)).rowcount == 0:
-                raise NotFound(f"no Inbox item {item_id}")
+                raise NotFound(f"no Todo item {item_id}")
 
     def order(self, ids: list[int]) -> None:
         """These first to last, the others after them as they were; each moved one's version bumped."""

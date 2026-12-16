@@ -1,4 +1,4 @@
-"""The owner's Inbox: ideas across all projects, kept on the hub (a node asks it) and looked after by the
+"""Todo: actions across all projects, kept on the hub (a node asks it) and looked after by the
 concierge. An item is open, handed (sent to a session as one task) or done; done items leave the list and are
 kept as history for `HISTORY_DAYS`. Every change bumps an item's `version`: an edit names the version it read
 (`if_version`) and a stale one is refused with the item as it is now, so nobody overwrites a newer edit."""
@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from muxtower.chips.service import MAX_PROJECT_NAME
 from muxtower.teams.service import ROLE_CHARS
 
-TEXT_CHARS = 4000  # an idea, not a document
+TEXT_CHARS = 4000  # maximum length of a task
 MAX_ITEMS = 1000  # open and handed items, at most
 HISTORY_DAYS = 30  # a done item is kept this long, then deleted
 

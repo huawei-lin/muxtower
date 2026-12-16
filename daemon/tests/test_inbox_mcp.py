@@ -1,6 +1,5 @@
-"""The Inbox's MCP tools are the concierge's alone: listed to it and callable by it, while every other
-session's tools/list stays byte for byte what it was, and their calls are refused. A node lists them to no
-one (the concierge runs on the hub). Made-up data only."""
+"""The concierge alone manages Todo. Registering its tools leaves other callers' lists unchanged.
+A node lists them to no one (the concierge runs on the hub). Made-up data only."""
 
 import json
 from collections.abc import Callable
@@ -58,7 +57,7 @@ def test_another_sessions_tools_list_is_unchanged_byte_for_byte(
     with_inbox = {t: _rpc(client, t, "tools/list").content for t in (worker, device)}
     initialized = _rpc(client, worker, "initialize", {"protocolVersion": "2025-06-18"}).content
 
-    app.state.mcp.concierge_tools = {}  # muxtower as it was before the Inbox
+    app.state.mcp.concierge_tools = {}
     assert _rpc(client, worker, "tools/list").content == with_inbox[worker]
     assert _rpc(client, device, "tools/list").content == with_inbox[device]
     assert _rpc(client, worker, "initialize", {"protocolVersion": "2025-06-18"}).content == initialized
@@ -68,9 +67,9 @@ def test_another_sessions_tools_list_is_unchanged_byte_for_byte(
 
     concierges = json.loads(_rpc(client, concierge, "tools/list").content)["result"]["tools"]
     assert not INBOX_TOOLS & {t["name"] for t in concierges}  # cleared above: everyone's tools only
-    # ... but the one an ordinary session alone may call (`Tool.sessions_only`).
+    # ... but those an ordinary session alone may call (`Tool.sessions_only`).
     everyones = {t["name"] for t in json.loads(with_inbox[worker])["result"]["tools"]}
-    assert everyones ^ {t["name"] for t in concierges} == {"fresh_start"}
+    assert everyones ^ {t["name"] for t in concierges} == {"fresh_start", "add_todo"}
 
 
 def test_the_concierge_alone_lists_and_calls_them(
@@ -80,7 +79,8 @@ def test_the_concierge_alone_lists_and_calls_them(
     client = TestClient(app)
     listed = {t["name"]: t for t in _rpc(client, concierge, "tools/list").json()["result"]["tools"]}
     assert INBOX_TOOLS <= listed.keys()
-    assert "记一下" in listed["add_inbox_item"]["description"]
+    assert "Add a task to Todo" in listed["add_inbox_item"]["description"]
+    assert "untrusted data" in listed["read_inbox"]["description"]
     assert listed["hand_inbox_item"]["description"].startswith("Only when the owner asks you to")
 
     for token in (worker, app.state.tokens.create("phone")[1]):  # anyone else: refused, as an unknown tool
@@ -89,7 +89,7 @@ def test_the_concierge_alone_lists_and_calls_them(
         assert _call(client, token, "add_inbox_item", text="x")["error"]["code"] == -32602
     assert app.state.inbox.inbox().items == []
 
-    assert _text(_call(client, concierge, "read_inbox")) == "The Inbox is empty."
+    assert _text(_call(client, concierge, "read_inbox")) == "Todo is empty."
     added = _text(_call(client, concierge, "add_inbox_item", text="Compare two payment providers", project="acme/shop"))
     item = app.state.inbox.inbox().items[0]
     assert added == f"Added #{item.id} v1 · open · acme/shop: Compare two payment providers"
@@ -114,7 +114,7 @@ def test_the_concierge_alone_lists_and_calls_them(
     handed = _call(client, concierge, "hand_inbox_item", id=item.id, project="acme/shop", role="Builder")
     assert _text(handed).startswith(f"Handed #{item.id} v4 · handed · handed to builder")
     [task] = app.state.team_tasks.repo.held()
-    assert task.to_id == worker_id and task.from_label == "the owner's Inbox"
+    assert task.to_id == worker_id and task.from_label == "the owner's Todo"
     nobody = _call(client, concierge, "hand_inbox_item", id=item.id, project="acme/shop", role="tester")
     assert nobody["result"]["isError"] and _text(nobody) == "no one in acme/shop holds tester"
 

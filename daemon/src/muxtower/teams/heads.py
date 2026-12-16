@@ -5,11 +5,11 @@
   `concierge/events.py`), and `[muxtower events] …` (the concierge's catch-up line);
 - a trigger's delivery: `[trigger <name>] …` (`triggers/framing.py`, sent as a task with that label), and the
   first prompt of a session a trigger starts;
-- the Inbox's weekly reminder to the concierge: a task from `REMINDER`, read as an event.
+- Todo's weekly reminder to the concierge: a task from `REMINDER`, read as an event.
 
 Written, read and stripped here, so they agree: the conversation tells the owner's prompts from everything
 else by them (`ConversationItem.team`, with its `kind`). A task head whose label names no session, no device
-and no trigger (the owner's Inbox handing an item over) is the owner's own words.
+and no trigger (the owner's Todo handing an item over) is the owner's own words.
 
 A head ends at the first "]" followed by a space, a new line or the end (a task's words follow on its line,
 a message's on the next). Any name works: a label is kept readable ("[WIP] invoices (reviews) · s1", in the
@@ -31,7 +31,7 @@ TASK = "[muxtower task from"
 MESSAGE = "[muxtower message from"
 EVENT = "[muxtower event"
 EVENT_LABEL = "muxtower"  # who an event is from, as the conversation says it
-REMINDER = "muxtower (Inbox reminder)"  # the Inbox's weekly nudge to the concierge: muxtower's, not the owner's
+REMINDER = "muxtower (Todo reminder)"  # Todo's weekly nudge to the concierge: muxtower's, not the owner's
 TRIGGER_NAME = r"[a-z0-9][a-z0-9_-]{0,47}"  # a trigger's name (`triggers/models.py` NAME)
 DEVICE = "(a device, not a session)"
 NO_ROLE = "no role"
@@ -117,7 +117,7 @@ def strip_brought(text: str, given: str | None = None) -> str:
 
 
 def names_sender(label: str) -> bool:
-    """Whether a head with this label would say a session or a device sent it (a trigger's, the Inbox's: no)."""
+    """Whether a head with this label would say a session or a device sent it (a trigger's, Todo's: no)."""
     head = read_head(f"{TASK} {head_label(label)}] .")
     return head is not None and head.kind == "teammate"
 
@@ -141,7 +141,7 @@ def read_head(text: str | None) -> Head | None:
         return Head(via, device, None, None, head.end()) if device else None
     if trigger := _TRIGGER_LABEL.match(label):  # a trigger's task, headed
         return Head(via, trigger["trigger"], None, None, head.end(), "trigger")
-    if label == REMINDER:
+    if label in (REMINDER, "muxtower (Inbox reminder)"):  # old reminders in saved conversations
         return Head(via, EVENT_LABEL, None, None, head.end(), "event")
     session = _SESSION.match(label)
     if session is None:

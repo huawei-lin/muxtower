@@ -1,4 +1,4 @@
-"""The owner's Inbox (`models.py`), on the hub: kept in `store.py`, handed to a session as one team task
+"""The owner's Todo (`models.py`), on the hub: kept in `store.py`, handed to a session as one team task
 (`teams/tasks.py`). Due dates (`due.py`) are acted on here by `fire_due`, run by the hub's own loop
 (`schedule.py`), never by an agent: each exactly once (claimed in the same transaction as what it does).
 Nothing here writes into a session but the one task a hand-off is, and the concierge's weekly nudge."""
@@ -34,7 +34,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.teams.service import Member, TeamService
 from muxtower.teams.tasks import TaskService
 
-FROM = "the owner's Inbox"  # who a hand-off task is from, as its head says
+FROM = "the owner's Todo"  # who a hand-off task is from, as its head says
 
 
 def _norm(text: str) -> str:

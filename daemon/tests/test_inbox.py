@@ -1,4 +1,4 @@
-"""The owner's Inbox on the hub: items listed in the owner's order, edits refused on a stale version (409 with
+"""The owner's Todo on the hub: items listed in the owner's order, edits refused on a stale version (409 with
 the item as it is now), done items kept 30 days as history, a hand-off as one team task to a role's holder or a
 session, each project's default hand-off role (following a rename) and who an item can go to. A node asks its
 hub. Made-up data only."""
@@ -120,7 +120,7 @@ def test_hand_to_a_role_or_a_session(make_app: Callable[..., FastAPI], tmp_path:
     h = handed.json()
     assert h["status"] == "handed" and h["handed"]["to_session"] == reviewer and h["handed"]["to_role"] == "Reviewer"
     task = _task(app, h["handed"]["task_id"])
-    assert task.to_id == reviewer and task.text == "Check the refund flow" and task.from_label == "the owner's Inbox"
+    assert task.to_id == reviewer and task.text == "Check the refund flow" and task.from_label == "the owner's Todo"
     assert task.from_id is None
 
     other = client.post("/v1/inbox", json={"text": "Tidy the build"}, headers=auth).json()
@@ -220,7 +220,7 @@ async def test_the_hub_answers_a_nodes_inbox(make_app: Callable[..., FastAPI]) -
 
 
 def test_a_node_asks_its_hub(make_app: Callable[..., FastAPI]) -> None:
-    """On a node, every Inbox call goes to the hub (`HubClient.ask`); a stale edit's 409 comes back the same."""
+    """On a node, every Todo call goes to the hub (`HubClient.ask`); a stale edit's 409 comes back the same."""
     app = make_app()
     asked: list[tuple[str, dict[str, Any]]] = []
     now = datetime.now(UTC).isoformat()

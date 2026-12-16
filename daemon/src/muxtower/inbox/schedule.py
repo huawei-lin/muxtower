@@ -1,7 +1,7 @@
-"""The hub's Inbox loop: it sleeps until the next due date (or an hour at most: the weekly nudge, a changed
+"""The hub's Todo loop: it sleeps until the next due date (or an hour at most: the weekly nudge, a changed
 due hour or time zone), and wakes early on any change of an item. The event loop only times it: every read,
 write and send runs in a thread (`firing.py`). On start it acts first, so what fell due while the daemon was
-down goes out at once. A node runs none: the hub keeps the Inbox."""
+down goes out at once. A node runs none: the hub keeps Todo."""
 
 import asyncio
 import logging
@@ -35,11 +35,11 @@ class InboxSchedule:
         try:
             self.work.fire_due()
         except Exception:
-            logger.exception("could not act on Inbox due dates")
+            logger.exception("could not act on Todo due dates")
         try:
             self.work.nudge()
         except Exception:
-            logger.exception("could not send the weekly Inbox nudge")
+            logger.exception("could not send the weekly Todo reminder")
         return self.work.next_due()
 
     async def run_loop(self) -> None:

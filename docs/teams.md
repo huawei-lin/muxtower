@@ -14,6 +14,14 @@ Sessions can work as a team. Each has a **role** (a short label of a few words, 
 
 Agents set this up themselves with MCP; you can set a session's role and project from the app (Team). More: [design.md › Teams](design.md#teams).
 
+## Todo
+
+Open **Todo** to review tasks across projects. Set a due date for a push reminder, or choose a session or project role to take the task now or when it falls due. If the session or role is gone when the task falls due, the hub leaves it open and notifies you.
+
+An ordinary session on the hub or a connected node can call `add_todo(text)` through its own muxtower MCP connection. For example, `add_todo("Review the refund flow before launch")` adds one open task to that session's project on the hub. The session supplies only the text. This grants no access to list, read, edit, close, schedule or delegate Todo items. The concierge keeps its separate management tools.
+
+If a running agent cannot see `add_todo` after an upgrade, refresh the client's MCP tool list (`tools/list`) or reconnect its muxtower MCP server. If the client loads tools only at startup, open a new managed session. Check that both the hub and the session's machine have the update.
+
 ## MCP
 
 `/v1/mcp` offers muxtower's sessions as MCP tools (list, read, message, approve, deny, interrupt, start, watch) to any MCP client with a device token, e.g. `claude mcp add --transport http muxtower https://<daemon>/v1/mcp --header "Authorization: Bearer <token>"`.

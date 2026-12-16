@@ -114,8 +114,8 @@ FIELDS: tuple[Field, ...] = (
           "now", "Off: an agent's start_session never asks more than the default, nor bypass or full access",
           group="teams.together"),
     Field("concierge.enabled", "Concierge", "Concierge", "bool", "now",
-          "One assistant you talk to instead of each session. It uses your plan only when it works: when you talk "
-          "to it, watch a session, take a task, or check your Inbox weekly.", group="teams.concierge"),
+          "One assistant for all your sessions. It uses your plan when it responds to you, watches a session, "
+          "takes a task or reminds you to review Todo.", group="teams.concierge"),
     Field("concierge.runtime", "Concierge", "Runs on", "choice", "now",
           f"Automatic: the first agent here that can host it. Fixed while its model is set in the config file. "
           f"{RESTARTS}", group="teams.concierge",
@@ -167,13 +167,13 @@ FIELDS: tuple[Field, ...] = (
     Field("triggers.start_mode", "Triggers", "Sessions a trigger starts: permission mode", "per_runtime", "now",
           "Per agent; never above its New sessions default unless agents may start sessions above it",
           group="teams.triggers"),
-    Field("inbox.cleanup", "Inbox", "Weekly: the concierge asks you about stale items", "bool", "now",
-          "One task to the concierge a week, only when there are any", group="teams.inbox"),
-    Field("inbox.stale_days", "Inbox", "An item is stale after (days untouched)", "number", "now",
+    Field("inbox.cleanup", "Todo", "Weekly Todo review", "bool", "now",
+          "The concierge reminds you to review tasks that have gone unchanged.", group="teams.inbox"),
+    Field("inbox.stale_days", "Todo", "Days without a change before a task is stale", "number", "now",
           group="teams.inbox", more=True),
-    Field("inbox.due_hour", "Inbox", "A due date without a time falls due at (hour, 0 to 23)", "number", "now",
+    Field("inbox.due_hour", "Todo", "A due date without a time falls due at (hour, 0 to 23)", "number", "now",
           group="teams.inbox", more=True),
-    Field("inbox.timezone", "Inbox", "Your time zone", "text", "now",
+    Field("inbox.timezone", "Todo", "Your time zone", "text", "now",
           "An IANA name, e.g. Europe/Berlin; empty: the hub's own", group="teams.inbox"),
 )  # fmt: skip
 

@@ -72,7 +72,7 @@ def confirmed(daemon: Daemon, answer: Any, sleep: Any = time.sleep) -> bool:
     so what the command asks that pairs, joins, leaves or revokes needs one (an agent can read its token)."""
     if not asked(answer):
         return True
-    print("A paired device must allow this: muxtower sent it to your Inbox (and a push).", file=sys.stderr)
+    print("Open Todo on a paired device or tap the notification to allow or deny this request.", file=sys.stderr)
     if answer.get("code"):
         print(f"It shows the code {answer['code']}: allow it only if it matches.", file=sys.stderr)
     print(f"Waiting until {answer['expires_at'][11:19]} UTC (Ctrl-C stops waiting)…", file=sys.stderr)

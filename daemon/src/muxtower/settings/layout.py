@@ -63,7 +63,7 @@ GROUPS: tuple[Group, ...] = (
     Group("teams.playbook", "Playbook", panels=("playbook",)),
     Group("teams.triggers", "Triggers", panels=("triggers",)),
     Group("teams.concierge", "Concierge"),
-    Group("teams.inbox", "Inbox"),
+    Group("teams.inbox", "Todo"),
     Group("teams.together", "Working together"),
     Group("machines.list", "Machines", panels=("machines", "join")),
     Group("machines.devices", "Phones and browsers", panels=("devices",)),

@@ -48,6 +48,9 @@ def test_the_page_comes_with_the_settings_each_placed(make_app: Callable[..., Fa
     by_id = {g["id"]: g for g in listed["layout"]["groups"]}
     assert by_id["voice.dictation"]["category"] == "voice" and by_id["voice.dictation"]["panels"] == ["dictionary"]
     rows = {s["key"]: s for s in listed["settings"]}
+    assert by_id["teams.inbox"]["title"] == "Todo"
+    for key in ("inbox.cleanup", "inbox.stale_days", "inbox.due_hour", "inbox.timezone"):
+        assert (rows[key]["group"], rows[key]["section"]) == ("teams.inbox", "Todo")
     assert (rows["asr.model"]["group"], rows["asr.model"]["more"]) == ("voice.dictation", True)
     assert rows["summaries.provider"]["switch_off"] == "off"
     assert all(s["group"] in by_id for s in listed["settings"])  # launch.args.<runtime> too

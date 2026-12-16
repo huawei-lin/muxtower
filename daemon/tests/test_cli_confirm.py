@@ -82,8 +82,9 @@ def test_once_latched_a_pairing_code_waits_for_a_device_and_works_once_allowed(
     assert _claim(client, waiting["code"], "laptop").status_code == 401  # not until allowed
     [told] = [t for t in _inbox(app) if "asks to" in t]
     assert "only if you are at this machine's terminal now" in told
+    assert "Allow or deny it in Todo." in told and told in pushed[0]
     # The code is in the 202 to the command that asked, and on a device's read: never anywhere the command's token
-    # (an agent can read it) reads after, nor in the Inbox or a push, so none can claim it once the owner allows it.
+    # (an agent can read it) reads after, nor in Todo or a push, so none can claim it once the owner allows it.
     code = waiting["code"]
     for path in ("/v1/confirmations", f"/v1/confirmations/{waiting['id']}", "/v1/inbox"):
         read = client.get(path, headers=_cli(app))
@@ -98,7 +99,7 @@ def test_once_latched_a_pairing_code_waits_for_a_device_and_works_once_allowed(
     assert allowed.status_code == 200 and allowed.json()["state"] == "allowed", allowed.text
     assert client.get(f"/v1/confirmations/{waiting['id']}", headers=_cli(app)).json()["state"] == "allowed"
     assert _claim(client, waiting["code"], "laptop").status_code == 200
-    assert not [t for t in _inbox(app) if "asks to" in t]  # its Inbox item is done
+    assert not [t for t in _inbox(app) if "asks to" in t]  # its Todo item is done
     assert client.post(f"/v1/confirmations/{waiting['id']}/deny", headers=phone).status_code == 409
 
 
@@ -119,7 +120,7 @@ def test_denied_or_unanswered_nothing_is_done(make_app: Callable[..., FastAPI]) 
 
 
 def test_one_unanswered_leaves_no_allow_behind(make_app: Callable[..., FastAPI]) -> None:
-    """At its time it expires on its own (`sweep`, run by a timer): its Inbox item is done, though nobody reads it."""
+    """At its time it expires on its own (`sweep`, run by a timer): its Todo item is done, though nobody reads it."""
     app = make_app()
     client = TestClient(app)
     _paired(app, client)
