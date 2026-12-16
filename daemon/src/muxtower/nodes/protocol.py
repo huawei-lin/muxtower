@@ -100,7 +100,7 @@ HUB_METHODS = frozenset({
     "team_tool", "chip_groups", "project_order", "project_colours", "playbook", "triggers", "inbox", "slash_commands",
     "team_trust",
 })  # fmt: skip
-TEAM_TOOLS = frozenset({"my_team", "set_role", "set_project", "fresh_start", "send_task", "read_playbook"})
+TEAM_TOOLS = frozenset({"my_team", "set_role", "set_project", "fresh_start", "send_task", "read_playbook", "add_todo"})
 # An agent's own triggers (`triggers/tools.py`), kept on the hub.
 TRIGGER_TOOLS = frozenset({"create_trigger", "list_triggers", "change_trigger"})
 # Tools that list or start sessions on every machine: a node asks its hub, which sees them all (`mcp/reach.py`).

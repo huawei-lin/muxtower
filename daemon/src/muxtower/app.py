@@ -64,6 +64,7 @@ from muxtower.inbox.models import NewInboxItem
 from muxtower.inbox.schedule import InboxSchedule
 from muxtower.inbox.service import InboxService
 from muxtower.inbox.store import InboxStore
+from muxtower.inbox.todo import todo_tool
 from muxtower.inbox.tools import InboxTools
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.bus import EventBus
@@ -578,13 +579,18 @@ def create_app(
     # The owner's Inbox: kept on the hub, its due dates acted on by the hub's own loop (`inbox/`).
     inbox_store = InboxStore(db)
     inbox = InboxService(db, inbox_store, lambda: settings.inbox, teams, directory, team_tasks, audit)
+    todo = todo_tool(inbox, hub.team_tool)
+    mcp.tools[todo.name] = todo
     inbox_work = InboxWork(inbox)
     inbox_work.notify = push.notify_inbox
     inbox_work.concierge = lambda: concierge.session_id if concierge is not None else None
     if concierge is not None:  # its hooks keep it to muxtower's tools however it is started
         guarded = concierge
         sessions.is_concierge = lambda sid: guarded.session_id == sid
-        sessions.muxtower_tools = lambda: [*mcp.tools, *mcp.concierge_tools]  # its guard allows exactly these
+        sessions.muxtower_tools = lambda: [
+            *(t.name for t in mcp.tools.values() if not t.sessions_only),
+            *mcp.concierge_tools,
+        ]
         # Its agent not the version its confinement was checked on: one Inbox item for the owner, a version.
         guarded.starts.unverified = lambda text: inbox.add(NewInboxItem(text=text), "muxtower")
     inbox_schedule = InboxSchedule(inbox_work, lambda: hub_store.load() is None)

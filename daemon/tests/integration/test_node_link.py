@@ -398,3 +398,36 @@ def test_a_node_owns_its_account_selection_and_login_check(hub: tuple[FastAPI, s
         assert next(iter(tmux.panes.values())).env["CODEX_HOME"] == str(root)
     finally:
         link.stop()
+
+
+def test_add_todo_uses_the_hubs_project_and_store(hub: tuple[FastAPI, str], tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from tests.test_add_todo import _worker
+    from tests.test_inbox_mcp import _call, _text
+
+    server, url = hub
+    tmux = FakeTmux()
+    node = create_app(_settings(tmp_path, "mac", _free_port()), tmux=tmux, run_loops=False)
+    sid, token = _worker(node, tmux, tmp_path)
+    node.state.teams.set_project(sid, "acme/local")
+    client = TestClient(node)
+    link = Running(node.state.hub.run_loop())
+    try:
+        name = node.state.hub.join(url, server.state.pairing.create_code("phone").code).name
+        remote = f"{name}~{sid}"
+        _until(lambda: server.state.directory.find(remote))
+        server.state.teams.set_project(remote, "acme/shop")
+        reply = _call(client, token, "add_todo", text="Plan the launch")
+        [item] = server.state.inbox.inbox().items
+        assert _text(reply) == f"Added Todo #{item.id} in acme/shop."
+        assert (item.text, item.project) == ("Plan the launch", "acme/shop")
+        assert not node.state.inbox.inbox().items
+    finally:
+        link.stop()
+
+    _until(lambda: not node.state.hub.status().connected)
+    failed = _call(client, token, "add_todo", text="Offline")
+    assert failed["result"]["isError"] and "No Todo was sent" in _text(failed)
+    assert not node.state.inbox.inbox().items
+    assert server.state.inbox.inbox().items == [item]
