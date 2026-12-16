@@ -152,7 +152,8 @@ class McpTools:
         return concierge is not None and caller.session_id == concierge and not self.is_node()
 
     def _starting(self, caller: Caller) -> bool:
-        return bool(caller.session_id and self.concierge and self.concierge.starts.pending.session_id == caller.session_id)
+        pending = self.concierge.starts.pending.session_id if self.concierge else None
+        return pending is not None and pending == caller.session_id
 
     def listed(self, caller: Caller) -> list[Tool]:
         """Clients can cache discovery while tmux still checks startup. Read pending first so a promotion

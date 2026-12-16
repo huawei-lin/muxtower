@@ -44,7 +44,7 @@ export interface DaemonSessions {
   isPending: boolean
 }
 
-/** Every paired daemon's sessions, for Todo. One failing daemon never hides the others. The same
+/** Every paired daemon's sessions, shared by the session list and Todo. One failing daemon never hides the others. The same
  *  array until a daemon or its sessions change (`combine` kept while the daemons are, its result shared
  *  structurally), so what callers derive from it (facets, filters, counts) is not worked out again on every
  *  render of each, nor the list drawn again for a list that came equal (the daemon sends one for each mark,
