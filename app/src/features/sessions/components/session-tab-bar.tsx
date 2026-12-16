@@ -39,7 +39,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
   const reorderTabs = useSessionTabs((s) => s.reorderTabs)
   const rowRef = useRef<HTMLDivElement>(null)
   const still = useReducedMotion()
-  const [lifted, setLifted] = useState<string | null>(null)
+  const [lifted, setLifted] = useState<{ id: string; width?: number } | null>(null)
   const droppedAt = useRef(Number.NEGATIVE_INFINITY)
 
   const entryByKey = useMemo(() => new Map(entries.map((e) => [e.key, e])), [entries])
@@ -93,7 +93,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
     return { label, icon, emphasis, dim }
   }
 
-  const liftedTab = lifted ? tabs.find((t) => t.key === lifted) : undefined
+  const liftedTab = lifted ? tabs.find((t) => t.key === lifted.id) : undefined
   const liftedView = liftedTab ? viewOf(liftedTab) : undefined
 
   return (
@@ -102,7 +102,10 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
         sensors={sensors}
         modifiers={[restrictToHorizontalAxis]}
         autoScroll={{ threshold: { x: 0.15, y: 0 }, acceleration: 8 }}
-        onDragStart={(e: DragStartEvent) => setLifted(String(e.active.id))}
+        onDragStart={(e: DragStartEvent) => {
+          const width = e.active.rect.current.initial?.width
+          setLifted({ id: String(e.active.id), width: width ? Math.round(width) : undefined })
+        }}
         onDragCancel={() => setLifted(null)}
         onDragEnd={(e: DragEndEvent) => {
           setLifted(null)
@@ -151,6 +154,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
               icon={liftedView.icon}
               emphasis={liftedView.emphasis}
               dim={liftedView.dim}
+              style={lifted?.width ? { width: lifted.width } : undefined}
             />
           ) : null}
         </DragOverlay>

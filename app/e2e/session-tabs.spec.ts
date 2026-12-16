@@ -138,6 +138,47 @@ test('phone: hides the session tab bar', async ({ browser }) => {
   await ctx.close()
 })
 
+test('desktop: many open tabs shrink to fit the bar instead of overflowing horizontally', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const page = await ctx.newPage()
+  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
+
+  // Open 8 tabs via Ctrl+click across the session list (enough that fixed-width 208px tabs would overflow by >600px).
+  const rows = page.locator('[data-component="session list"] [data-row-link]')
+  const available = Math.min(8, await rows.count())
+  expect(available).toBeGreaterThanOrEqual(7)
+  for (let i = 0; i < available; i++) {
+    await rows.nth(i).click({ modifiers: ['Control'] })
+  }
+  await expect(tabBar(page)).toBeVisible()
+  await expect.poll(async () => (await tabIds(page)).length).toBeGreaterThanOrEqual(7)
+
+  const metrics = await tabBar(page).evaluate((nav) => {
+    const scroller = nav.querySelector<HTMLElement>('[data-scroll-row]')!
+    const widths = [...nav.querySelectorAll<HTMLElement>('[data-tab-id]')].map((el) => Math.round(el.getBoundingClientRect().width))
+    return {
+      clientWidth: Math.round(scroller.clientWidth),
+      scrollWidth: Math.round(scroller.scrollWidth),
+      widths,
+    }
+  })
+
+  // Every tab shrank cleanly below the 208px max width and fits with zero horizontal overflow.
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1)
+  expect(Math.max(...metrics.widths)).toBeLessThan(180)
+  expect(Math.min(...metrics.widths)).toBeGreaterThanOrEqual(64)
+  await expect(tabBar(page).getByRole('button', { name: 'Scroll left' })).toHaveCount(0)
+  await expect(tabBar(page).getByRole('button', { name: 'Scroll right' })).toHaveCount(0)
+
+  // Clicking the first shrunk tab still activates it cleanly without accidental close/pin.
+  const firstId = (await tabIds(page))[0]!
+  await tabBar(page).locator(`[data-tab-id="${firstId}"] a`).click()
+  await expect(tabBar(page).locator(`[data-tab-id="${firstId}"]`)).toHaveAttribute('data-tab-active', 'true')
+
+  await ctx.close()
+})
+
 async function topVisibleSeq(log: ReturnType<Page['getByRole']>) {
   return log.evaluate((el) => {
     const scrollerTop = el.getBoundingClientRect().top

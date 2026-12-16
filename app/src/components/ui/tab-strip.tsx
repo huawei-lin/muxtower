@@ -5,8 +5,9 @@ import { cn } from '@/lib/cn'
 import { ScrollRow } from './scroll-row'
 
 /**
- * A horizontal strip of tabs at the top of a pane: scrolls sideways without wrapping (`ScrollRow`),
- * fades at edges where more tabs lie off-screen, and carries no visual noise when empty.
+ * A horizontal strip of tabs at the top of a pane: tabs shrink proportionally to fit the available width
+ * down to a readable minimum (`min-w-16`), and fall back to sideways scrolling (`ScrollRow`) only once the
+ * bar is full beyond that floor.
  */
 export function TabStrip({
   label,
@@ -95,9 +96,16 @@ export function TabStripItem({
   style,
   'data-tab-id': tabId,
 }: TabStripItemProps) {
+  const showPinAtRest = Boolean(onTogglePin && !lifted && pinned)
+  const showCloseAtRest = Boolean(onClose && !lifted && active)
   const triggerClass = cn(
-    'flex h-full min-w-0 flex-1 items-center gap-1.5 pl-3 text-left text-xs select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-    (onClose || onTogglePin) && !lifted ? 'pr-1' : 'pr-3',
+    'flex h-full min-w-0 flex-1 items-center text-left text-xs select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+    lifted
+      ? cn('gap-1.5 pl-3', pinned ? 'pr-1' : 'pr-3')
+      : cn(
+          'gap-1 pl-2 @[104px]/tab:gap-1.5 @[104px]/tab:pl-2.5',
+          showPinAtRest && showCloseAtRest ? 'pr-11' : showPinAtRest || showCloseAtRest ? 'pr-6' : 'pr-2',
+        ),
     emphasis ? 'font-semibold text-fg' : active ? 'font-medium text-fg' : 'font-normal',
   )
 
@@ -162,11 +170,11 @@ export function TabStripItem({
       onAuxClick={handleAuxClick}
       onClickCapture={onClickCapture}
       className={cn(
-        'group/tab relative flex h-9 min-w-28 max-w-52 shrink-0 items-center [-webkit-touch-callout:none] transition-colors',
+        'group/tab @container/tab relative flex h-9 items-center [-webkit-touch-callout:none] transition-colors',
         lifted
-          ? 'cursor-grabbing rounded-md border border-border bg-bg text-fg shadow-card'
+          ? 'min-w-16 max-w-52 shrink-0 cursor-grabbing rounded-md border border-border bg-bg text-fg shadow-card'
           : cn(
-              'border-r border-border',
+              'min-w-16 max-w-52 flex-1 basis-0 border-r border-border',
               active
                 ? "bg-bg text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
                 : 'bg-surface text-fg-muted hover:bg-surface-muted/60 hover:text-fg',
@@ -185,57 +193,67 @@ export function TabStripItem({
           {content}
         </div>
       )}
-      {onTogglePin && !lifted ? (
-        <button
-          type="button"
-          aria-pressed={pinned}
-          aria-label={pinLabel ?? (pinned ? `Unpin ${label}` : `Pin ${label}`)}
-          title={pinLabel ?? (pinned ? `Unpin ${label}` : `Pin ${label}`)}
-          onMouseDown={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            onTogglePin()
-          }}
+      {!lifted && (onTogglePin || onClose) ? (
+        <div
           className={cn(
-            'flex size-5 shrink-0 items-center justify-center rounded-sm transition-opacity hover:bg-surface-muted focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
-            !onClose && 'mr-1',
-            pinned
-              ? 'text-accent opacity-100'
-              : 'text-fg-muted opacity-0 group-focus-within/tab:opacity-70 group-hover/tab:opacity-70 hover:text-fg hover:opacity-100 pointer-coarse:opacity-70',
+            'pointer-events-none absolute top-0 right-0 bottom-0 flex items-center pr-1',
+            showPinAtRest || showCloseAtRest
+              ? cn('bg-gradient-to-l from-75% to-transparent pl-2', active ? 'from-bg' : 'from-surface group-hover/tab:from-surface-muted')
+              : 'group-focus-within/tab:bg-gradient-to-l group-focus-within/tab:from-surface-muted group-focus-within/tab:from-75% group-focus-within/tab:to-transparent group-focus-within/tab:pl-2 group-hover/tab:bg-gradient-to-l group-hover/tab:from-surface-muted group-hover/tab:from-75% group-hover/tab:to-transparent group-hover/tab:pl-2',
           )}
         >
-          <Pin aria-hidden className="size-3" />
-        </button>
+          {onTogglePin ? (
+            <button
+              type="button"
+              aria-pressed={pinned}
+              aria-label={pinLabel ?? (pinned ? `Unpin ${label}` : `Pin ${label}`)}
+              title={pinLabel ?? (pinned ? `Unpin ${label}` : `Pin ${label}`)}
+              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onTogglePin()
+              }}
+              className={cn(
+                'flex h-5 shrink-0 items-center justify-center rounded-sm transition-opacity hover:bg-surface-muted focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
+                pinned
+                  ? 'pointer-events-auto w-5 text-accent opacity-100'
+                  : 'pointer-events-none hidden w-0 overflow-hidden text-fg-muted opacity-0 @[104px]/tab:flex @[104px]/tab:group-focus-within/tab:pointer-events-auto @[104px]/tab:group-focus-within/tab:w-5 @[104px]/tab:group-focus-within/tab:opacity-70 @[104px]/tab:group-hover/tab:pointer-events-auto @[104px]/tab:group-hover/tab:w-5 @[104px]/tab:group-hover/tab:opacity-70 hover:text-fg hover:opacity-100 pointer-coarse:@[104px]/tab:pointer-events-auto pointer-coarse:@[104px]/tab:w-5 pointer-coarse:@[104px]/tab:opacity-70',
+              )}
+            >
+              <Pin aria-hidden className="size-3" />
+            </button>
+          ) : null}
+          {onClose ? (
+            <button
+              type="button"
+              aria-label={closeLabel ?? `Close ${label}`}
+              title={closeLabel ?? `Close ${label}`}
+              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onClose()
+              }}
+              className={cn(
+                'flex h-5 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity hover:bg-surface-muted hover:text-fg focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
+                active
+                  ? 'pointer-events-auto w-5 opacity-70 hover:opacity-100'
+                  : 'pointer-events-none w-0 overflow-hidden opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:w-5 pointer-coarse:opacity-70',
+              )}
+            >
+              <X aria-hidden className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
       ) : lifted && pinned ? (
         <span className="mr-2 inline-flex shrink-0 items-center text-accent">
           <Pin aria-hidden className="size-3" />
         </span>
-      ) : null}
-      {onClose && !lifted ? (
-        <button
-          type="button"
-          aria-label={closeLabel ?? `Close ${label}`}
-          title={closeLabel ?? `Close ${label}`}
-          onMouseDown={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            onClose()
-          }}
-          className={cn(
-            'mr-1 flex size-5 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity hover:bg-surface-muted hover:text-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
-            active
-              ? 'opacity-70 hover:opacity-100'
-              : 'opacity-0 group-focus-within/tab:opacity-70 group-hover/tab:opacity-70 hover:opacity-100 pointer-coarse:opacity-70',
-          )}
-        >
-          <X aria-hidden className="size-3.5" />
-        </button>
       ) : null}
     </div>
   )
