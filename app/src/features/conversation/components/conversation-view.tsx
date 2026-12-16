@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
-import { conversationMedia } from '../model/gallery'
+import { conversationMedia, itemMediaPaths } from '../model/gallery'
 import { conversationEntries, entryKey, estimateEntry, type Entry } from '../model/entries'
 import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
@@ -189,10 +189,10 @@ export function ConversationView({
       )
     const { row, mark } = entry
     const key = entryKey(entry)
-    const body = rowView(entry, key, mark)
+    const next = entries[i + 1]
+    const body = rowView(entry, key, mark, next)
     if (entry.group) {
       // An open group's row: a part of its card, the last one closing it.
-      const next = entries[i + 1]
       const last = next?.kind !== 'row' || next.group !== entry.group
       return (
         <div className={last ? 'pb-1' : undefined} data-in-group={entry.group}>
@@ -204,7 +204,7 @@ export function ConversationView({
     const apart = row.kind === 'team' ? (isOpen(key) ? 'pt-1' : 'py-1') : undefined
     return <div className={cn('flex flex-col gap-3', apart)}>{body}</div>
   }
-  const rowView = (entry: Extract<Entry, { kind: 'row' }>, key: string, mark: Mark | null) => {
+  const rowView = (entry: Extract<Entry, { kind: 'row' }>, key: string, mark: Mark | null, next: Entry | undefined) => {
     const { row } = entry
     return (
       <>
@@ -217,7 +217,17 @@ export function ConversationView({
             onToggle={(open) => setGroupOpen(groupPrefix + key, open)}
           />
         ) : row.kind === 'tools' ? (
-          <ToolRun tools={row.items} source={source} opened={opened.current.has(key)} onToggle={(open) => toggle(key, open)} />
+          <ToolRun
+            tools={row.items}
+            source={source}
+            skipPaths={
+              next?.kind === 'row' && next.row.kind === 'item' && next.row.item.kind === 'reply' && next.group === entry.group
+                ? itemMediaPaths(next.row.item)
+                : undefined
+            }
+            opened={opened.current.has(key)}
+            onToggle={(open) => toggle(key, open)}
+          />
         ) : row.kind === 'next' ? (
           <NextStepCard item={row.item} onReply={onReply} />
         ) : (
