@@ -217,6 +217,7 @@ export function FilePreviewDialog({
     >
       <DialogContent
         fill
+        resizable
         fullscreen={fullscreen}
         title={name || 'File'}
         description={description}
@@ -234,7 +235,7 @@ export function FilePreviewDialog({
           </Button>
         }
       >
-        <div className="flex min-h-full flex-col gap-3 px-4 pb-4">
+        <div className="flex h-full min-h-full flex-col gap-3 px-4 pb-4">
           {query.data ? (
             <div className={`${look.rule.bottom} flex items-center justify-end gap-2 pb-2`}>
               {hasSource ? (
