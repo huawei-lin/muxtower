@@ -959,3 +959,16 @@ ANTIGRAVITY_BACKGROUND_WAIT = f"""\
 {RULE}
 ? for shortcuts                                             Gemini · low · 1 task(s) · /tasks
 """
+
+# Antigravity input box while a subagent is generating in the background: "? for shortcuts" shows in
+# the footer and the subagent tray line shows its role, model, live status, and elapsed duration.
+ANTIGRAVITY_SUBAGENT_WAIT = f"""\
+  Waiting for the backend conflict resolver subagent to finish.
+
+{RULE}
+>
+{RULE}
+  ● Agent(self: Daemon Conflict Resolver) · Gemini 4 Neon  Generating · 20m42s
+{RULE}
+? for shortcuts                                    auto · Gemini 4 Neon · high · 1 subagent(s)
+"""

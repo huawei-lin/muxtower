@@ -279,6 +279,15 @@ def test_background_wait_sessions_submit_with_plain_enter_even_when_steer_is_on(
     assert res.status_code == 204
     assert agy_pane.sent == [("text", "status?"), ("key", "Enter")]
 
+    # Antigravity subagent wait at an idle prompt box also stays BUSY and submits with plain Enter, not M-m.
+    agy_pane.screen = screens.ANTIGRAVITY_SUBAGENT_WAIT
+    app.state.monitor.tick()
+    assert app.state.directory.get(agy_sid).state == AgentState.BUSY
+    agy_pane.sent.clear()
+    res = client.post(f"/v1/sessions/{agy_sid}/input", json={"text": "progress?", "enter": True}, headers=auth)
+    assert res.status_code == 204
+    assert agy_pane.sent == [("text", "progress?"), ("key", "Enter")]
+
     # Claude Code: idle prompt box with live background tasks ("1 shell, 1 monitor") sends Enter, not C-x C-s.
     cc_bg = (
         "──────────────────────────────────────────────────\n"
