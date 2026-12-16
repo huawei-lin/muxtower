@@ -1,7 +1,8 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { DialogResizeHandles, type DialogSize } from './dialog-resize'
 
 export const Dialog = DialogPrimitive.Root
 export const DialogTrigger = DialogPrimitive.Trigger
@@ -38,6 +39,7 @@ export function returnTarget(): HTMLElement | null {
  *  nothing it was not told to save), except while a list inside it is open: then only the list. */
 export function DialogContent({
   className,
+  style,
   title,
   description,
   children,
@@ -47,6 +49,7 @@ export function DialogContent({
   headerActions,
   fill = false,
   fullscreen = false,
+  resizable = false,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
   /** A list that runs edge to edge under the title (rows ruled across): no side padding around it, the list
@@ -54,6 +57,8 @@ export function DialogContent({
   fill?: boolean
   /** Expands the dialog to fill the viewport. */
   fullscreen?: boolean
+  /** Lets the user drag edges or corners on desktop (`sm`+) to resize the dialog freely; double-click resets. */
+  resizable?: boolean
   title: string
   description?: ReactNode
   /** Stands before the title (a project's colour dot). */
@@ -62,11 +67,21 @@ export function DialogContent({
   headerActions?: ReactNode
 }) {
   const [returnTo] = useState(returnTarget)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const [customSize, setCustomSize] = useState<DialogSize | null>(null)
+  const [resizing, setResizing] = useState(false)
+  const sized = resizable && !fullscreen && customSize !== null
+  const mergedStyle = sized
+    ? { ...style, width: `${customSize.width}px`, height: `${customSize.height}px`, maxWidth: 'none', maxHeight: 'none' }
+    : style
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-overlay" />
       <DialogPrimitive.Content
+        ref={contentRef}
         data-fullscreen={fullscreen ? 'true' : undefined}
+        data-resizing={resizing ? 'true' : undefined}
+        style={mergedStyle}
         className={cn(
           'fixed inset-x-0 bottom-0 z-[80] flex max-h-[90dvh] flex-col gap-4 overflow-y-auto rounded-t-lg border border-border bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-card',
           'sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg',
@@ -106,7 +121,21 @@ export function DialogContent({
             </DialogPrimitive.Close>
           </div>
         </div>
-        {fill ? <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">{children}</div> : children}
+        {fill ? (
+          <div className={cn('min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]', resizing && 'pointer-events-none')}>
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+        {resizable && !fullscreen ? (
+          <DialogResizeHandles
+            target={contentRef}
+            onResize={setCustomSize}
+            onReset={() => setCustomSize(null)}
+            onResizingChange={setResizing}
+          />
+        ) : null}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   )

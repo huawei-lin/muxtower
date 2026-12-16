@@ -65,14 +65,20 @@ export function HtmlPreviewFrame({ html, title, fullscreen = false }: { html: st
       srcDoc={html}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      className={cn(look.frame, 'w-full bg-surface', fullscreen ? 'h-[82dvh]' : 'h-[65dvh]')}
+      className={cn(look.frame, 'w-full flex-1 bg-surface', fullscreen ? 'min-h-[82dvh]' : 'min-h-[60dvh]')}
     />
   )
 }
 
 /** Embedded PDF preview frame. */
 export function PdfPreviewFrame({ src, title, fullscreen = false }: { src: string; title: string; fullscreen?: boolean }) {
-  return <iframe title={title} src={src} className={cn(look.frame, 'w-full bg-surface-muted', fullscreen ? 'h-[82dvh]' : 'h-[65dvh]')} />
+  return (
+    <iframe
+      title={title}
+      src={src}
+      className={cn(look.frame, 'w-full flex-1 bg-surface-muted', fullscreen ? 'min-h-[82dvh]' : 'min-h-[60dvh]')}
+    />
+  )
 }
 
 /** Scrollable table view for CSV and TSV artifacts. */

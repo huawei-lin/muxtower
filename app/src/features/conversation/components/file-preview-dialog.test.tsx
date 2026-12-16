@@ -56,8 +56,32 @@ it('opens a linked markdown artifact in-app from a node session, toggles fullscr
 
   fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
   expect(dialog.getAttribute('data-fullscreen')).toBe('true')
+  expect(dialog.querySelector('[data-resize-handle="se"]')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }))
   expect(dialog.getAttribute('data-fullscreen')).toBeNull()
+
+  // Drag-resize bottom-right handle and double-click to reset
+  vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({
+    width: 600,
+    height: 480,
+    top: 0,
+    left: 0,
+    right: 600,
+    bottom: 480,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  })
+  const se = dialog.querySelector('[data-resize-handle="se"]') as HTMLElement
+  expect(se).toBeTruthy()
+  fireEvent.pointerDown(se, { pointerId: 1, button: 0, pointerType: 'mouse', clientX: 600, clientY: 480 })
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 680, clientY: 530 })
+  fireEvent.pointerUp(window, { pointerId: 1 })
+  expect(dialog.style.width).toBe('760px')
+  expect(dialog.style.height).toBe('580px')
+  fireEvent.doubleClick(se)
+  expect(dialog.style.width).toBe('')
+  expect(dialog.style.height).toBe('')
 
   fireEvent.click(screen.getByRole('button', { name: 'Download' }))
   expect(clickSpy).toHaveBeenCalledTimes(1)
