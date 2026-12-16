@@ -44,27 +44,36 @@ export function DialogContent({
   onEscapeKeyDown,
   onCloseAutoFocus,
   titleIcon,
+  headerActions,
   fill = false,
+  fullscreen = false,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
   /** A list that runs edge to edge under the title (rows ruled across): no side padding around it, the list
    *  scrolling on its own, the sheet tall on a phone. */
   fill?: boolean
+  /** Expands the dialog to fill the viewport. */
+  fullscreen?: boolean
   title: string
   description?: ReactNode
   /** Stands before the title (a project's colour dot). */
   titleIcon?: ReactNode
+  /** Extra controls placed beside the Close button in the dialog header. */
+  headerActions?: ReactNode
 }) {
   const [returnTo] = useState(returnTarget)
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-overlay" />
       <DialogPrimitive.Content
+        data-fullscreen={fullscreen ? 'true' : undefined}
         className={cn(
           'fixed inset-x-0 bottom-0 z-[80] flex max-h-[90dvh] flex-col gap-4 overflow-y-auto rounded-t-lg border border-border bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-card',
           'sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg',
           fill && 'h-[85dvh] gap-2 overflow-hidden px-0 pb-0 sm:h-auto sm:max-h-[80dvh]',
           className,
+          fullscreen &&
+            'inset-0 h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none border-0 sm:inset-0 sm:top-0 sm:left-0 sm:h-dvh sm:max-h-dvh sm:w-screen sm:max-w-none sm:translate-x-0 sm:translate-y-0 sm:rounded-none',
         )}
         onEscapeKeyDown={(e) => {
           onEscapeKeyDown?.(e)
@@ -90,9 +99,12 @@ export function DialogContent({
               <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
             )}
           </div>
-          <DialogPrimitive.Close className="rounded-md p-1 text-fg-muted hover:bg-surface-muted hover:text-fg" aria-label="Close">
-            <X className="size-5" />
-          </DialogPrimitive.Close>
+          <div className="flex shrink-0 items-center gap-1">
+            {headerActions}
+            <DialogPrimitive.Close className="rounded-md p-1 text-fg-muted hover:bg-surface-muted hover:text-fg" aria-label="Close">
+              <X className="size-5" />
+            </DialogPrimitive.Close>
+          </div>
         </div>
         {fill ? <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">{children}</div> : children}
       </DialogPrimitive.Content>

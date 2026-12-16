@@ -1,11 +1,14 @@
-import { Download, RotateCw } from 'lucide-react'
+import { Code, Download, Eye, Maximize2, Minimize2, RotateCw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { CsvPreviewTable, HtmlPreviewFrame, PdfPreviewFrame } from '@/components/ui/file-preview-frame'
 import { Spinner } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
 import { Markdown } from '@/components/ui/markdown'
 import { MarkdownLinkContext } from '@/components/ui/markdown-link'
+import { VideoPlayer } from '@/components/ui/video'
+import { ZoomableImage } from '@/components/ui/zoomable-image'
 import { ApiError } from '@/lib/api/client'
 import { formatSize } from '@/lib/file-name'
 import { saveBlob } from '@/lib/save-blob'
@@ -15,6 +18,7 @@ import { useSessionFile } from '../api/use-session-file'
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
 const BINARY_PROBE_BYTES = 8192
 const MARKDOWN_EXTS = new Set(['md', 'markdown', 'mdx'])
+const HTML_EXTS = new Set(['html', 'htm'])
 const RASTER_IMAGE_TYPES: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -23,12 +27,33 @@ const RASTER_IMAGE_TYPES: Record<string, string> = {
   webp: 'image/webp',
   avif: 'image/avif',
 }
+const VIDEO_TYPES: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  ogv: 'video/ogg',
+}
+const AUDIO_TYPES: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  flac: 'audio/flac',
+  aac: 'audio/aac',
+}
 
 type Preview =
   | { kind: 'loading' }
   | { kind: 'markdown'; text: string }
+  | { kind: 'html'; text: string }
+  | { kind: 'svg'; text: string; dataUrl: string }
+  | { kind: 'csv'; text: string; delimiter: ',' | '\t' }
   | { kind: 'text'; text: string }
   | { kind: 'image'; blob: Blob }
+  | { kind: 'video'; blob: Blob }
+  | { kind: 'audio'; blob: Blob }
+  | { kind: 'pdf'; blob: Blob }
   | { kind: 'too-large' }
   | { kind: 'binary' }
 
@@ -42,17 +67,41 @@ function extOf(name: string): string {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
 }
 
-/** Classifies raw bytes for safe in-app preview: Markdown renders as Markdown, valid UTF-8 text/code without
- *  NUL bytes renders as plain monospace text, raster images show inline, and binary/oversized files offer
- *  download only. */
+function typedBlob(bytes: Uint8Array, type: string): Blob {
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  return new Blob([copy], { type })
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
+}
+
+function formatJson(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  } catch {
+    return text
+  }
+}
+
+/** Classifies raw bytes for safe in-app preview: images & SVG are zoomable, video & audio play inline, PDF
+ *  embeds inline, HTML renders in an isolated sandbox iframe, Markdown renders as Markdown, CSV/TSV render as
+ *  tables, JSON pretty-prints, other UTF-8 text/code renders as monospace, and binary/oversized files download. */
 export function classifyFile(name: string, bytes: Uint8Array): Exclude<Preview, { kind: 'loading' }> {
   const ext = extOf(name)
   const imageType = RASTER_IMAGE_TYPES[ext]
-  if (imageType) {
-    const copy = new Uint8Array(bytes.byteLength)
-    copy.set(bytes)
-    return { kind: 'image', blob: new Blob([copy], { type: imageType }) }
-  }
+  if (imageType) return { kind: 'image', blob: typedBlob(bytes, imageType) }
+  const videoType = VIDEO_TYPES[ext]
+  if (videoType) return { kind: 'video', blob: typedBlob(bytes, videoType) }
+  const audioType = AUDIO_TYPES[ext]
+  if (audioType) return { kind: 'audio', blob: typedBlob(bytes, audioType) }
+  if (ext === 'pdf') return { kind: 'pdf', blob: typedBlob(bytes, 'application/pdf') }
   if (bytes.byteLength > MAX_PREVIEW_BYTES) return { kind: 'too-large' }
   const probeLen = Math.min(bytes.byteLength, BINARY_PROBE_BYTES)
   for (let i = 0; i < probeLen; i++) {
@@ -60,7 +109,13 @@ export function classifyFile(name: string, bytes: Uint8Array): Exclude<Preview, 
   }
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return MARKDOWN_EXTS.has(ext) ? { kind: 'markdown', text } : { kind: 'text', text }
+    if (MARKDOWN_EXTS.has(ext)) return { kind: 'markdown', text }
+    if (HTML_EXTS.has(ext)) return { kind: 'html', text }
+    if (ext === 'svg') return { kind: 'svg', text, dataUrl: `data:image/svg+xml;base64,${toBase64(bytes)}` }
+    if (ext === 'csv') return { kind: 'csv', text, delimiter: ',' }
+    if (ext === 'tsv') return { kind: 'csv', text, delimiter: '\t' }
+    if (ext === 'json') return { kind: 'text', text: formatJson(text) }
+    return { kind: 'text', text }
   } catch {
     return { kind: 'binary' }
   }
@@ -83,18 +138,36 @@ function errorMessage(error: unknown): { message: string; retryable: boolean } {
   return { message: error instanceof Error ? error.message : 'Could not load this file.', retryable: true }
 }
 
-function ImagePreview({ blob, name }: { blob: Blob; name: string }) {
+function ImagePreview({ blob, name, fullscreen }: { blob: Blob; name: string; fullscreen: boolean }) {
+  const url = useObjectUrl(blob)
+  if (!url) return null
+  return <ZoomableImage src={url} alt={name} fullscreen={fullscreen} />
+}
+
+function VideoPreview({ blob, name, fullscreen }: { blob: Blob; name: string; fullscreen: boolean }) {
   const url = useObjectUrl(blob)
   if (!url) return null
   return (
     <div className="flex justify-center">
-      <img src={url} alt={name} className={`${look.frame} max-h-[70dvh] max-w-full object-contain`} />
+      <VideoPlayer src={url} label={name} className={fullscreen ? 'max-h-[82dvh]' : undefined} />
     </div>
   )
 }
 
-/** In-app preview dialog for a local file linked in a session's conversation (`.md` rendered as Markdown,
- *  other text/code shown as plain text, with a Download action). */
+function AudioPreview({ blob, name }: { blob: Blob; name: string }) {
+  const url = useObjectUrl(blob)
+  if (!url) return null
+  return <audio src={url} controls aria-label={name} className="w-full" />
+}
+
+function PdfPreview({ blob, name, fullscreen }: { blob: Blob; name: string; fullscreen: boolean }) {
+  const url = useObjectUrl(blob)
+  if (!url) return null
+  return <PdfPreviewFrame src={url} title={name} fullscreen={fullscreen} />
+}
+
+/** In-app preview dialog for a local file linked in a session's conversation: renders Markdown, sandboxed HTML,
+ *  zoomable images & SVG, playable video & audio, PDF, CSV/TSV tables, and text/code, with fullscreen and Download. */
 export function FilePreviewDialog({
   daemonId,
   sessionId,
@@ -108,6 +181,8 @@ export function FilePreviewDialog({
 }) {
   const name = useMemo(() => (path ? fileNameOf(path) : ''), [path])
   const query = useSessionFile(daemonId, sessionId, path)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [showSource, setShowSource] = useState(false)
   const [decoded, setDecoded] = useState<{ blob: Blob; preview: Exclude<Preview, { kind: 'loading' }> } | null>(null)
 
   useEffect(() => {
@@ -126,13 +201,48 @@ export function FilePreviewDialog({
   const preview: Preview = query.data && decoded?.blob === query.data ? decoded.preview : { kind: 'loading' }
   const failed = query.isError ? errorMessage(query.error) : null
   const description = path ? (query.data ? `${path} · ${formatSize(query.data.size)}` : path) : undefined
+  const fullscreenLabel = fullscreen ? 'Exit full screen' : 'Full screen'
+  const hasSource = preview.kind === 'markdown' || preview.kind === 'html' || preview.kind === 'svg' || preview.kind === 'csv'
 
   return (
-    <Dialog open={path !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent fill title={name || 'File'} description={description} className="sm:max-w-3xl">
+    <Dialog
+      open={path !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          setFullscreen(false)
+          setShowSource(false)
+          onClose()
+        }
+      }}
+    >
+      <DialogContent
+        fill
+        fullscreen={fullscreen}
+        title={name || 'File'}
+        description={description}
+        className="sm:max-w-3xl"
+        headerActions={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={fullscreenLabel}
+            aria-pressed={fullscreen}
+            title={fullscreenLabel}
+            onClick={() => setFullscreen((v) => !v)}
+          >
+            {fullscreen ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+          </Button>
+        }
+      >
         <div className="flex min-h-full flex-col gap-3 px-4 pb-4">
           {query.data ? (
-            <div className={`${look.rule.bottom} flex items-center justify-end pb-2`}>
+            <div className={`${look.rule.bottom} flex items-center justify-end gap-2 pb-2`}>
+              {hasSource ? (
+                <Button size="sm" variant="ghost" onClick={() => setShowSource((v) => !v)}>
+                  {showSource ? <Eye aria-hidden /> : <Code aria-hidden />}
+                  {showSource ? 'Preview' : 'Source'}
+                </Button>
+              ) : null}
               <Button size="sm" variant="secondary" onClick={() => saveBlob(query.data, name)}>
                 <Download aria-hidden /> Download
               </Button>
@@ -152,16 +262,30 @@ export function FilePreviewDialog({
               <Spinner />
               <span className={ink.quiet}>Loading file…</span>
             </div>
+          ) : hasSource && showSource ? (
+            <pre className={`${look.output} overflow-x-auto p-3 break-words whitespace-pre-wrap`}>{preview.text}</pre>
           ) : preview.kind === 'markdown' ? (
             <div className={ink.body}>
               <MarkdownLinkContext.Provider value={null}>
                 <Markdown>{preview.text}</Markdown>
               </MarkdownLinkContext.Provider>
             </div>
+          ) : preview.kind === 'html' ? (
+            <HtmlPreviewFrame html={preview.text} title={name} fullscreen={fullscreen} />
+          ) : preview.kind === 'svg' ? (
+            <ZoomableImage src={preview.dataUrl} alt={name} fullscreen={fullscreen} />
+          ) : preview.kind === 'csv' ? (
+            <CsvPreviewTable text={preview.text} delimiter={preview.delimiter} />
           ) : preview.kind === 'text' ? (
             <pre className={`${look.output} overflow-x-auto p-3 break-words whitespace-pre-wrap`}>{preview.text}</pre>
           ) : preview.kind === 'image' ? (
-            <ImagePreview blob={preview.blob} name={name} />
+            <ImagePreview blob={preview.blob} name={name} fullscreen={fullscreen} />
+          ) : preview.kind === 'video' ? (
+            <VideoPreview blob={preview.blob} name={name} fullscreen={fullscreen} />
+          ) : preview.kind === 'audio' ? (
+            <AudioPreview blob={preview.blob} name={name} />
+          ) : preview.kind === 'pdf' ? (
+            <PdfPreview blob={preview.blob} name={name} fullscreen={fullscreen} />
           ) : (
             <p className={`${ink.quiet} py-4`}>
               {preview.kind === 'too-large'
