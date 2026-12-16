@@ -5,10 +5,12 @@ not installed, its login lapsed) leaves the running one as it was, never none.""
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from muxtower.auth.service import TokenService
 from muxtower.concierge.launch import choose, command, first_prompt, restarted
+from muxtower.concierge.pending import PendingStart
 from muxtower.concierge.ports import ConciergeState, ConciergeStore
 from muxtower.concierge.prompt import INSTRUCTIONS
 from muxtower.concierge.stamp import launch_stamp, legacy_stamp
@@ -78,6 +80,7 @@ class ConciergeStarts:
         # Whether the owner set `concierge.name` (the config file, or the app): one set is never replaced by a default.
         self.name_given: Callable[[], bool] = lambda: True
         self._name_noted = False
+        self.pending = PendingStart(sessions, archive)
 
     def ensure(self) -> bool:
         """Blocking. Starts the concierge if none runs; True when one started. An interrupted one waits to be
@@ -101,7 +104,7 @@ class ConciergeStarts:
                 return self.relaunch(f"its new name, {self.settings.name}")
             self.keep_guard(running, runtime)
             return False
-        self._started(self._start(None))
+        self._start(None)
         return True
 
     def keep_guard(self, session_id: str, runtime: Runtime | None) -> None:
@@ -192,7 +195,6 @@ class ConciergeStarts:
         except FAILED as exc:
             logger.warning("could not start the concierge again for %s; the one running stays: %s", why, exc)
             return False
-        self._started(session)
         if before and before != session.id:
             try:
                 self.archive(before)
@@ -215,9 +217,15 @@ class ConciergeStarts:
         cwd.mkdir(parents=True, exist_ok=True)
         prompt = first_prompt(None if file else INSTRUCTIONS, message)
         stamp = self._stamp(runtime)  # before it starts: what it is started with
-        session = self.sessions.start_concierge(runtime.name, str(cwd), cfg.name, args, prompt=prompt)
-        self.state.stamp = stamp
-        self.state.name = cfg.name
+        with self.pending.starting() as candidate:
+            session = self.sessions.start_concierge(candidate, runtime.name, str(cwd), cfg.name, args, prompt=prompt)
+            # Keep the previous identity until both startup and persistence succeed.
+            self.store.save(replace(self.state, session_id=session.id, launch=LAUNCH, stamp=stamp, name=cfg.name))
+            self.state.stamp, self.state.name = stamp, cfg.name
+            self.state.launch, self.state.session_id = LAUNCH, session.id
+            self.directory.concierge_id = session.id
+        logger.info("concierge started as session %s", session.id)
+        retire_token(self.tokens, self.store, self.state)
         return session
 
     def _stamp(self, runtime: Runtime | None) -> str:
@@ -235,11 +243,3 @@ class ConciergeStarts:
             return
         self.state.version_noticed = installed
         self.store.save(self.state)
-
-    def _started(self, session: Session) -> None:
-        logger.info("concierge started as session %s", session.id)
-        self.state.session_id = session.id
-        self.state.launch = LAUNCH
-        self.store.save(self.state)
-        self.directory.concierge_id = session.id
-        retire_token(self.tokens, self.store, self.state)

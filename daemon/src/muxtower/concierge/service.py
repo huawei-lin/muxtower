@@ -95,6 +95,7 @@ class ConciergeService:
     def ensure(self) -> bool:
         """Blocking. Starts the concierge session if it should run and does not; archives it if turned off; True
         when either happened (`lifecycle.py`)."""
+        self.starts.pending.retry_cleanup()
         wanted = self.wanted()
         if wanted is False:
             return self.starts.stop()

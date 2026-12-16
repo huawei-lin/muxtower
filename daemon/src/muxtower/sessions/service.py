@@ -275,11 +275,19 @@ class SessionService:
         (`Runtime.for_concierge`), whatever an owner's runtime file says."""
         return runtime.for_concierge() if concierge else runtime
 
-    def start_concierge(self, runtime: str, cwd: str, name: str, args: Sequence[str], prompt: str | None) -> Session:
+    @staticmethod
+    def new_id() -> str:
+        return uuid.uuid4().hex[:12]
+
+    def start_concierge(
+        self, session_id: str, runtime: str, cwd: str, name: str, args: Sequence[str], prompt: str | None
+    ) -> Session:
         """The concierge's session (`concierge/lifecycle.py`): `args` as given, none of New sessions' defaults
         (`launch.mode`, `launch.args`: one there would reach it too), with its runtime's harness and its own
         session token, as any session. Internal: no route or tool starts one."""
-        return self.launch(self.resolve_runtime(runtime), cwd, args, name, hooks=True, prompt=prompt, concierge=True)
+        return self.launch(
+            self.resolve_runtime(runtime), cwd, args, name, hooks=True, prompt=prompt, concierge_id=session_id
+        )
 
     def _resume_binding(self, runtime: Runtime, agent: str, account_id: str | None) -> AccountBinding | None:
         matches = [
@@ -346,15 +354,15 @@ class SessionService:
     def launch(
         self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
         again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
-        resume: str | None = None, concierge: bool = False,
+        resume: str | None = None, concierge_id: str | None = None,
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
         (its name, marks and team stay with it). The first prompt comes last, with the
         runtime's `prompt_args` or after `--` so an option taking several values cannot consume it.
         Conflict, with what the agent said, when it exits at once."""
-        session_id = again.id if again else uuid.uuid4().hex[:12]
-        concierge = concierge or self.is_concierge(session_id)
+        session_id = again.id if again else concierge_id or self.new_id()
+        concierge = concierge_id is not None or self.is_concierge(session_id)
         runtime = self.concierge_runtime(runtime, concierge)
         binding, home = self._launchable(runtime, hooks, again, account_id, resume)
         hook_token = secrets.token_urlsafe(24)
