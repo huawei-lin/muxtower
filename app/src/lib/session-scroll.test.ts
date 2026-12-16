@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearAllSessionScroll,
   getConversationOpened,
   getConversationScroll,
   getTerminalScroll,
+  registerSessionTabCleanup,
   setConversationOpened,
   setConversationScroll,
   setTerminalScroll,
@@ -69,5 +70,31 @@ describe('session scroll memory', () => {
     useSessionTabs.getState().setEnabled(false)
     expect(getConversationScroll(c.key)).toBeUndefined()
     expect(getConversationOpened(c.key)).toBeUndefined()
+  })
+
+  it('notifies registered session tab cleanup listeners on close, replace, and disable', () => {
+    const cleanup = vi.fn()
+    const unregister = registerSessionTabCleanup(cleanup)
+    try {
+      const a = makeSessionTab('d1', 's1', 'One')
+      const b = makeSessionTab('d1', 's2', 'Two')
+      const c = makeSessionTab('d1', 's3', 'Three')
+
+      useSessionTabs.getState().openTab(a, { mode: 'new' })
+      useSessionTabs.getState().openTab(b, { mode: 'new' })
+      useSessionTabs.getState().openTab(a, { mode: 'replace' })
+      expect(cleanup).not.toHaveBeenCalled()
+
+      useSessionTabs.getState().openTab(c, { mode: 'replace' })
+      expect(cleanup).toHaveBeenCalledWith(a.key)
+
+      useSessionTabs.getState().closeTab(b.key)
+      expect(cleanup).toHaveBeenCalledWith(b.key)
+
+      useSessionTabs.getState().setEnabled(false)
+      expect(cleanup).toHaveBeenCalledWith(null)
+    } finally {
+      unregister()
+    }
   })
 })

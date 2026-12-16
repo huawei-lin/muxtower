@@ -24,6 +24,15 @@ export interface TerminalScrollState {
 const conversationScroll = new Map<string, ConversationScrollState>()
 const conversationOpened = new Map<string, Set<string>>()
 const terminalScroll = new Map<string, TerminalScrollState>()
+type SessionTabCleanup = (sessionKey: string | null) => void
+const tabCleanups = new Set<SessionTabCleanup>()
+
+/** Registers a callback invoked when an open session tab is closed/replaced (`sessionKey`) or when tabs are
+ *  disabled (`null`), so other per-session UI stores can drop tab-scoped state without tight coupling. */
+export function registerSessionTabCleanup(cleanup: SessionTabCleanup): () => void {
+  tabCleanups.add(cleanup)
+  return () => tabCleanups.delete(cleanup)
+}
 
 export const getConversationScroll = (sessionKey: string) => conversationScroll.get(sessionKey)
 
@@ -50,10 +59,12 @@ export function clearSessionScroll(sessionKey: string) {
   conversationScroll.delete(sessionKey)
   conversationOpened.delete(sessionKey)
   terminalScroll.delete(sessionKey)
+  for (const cleanup of tabCleanups) cleanup(sessionKey)
 }
 
 export function clearAllSessionScroll() {
   conversationScroll.clear()
   conversationOpened.clear()
   terminalScroll.clear()
+  for (const cleanup of tabCleanups) cleanup(null)
 }
