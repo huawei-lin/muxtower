@@ -10,7 +10,7 @@ import { inlineMarkdownImagePaths, localImagePath } from '@/components/ui/markdo
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import type { ShownOutgoing } from '@/lib/outbox'
-import { itemMedia, type GalleryMedia } from '../model/gallery'
+import { dedupeMedia, itemMedia, mediaPathMatches, sameMediaPath, toolInlineDuplicates, type GalleryMedia } from '../model/gallery'
 import { toolName, toolRunSummary } from '../model/rows'
 import { ConversationImages, MediaThumb } from './conversation-images'
 import { SharedFileItem } from './shared-file'
@@ -32,12 +32,24 @@ const sameSource = (a?: ConversationSource, b?: ConversationSource) =>
   a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId)
 const sameItem = (a: { item: ConversationItem; source?: ConversationSource; focused?: boolean; hideThinking?: boolean }, b: typeof a) =>
   a.item === b.item && a.focused === b.focused && a.hideThinking === b.hideThinking && sameSource(a.source, b.source)
-const sameRun = (a: { tools: ConversationItem[]; trailingThinking?: string; source?: ConversationSource; active?: boolean }, b: typeof a) =>
+const sameSkip = (a?: ReadonlySet<string>, b?: ReadonlySet<string>) =>
+  a === b || (!!a && !!b && a.size === b.size && [...a].every((p) => b.has(p)))
+const sameRun = (
+  a: {
+    tools: ConversationItem[]
+    trailingThinking?: string
+    source?: ConversationSource
+    active?: boolean
+    skipPaths?: ReadonlySet<string>
+  },
+  b: typeof a,
+) =>
   a.tools.length === b.tools.length &&
   a.active === b.active &&
   a.trailingThinking === b.trailingThinking &&
   a.tools.every((t, i) => t === b.tools[i]) &&
-  sameSource(a.source, b.source)
+  sameSource(a.source, b.source) &&
+  sameSkip(a.skipPaths, b.skipPaths)
 
 /** Whether the reader opened a row (a tool run, a long prompt's Show more), kept by the view: a row drawn
  *  again after it was scrolled far away opens as it was left. */
@@ -46,7 +58,8 @@ export interface Opened {
   onToggle?: (open: boolean) => void
 }
 
-/** What these items show (`itemMedia`), each once, skipping local paths already rendered inline in Markdown. */
+/** What these items show (`itemMedia`), deduplicated, skipping local paths already rendered inline in Markdown
+ *  or on the immediately following reply. */
 function Images({
   source,
   items,
@@ -61,9 +74,17 @@ function Images({
   align?: 'start' | 'end'
 }) {
   const media = useMemo(() => {
-    const all = [...new Map(items.flatMap(itemMedia).map((m) => [m.key, m])).values()]
-    if (!skip?.size) return all
-    return all.filter((m) => !((m.from === 'file' || m.from === 'path') && skip.has(m.path)))
+    const list = items.flatMap((item) => {
+      const refs = itemMedia(item)
+      if (!skip?.size) return refs
+      const dupInline = toolInlineDuplicates(item, skip)
+      return refs.filter((m) => {
+        if (m.from === 'file' || m.from === 'path') return !mediaPathMatches(m.path, skip)
+        if (m.from === 'inline' && dupInline) return false
+        return true
+      })
+    })
+    return dedupeMedia(list)
   }, [items, skip])
   return source ? (
     <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} compact={compact} align={align} />
@@ -81,19 +102,21 @@ function ReplyView({
 }: { item: ConversationItem; source?: ConversationSource; focused: boolean; hideThinking?: boolean } & Opened) {
   const text = item.text ?? ''
   const inlinePaths = useMemo(() => inlineMarkdownImagePaths(text), [text])
-  const byPath = useMemo(() => {
-    const map = new Map<string, GalleryMedia>()
-    for (const m of itemMedia(item)) if (m.from === 'file' || m.from === 'path') map.set(m.path, m)
-    return map
-  }, [item])
+  const fileMedia = useMemo(
+    () =>
+      dedupeMedia(itemMedia(item)).filter(
+        (m): m is Extract<GalleryMedia, { from: 'file' | 'path' }> => m.from === 'file' || m.from === 'path',
+      ),
+    [item],
+  )
   const renderImage = useMemo<MarkdownImageRenderer | null>(() => {
-    if (!source || !byPath.size) return null
+    if (!source || !fileMedia.length) return null
     return ({ src }) => {
       const path = localImagePath(src)
-      const matched = path ? byPath.get(path) : undefined
+      const matched = path ? fileMedia.find((m) => sameMediaPath(m.path, path)) : undefined
       return matched ? <MediaThumb daemonId={source.daemonId} sessionId={source.sessionId} media={matched} /> : null
     }
-  }, [source, byPath])
+  }, [source, fileMedia])
   return (
     <div className={cn('flex flex-col gap-2', found(focused))}>
       {!hideThinking && item.thinking ? <ThinkingView text={item.thinking} opened={opened} onToggle={onToggle} /> : null}
@@ -112,9 +135,16 @@ export const ToolRun = memo(function ToolRun({
   trailingThinking,
   source,
   active = false,
+  skipPaths,
   opened = false,
   onToggle,
-}: { tools: ConversationItem[]; trailingThinking?: string; source?: ConversationSource; active?: boolean } & Opened) {
+}: {
+  tools: ConversationItem[]
+  trailingThinking?: string
+  source?: ConversationSource
+  active?: boolean
+  skipPaths?: ReadonlySet<string>
+} & Opened) {
   const [open, setOpen] = useState(opened)
   const summary = toolRunSummary(tools)
   const spinning = active || summary.running
@@ -166,7 +196,7 @@ export const ToolRun = memo(function ToolRun({
         </ul>
       ) : null}
       <div className="mt-2 empty:hidden">
-        <Images source={source} items={tools} />
+        <Images source={source} items={tools} skip={skipPaths} />
       </div>
     </div>
   )

@@ -226,3 +226,36 @@ def test_user_sent_images_show_on_prompts_across_claude_and_codex() -> None:
     )
     assert u is not None and u.kind == ConversationItemKind.PROMPT and u.text is None
     assert u.media == [MediaRef(source=MediaSource.FILE, kind=MediaKind.IMAGE, path="/srv/c.png")]
+
+
+def test_duplicate_relative_and_absolute_paths_and_read_tool_inline_are_deduplicated() -> None:
+    import json
+
+    from muxtower.agents.antigravity import AntigravityTranscript
+    from muxtower.sessions.images import shown_media
+    from muxtower.sessions.inline import with_inline
+
+    reply = "Updated docs/slides/slide_01.png -> /home/dev/proj/docs/slides/slide_01.png and ./out/a.png vs out/a.png"
+    assert shown_media("reply", None, reply) == ["/home/dev/proj/docs/slides/slide_01.png", "./out/a.png"]
+
+    tool = ConversationItem(seq=5, kind=ConversationItemKind.TOOL, tool_name="Read", text="/srv/shot.png")
+    assert [m.source for m in tool.media] == [MediaSource.FILE]
+    updated = with_inline(tool, [("image/png", "AAAA")])
+    assert [(m.source, m.index) for m in updated.media] == [(MediaSource.INLINE, 0)]
+
+    # Antigravity USER_INPUT with file:/// media URI matching the path in text does not duplicate.
+    ag = AntigravityTranscript()
+    ag.feed_lines(
+        [
+            json.dumps(
+                {
+                    "type": "USER_INPUT",
+                    "source": "USER_EXPLICIT",
+                    "content": "<USER_REQUEST>Check /srv/upload.png</USER_REQUEST>",
+                    "media": [{"uri": "file:///srv/upload.png"}],
+                }
+            ).encode()
+        ]
+    )
+    (ag_prompt,) = ag.after(0, 10)
+    assert [m.path for m in ag_prompt.media] == ["/srv/upload.png"]

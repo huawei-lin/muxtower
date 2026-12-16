@@ -73,3 +73,22 @@ it("falls back to an old daemon's images when an item has no media, and lists ea
   ]
   expect(conversationMedia(twice, NOW).map((m) => m.key)).toEqual(['file:a.png'])
 })
+
+it('deduplicates relative and absolute paths to the same file and skips tool inline copies shown by the next reply', () => {
+  const items = [
+    {
+      seq: 1,
+      kind: 'tool',
+      tool_name: 'Read',
+      text: '/home/dev/proj/docs/slide_01.png',
+      media: [{ source: 'inline', kind: 'image', index: 0, media_type: 'image/png' }],
+    } as unknown as ConversationItem,
+    withMedia(2, [
+      { source: 'file', kind: 'image', path: 'docs/slide_01.png' },
+      { source: 'file', kind: 'image', path: '/home/dev/proj/docs/slide_01.png' },
+      { source: 'file', kind: 'image', path: './docs/slide_02.png' },
+      { source: 'file', kind: 'image', path: 'docs/slide_02.png' },
+    ]),
+  ]
+  expect(conversationMedia(items, NOW).map((m) => m.key)).toEqual(['file:/home/dev/proj/docs/slide_01.png', 'file:./docs/slide_02.png'])
+})

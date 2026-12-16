@@ -131,3 +131,35 @@ it('shows user-sent inline and local images on prompts, including image-only pro
   expect(await screen.findByRole('img', { name: 'Image 1' })).toBeInTheDocument()
   expect(await screen.findByRole('img', { name: 'sent.png' })).toBeInTheDocument()
 })
+
+it('does not duplicate images shown by a tool run when the immediately following reply shows the same files', async () => {
+  const items = [
+    {
+      seq: 1,
+      kind: 'tool',
+      tool_name: 'read_file',
+      text: '/home/dev/docs/slide_01.png',
+      media: [file('/home/dev/docs/slide_01.png')],
+    } as unknown as ConversationItem,
+    {
+      seq: 2,
+      kind: 'tool',
+      tool_name: 'Read',
+      text: '/home/dev/docs/slide_02.png',
+      media: [inline(0)],
+    } as unknown as ConversationItem,
+    {
+      seq: 3,
+      kind: 'tool',
+      tool_name: 'read_file',
+      text: '/home/dev/docs/only_in_tool.png',
+      media: [file('/home/dev/docs/only_in_tool.png')],
+    } as unknown as ConversationItem,
+    reply(4, [file('docs/slide_01.png'), file('/home/dev/docs/slide_01.png'), file('/home/dev/docs/slide_02.png')]),
+  ]
+  show(items)
+  expect(await screen.findAllByRole('img', { name: 'slide_01.png' })).toHaveLength(1)
+  expect(await screen.findAllByRole('img', { name: 'slide_02.png' })).toHaveLength(1)
+  expect(await screen.findAllByRole('img', { name: 'only_in_tool.png' })).toHaveLength(1)
+  expect(screen.queryByRole('img', { name: "Image 1 of a tool's result" })).toBeNull()
+})

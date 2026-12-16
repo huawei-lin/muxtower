@@ -5,7 +5,7 @@ import { MarkdownLinkContext, type MarkdownLinkHandler } from '@/components/ui/m
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
-import { conversationMedia } from '../model/gallery'
+import { conversationMedia, itemMediaPaths } from '../model/gallery'
 import { conversationEntries, entryKey, estimateEntry } from '../model/entries'
 import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
@@ -314,6 +314,12 @@ export function ConversationView({
             trailingThinking={row.trailingThinking}
             source={source}
             active={activeRow}
+            skipPaths={(() => {
+              const next = entries[i + 1]
+              return next?.kind === 'row' && next.row.kind === 'item' && next.row.item.kind === 'reply' && next.group === entry.group
+                ? itemMediaPaths(next.row.item)
+                : undefined
+            })()}
             opened={opened.current.has(key)}
             onToggle={(open) => toggle(key, open)}
           />
