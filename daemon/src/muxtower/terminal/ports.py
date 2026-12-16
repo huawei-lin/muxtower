@@ -16,6 +16,9 @@ class PaneInfo:
     activity: int = 0  # when the window last had output (epoch seconds), 0 if unknown
     alternate: bool = False  # a full-screen program draws on the alternate screen: tmux keeps no scrollback
     attached: bool = False  # a terminal is attached to its tmux session
+    dead: bool = False  # the pane's command exited while `remain-on-exit` kept the pane
+    dead_status: int | None = None  # exit code when `dead` and the process exited normally
+    dead_signal: int | None = None  # terminating signal (e.g. 9 for OOM SIGKILL) when `dead`
 
 
 @dataclass(frozen=True)
@@ -117,5 +120,9 @@ class TmuxPort(Protocol):
     def send_key(self, pane: PaneRef, key: str) -> None: ...
     def resize(self, pane: PaneRef, cols: int, rows: int) -> None: ...
     def release_size(self, pane: PaneRef) -> None: ...
+    def keep_failed(self, pane: PaneRef) -> None:
+        """Keep the pane on abnormal exit (`remain-on-exit failed`) so reconcile can tell crashes from /exit."""
+        ...
+
     def kill_session(self, socket: str, name: str) -> None: ...
     def kill_pane(self, pane: PaneRef) -> None: ...

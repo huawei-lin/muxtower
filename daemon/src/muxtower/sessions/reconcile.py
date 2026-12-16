@@ -19,7 +19,7 @@ from muxtower.agents.account_launch import ACCOUNT_MARK
 from muxtower.agents.account_models import AccountBinding
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_TOKEN_ENV
 from muxtower.runtimes.spec import Runtime
-from muxtower.sessions.interrupted import gone
+from muxtower.sessions.interrupted import abnormal_exit, gone
 from muxtower.sessions.launch_files import unwrapped
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.sessions.service import SessionService
@@ -63,6 +63,7 @@ class Reconciler:
     _captured: dict[str, tuple[float, float]]
     _seen_servers: dict[str, str]
     _not_ours: dict[tuple[str, str, int], float]  # unknown mxt- panes found to carry no session of ours: when
+    _protected: set[tuple[str, str, int]]  # launched panes with `remain-on-exit failed` set this run
 
     def _adopted_record(self, pane: PaneInfo, runtime: str) -> SessionRecord:
         # Keyed by pane, not session name: renaming the tmux session must not make it a new session.
@@ -100,8 +101,11 @@ class Reconciler:
             if key not in seen:  # the same server reached under two names is scanned once
                 seen.add(key)
                 panes.append(pane)
-        alive = {(p.socket, p.pane_id) for p in panes}
-        self._panes = {(p.socket, p.pane_id): p for p in panes}
+        live_panes = [p for p in panes if not p.dead]
+        dead_panes = {(p.socket, p.pane_id): p for p in panes if p.dead}
+        alive = {(p.socket, p.pane_id) for p in live_panes}
+        self._panes = {(p.socket, p.pane_id): p for p in live_panes}
+        self._protected &= {(p.socket, p.pane_id, p.pid) for p in live_panes}
         changed = False
 
         servers = self._servers_alive({p.socket for p in panes})
@@ -116,6 +120,34 @@ class Reconciler:
                 if server and record.server_id != server:  # learnt here for a session that predates it
                     record.server_id = server
                     svc.repo.upsert(record)
+                if record.source == SessionSource.LAUNCHED:
+                    pane = self._panes[key]
+                    prot_key = (pane.socket, pane.pane_id, pane.pid)
+                    if prot_key not in self._protected:
+                        svc.tmux.keep_failed(record.pane)
+                        self._protected.add(prot_key)
+                continue
+            if dead := dead_panes.get(key):
+                changed = True
+                self._captured.pop(record.id, None)
+                if record.source == SessionSource.LAUNCHED:
+                    svc.tmux.kill_pane(record.pane)
+                keep = record.source == SessionSource.LAUNCHED or record.agent_id is not None
+                if svc.ended_early(record):
+                    continue
+                rt = svc.runtime_of(record)
+                resumable = bool(rt and rt.config.resume)
+                if keep and abnormal_exit(dead, resumable=resumable):
+                    logger.warning(
+                        "session %s (%s) exited abnormally (signal=%s, status=%s): kept as interrupted",
+                        record.id, record.name, dead.dead_signal, dead.dead_status,
+                    )  # fmt: skip
+                    svc.interrupt(record)
+                else:
+                    logger.info("session %s (%s) is gone", record.id, record.name)
+                    last = svc.view(record)
+                    svc.forget(record.id)
+                    svc.vanished(last)
                 continue
             if self._still_there(record):
                 known.add(key)
@@ -136,7 +168,7 @@ class Reconciler:
         binaries = {rt.config.binary: rt.name for rt in svc.runtimes.values()}
         # Re-read before adopting: a session started meanwhile owns its pane already.
         known |= {(r.pane.socket, r.pane.pane_id) for r in svc.repo.list() if not r.interrupted_at}
-        for pane in panes:
+        for pane in live_panes:
             if (pane.socket, pane.pane_id) in known:
                 continue
             if pane.socket == svc.config.socket and pane.session_name.startswith(LAUNCHED_PREFIX):
