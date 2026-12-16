@@ -291,3 +291,52 @@ def test_daemon_restart_immediately_expires_stale_busy_hook_on_quiet_idle_pane(a
     app.state.monitor.tick()
     eff = app.state.sessions.effective(app.state.sessions.record(created.id))
     assert (eff.state, eff.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+
+
+def test_selective_keeps_busy_patterns_keep_matching_entries_busy_only(app, tmux, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A runtime with keeps_busy=False and keeps_busy_patterns keeps only matching background items BUSY
+    (even after Stop or with no hook), while non-matching items (such as daemon tasks) remain IDLE after Stop."""
+    from muxtower.runtimes.spec import load_runtimes
+    from muxtower.sessions.models import CreateSession
+
+    (tmp_path / "custom.toml").write_text(
+        """
+name = "custom"
+binary = "custom"
+default_state = "idle"
+prompt = '^─{8,}[^\\n]*\\n>[^\\n]*\\n─{8,}[^\\n]*(?:\\n[^\\n]*){0,12}\\Z'
+[background_tasks]
+lines = [
+  '^[ \\t]*●[ \\t]+((?:\\[\\d{2}:\\d{2}:\\d{2}\\][ \\t]+)?\\S[^\\n]*?\\brunning\\b[^\\n]*)$',
+  '^[ \\t]*●[ \\t]+(Agent\\([^\\n]+\\)[ \\t]+·[ \\t]+\\S[^\\n]*)$',
+]
+keeps_busy_patterns = ['^Agent\\(']
+last_lines = 10
+"""
+    )
+    app.state.sessions.runtimes["custom"] = load_runtimes(tmp_path)["custom"]
+    created = app.state.sessions.create(CreateSession(runtime="custom", cwd=str(tmp_path)))
+    pane = next(p for p in tmux.panes.values() if p.info.session_name == created.tmux_session)
+    rule = "─" * 50
+
+    # Daemon task after Stop stays IDLE (keeps_busy is False and entry does not match keeps_busy_patterns).
+    pane.screen = f"{rule}\n>\n{rule}\n  ● [10:00:00] dev server running\n{rule}\n? for shortcuts\n"
+    app.state.sessions.live_of(created.id).hook = apply_event(None, HookEvent(hook_event_name="Stop"))
+    app.state.monitor.tick()
+    daemon_view = app.state.directory.get(created.id)
+    assert daemon_view.state == AgentState.IDLE
+    assert daemon_view.background_tasks == ["[10:00:00] dev server running"]
+
+    # Subagent entry matches keeps_busy_patterns -> stays BUSY even after Stop.
+    pane.screen = f"{rule}\n>\n{rule}\n  ● Agent(self: Worker) · Model  Generating · 20m42s\n{rule}\n? for shortcuts\n"
+    app.state.monitor.tick()
+    sub_view = app.state.directory.get(created.id)
+    assert sub_view.state == AgentState.BUSY
+    assert sub_view.background_tasks == ["Agent(self: Worker) · Model Generating · 20m42s"]
+
+    # Once the subagent clears, the session returns to IDLE.
+    pane.screen = f"{rule}\n>\n{rule}\n? for shortcuts\n"
+    app.state.monitor.tick()
+    done_view = app.state.directory.get(created.id)
+    assert done_view.state == AgentState.IDLE
+    assert done_view.background_tasks == []

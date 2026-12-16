@@ -185,8 +185,11 @@ class BackgroundTasksConfig(BaseModel):
     # When true, visible background tasks keep an otherwise-idle session in BUSY even after a Stop hook
     # (for runtimes like Claude Code and Codex whose Stop hook does not report whether background work remains).
     keeps_busy: StrictBool = False
+    # Patterns matched against extracted `background_tasks` entries that always represent active non-daemon work
+    # (for runtimes where `keeps_busy` is false because daemon tasks also appear in the tray).
+    keeps_busy_patterns: list[str] = Field(default_factory=list)
 
-    @field_validator("lines", "fallback")
+    @field_validator("lines", "fallback", "keeps_busy_patterns")
     @classmethod
     def anchored_task_patterns(cls, patterns: list[str]) -> list[str]:
         return [_anchored(p) for p in patterns]
@@ -537,6 +540,9 @@ class Runtime:
         bg = config.background_tasks
         self.background_task_lines = each("background_tasks.lines", bg.lines) if bg else []
         self.background_task_fallback = each("background_tasks.fallback", bg.fallback) if bg else []
+        self.background_task_keeps_busy = (
+            each("background_tasks.keeps_busy_patterns", bg.keeps_busy_patterns) if bg else []
+        )
         submit = config.submit
         self.submit_box = one("submit.box", submit.box, MULTILINE) if submit else None
         self.submit_image = maybe("submit.image", submit.image) if submit else None
@@ -731,6 +737,15 @@ class Runtime:
         if not items and self.background_task_fallback:
             items = collect(self.background_task_fallback)
         return items
+
+    def background_tasks_keep_busy(self, tasks: list[str]) -> bool:
+        """Whether any extracted background task entry keeps an otherwise-idle session BUSY."""
+        cfg = self.config.background_tasks
+        if cfg is None or not tasks:
+            return False
+        if cfg.keeps_busy:
+            return True
+        return any(pat.search(task) for task in tasks for pat in self.background_task_keeps_busy)
 
     def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
         """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;
