@@ -108,7 +108,7 @@ self.addEventListener('push', (event) => {
         renotify: alertsAgain(data.kind),
         requireInteraction: data.kind !== 'done',
         timestamp: Date.now(),
-        data: { url, at: Date.now(), sentAt: data.sent_at }, // when it came (Safari has no `timestamp`)
+        data: { url, at: Date.now(), sentAt: data.sent_at, kind: data.kind }, // when it came (Safari has no `timestamp`)
         icon: `${appBase()}icon-192.png`, // Android draws no SVG here
         badge: `${appBase()}badge-96.png`, // the status bar's monochrome mark; without it, the browser's
       } as NotificationOptions)

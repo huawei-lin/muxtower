@@ -218,7 +218,7 @@ export async function clearTags(
   return outcome
 }
 
-/** Whether a notification that replaces one of the same session alerts again: only when the owner is
- *  needed (a finished turn after a finished turn updates it quietly). */
+/** Whether a notification that replaces one of the same session alerts again: when the owner is needed
+ *  or when another turn finishes, so consecutive completions in the same session still pop up. */
 export const alertsAgain = (kind: string | undefined) =>
-  kind === 'attention' || kind === 'trigger' || kind === 'trigger_approval' || kind === 'inbox' || kind === 'plan_usage'
+  kind === 'attention' || kind === 'done' || kind === 'trigger' || kind === 'trigger_approval' || kind === 'inbox' || kind === 'plan_usage'

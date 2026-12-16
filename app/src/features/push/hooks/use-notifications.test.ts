@@ -3,7 +3,7 @@ import type { Session } from '@/lib/api/types'
 import { renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { noteTags } from '@/lib/shown-tags'
-import { useCloseSettledNotifications, useNotificationClicks, settledIn, settledTags } from './use-notifications'
+import { DONE_CLOSE_GRACE_MS, useCloseSettledNotifications, useNotificationClicks, settledIn, settledTags } from './use-notifications'
 
 const push = vi.fn()
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ history: { push } }) }))
@@ -162,6 +162,15 @@ describe('the app closes what Chromium forgot', () => {
     const ledger = [{ scope: 's', tag: 'nas:orphan', at: 50, shown: true }]
     const settled = (_d: string, _s: string, since: number) => since <= 200
     expect(settledTags(listed, ledger, settled)).toEqual(['nas:orphan', 'nas:a', 'nas:quiet'])
+  })
+  it('keeps a freshly shown done notification during its grace period, then closes it once expired', () => {
+    const now = 100_000
+    const listed = [
+      { tag: 'nas:fresh-done', data: { at: now - 500, kind: 'done' }, close: () => undefined },
+      { tag: 'nas:old-done', data: { at: now - DONE_CLOSE_GRACE_MS - 1, kind: 'done' }, close: () => undefined },
+      { tag: 'nas:fresh-attention', data: { at: now - 500, kind: 'attention' }, close: () => undefined },
+    ]
+    expect(settledTags(listed, [], () => true, now)).toEqual(['nas:old-done', 'nas:fresh-attention'])
   })
 })
 

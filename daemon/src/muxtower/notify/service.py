@@ -147,21 +147,26 @@ class PushService:
 
     def notify_done(self, session_id: str) -> int:
         """A session finished a turn: to devices that take finished turns (`done`), for a session set to all.
-                Not for one set to notify only when it needs the owner: it does that through its prompts (approvals,
-                questions, plans, trust, a message to deliver), never a finished turn. A turn's summary cannot say
-                whom it asks (a teammate's report ends with a question too). Nor for one whose turns are read as they
+        Not for one set to notify only when it needs the owner: it does that through its prompts (approvals,
+        questions, plans, trust, a message to deliver), never a finished turn. A turn's summary cannot say
+        whom it asks (a teammate's report ends with a question too). Nor for one whose turns are read as they
         end (`auto_read`: its turn is settled already), the assistant (its replies are
-                the conversation itself), a session someone is watching, or one the owner hid."""
+        the conversation itself), or one the owner hid.
+
+        Sessions that were recently viewed still notify when a turn finishes so desktop notifications pop up
+        reliably; those are not tracked for immediate background clearing so the banner is not dismissed or
+        replaced by a quiet clear notice while on screen."""
         view = self.sessions.find(session_id)
         if view is None or view.needs_attention or view.state == AgentState.BUSY or view.role == SessionRole.CONCIERGE:
             return 0
         if view.notify != NotifyLevel.ALL or view.auto_read:
             return 0
-        marks = self.sessions.marks
-        if view.hidden or (marks and marks.seen_within(session_id, WATCHING_SECONDS)):
+        if view.hidden:
             return 0
+        marks = self.sessions.marks
+        watching = bool(marks and marks.seen_within(session_id, WATCHING_SECONDS))
         title, body = done_text(view)
-        return self._send(view, "done", title, body, lambda sub: sub.done)
+        return self._send(view, "done", title, body, lambda sub: sub.done, remember=not watching)
 
     def notify_interrupted(self, count: int) -> int:
         """A restart interrupted sessions here (`recovery/`): to every device, once per restart."""
@@ -286,7 +291,7 @@ class PushService:
 
     def _send(
         self, view: Session, kind: Literal["attention", "done"], title: str, body: str,
-        wants: Callable[[StoredSubscription], bool],
+        wants: Callable[[StoredSubscription], bool], remember: bool = True,
     ) -> int:  # fmt: skip
         checked_at = time.time()
         told: dict[str, list[str]] = {}  # what each subscription was told to clear
@@ -304,21 +309,25 @@ class PushService:
                     _safe(payload.settled),
                 )  # fmt: skip
         if told:
-            self._sent(told, view.id, checked_at)
+            self._sent(told, view.id, checked_at, remember=remember)
         return len(told)
 
-    def _sent(self, told: dict[str, list[str]], key: str, checked_at: float) -> None:
+    def _sent(self, told: dict[str, list[str]], key: str, checked_at: float, remember: bool = True) -> None:
         """A push under `key` went to these subscriptions, each told to clear what it names. Only where it
         went: a device this push skipped (it takes no finished turns, or mutes this session) still shows the
         settled ones, and its clearing push (`clear_settled`) takes them."""
         with self._lock:
             for sub_id, named in told.items():
                 self._mark_clear_sent(sub_id, named, checked_at)
-                shown = self._shown.setdefault(sub_id, {})
-                retry = self._retry.get(sub_id, {})
-                if checked_at >= max(shown.get(key, 0), retry.get(key, 0)):
-                    shown[key] = checked_at
-                    retry.pop(key, None)
+                if remember:
+                    shown = self._shown.setdefault(sub_id, {})
+                    retry = self._retry.get(sub_id, {})
+                    if checked_at >= max(shown.get(key, 0), retry.get(key, 0)):
+                        shown[key] = checked_at
+                        retry.pop(key, None)
+                else:
+                    self._shown.get(sub_id, {}).pop(key, None)
+                    self._retry.get(sub_id, {}).pop(key, None)
             self._save()
 
     def _deliver(self, sub: StoredSubscription, payload: PushPayload, settled: list[str]) -> bool:
