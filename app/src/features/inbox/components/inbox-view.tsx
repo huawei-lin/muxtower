@@ -49,7 +49,7 @@ function useLatest() {
 }
 
 /**
- * The Inbox and what is done to it: every change sends the version read (`if_version`); one refused because
+ * Todo and what is done to it: every change sends the version read (`if_version`); one refused because
  * the item changed elsewhere shows the item as it is now and says so in its row, the owner's change offered
  * again (never sent over it by itself). Set project, Due date and Hand to… open as dialogs over it.
  */

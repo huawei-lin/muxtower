@@ -101,7 +101,7 @@ export function settledTags(listed: readonly ShownNotification[], ledger: readon
   const quiet = new Set(listed.filter(isQuiet).map((n) => n.tag))
   return [...since].flatMap(([tag, at]) => {
     if (quiet.has(tag)) return [tag]
-    // The daemon's own notices (a login, a limit, an Inbox item…) go only when the daemon names them: the
+    // The daemon's own notices (a login, a limit, a Todo item…) go only when the daemon names them: the
     // app cannot tell from its sessions whether their trouble is over.
     if (!isSessionTag(tag)) return []
     const colon = tag.indexOf(':') // `${daemonId}:${sessionId}`, as the service worker tags them

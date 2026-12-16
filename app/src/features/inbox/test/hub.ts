@@ -1,4 +1,4 @@
-// A made-up hub for the Inbox's tests (MSW at the HTTP boundary): its items, each project's targets and default
+// A made-up hub for Todo's tests (MSW at the HTTP boundary): its items, each project's targets and default
 // hand-off role, and every request it was sent. Made-up names only.
 import { http, HttpResponse } from 'msw'
 import type { HandoffTargets, InboxItem } from '@/lib/api/types'

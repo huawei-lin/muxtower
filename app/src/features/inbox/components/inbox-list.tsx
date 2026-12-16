@@ -1,7 +1,7 @@
 import { DndContext, DragOverlay, defaultDropAnimation, type Announcements, type DragEndEvent, type UniqueIdentifier } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, arrayMove, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { Inbox } from 'lucide-react'
+import { ListChecks } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -48,7 +48,7 @@ function DoneItems({ actions }: { actions: RowActions }) {
 }
 
 /**
- * The Inbox: "Due soon" first (due or overdue, then the next 7 days, by date), then the rest in the owner's
+ * Todo: "Due soon" first (due or overdue, then the next 7 days, by date), then the rest in the owner's
  * order, put in order by hand (dnd-kit's sortable, one axis, as the list's projects: a handle for a mouse and
  * the keyboard, a held finger on a touch screen); then "Show done (last 30 days)".
  */
@@ -70,8 +70,8 @@ export function InboxList({ items, actions, onReorder }: { items: InboxItem[]; a
     return (
       <div className="flex flex-col gap-3">
         <div className="p-4">
-          <EmptyState icon={<Inbox />} title="Nothing in your Inbox">
-            Press <kbd className={look.keycap}>{keysOf('quickAdd')}</kbd> anywhere to jot something down.
+          <EmptyState icon={<ListChecks />} title="Nothing left to do">
+            Press <kbd className={look.keycap}>{keysOf('quickAdd')}</kbd> anywhere to add a task.
           </EmptyState>
         </div>
         <DoneItems actions={actions} />

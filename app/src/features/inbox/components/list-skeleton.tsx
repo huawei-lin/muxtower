@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 const WIDTHS = ['w-2/3', 'w-1/2', 'w-3/4', 'w-2/5', 'w-3/5']
 
-/** The Inbox before its items come: rows in an item's shape (its box, its text, the line under it). */
+/** Todo before its items come: rows in an item's shape (its box, its text, the line under it). */
 export function ListSkeleton() {
   return (
     <div aria-hidden>

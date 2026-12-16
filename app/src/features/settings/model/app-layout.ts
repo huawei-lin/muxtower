@@ -23,7 +23,7 @@ const GROUPS: [string, string, Partial<GroupView>?][] = [
   ['teams.playbook', 'Playbook', { panels: ['playbook'] }],
   ['teams.triggers', 'Triggers', { panels: ['triggers'] }],
   ['teams.concierge', 'Concierge'],
-  ['teams.inbox', 'Inbox'],
+  ['teams.inbox', 'Todo'],
   ['teams.together', 'Working together'],
   ['machines.list', 'Machines', { panels: ['machines', 'join'] }],
   ['machines.devices', 'Phones and browsers', { panels: ['devices'] }],

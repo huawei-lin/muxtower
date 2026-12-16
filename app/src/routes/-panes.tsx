@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Inbox, Settings } from 'lucide-react'
+import { ListChecks, Settings } from 'lucide-react'
 import { useEffect, useRef, type ComponentProps } from 'react'
 import type { ControlSize } from '@/components/ui/button'
 import { HeaderLink } from '@/components/ui/header-link'
@@ -97,8 +97,8 @@ export function PanesSwitch() {
   )
 }
 
-/** In the list's header while the sidebar is not docked (a phone, a tablet): the Inbox (no count: it is the
- *  owner's notes, not a queue) and Settings, with a dot when a daemon wants a look (as the sidebar's
+/** In the list's header while the sidebar is not docked (a phone, a tablet): Todo (no count: it is the
+ *  owner's task list) and Settings, with a dot when a daemon wants a look (as the sidebar's
  *  Settings entry), one tap away instead of two. Docked, the sidebar has both. Touch-sized where the main
  *  pointer is a finger. */
 export function HeaderLinks() {
@@ -106,7 +106,7 @@ export function HeaderLinks() {
   const size = useControlSize()
   return (
     <>
-      <HeaderLink link={<Link to="/inbox" />} icon={<Inbox />} label="Inbox" size={size} />
+      <HeaderLink link={<Link to="/inbox" />} icon={<ListChecks />} label="Todo" size={size} />
       <HeaderLink
         link={<Link to="/settings" />}
         icon={<Settings />}

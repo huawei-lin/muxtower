@@ -160,7 +160,7 @@ function SessionsLayout() {
               subtitle={loading ? <Skeleton className="w-20" /> : within ? `${within} · ${counted}` : counted}
               actions={
                 <>
-                  {/* Where the sidebar is not docked, its Inbox and Daemons one tap away (each with its own mark). */}
+                  {/* Where the sidebar is not docked, its Todo and Daemons one tap away (each with its own mark). */}
                   {panes.sidebarDocked ? null : <HeaderLinks />}
                   <ListMenu
                     query={query}

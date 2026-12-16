@@ -124,3 +124,8 @@ describe('aria-keyshortcuts', () => {
     expect(ariaKeys(menuKeyChords('1'))).toBe('1')
   })
 })
+
+it('lists Add to Todo with its existing global shortcut', () => {
+  expect(SHORTCUTS.quickAdd).toMatchObject({ area: 'global', label: 'Add to Todo' })
+  expect(matches('quickAdd', ev({ code: 'KeyN', altKey: true }), false)).toBe(true)
+})

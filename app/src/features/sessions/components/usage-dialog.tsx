@@ -87,11 +87,11 @@ export function askBlocked(
   if (!role) return `${project} has no default hand-off role: set one from its group header’s ⋯.`
   const holders = targets.roles.find((r) => r.role.toLowerCase() === role.toLowerCase())?.sessions ?? 0
   if (holders === 0) return `No session holds ${role} in ${project} now.`
-  if (holders > 1) return `${holders} sessions hold ${role} in ${project}: hand it from the Inbox to pick one.`
+  if (holders > 1) return `${holders} sessions hold ${role} in ${project}. Choose one in Todo.`
   return null
 }
 
-/** (f) Asks the project's hand-off role (its PM, as the owner set it) to look at this session: a note made
+/** (f) Asks the project's hand-off role (its PM, as the owner set it) to look at this session: a review task made
  *  from what is shown, sent only once confirmed. */
 export function AskAbout({ session, usage }: { session: Session; usage: SessionUsage }) {
   const project = session.project ?? null
@@ -109,14 +109,14 @@ export function AskAbout({ session, usage }: { session: Session; usage: SessionU
       {blocked ? <p className={ink.meta}>{blocked}</p> : null}
       {hand.isSuccess ? (
         <p role="status" className={ink.meta}>
-          Sent to {role} in {project}, and kept in your Inbox.
+          Sent to {role} in {project} and saved in Todo.
         </p>
       ) : null}
       {asking && role && project ? (
         <ConfirmDialog
           weight="normal"
           title={`Ask ${role} about ${session.name}?`}
-          description={`This note goes to ${role} in ${project} as a team task, and stays in your Inbox.`}
+          description={`Send this review task to ${role} in ${project} and keep it in Todo.`}
           action={
             <>
               <Send /> Send

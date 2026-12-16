@@ -198,7 +198,7 @@ describe('asking the PM', () => {
     expect(screen.getByRole('button', { name: 'Ask about this session' })).toBeDisabled()
   })
 
-  it('sends nothing until confirmed, then hands the note to the role as an Inbox item', async () => {
+  it('sends nothing until confirmed, then hands the review task to the role through Todo', async () => {
     answer()
     const sent: unknown[] = []
     server.use(
@@ -224,7 +224,7 @@ describe('asking the PM', () => {
 
     fireEvent.click(ask)
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Send/ }))
-    await screen.findByText('Sent to PM in acme/photo-album, and kept in your Inbox.')
+    await screen.findByText('Sent to PM in acme/photo-album and saved in Todo.')
     expect(sent).toEqual([
       ['item', { project: 'acme/photo-album', text: expect.stringContaining('"photo-album TL" (s1)') }],
       ['hand', { project: 'acme/photo-album', role: 'PM' }],

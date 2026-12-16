@@ -5,8 +5,8 @@ import { usePairedDaemons } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
 
 /**
- * Who a project's Inbox items can be handed to, and its default hand-off role: kept on the hub (the first
- * daemon this device talks to, as for the project order and colours). Shared by the Inbox (Hand to…) and the
+ * Who a project's Todo items can be handed to, and its default hand-off role: kept on the hub (the first
+ * daemon this device talks to, as for the project order and colours). Shared by Todo (Hand to…) and the
  * session list (a project header's "Default hand-off role").
  */
 function useKeeper() {
@@ -50,7 +50,7 @@ export function useSaveHandoff() {
   })
 }
 
-/** Hands a note to whoever holds `role` in `project`, the way the Inbox hands an item: kept in the Inbox as an
+/** Hands a review task to whoever holds `role` in `project`, the way Todo hands an item: kept in Todo as an
  *  item, then sent as one team task (`/v1/inbox/{id}/hand`). Only ever on the owner's confirmed ask. */
 export function useHandNote() {
   const keeper = useKeeper()

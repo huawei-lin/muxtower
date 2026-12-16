@@ -39,7 +39,7 @@ const ROWS: Row[] = [
   row('concierge.enabled', 'Concierge', 'Concierge', 'bool', 'now', false, {
     help:
       'One assistant you talk to instead of each session. It uses your plan only when it works: when you talk to it, ' +
-      'watch a session, take a task, or check your Inbox weekly.',
+      'watch a session, take a task, or review tasks in Todo weekly.',
   }),
   row('concierge.runtime', 'Concierge', 'Runs on', 'choice', 'now', '', {
     choices: ['', 'claude-code'],

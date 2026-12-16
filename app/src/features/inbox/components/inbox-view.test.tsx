@@ -179,7 +179,7 @@ it('"Due soon" holds what is due or overdue, then the next 7 days, by date; the 
 it('nothing yet: says so, with the shortcut to add one', async () => {
   fakeHub([])
   show()
-  expect(await screen.findByText('Nothing in your Inbox')).toBeInTheDocument()
+  expect(await screen.findByText('Nothing left to do')).toBeInTheDocument()
   expect(screen.getByText('Alt+N')).toBeInTheDocument()
 })
 

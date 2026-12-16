@@ -106,7 +106,7 @@ describe('what can be pressed shows the pointer', () => {
 describe('what a scrolling column holds keeps its height: the column scrolls instead', () => {
   const keeps = selectorOf('flex-shrink: 0;')
 
-  it('the rows of a column that scrolls: the real sidebar, its Inbox row among them (0.1.252: it was squashed)', async () => {
+  it('the rows of a column that scrolls: the real sidebar, its Todo row among them (0.1.252: it was squashed)', async () => {
     const root = createRootRoute({ component: () => <Sidebar /> })
     const router = createRouter({ routeTree: root, history: createMemoryHistory() })
     const Wrapper = wrapper()
@@ -115,7 +115,7 @@ describe('what a scrolling column holds keeps its height: the column scrolls ins
         <RouterProvider router={router} />
       </Wrapper>,
     )
-    const inbox = await screen.findByRole('link', { name: 'Inbox' })
+    const inbox = await screen.findByRole('link', { name: 'Todo' })
     expect(inbox.matches(keeps)).toBe(true)
     // What it is kept from: the sidebar's own column, which scrolls.
     expect(inbox.parentElement!.className).toMatch(/\bflex-col\b.*\boverflow-y-auto\b/)
@@ -142,9 +142,9 @@ describe('what a scrolling column holds keeps its height: the column scrolls ins
   it('not the rows of a column that does not scroll', () => {
     render(
       <div className="flex flex-col">
-        <a href="/inbox">Inbox</a>
+        <a href="/inbox">Todo</a>
       </div>,
     )
-    expect(screen.getByRole('link', { name: 'Inbox' }).matches(keeps)).toBe(false)
+    expect(screen.getByRole('link', { name: 'Todo' }).matches(keeps)).toBe(false)
   })
 })

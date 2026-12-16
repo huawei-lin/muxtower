@@ -5,7 +5,7 @@ import { usePairedDaemons } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
 
 /**
- * The owner's Inbox, kept on the hub: the first daemon this device talks to (as for the project order). The
+ * The owner's Todo, kept on the hub: the first daemon this device talks to (as for the project order). The
  * open and handed items are one query, in the owner's order; the done ones of the last 30 days another, read
  * only while shown. Every change shows at once and is put back if the hub refuses it.
  */
@@ -80,7 +80,7 @@ export function useAddInboxItem() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async (body: NewInboxItem) => {
-      if (!keeper) throw new Error('No daemon to keep the Inbox')
+      if (!keeper) throw new Error('Connect a daemon to use Todo.')
       return unwrap(await createDaemonClient(keeper).POST('/v1/inbox', { body }))
     },
     onSuccess: (item) => keeper && place(client, keeper.id, item.id, item),
@@ -116,7 +116,7 @@ export function usePatchInboxItem() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async ({ item, patch }: PatchInput) => {
-      if (!keeper) throw new Error('No daemon to keep the Inbox')
+      if (!keeper) throw new Error('Connect a daemon to use Todo.')
       const result = await createDaemonClient(keeper).PATCH('/v1/inbox/{item_id}', {
         params: { path: { item_id: item.id } },
         body: { ...patch, if_version: item.version },
@@ -146,7 +146,7 @@ export function useDeleteInboxItem() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async (item: InboxItem) => {
-      if (!keeper) throw new Error('No daemon to keep the Inbox')
+      if (!keeper) throw new Error('Connect a daemon to use Todo.')
       const result = await createDaemonClient(keeper).DELETE('/v1/inbox/{item_id}', { params: { path: { item_id: item.id } } })
       if (!result.response.ok && result.response.status !== 404) unwrap(result)
     },
@@ -167,7 +167,7 @@ export function useReorderInbox() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async (ids: number[]) => {
-      if (!keeper) throw new Error('No daemon to keep the Inbox')
+      if (!keeper) throw new Error('Connect a daemon to use Todo.')
       return unwrap(await createDaemonClient(keeper).PUT('/v1/inbox/order', { body: { ids } })).items
     },
     onMutate: async (ids) => {
@@ -193,7 +193,7 @@ export function useHandInboxItem() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async ({ item, target }: { item: InboxItem; target: HandTarget }) => {
-      if (!keeper) throw new Error('No daemon to keep the Inbox')
+      if (!keeper) throw new Error('Connect a daemon to use Todo.')
       return unwrap(
         await createDaemonClient(keeper).POST('/v1/inbox/{item_id}/hand', { params: { path: { item_id: item.id } }, body: target }),
       )

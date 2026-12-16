@@ -36,7 +36,7 @@ interface PushPayload {
   session_name?: string | null
   kind?: PushKind // plan_usage: a Claude or Codex plan is limited
   trigger?: string | null // the trigger a `trigger` (or `trigger_approval`) push is about
-  inbox_item?: number | null // the Inbox item an `inbox` push is about (due, handed, or due and not handed)
+  inbox_item?: number | null // Todo item an `inbox` push is about (due, handed, or due and not handed)
   plan_account?: string | null // the account a `plan_usage` push is about (`<provider>:<key>`)
   title: string
   body: string

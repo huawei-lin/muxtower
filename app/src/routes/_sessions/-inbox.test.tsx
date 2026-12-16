@@ -36,20 +36,20 @@ function openInbox() {
   )
 }
 
-it('on a phone, the Inbox is a sheet over the list, with its own Add to Inbox', async () => {
+it('on a phone, Todo is a sheet over the list, with its own Add to Todo', async () => {
   state.split = false
-  fakeHub([item(1, 'Spacing tokens for the dense tables')])
+  fakeHub([item(1, 'Review spacing tokens for dense tables')])
   openInbox()
-  const sheet = await screen.findByRole('dialog', { name: 'Inbox' }, { timeout: 10_000 })
-  expect(sheet).toHaveAccessibleDescription('Across projects')
-  expect(await screen.findByText('Spacing tokens for the dense tables')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Add to Inbox' })).toBeInTheDocument()
+  const sheet = await screen.findByRole('dialog', { name: 'Todo' }, { timeout: 10_000 })
+  expect(sheet).toHaveAccessibleDescription('Tasks across projects')
+  expect(await screen.findByText('Review spacing tokens for dense tables')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add to Todo' })).toBeInTheDocument()
 })
 
-it('where a session would open beside the list, the Inbox is a pane there, not a sheet', async () => {
-  fakeHub([item(1, 'Spacing tokens for the dense tables')])
+it('where a session would open beside the list, Todo is a pane there, not a sheet', async () => {
+  fakeHub([item(1, 'Review spacing tokens for dense tables')])
   openInbox()
-  expect(await screen.findByRole('heading', { name: 'Inbox' }, { timeout: 10_000 })).toBeInTheDocument()
-  expect(await screen.findByText('Spacing tokens for the dense tables')).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Todo' }, { timeout: 10_000 })).toBeInTheDocument()
+  expect(await screen.findByText('Review spacing tokens for dense tables')).toBeInTheDocument()
   expect(screen.queryByRole('dialog')).toBeNull()
 })

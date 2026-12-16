@@ -17,7 +17,7 @@ export interface NotificationRegistration {
 /** A session's notification: one per session of a daemon (`ref`), replaced in place by the next. */
 export const sessionTag = (ref: string, sessionId: string) => `${ref}:${sessionId}`
 
-/** The daemon's own notices (`PushPayload.kind` on the daemon): shown under `${ref}:${kind}`, or for an Inbox
+/** The daemon's own notices (`PushPayload.kind` on the daemon): shown under `${ref}:${kind}`, or for a Todo
  *  item, a trigger, a trigger waiting for approval, a plan's account, a session's failed fresh start, a session
  *  that ended on its own (`ended`: told no at its trust prompt), a folder muxtower trusted for the owner or a team
  *  task to a session that could not be delivered (`undelivered`) `${ref}:inbox:<id>`, `${ref}:trigger:<name>`,
@@ -52,7 +52,7 @@ export interface PushRef {
   session_id?: string | null
   kind?: PushKind
   trigger?: string | null
-  /** An Inbox item a push of kind `inbox` is about (one notification per item). */
+  /** A Todo item a push of kind `inbox` is about (one notification per item). */
   inbox_item?: number | null
   /** The account a push of kind `plan_usage` is about (`<provider>:<key>`: one notification per account). A
    *  daemon too old to say it: every account's under one tag. */
@@ -61,7 +61,7 @@ export interface PushRef {
 
 const inboxItemOf = (data: PushRef) => (data.kind === 'inbox' && typeof data.inbox_item === 'number' ? data.inbox_item : null)
 
-/** The tag a push is shown under: its session's; else one per Inbox item, per trigger or per plan's account
+/** The tag a push is shown under: its session's; else one per Todo item, per trigger or per plan's account
  *  (the newest replaces the last); else one per kind of the daemon's own news. A failed fresh start names its
  *  session but has a tag of its own, so it neither replaces that session's notification nor goes with it; so does
  *  a folder muxtower trusted for the owner (`team_trust`), and a task to it not delivered (`undelivered`). */
@@ -78,7 +78,7 @@ export function pushTag(ref: string, data: PushRef): string {
 }
 
 /** Where a tap on it goes, under the app's base path: the session (for a trigger waiting for approval, the session
- *  that made it, where its card is); the Inbox, with that item shown; a plan's limit, Settings › Notifications › Plan usage; else
+ *  that made it, where its card is); Todo, with that item shown; a plan's limit, Settings › Notifications › Plan usage; else
  *  the app (a session that ended on its own is no longer there to open). */
 export function pushUrl(base: string, ref: string, data: PushRef): string {
   const item = inboxItemOf(data)

@@ -20,7 +20,7 @@ vi.mock('@/lib/use-media-query', async (actual) => ({
 
 beforeEach(() => Object.assign(state, { look: null, needs: 0, touch: false }))
 
-/** `ui` at `/`, with the Inbox and Settings routes beside it, the router at `path`. */
+/** `ui` at `/`, with Todo and Settings routes beside it, the router at `path`. */
 async function at(path: string, ui: ReactNode) {
   const root = createRootRoute({
     component: () => (
@@ -42,11 +42,11 @@ async function at(path: string, ui: ReactNode) {
   return (await screen.findAllByTestId('shown')).at(-1)!
 }
 
-const inbox = () => screen.getByRole('link', { name: /^Inbox/ })
+const inbox = () => screen.getByRole('link', { name: /^Todo/ })
 const daemons = () => screen.getByRole('link', { name: /^Settings/ })
 const mark = (el: HTMLElement) => el.querySelector('[data-component="corner mark"]')
 
-it('links to the Inbox and the Settings page, marked while on it', async () => {
+it('links to Todo and the Settings page, marked while on it', async () => {
   await at('/inbox', <HeaderLinks />)
   expect(inbox()).toHaveAttribute('href', '/inbox')
   expect(daemons()).toHaveAttribute('href', '/settings')
@@ -55,10 +55,10 @@ it('links to the Inbox and the Settings page, marked while on it', async () => {
   expect(daemons()).not.toHaveAttribute('aria-current')
 })
 
-it('the Inbox carries no count, whatever is open; no dot on Settings while all is well', async () => {
+it('Todo carries no count, whatever is open; no dot on Settings while all is well', async () => {
   await at('/', <HeaderLinks />)
-  expect(inbox()).toHaveAccessibleName('Inbox')
-  expect(inbox()).toHaveAttribute('title', 'Inbox')
+  expect(inbox()).toHaveAccessibleName('Todo')
+  expect(inbox()).toHaveAttribute('title', 'Todo')
   expect(inbox()).not.toHaveAttribute('data-badge')
   expect(mark(inbox())).toBeNull()
   expect(daemons()).toHaveAccessibleName('Settings')
