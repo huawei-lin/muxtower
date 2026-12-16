@@ -10,36 +10,62 @@ import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
 import { hasHtmlTag, remarkSafeHtml } from './markdown-html'
 import { MarkdownImg } from './markdown-image'
-import { MarkdownLink } from './markdown-link'
+import { isLocalLinkHref, MarkdownLink, slugifyHeading } from './markdown-link'
 import { hasCodeFence, hasMathSyntax, normalizeMath } from './markdown-math'
 
-export { MarkdownLinkContext, type MarkdownLinkHandler } from './markdown-link'
+export { MarkdownLinkContext, type MarkdownLinkHandler, type MarkdownLinkTarget } from './markdown-link'
 
 export { MarkdownImageContext, type MarkdownImageRenderer } from './markdown-image'
 
 type Tag = 'h3' | 'h4' | 'h5' | 'p' | 'ul' | 'ol' | 'li' | 'blockquote' | 'th' | 'td' | 'kbd' | 'mark' | 'del' | 'u' | 'details' | 'summary'
 
+interface HastNode {
+  type?: string
+  value?: string
+  children?: HastNode[]
+  position?: { start?: { line?: number }; end?: { line?: number } }
+}
+
+function nodeText(node: HastNode | undefined): string {
+  if (!node) return ''
+  if (typeof node.value === 'string') return node.value
+  return node.children ? node.children.map(nodeText).join('') : ''
+}
+
+function lineAttrs(node: HastNode | undefined) {
+  const start = node?.position?.start?.line
+  const end = node?.position?.end?.line
+  if (!start) return undefined
+  return {
+    'data-line': start,
+    'data-line-end': end && end >= start ? end : start,
+  }
+}
+
 /** An element with our classes merged with any remark/rehype class (e.g. GFM task lists); `node` stays off the DOM. */
-const styled = (Tag: Tag, className: string) =>
-  function Styled({ node: _node, className: extra, ...props }: ComponentProps<Tag> & { node?: unknown }) {
-    return <Tag {...(props as object)} className={cn(className, extra)} />
+const styled = (Tag: Tag, className: string, options?: { lines?: boolean; heading?: boolean }) =>
+  function Styled({ node, className: extra, ...props }: ComponentProps<Tag> & { node?: HastNode }) {
+    const lines = options?.lines ? lineAttrs(node) : undefined
+    const heading = options?.heading ? slugifyHeading(nodeText(node)) : undefined
+    return <Tag {...(props as object)} {...lines} data-heading={heading || undefined} className={cn(className, extra)} />
   }
 
 const components: Components = {
-  h1: styled('h3', 'mt-1 text-base font-semibold'),
-  h2: styled('h3', 'mt-1 text-base font-semibold'),
-  h3: styled('h4', 'mt-1 font-semibold'),
-  h4: styled('h5', 'font-semibold'),
-  h5: styled('h5', 'font-semibold'),
-  h6: styled('h5', 'font-semibold'),
-  p: styled('p', 'leading-relaxed'),
+  h1: styled('h3', 'mt-1 text-base font-semibold', { lines: true, heading: true }),
+  h2: styled('h3', 'mt-1 text-base font-semibold', { lines: true, heading: true }),
+  h3: styled('h4', 'mt-1 font-semibold', { lines: true, heading: true }),
+  h4: styled('h5', 'font-semibold', { lines: true, heading: true }),
+  h5: styled('h5', 'font-semibold', { lines: true, heading: true }),
+  h6: styled('h5', 'font-semibold', { lines: true, heading: true }),
+  p: styled('p', 'leading-relaxed', { lines: true }),
   ul: styled('ul', 'list-disc space-y-0.5 pl-5 [&.contains-task-list]:list-none [&.contains-task-list]:pl-1'),
   ol: styled('ol', 'list-decimal space-y-0.5 pl-5'),
-  li: styled('li', 'pl-0.5 [&>input]:mr-1.5'),
-  blockquote: styled('blockquote', 'border-l-2 border-border pl-3 text-fg-muted'),
-  pre: (props) => (
+  li: styled('li', 'pl-0.5 [&>input]:mr-1.5', { lines: true }),
+  blockquote: styled('blockquote', 'border-l-2 border-border pl-3 text-fg-muted', { lines: true }),
+  pre: ({ node, ...props }) => (
     <CodeBlock
       {...props}
+      {...lineAttrs(node as HastNode | undefined)}
       className="overflow-x-auto rounded-md bg-surface-muted p-2.5 font-mono text-xs leading-snug [&_code]:bg-transparent [&_code]:p-0"
     />
   ),
@@ -56,18 +82,21 @@ const components: Components = {
   code: ({ node: _node, className, children }) => (
     <code className={cn('rounded bg-surface-muted px-1 py-0.5 font-mono', className)}>{children}</code>
   ),
-  hr: () => <hr className="border-border" />,
-  table: ({ node: _node, children }) => (
-    <div className="overflow-x-auto">
+  hr: ({ node }) => <hr {...lineAttrs(node as HastNode | undefined)} className="border-border" />,
+  table: ({ node, children }) => (
+    <div {...lineAttrs(node as HastNode | undefined)} className="overflow-x-auto">
       <table className="min-w-full border-collapse text-xs">{children}</table>
     </div>
   ),
 }
 
-/** Keeps `file:///` image and link URLs so `MarkdownImg` and `MarkdownLink` can resolve daemon-served local
- *  files, while preserving `react-markdown`'s default URL sanitization (`javascript:`, `vbscript:`, `data:` stay blocked). */
+/** Keeps local file image (`file:///`) and link (`file:///`, `file://localhost/`, `vscode://file/`,
+ *  `doc.md:5-42`) URLs so `MarkdownImg` and `MarkdownLink` can resolve daemon-served local files, while
+ *  preserving `react-markdown`'s default URL sanitization (`javascript:`, `vbscript:`, `data:` stay blocked). */
 function urlTransform(url: string, key: string): string {
-  if ((key === 'src' || key === 'href') && url.trim().slice(0, 8).toLowerCase() === 'file:///') return url.trim()
+  const trimmed = url.trim()
+  if (key === 'src' && trimmed.slice(0, 8).toLowerCase() === 'file:///') return trimmed
+  if (key === 'href' && isLocalLinkHref(trimmed)) return trimmed
   return defaultUrlTransform(url)
 }
 
@@ -76,7 +105,16 @@ function urlTransform(url: string, key: string): string {
  *  and `<details>`). Unsafe or unknown raw HTML is shown as text, never rendered. Wide tables, equations and
  *  code scroll on their own, never the page; code blocks have a Copy button. */
 export function Markdown({ children, className }: { children: string; className?: ComponentProps<'div'>['className'] }) {
-  return <div className={cn('flex min-w-0 flex-col gap-2 break-words', className)}>{parsed(children)}</div>
+  return (
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-2 break-words [&_[data-preview-highlight=true]]:rounded-sm [&_[data-preview-highlight=true]]:bg-accent/15',
+        className,
+      )}
+    >
+      {parsed(children)}
+    </div>
+  )
 }
 
 const BASE_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkFriendly]

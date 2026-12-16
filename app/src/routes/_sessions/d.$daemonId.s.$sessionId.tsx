@@ -396,7 +396,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                       working={session.state === 'busy'}
                       backgroundTasks={session.background_tasks}
                       scrollKey={canPinTab ? key : undefined}
-                      onOpenFile={(path) => openPreviewFile(key, path)}
+                      onOpenFile={(target) => openPreviewFile(key, target)}
                     />
                   </>
                 ) : null}

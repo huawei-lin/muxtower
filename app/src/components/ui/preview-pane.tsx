@@ -195,6 +195,7 @@ export function PreviewPane({
       </div>
       <div
         ref={bodyRef}
+        data-preview-scroll="true"
         className={cn('min-h-0 flex-1 overflow-y-auto pt-3 pb-[env(safe-area-inset-bottom)]', resizing && 'pointer-events-none')}
       >
         {children}

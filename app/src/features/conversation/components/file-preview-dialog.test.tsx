@@ -560,3 +560,84 @@ it('preserves each session’s open file preview, mode, width, Source toggle, an
     window.matchMedia = originalMatchMedia
   }
 })
+
+it('jumps to line ranges (#L5-L42, doc.md:5-42) and section anchors (#3.2) in an already-open or newly opened Markdown file without refetching', async () => {
+  const originalMatchMedia = window.matchMedia
+  window.matchMedia = vi.fn((query: string) => ({
+    matches: query === '(min-width: 48rem)',
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as typeof window.matchMedia
+
+  try {
+    const daemon = addDaemon()
+    let requests = 0
+    const doc = [
+      '# Proposal',
+      '',
+      'Intro paragraph.',
+      '',
+      '## 1. Core Paradigm',
+      'Motivation details on line 6.',
+      '',
+      '### 3.2 离线 Patch-Delta 索引与原子微集合',
+      'Patch-Delta body with [back to top](#proposal).',
+    ].join('\n')
+
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/worker~s1/file`, ({ request }) => {
+        const path = new URL(request.url).searchParams.get('path')
+        expect(path).toBe('/srv/proposal.md')
+        requests += 1
+        return new HttpResponse(doc, { headers: { 'content-type': 'application/octet-stream' } })
+      }),
+    )
+
+    render(
+      <ConversationView
+        items={[
+          {
+            seq: 1,
+            kind: 'reply',
+            text: '核心范式（[L5-L6](file:///srv/proposal.md#L5-L6)），索引（[3.2 节](file:///srv/proposal.md#3.2)），以及（[行号链接](/srv/proposal.md:5-6)）。',
+          },
+        ]}
+        source={{ daemonId: daemon.id, sessionId: 'worker~s1' }}
+      />,
+      { wrapper: wrapper() },
+    )
+
+    // Clicking #L5-L6 opens the file and highlights the target heading/paragraph
+    fireEvent.click(screen.getByRole('button', { name: 'L5-L6' }))
+    const pane = await screen.findByRole('complementary', { name: 'proposal.md' })
+    const coreHeading = await screen.findByText('1. Core Paradigm')
+    expect(coreHeading.dataset.previewHighlight).toBe('true')
+    expect(requests).toBe(1)
+
+    // Clicking a section anchor on the SAME already-open file jumps & highlights WITHOUT refetching
+    fireEvent.click(screen.getByRole('button', { name: '3.2 节' }))
+    const secHeading = screen.getByText('3.2 离线 Patch-Delta 索引与原子微集合')
+    expect(secHeading.dataset.previewHighlight).toBe('true')
+    expect(coreHeading.dataset.previewHighlight).toBeUndefined()
+    expect(requests).toBe(1)
+
+    // Clicking a colon-style line link (/srv/proposal.md:5-6) also jumps back without refetching
+    fireEvent.click(screen.getByRole('button', { name: '行号链接' }))
+    expect(coreHeading.dataset.previewHighlight).toBe('true')
+    expect(requests).toBe(1)
+
+    // Clicking an internal #anchor link inside the rendered Markdown preview jumps within the pane
+    fireEvent.click(screen.getByRole('link', { name: 'back to top' }))
+    const topHeading = screen.getByText('Proposal')
+    expect(topHeading.dataset.previewHighlight).toBe('true')
+    expect(pane.contains(topHeading)).toBe(true)
+    expect(requests).toBe(1)
+  } finally {
+    window.matchMedia = originalMatchMedia
+  }
+})

@@ -129,7 +129,10 @@ export function DialogContent({
           </div>
         </div>
         {fill ? (
-          <div className={cn('min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]', resizing && 'pointer-events-none')}>
+          <div
+            data-preview-scroll="true"
+            className={cn('min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]', resizing && 'pointer-events-none')}
+          >
             {children}
           </div>
         ) : (
