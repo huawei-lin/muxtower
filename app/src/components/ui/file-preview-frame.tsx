@@ -1,0 +1,112 @@
+import { cn } from '@/lib/cn'
+import { ink, look } from './intents'
+
+const MAX_CSV_ROWS = 500
+
+/** Parses RFC-4180 CSV/TSV text into rows of cells (capped at `maxRows` rows for fast rendering). */
+export function parseDelimited(text: string, delimiter: ',' | '\t', maxRows = MAX_CSV_ROWS): { rows: string[][]; truncated: boolean } {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let inQuotes = false
+  let truncated = false
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"'
+          i++
+        } else {
+          inQuotes = false
+        }
+      } else {
+        cell += ch
+      }
+      continue
+    }
+    if (ch === '"' && cell.length === 0) {
+      inQuotes = true
+    } else if (ch === delimiter) {
+      row.push(cell)
+      cell = ''
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i++
+      row.push(cell)
+      cell = ''
+      if (row.length > 1 || row[0] !== '') {
+        if (rows.length >= maxRows) {
+          truncated = true
+          break
+        }
+        rows.push(row)
+      }
+      row = []
+    } else {
+      cell += ch
+    }
+  }
+  if (!truncated && (cell.length > 0 || row.length > 0)) {
+    row.push(cell)
+    if (rows.length >= maxRows) truncated = true
+    else rows.push(row)
+  }
+  return { rows, truncated }
+}
+
+/** Sandboxed iframe for rendering HTML artifacts: `allow-scripts` WITHOUT `allow-same-origin` gives an opaque
+ *  null origin so interactive charts and pages work while remaining completely isolated from the app's origin,
+ *  tokens, and storage. */
+export function HtmlPreviewFrame({ html, title, fullscreen = false }: { html: string; title: string; fullscreen?: boolean }) {
+  return (
+    <iframe
+      title={title}
+      srcDoc={html}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      className={cn(look.frame, 'w-full bg-surface', fullscreen ? 'h-[82dvh]' : 'h-[65dvh]')}
+    />
+  )
+}
+
+/** Embedded PDF preview frame. */
+export function PdfPreviewFrame({ src, title, fullscreen = false }: { src: string; title: string; fullscreen?: boolean }) {
+  return <iframe title={title} src={src} className={cn(look.frame, 'w-full bg-surface-muted', fullscreen ? 'h-[82dvh]' : 'h-[65dvh]')} />
+}
+
+/** Scrollable table view for CSV and TSV artifacts. */
+export function CsvPreviewTable({ text, delimiter }: { text: string; delimiter: ',' | '\t' }) {
+  const { rows, truncated } = parseDelimited(text, delimiter)
+  const [head, ...body] = rows
+  if (!head) return <p className={ink.quiet}>Empty table.</p>
+  return (
+    <div className="flex flex-col gap-2">
+      <div className={cn(look.frame, 'overflow-x-auto')}>
+        <table className="min-w-full border-collapse text-xs">
+          <thead>
+            <tr>
+              {head.map((cell, i) => (
+                <th key={i} className="border-r border-b border-border bg-surface-muted px-2 py-1 text-left font-medium last:border-r-0">
+                  {cell}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {body.map((cells, r) => (
+              <tr key={r} className="border-b border-border last:border-b-0">
+                {head.map((_, c) => (
+                  <td key={c} className="border-r border-border px-2 py-1 align-top last:border-r-0">
+                    {cells[c] ?? ''}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {truncated ? <p className={ink.meta}>Showing the first {MAX_CSV_ROWS} rows. Use Download for the full file.</p> : null}
+    </div>
+  )
+}

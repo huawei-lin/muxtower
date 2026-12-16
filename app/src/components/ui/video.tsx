@@ -85,8 +85,15 @@ export function VideoTile({ name, className }: { name: string; className?: strin
  * A video shown large: the browser's own player (`controls`), inline on phones (`playsInline`), loading
  * only what it needs to show its first frame until played (`preload="metadata"`), never on its own.
  */
-export function VideoPlayer({ src, label }: { src: string; label: string }) {
+export function VideoPlayer({ src, label, className }: { src: string; label: string; className?: string }) {
   return (
-    <video src={firstFrame(src)} controls playsInline preload="metadata" aria-label={label} className="block max-h-[70dvh] max-w-full" />
+    <video
+      src={firstFrame(src)}
+      controls
+      playsInline
+      preload="metadata"
+      aria-label={label}
+      className={cn('block max-h-[70dvh] max-w-full', className)}
+    />
   )
 }

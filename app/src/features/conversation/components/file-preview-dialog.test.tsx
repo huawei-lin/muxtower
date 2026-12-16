@@ -6,15 +6,26 @@ import { DAEMON_URL, server } from '@/test/server'
 import { ConversationView } from './conversation-view'
 import { classifyFile } from './file-preview-dialog'
 
-it('classifies markdown, plain text, binary, and oversized files safely', () => {
+it('classifies markdown, html, svg, csv, json, media, pdf, plain text, binary, and oversized files safely', () => {
   const enc = new TextEncoder()
   expect(classifyFile('plan.md', enc.encode('# Hello'))).toEqual({ kind: 'markdown', text: '# Hello' })
+  expect(classifyFile('report.html', enc.encode('<h1>Hi</h1>'))).toEqual({ kind: 'html', text: '<h1>Hi</h1>' })
+  const svg = classifyFile('chart.svg', enc.encode('<svg/>'))
+  expect(svg.kind).toBe('svg')
+  if (svg.kind === 'svg') expect(svg.dataUrl.startsWith('data:image/svg+xml;base64,')).toBe(true)
+  expect(classifyFile('data.csv', enc.encode('a,b\n1,2'))).toEqual({ kind: 'csv', text: 'a,b\n1,2', delimiter: ',' })
+  expect(classifyFile('data.tsv', enc.encode('a\tb\n1\t2'))).toEqual({ kind: 'csv', text: 'a\tb\n1\t2', delimiter: '\t' })
+  expect(classifyFile('out.json', enc.encode('{"a":1}'))).toEqual({ kind: 'text', text: '{\n  "a": 1\n}' })
+  expect(classifyFile('shot.png', new Uint8Array([137, 80, 78, 71])).kind).toBe('image')
+  expect(classifyFile('demo.mp4', new Uint8Array([0, 0, 0, 24])).kind).toBe('video')
+  expect(classifyFile('clip.mp3', new Uint8Array([73, 68, 51])).kind).toBe('audio')
+  expect(classifyFile('paper.pdf', enc.encode('%PDF-1.7')).kind).toBe('pdf')
   expect(classifyFile('script.py', enc.encode('print(1)'))).toEqual({ kind: 'text', text: 'print(1)' })
   expect(classifyFile('data.bin', new Uint8Array([0, 1, 2, 3]))).toEqual({ kind: 'binary' })
   expect(classifyFile('huge.md', new Uint8Array(2 * 1024 * 1024 + 1))).toEqual({ kind: 'too-large' })
 })
 
-it('opens a linked markdown artifact in-app from a node session and allows downloading it', async () => {
+it('opens a linked markdown artifact in-app from a node session, toggles fullscreen, and downloads it', async () => {
   URL.createObjectURL = vi.fn(() => 'blob:file')
   URL.revokeObjectURL = vi.fn()
   const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
@@ -41,10 +52,89 @@ it('opens a linked markdown artifact in-app from a node session and allows downl
   expect(requestedPath).toBe('/home/dev/docs/plan.md')
   expect(await screen.findByText('Remote Plan')).toBeTruthy()
   expect(dialog.textContent).toContain('Works across nodes')
+  expect(dialog.getAttribute('data-fullscreen')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+  expect(dialog.getAttribute('data-fullscreen')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }))
+  expect(dialog.getAttribute('data-fullscreen')).toBeNull()
 
   fireEvent.click(screen.getByRole('button', { name: 'Download' }))
   expect(clickSpy).toHaveBeenCalledTimes(1)
   clickSpy.mockRestore()
+})
+
+it('supports zooming linked images, playing linked videos, and rendering sandboxed HTML and CSV tables', async () => {
+  URL.createObjectURL = vi.fn(() => 'blob:media')
+  URL.revokeObjectURL = vi.fn()
+  const daemon = addDaemon()
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions/worker~s1/file`, ({ request }) => {
+      const path = new URL(request.url).searchParams.get('path')
+      if (path === '/srv/shot.png') {
+        return new HttpResponse(new Uint8Array([137, 80, 78, 71]), { headers: { 'content-type': 'application/octet-stream' } })
+      }
+      if (path === '/srv/demo.mp4') {
+        return new HttpResponse(new Uint8Array([0, 0, 0, 24]), { headers: { 'content-type': 'application/octet-stream' } })
+      }
+      if (path === '/srv/report.html') {
+        return new HttpResponse('<h1>Interactive Report</h1><script>1+1</script>', {
+          headers: { 'content-type': 'application/octet-stream' },
+        })
+      }
+      return new HttpResponse('name,score\nalice,99\n', { headers: { 'content-type': 'application/octet-stream' } })
+    }),
+  )
+
+  render(
+    <ConversationView
+      items={[
+        {
+          seq: 1,
+          kind: 'reply',
+          text: '[shot.png](file:///srv/shot.png) [demo.mp4](file:///srv/demo.mp4) [report.html](file:///srv/report.html) [scores.csv](file:///srv/scores.csv)',
+        },
+      ]}
+      source={{ daemonId: daemon.id, sessionId: 'worker~s1' }}
+    />,
+    { wrapper: wrapper() },
+  )
+
+  // Image zoom
+  fireEvent.click(screen.getByRole('button', { name: 'shot.png' }))
+  expect(await screen.findByRole('img', { name: 'shot.png' })).toBeTruthy()
+  expect(screen.getByTestId('zoom-level').textContent).toBe('100%')
+  fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+  expect(screen.getByTestId('zoom-level').textContent).toBe('150%')
+  fireEvent.doubleClick(screen.getByTestId('zoom-stage'))
+  expect(screen.getByTestId('zoom-level').textContent).toBe('100%')
+  fireEvent.doubleClick(screen.getByTestId('zoom-stage'))
+  expect(screen.getByTestId('zoom-level').textContent).toBe('200%')
+  fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }))
+  expect(screen.getByTestId('zoom-level').textContent).toBe('100%')
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+  // Video playback
+  fireEvent.click(screen.getByRole('button', { name: 'demo.mp4' }))
+  const video = await screen.findByLabelText('demo.mp4', { selector: 'video' })
+  expect(video.hasAttribute('controls')).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+  // Sandboxed HTML rendering + Source toggle
+  fireEvent.click(screen.getByRole('button', { name: 'report.html' }))
+  const iframe = await screen.findByTitle('report.html')
+  expect(iframe.tagName).toBe('IFRAME')
+  expect(iframe.getAttribute('sandbox')).toBe('allow-scripts')
+  expect(iframe.getAttribute('srcdoc')).toContain('Interactive Report')
+  fireEvent.click(screen.getByRole('button', { name: 'Source' }))
+  expect(screen.getByText(/<h1>Interactive Report<\/h1>/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+  // CSV table rendering
+  fireEvent.click(screen.getByRole('button', { name: 'scores.csv' }))
+  expect(await screen.findByRole('table')).toBeTruthy()
+  expect(screen.getByText('alice')).toBeTruthy()
+  expect(screen.getByText('99')).toBeTruthy()
 })
 
 it('shows plain text for code files and clear errors with retry when a node is offline', async () => {
