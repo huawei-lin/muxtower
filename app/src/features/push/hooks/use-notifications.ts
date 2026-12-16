@@ -90,12 +90,29 @@ export function useCloseSettledNotifications(settled: Settled, version: unknown)
   useEffect(() => onResume(() => void closeSettled(latest.current)), [])
 }
 
+/** Keep a freshly shown "done" notification visible briefly so a session already open on screen does not
+ *  dismiss its own completion banner before the owner sees it. */
+export const DONE_CLOSE_GRACE_MS = 15_000
+
+const isRecentDone = (n: ShownNotification | undefined, now: number) => {
+  if (!n) return false
+  const data = n.data as { kind?: unknown } | null | undefined
+  const at = shownAt(n)
+  return data?.kind === 'done' && at !== null && now - at < DONE_CLOSE_GRACE_MS
+}
+
 /** What the app closes on one registration (a daemon's): the notifications it lists, and those this device
  *  showed and never closed that it no longer lists (`lib/shown-tags.ts`: still on screen, maybe, as Chromium
  *  forgets them), whose session is settled (never a notice of the daemon's own); and any quiet notice the worker left (`clearTags`), as the app
  *  is open now. Tags with when each came. */
-export function settledTags(listed: readonly ShownNotification[], ledger: readonly TagRecord[], settled: Settled): string[] {
+export function settledTags(
+  listed: readonly ShownNotification[],
+  ledger: readonly TagRecord[],
+  settled: Settled,
+  now = Date.now(),
+): string[] {
   const since = new Map<string, number | null>()
+  const byTag = new Map(listed.map((n) => [n.tag, n]))
   for (const r of ledger) since.set(r.tag, r.at)
   for (const n of listed) since.set(n.tag, shownAt(n))
   const quiet = new Set(listed.filter(isQuiet).map((n) => n.tag))
@@ -104,6 +121,7 @@ export function settledTags(listed: readonly ShownNotification[], ledger: readon
     // The daemon's own notices (a login, a limit, an Inbox item…) go only when the daemon names them: the
     // app cannot tell from its sessions whether their trouble is over.
     if (!isSessionTag(tag)) return []
+    if (isRecentDone(byTag.get(tag), now)) return []
     const colon = tag.indexOf(':') // `${daemonId}:${sessionId}`, as the service worker tags them
     return colon > 0 && at && settled(tag.slice(0, colon), tag.slice(colon + 1), at) ? [tag] : []
   })
