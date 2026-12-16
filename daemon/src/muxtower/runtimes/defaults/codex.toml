@@ -82,6 +82,7 @@ pattern = '(?m)^[ \t]*Do\s+you\s+want\s+to\s+approve\s+network\s+access'
 [[rules]]
 name = "question"
 state = "needs_answer"
+dismiss_on_input = true
 pattern = 'Question\s+\d+/\d+.*\n(?s:.*)enter\s+to\s+submit\s+answer'
 
 [[rules]]

@@ -77,10 +77,19 @@ pattern = '(?m)^[ \t]*[>❯]?[ \t]*(?:\d+\.[ \t]+)?Approve\s+plan\b'
 last_lines = 15
 
 [[rules]]
-# Interactive selection menus (ask_question and other prompts with navigation footer).
-# Exclude inline input autocomplete popups ("↑/↓ Navigate · enter Select · tab Complete").
+# Agent ask_question prompt ("Question 1/1: ..." with "esc Skip"): typing in the message box skips it and sends the message.
 name = "question"
 state = "needs_answer"
+dismiss_on_input = true
+pattern = 'Question\s+\d+/\d+:.*↑/↓\s+Navigate|↑/↓\s+Navigate\s*·[^\n]*\besc\s+Skip\b'
+last_lines = 40
+
+[[rules]]
+# Other interactive selection menus (/model, /settings, etc. with navigation footer).
+# Exclude inline input autocomplete popups ("↑/↓ Navigate · enter Select · tab Complete").
+name = "dialog-menu"
+state = "needs_answer"
+kind = "dialog"
 pattern = '↑/↓\s+Navigate\s*·(?![^\n]*\btab\s+Complete\b)'
 last_lines = 6
 

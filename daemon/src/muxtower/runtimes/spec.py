@@ -70,6 +70,10 @@ class RuleConfig(BaseModel):
     takes_text: StrictBool = False
     login: StrictBool = False
     deliver_after: StrictBool = False
+    # A question dialog the owner may skip by typing in the message box instead of picking an option:
+    # sending text dismisses it (`deny` keys), waits for the prompt box, and sends the text (falling back
+    # to held auto-delivery if the dialog is slow to close). Implies `deliver_after`.
+    dismiss_on_input: StrictBool = False
     # This dialog replaces the normal input box, so it cannot be a panel above it.
     replaces_prompt: StrictBool = False
     # What kind of prompt it is, when the app shows it its own way (`peer_message`: a message from another
@@ -83,10 +87,10 @@ class RuleConfig(BaseModel):
     @model_validator(mode="after")
     def dialog_flags(self) -> "RuleConfig":
         if (
-            self.takes_text or self.login or self.replaces_prompt or self.deliver_after
+            self.takes_text or self.login or self.replaces_prompt or self.deliver_after or self.dismiss_on_input
         ) and self.state not in APPROVABLE_STATES:
             raise ValueError("dialog flags require a dialog state")
-        if self.deliver_after and (self.takes_text or self.login):
+        if (self.deliver_after or self.dismiss_on_input) and (self.takes_text or self.login):
             raise ValueError("text and login dialogs cannot deliver held input")
         return self
 
@@ -438,6 +442,7 @@ class Classification:
     takes_text: bool = False
     login: bool = False
     deliver_after: bool = False
+    dismiss_on_input: bool = False
     # The runtime names an input box (`prompt`) and it does not show at the bottom: the agent may be in a view of
     # its own (Claude Code's transcript, ctrl+o) that hides its work, so an idle screen is no sign it stopped.
     box_missing: bool = False
@@ -516,7 +521,8 @@ class Runtime:
         self.rules = [(r, one(f"rule {r.name}", r.pattern, DOTALL)) for r in config.rules]
         self.senders = {r.name: one(f"rule {r.name} sender", r.sender, MULTILINE) for r in config.rules if r.sender}
         self.details = {r.name: each(f"rule {r.name} detail", r.detail) for r in config.rules if r.detail is not None}
-        self.deliver_after = frozenset(r.name for r, _ in self.rules if r.deliver_after)
+        self.deliver_after = frozenset(r.name for r, _ in self.rules if r.deliver_after or r.dismiss_on_input)
+        self.dismiss_on_input = frozenset(r.name for r, _ in self.rules if r.dismiss_on_input)
         self.prompt = maybe("prompt", config.prompt, MULTILINE)
         self.has_dialogs = self.prompt is not None or any(r.state in APPROVABLE_STATES for r, _ in self.rules)
         self.panel_rule = maybe("panel_rule", config.panel_rule)
@@ -619,7 +625,8 @@ class Runtime:
                         detail,
                         rule.kind,
                         sender,
-                        deliver_after=rule.deliver_after,
+                        deliver_after=rule.deliver_after or rule.dismiss_on_input,
+                        dismiss_on_input=rule.dismiss_on_input,
                         box_missing=missing,
                     )
                 return Classification(rule.state, rule.name, None, slowest, box_missing=missing)

@@ -19,7 +19,7 @@ from muxtower.approval.service import ApprovalService
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
 from muxtower.errors import Conflict, NotFound
-from muxtower.runtimes.models import AgentState
+from muxtower.runtimes.models import DIALOG, AgentState
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
 from muxtower.sessions.archive import SessionArchive
@@ -68,6 +68,8 @@ WHAT = {
 }  # fmt: skip
 
 IMAGE_ITEMS = 2000  # how far back in a conversation its images can be read
+DISMISS_POLL_SECONDS = 0.05  # how often to re-read a pane while waiting for a dismissed question to close
+DISMISS_WAIT_SECONDS = 2.0  # how long to wait for the prompt box before falling back to held auto-delivery
 PICTURES_ONLY = "this session takes pictures only"  # no pane here to paste a file's path into
 
 
@@ -156,6 +158,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         self._login_dropped: dict[str, str] = {}
         self._input_locks = [threading.Lock() for _ in range(32)]  # serialize sends and edits for a pane
         self._held_lock = threading.Lock()
+        self._clock: Callable[[], float] = time.monotonic
+        self._sleep: Callable[[float], None] = time.sleep
+        self._dismiss_poll: float = DISMISS_POLL_SECONDS
+        self._dismiss_wait: float = DISMISS_WAIT_SECONDS
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
         self.steer_default: Callable[[], bool] = lambda: False  # set by the app: `[sessions] steer`
         self._listed: tuple[float, list[Session]] = (float("-inf"), [])  # the latest `list()`, and when it began
@@ -463,6 +469,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
             self.terminal.release(session_id)
 
     def send_input(self, session_id: str, body: SendInput) -> None:
+        self._send_input(session_id, body)
+
+    def _send_input(self, session_id: str, body: SendInput, *, prefer_pane: bool = False) -> None:
         session = self.get(session_id)
         if session.archived_at:
             raise Conflict("this session is archived")
@@ -475,7 +484,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         if body.attachments and source is not None:
             raise Conflict(PICTURES_ONLY)
         remote = self.source_of(session.remote_id) if session.remote_id else None
-        if source is None and remote is not None and body.text is not None and session.capabilities.linked_thread:
+        if (
+            source is None
+            and remote is not None
+            and body.text is not None
+            and session.capabilities.linked_thread
+            and not prefer_pane
+        ):
             # A pane that is also a thread of its agent's shared server (Codex's app-server): the message goes
             # to the thread, whole (its files' paths ahead of the words).
             files = self.terminal.attachments.paths(session_id, body.attachments)
@@ -607,14 +622,104 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
             return body.model_copy(update={"steer": self.steer_default()})
         return body
 
+    @staticmethod
+    def _is_dismissible_source_question(session: Session) -> bool:
+        """A non-pane source waiting on an agent question, never a login/text/dialog prompt."""
+        pending = session.pending
+        return bool(
+            session.state == AgentState.NEEDS_ANSWER
+            and pending is not None
+            and not pending.login
+            and not pending.takes_text
+            and pending.kind != DIALOG
+        )
+
+    @staticmethod
+    def _is_dismissible_pane_question(session: Session, shown: Classification | None) -> bool:
+        """A pane showing an agent question the owner may skip by sending a message instead."""
+        if shown is None or not shown_is_dialog(shown) or shown.login or shown.takes_text:
+            return False
+        if session.pending and (session.pending.login or session.pending.takes_text):
+            return False
+        if shown.dismiss_on_input:
+            return True
+        return bool(session.state == AgentState.NEEDS_ANSWER and session.pending and session.pending.questions)
+
+    def _wait_question_dismissed(
+        self, session_id: str, runtime: Runtime, shown: Classification
+    ) -> tuple[bool, Classification | None]:
+        """Polls the pane until the dismissed question leaves and the prompt box shows (confirmed on two reads
+        so a mid-redraw frame or follow-up dialog is never typed into)."""
+        record = self.local.record(session_id)
+        deadline = self._clock() + self._dismiss_wait
+        max_polls = max(2, int(self._dismiss_wait / self._dismiss_poll) + 2) if self._dismiss_poll > 0 else 2
+        ready = False
+        current: Classification | None = shown
+        for _ in range(max_polls):
+            screen = self.local.tmux.capture(record.pane)
+            if screen is None:
+                return False, None
+            current = runtime.classify(screen)
+            if current.login:
+                self._mark_login(session_id)
+                return False, current
+            if not shown_is_dialog(current) and not current.box_missing:
+                if ready:
+                    return True, current
+                ready = True
+            else:
+                ready = False
+            if self._clock() >= deadline:
+                return False, current
+            self._sleep(self._dismiss_poll)
+        return False, current
+
+    def _dismiss_pane_question(
+        self, session_id: str, session: Session, runtime: Runtime, shown: Classification
+    ) -> tuple[bool, bool, Classification | None]:
+        """Dismisses an on-screen agent question so owner input can be sent instead.
+        Returns `(dismissed, prefer_pane, latest_classification)`."""
+        with self._held_lock:
+            if session_id in self._held_login:
+                return False, False, shown
+        dismissed_at = time.monotonic()
+        remote = self.source_of(session.remote_id) if session.remote_id else None
+        if session.capabilities.linked_thread and remote is not None and session.remote_id:
+            try:
+                remote.deny(session.remote_id)
+            except Conflict:
+                pass
+            else:
+                self.terminal.monitor.wake()
+                dismissed, after = self._wait_question_dismissed(session_id, runtime, shown)
+                if dismissed:
+                    self.local.clear_question_hook(session_id, before=dismissed_at)
+                return dismissed, False, after
+        steps = runtime.config.deny.send
+        if not steps:
+            return False, False, shown
+        record = self.local.record(session_id)
+        for step in steps:
+            if step.text is not None:
+                self.local.tmux.send_text(record.pane, step.text)
+            elif step.key is not None:
+                self.local.tmux.send_key(record.pane, step.key)
+        self.terminal.monitor.wake()
+        dismissed, after = self._wait_question_dismissed(session_id, runtime, shown)
+        if dismissed:
+            self.local.clear_question_hook(session_id, before=dismissed_at)
+        return dismissed, True, after
+
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
-        """The owner's text goes straight into a focused field, or waits through a choice dialog.
+        """The owner's text goes straight into a focused field, dismisses an agent question so the text can be
+        sent instead, or waits through any other choice dialog.
 
         With no dialog and only messages waiting for the owner held, new text goes in at once, ahead of them.
         The owner decides what to do with those held messages.
         """
         body = self._with_steer_default(body)
         with self._input_lock(session_id):
+            prefer_pane = False
             if body.text is not None:
                 session = self.get(session_id)
                 if session.archived_at:
@@ -633,11 +738,40 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
                 if body.dialog_rule is not None or (session.pending and session.pending.takes_text):
                     raise Conflict("that text dialog is no longer open")
                 runtime = self._dialog_runtime(session)
-                if runtime and runtime.config.hold_dialog_input:
+                dismissed_question = False
+                if runtime and self._is_dismissible_pane_question(session, shown):
+                    assert shown is not None
+                    dismissed_question = True
+                    dismissed, prefer_pane, shown = self._dismiss_pane_question(session_id, session, runtime, shown)
+                    if dismissed:
+                        with self._held_lock:
+                            queued = any(item.deliver_after for item in self._held.get(session_id, {}).values())
+                        if not queued:
+                            if prefer_pane:
+                                self._send_input(session_id, body, prefer_pane=True)
+                            else:
+                                self.send_input(session_id, body)
+                            self._clear_login_notice(session_id)
+                            self.terminal.monitor.sessions_changed()
+                            return False
+                elif (source := self.source_of(session_id)) is not None and self._is_dismissible_source_question(
+                    session
+                ):
+                    try:
+                        source.deny(session_id)
+                    except Conflict:
+                        pass
+                    else:
+                        self.terminal.monitor.sessions_changed()
+                if runtime and (dismissed_question or runtime.config.hold_dialog_input):
                     cached_prompt = self._at_prompt(session)
                     dialog = shown_is_dialog(shown) or cached_prompt
-                    automatic = not dialog or bool(shown and shown.deliver_after)
-                    if cached_prompt and session.matched_rule not in runtime.deliver_after:
+                    automatic = (
+                        not dialog
+                        or bool(shown and shown.deliver_after)
+                        or (dismissed_question and not (shown and shown.login))
+                    )
+                    if cached_prompt and not dismissed_question and session.matched_rule not in runtime.deliver_after:
                         automatic = False
                     with self._held_lock:
                         waiting = self._held.get(session_id, {})
@@ -650,7 +784,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
                             return True
             elif self.held(session_id):
                 self._observe_held_login(session_id)
-            self.send_input(session_id, body)
+            if prefer_pane:
+                self._send_input(session_id, body, prefer_pane=True)
+            else:
+                self.send_input(session_id, body)
             if body.text is not None:
                 self._clear_login_notice(session_id)
             return False

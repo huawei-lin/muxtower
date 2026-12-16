@@ -1308,8 +1308,12 @@ def test_slash_autocomplete_popup_sends_message_instead_of_holding(
     assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"] == []
     assert ("text", "选 1，帮我装 Node") in pane.sent
 
-    # A genuine ask_question dialog on Antigravity still holds text input.
+    # A genuine ask_question dialog on Antigravity dismisses on Escape and never types raw text into the menu
+    # (falling back to held auto-delivery when the menu stays open past the wait window).
     if runtime_name == "antigravity":
+        app.state.directory._sleep = lambda _: None
+        app.state.directory._dismiss_poll = 0.01
+        app.state.directory._dismiss_wait = 0.05
         pane.sent.clear()
         pane.screen = "\n".join(
             [
@@ -1331,5 +1335,6 @@ def test_slash_autocomplete_popup_sends_message_instead_of_holding(
             headers=auth,
         )
         assert held.status_code == 202, held.text
-        assert pane.sent == []
-        assert len(client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]) == 1
+        assert pane.sent == [("key", "Escape")]
+        waiting = client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]
+        assert len(waiting) == 1 and waiting[0]["delivery"] == "auto"
