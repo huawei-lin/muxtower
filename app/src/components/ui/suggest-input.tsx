@@ -1,9 +1,9 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check } from 'lucide-react'
-import { useId, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Input } from './input'
-import { keepFocus } from './gesture'
+import { keepFocus, START_PX } from './gesture'
 import { text } from './styles'
 
 export interface Suggestion {
@@ -38,8 +38,10 @@ export function SuggestInput({
   code = false,
   floating = false,
   fresh,
+  maxShown = MAX_SHOWN,
   onFocus,
   onBlur,
+  onClick,
   onKeyDown,
   ...props
 }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
@@ -50,12 +52,16 @@ export function SuggestInput({
   code?: boolean
   floating?: boolean
   fresh?: string
+  maxShown?: number
 }) {
   const listId = useId()
   const freshId = useId()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const [typed, setTyped] = useState(false) // since focus: until then a floating list offers every value
+  const pressing = useRef<{ value: string; x: number; y: number } | null>(null)
+  const blurredWhilePressing = useRef(false)
+  const pickedTouch = useRef(false)
   const trimmed = value.trim()
   const query = trimmed.toLowerCase()
   const isFresh = Boolean(fresh && trimmed && !suggestions.some((s) => s.value === trimmed))
@@ -64,16 +70,27 @@ export function SuggestInput({
       ? suggestions
       : suggestions
           .filter((s) => s.value !== value && `${s.value} ${s.keywords ?? ''}`.toLowerCase().includes(query))
-          .slice(0, floating ? undefined : MAX_SHOWN)
+          .slice(0, floating ? undefined : maxShown)
   const freshLine = floating && isFresh
   const expanded = open && (shown.length > 0 || freshLine)
 
   const pick = (s: Suggestion) => {
+    pressing.current = null
+    blurredWhilePressing.current = false
     onValueChange(s.value)
     setActive(-1)
     setOpen(false)
     setTyped(false)
     onPick?.(s.value)
+  }
+
+  const cancelPress = () => {
+    pressing.current = null
+    if (blurredWhilePressing.current) {
+      blurredWhilePressing.current = false
+      setOpen(false)
+      setActive(-1)
+    }
   }
 
   const keyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -109,12 +126,21 @@ export function SuggestInput({
           setOpen(true)
           setTyped(true)
         }}
+        onClick={(e) => {
+          setOpen(true)
+          onClick?.(e)
+        }}
         onFocus={(e) => {
+          blurredWhilePressing.current = false
           setOpen(true)
           setTyped(false)
           onFocus?.(e)
         }}
         onBlur={(e) => {
+          if (pressing.current !== null) {
+            blurredWhilePressing.current = true
+            return
+          }
           setOpen(false)
           setActive(-1)
           onBlur?.(e)
@@ -144,8 +170,41 @@ export function SuggestInput({
             'flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-surface-muted',
             i === active && 'bg-surface-muted',
           )}
-          onPointerDown={keepFocus} // keep focus in the field
-          onClick={() => pick(s)}
+          onMouseDown={keepFocus}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse') {
+              keepFocus(e)
+              return
+            }
+            pressing.current = { value: s.value, x: e.clientX, y: e.clientY }
+          }}
+          onPointerMove={(e) => {
+            const start = pressing.current
+            if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= START_PX) {
+              cancelPress()
+            }
+          }}
+          onPointerCancel={cancelPress}
+          onPointerUp={(e) => {
+            if (e.pointerType === 'mouse') return
+            const start = pressing.current
+            if (start?.value === s.value) {
+              e.preventDefault()
+              e.stopPropagation()
+              pickedTouch.current = true
+              pick(s)
+            } else {
+              cancelPress()
+            }
+          }}
+          onClick={(e) => {
+            e.stopPropagation()
+            if (pickedTouch.current) {
+              pickedTouch.current = false
+              return
+            }
+            pick(s)
+          }}
         >
           {s.icon}
           <span className="min-w-0 flex-1 truncate font-mono">{s.value}</span>

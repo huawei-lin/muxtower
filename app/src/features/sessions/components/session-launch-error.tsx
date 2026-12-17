@@ -1,7 +1,14 @@
 import { AccountLoginAction } from '@/features/account-login'
 import { Banner } from '@/components/ui/banner'
+import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api/client'
 import type { ConflictResponse } from '@/lib/api/types'
+import { shortenHome } from '@/lib/folder-paths'
+
+function missingDirectoryPath(detail: string): string | null {
+  const match = /^directory does not exist:\s*(.+)$/i.exec(detail.trim())
+  return match?.[1] ?? null
+}
 
 export function SessionLaunchError({
   error,
@@ -9,6 +16,9 @@ export function SessionLaunchError({
   message,
   daemonId,
   node,
+  home,
+  onCreateDirectory,
+  onDismissCreateDirectory,
   failureTarget,
 }: {
   error?: Error
@@ -16,6 +26,9 @@ export function SessionLaunchError({
   message?: string | null
   daemonId?: string
   node?: string | null
+  home?: string | null
+  onCreateDirectory?: () => void
+  onDismissCreateDirectory?: () => void
   failureTarget?: (sessionId: string) => { daemonId: string; node?: string | null } | undefined
 }) {
   const typed = conflict ?? (error instanceof ApiError ? error.conflict : undefined)
@@ -24,6 +37,35 @@ export function SessionLaunchError({
   const command = login?.login_command
   const canLogin = typed?.code === 'agent_login_missing' || typed?.code === 'agent_login_expired'
   if (!text) return null
+  if (typed?.code === 'directory_missing' && onCreateDirectory) {
+    const path = missingDirectoryPath(text)
+    const shown = path ? shortenHome(path, home ?? null) : null
+    return (
+      <Banner tone="warning">
+        <div className="flex flex-col items-start gap-2">
+          <p>
+            {shown ? (
+              <>
+                Directory <code className="break-all">{shown}</code> does not exist. Create it and start the session?
+              </>
+            ) : (
+              <>{text}. Create it and start the session?</>
+            )}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={onCreateDirectory}>
+              Create directory &amp; start
+            </Button>
+            {onDismissCreateDirectory ? (
+              <Button size="sm" variant="outline" onClick={onDismissCreateDirectory}>
+                Cancel
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </Banner>
+    )
+  }
   if (typed?.recovery) {
     return (
       <Banner tone="error">

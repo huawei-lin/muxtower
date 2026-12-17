@@ -907,6 +907,7 @@
           "account_unavailable",
           "account_mismatch",
           "recovery_incomplete",
+          "directory_missing",
           "input_box_taken"
         ],
         "title": "ConflictCode",
@@ -1369,6 +1370,18 @@
             },
             "title": "Args",
             "type": "array"
+          },
+          "create_cwd": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "create `cwd` (and missing parents) when it does not exist yet",
+            "title": "Create Cwd"
           },
           "cwd": {
             "anyOf": [
@@ -1906,6 +1919,22 @@
           "bytes"
         ],
         "title": "Firing",
+        "type": "object"
+      },
+      "FolderSuggestions": {
+        "properties": {
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "FolderSuggestions",
         "type": "object"
       },
       "FreshStartMessage": {
@@ -9805,6 +9834,66 @@
         "summary": "Append Diagnostics",
         "tags": [
           "diagnostics"
+        ]
+      }
+    },
+    "/v1/folders": {
+      "get": {
+        "description": "Matching directories on this daemon or one of its online nodes, for New session autocomplete.",
+        "operationId": "list_folders_v1_folders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Prefix",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderSuggestions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Folders",
+        "tags": [
+          "sessions"
         ]
       }
     },

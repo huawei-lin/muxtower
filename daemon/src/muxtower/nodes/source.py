@@ -397,8 +397,17 @@ class NodeSource(PaneInputSource):
         folder = self._call(session_id, "detect_folder", timeout=CREATE_SECONDS)
         return folder if isinstance(folder, str) else None
 
+    def list_folders(self, name: str, prefix: str) -> list[str]:
+        try:
+            result = self.call(name, "list_folders", {"prefix": prefix})
+        except NodeOutdated:
+            return []
+        return [str(p) for p in result] if isinstance(result, list) else []
+
     def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         excluded = {field for field in ("account_id", "resume") if getattr(request, field) is None}
+        if not request.create_cwd:
+            excluded.add("create_cwd")
         body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
         if continuation_source:
             link = self.nodes.link_of(name)

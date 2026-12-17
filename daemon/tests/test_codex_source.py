@@ -192,3 +192,22 @@ def test_a_headless_thread_gets_its_first_prompt_as_its_first_message(tmp_path: 
     )
     resumed = client.post("/v1/sessions", headers=auth, json={**body, "resume": "019a-other-thread"})
     assert resumed.status_code == 400 and "resume one in a terminal" in resumed.text  # refused, not dropped
+
+
+def test_headless_create_prompts_then_creates_missing_directory(tmp_path: Path) -> None:
+    server = FakeAppServer()
+    client, _source, auth = _client(tmp_path, server)
+    target = tmp_path / "new-headless" / "sub"
+    missing = client.post("/v1/sessions", headers=auth, json={"runtime": "codex", "cwd": str(target), "headless": True})
+    assert missing.status_code == 409
+    assert missing.json()["code"] == "directory_missing"
+    assert not target.exists()
+
+    created = client.post(
+        "/v1/sessions",
+        headers=auth,
+        json={"runtime": "codex", "cwd": str(target), "headless": True, "create_cwd": True},
+    )
+    assert created.status_code == 201
+    assert target.is_dir()
+    assert created.json()["cwd"] == str(target)

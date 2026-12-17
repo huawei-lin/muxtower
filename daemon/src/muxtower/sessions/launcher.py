@@ -1,13 +1,14 @@
 """Starting a session: in a tmux session of muxtower's own, or without a terminal in a source that runs
 its runtime so (`HeadlessStarter`: Codex in muxtower's own app-server)."""
 
-import os
 import shutil
 from typing import Protocol
 
 from muxtower.errors import Conflict, ConflictCode, Invalid
 from muxtower.runtimes.models import ModeInfo, RuntimeInfo
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.folders import complete_folders
+from muxtower.sessions.launch import prepare_cwd
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.sessions.ports import HeadlessStarter
 from muxtower.terminal.models import SendInput
@@ -15,6 +16,7 @@ from muxtower.terminal.models import SendInput
 
 class NodeStarter(Protocol):
     def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session: ...
+    def list_folders(self, name: str, prefix: str) -> list[str]: ...
 
 
 class Launcher:
@@ -46,6 +48,13 @@ class Launcher:
             for rt in self.directory.local.runtimes.values()
         ]
 
+    def list_folders(self, prefix: str = "", node: str | None = None) -> list[str]:
+        if node is not None:
+            if self.nodes is None:
+                raise Conflict("no node has joined this daemon")
+            return self.nodes.list_folders(node, prefix)
+        return complete_folders(prefix)
+
     def create(self, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         if request.account_id is not None and request.headless:
             raise Conflict("account selection is unavailable", code=ConflictCode.ACCOUNT_UNAVAILABLE)
@@ -63,9 +72,7 @@ class Launcher:
         starter = self.starters.get(runtime)
         if starter is None:
             raise Conflict(f"{runtime} cannot run headless here")
-        cwd = os.path.abspath(os.path.expanduser(request.cwd or self.directory.local.default_folder()))
-        if not os.path.isdir(cwd):
-            raise Invalid(f"not a directory: {cwd}")
+        cwd = prepare_cwd(request.cwd or self.directory.local.default_folder(), create=bool(request.create_cwd))
         started = starter.start(cwd, request.name)
         if request.prompt:  # a headless thread takes no first prompt as it starts: its first message, sent now
             try:

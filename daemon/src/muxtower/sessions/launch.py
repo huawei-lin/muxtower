@@ -5,10 +5,38 @@ An agent starting a session (MCP `start_session`) may ask for a mode only up to 
 (or the agent's usual one), and never a dangerous one (no asking, or no sandbox) unless the owner allowed
 it (`launch.agents_may_escalate`): otherwise an agent kept to asking could start one that is not."""
 
-from muxtower.errors import Forbidden, Invalid
+import os
+
+from muxtower.errors import Conflict, ConflictCode, Forbidden, Invalid
 from muxtower.runtimes.spec import PermissionMode, RuntimeConfig
 
 AGENTS_OWN = "agent"  # no flag: the agent's own settings decide
+
+
+def prepare_cwd(raw: str, *, create: bool = False) -> str:
+    """Resolves a session's working folder; raises Conflict(DIRECTORY_MISSING) when absent unless `create` is set."""
+    cwd = os.path.abspath(os.path.expanduser(raw))
+    if os.path.isdir(cwd):
+        return cwd
+    if os.path.lexists(cwd):
+        raise Invalid(f"not a directory: {cwd}")
+    parent = os.path.dirname(cwd)
+    while parent and parent != cwd:
+        if os.path.lexists(parent):
+            if not os.path.isdir(parent):
+                raise Invalid(f"not a directory: {cwd}")
+            break
+        next_parent = os.path.dirname(parent)
+        if next_parent == parent:
+            break
+        parent = next_parent
+    if not create:
+        raise Conflict(f"directory does not exist: {cwd}", code=ConflictCode.DIRECTORY_MISSING)
+    try:
+        os.makedirs(cwd, exist_ok=True)
+    except OSError as exc:
+        raise Conflict(f"cannot create directory {cwd}: {exc.strerror or exc}") from exc
+    return cwd
 
 
 def find(config: RuntimeConfig, mode: str | None) -> PermissionMode | None:

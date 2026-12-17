@@ -35,7 +35,7 @@ from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.sessions.interrupted import launch_options
-from muxtower.sessions.launch import launch_args
+from muxtower.sessions.launch import launch_args, prepare_cwd
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.linking import Linker
@@ -233,9 +233,6 @@ class SessionService:
                 accounts.login_label(runtime.name) if accounts else None,
                 machine,
             )
-        cwd = os.path.abspath(os.path.expanduser(request.cwd or self.default_folder()))
-        if not os.path.isdir(cwd):
-            raise Invalid(f"not a directory: {cwd}")
         default_mode, default_args = self.launch_defaults(runtime.name)
         mode = request.permission_mode or default_mode
         args = launch_args(runtime.config, mode, default_args, request.args)
@@ -243,6 +240,7 @@ class SessionService:
             if not runtime.config.resume:
                 raise Invalid(f"{runtime.name} sessions cannot be resumed from here")
             args = [*args, *runtime.config.resume, request.resume]
+        cwd = prepare_cwd(request.cwd or self.default_folder(), create=bool(request.create_cwd))
         return self.launch(
             runtime,
             cwd,

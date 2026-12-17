@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { createDaemonClient } from '@/lib/api/client'
+import { ApiError, createDaemonClient } from '@/lib/api/client'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
@@ -20,7 +20,7 @@ import { LaunchOptions } from './launch-options'
 import { Label } from '@/components/ui/label'
 import { chip } from '@/components/ui/chip'
 import { ink } from '@/components/ui/intents'
-import type { NewSessionPreset } from '../model/new-here'
+import { matchesPresetFolder, type NewSessionPreset } from '../model/new-here'
 export type { NewSessionPreset }
 
 /** Starts a session on a daemon or its node, optionally prefilled from a folder, session or project. */
@@ -38,7 +38,6 @@ export function NewSessionDialog({
   const daemons = usePairedDaemons()
   const [opened, setOpened] = useState(false)
   const open = shown ?? opened
-  const setOpen = (value: boolean) => (onOpenChange ? onOpenChange(value) : setOpened(value))
   const [daemonId, setDaemonId] = useState<string>(preset?.daemonId ?? '')
   const [nodeName, setNodeName] = useState<string | null>(preset?.node ?? null)
   const [role, setRole] = useState('')
@@ -49,29 +48,44 @@ export function NewSessionDialog({
   const here = useRuntimes(current?.id ?? '', open && !!current)
   const runtimes = node ? { data: node.runtimes } : here
   const create = useCreateSession(current?.id ?? '')
+  const setOpen = (value: boolean) => {
+    if (!value) create.reset()
+    if (onOpenChange) onOpenChange(value)
+    else setOpened(value)
+  }
   const navigate = useNavigate()
   const lastRuntime = useNewSessionPrefs((s) => s.runtime)
   const rememberRuntime = useNewSessionPrefs((s) => s.setRuntime)
   const [picked, setRuntime] = useState<string | null>(null)
-  // the agent picked here, else the one started last, as long as this computer has it
+  // the agent picked here, else the preset's or the one started last, as long as this computer has it
   const available = (runtimes.data ?? []).filter((r) => r.available).map((r) => r.name)
-  const runtime = picked ?? (available.includes(lastRuntime) || !available.length ? lastRuntime : available[0])
+  const preferred = preset?.runtime ?? lastRuntime
+  const runtime =
+    picked ??
+    (available.includes(preferred) || !available.length ? preferred : available.includes(lastRuntime) ? lastRuntime : available[0])
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
-  const [accountId, setAccountId] = useState<string | null>(null)
-  const [headless, setHeadless] = useState(false)
+  const [pickedAccount, setAccountId] = useState<string | null | undefined>(undefined)
+  const [headless, setHeadless] = useState(Boolean(preset?.headless))
   const [mode, setMode] = useState<string | null>(null)
   const [extra, setExtra] = useState('')
   const canRunHeadless = Boolean(runtimes.data?.find((r) => r.name === runtime)?.headless)
   const asHeadless = headless && canRunHeadless
   const me = useDaemonMe(current?.id ?? '')
   const accounts = asHeadless ? [] : ((nodeName ? node?.accounts : me.data?.accounts) ?? []).filter((a) => a.runtime === runtime)
-  const accountUnavailable = accountId !== null && !accounts.some((account) => account.id === accountId)
+  const presetAccount =
+    pickedAccount === undefined && preset?.account
+      ? (accounts.find((account) => account.id === preset.account || account.label === preset.account)?.id ?? null)
+      : null
+  const accountId = pickedAccount === undefined ? presetAccount : pickedAccount
+  const accountUnavailable =
+    pickedAccount !== undefined && pickedAccount !== null && !accounts.some((account) => account.id === pickedAccount)
   // The machine's default folder: shown in the empty field, and where it starts if left empty.
   const home = (nodeName ? node?.home_folder : me.data?.home_folder) ?? null
   const fallback = nodeName ? node?.default_folder : me.data?.default_folder
   const directory = useNewSessionDirectory(preset?.cwd ?? '', home)
   const places = current?.id === preset?.daemonId && nodeName === preset?.node ? preset?.places : undefined
+  const activeProject = preset?.project && matchesPresetFolder(directory.cwd, home, preset) ? preset.project : undefined
   const changeComputer = (name: string | null) => {
     directory.setCwd(directory.cwd)
     setNodeName(name)
@@ -80,6 +94,44 @@ export function NewSessionDialog({
 
   if (!current) return null
   const computer = nodeName ? (node?.label ?? nodeName) : "the daemon's machine"
+  const isMissingDir = create.isError && create.error instanceof ApiError && create.error.conflict?.code === 'directory_missing'
+  const sameLaunchTarget =
+    launchDaemonId === current.id &&
+    (create.variables?.node ?? null) === (node?.name ?? null) &&
+    (create.variables?.cwd ?? null) === (directory.cwd.trim() || null)
+  const showError = create.isError && (!isMissingDir || sameLaunchTarget)
+
+  const startSession = (createCwd = false) => {
+    if (create.isPending || (nodeName && !node) || accountUnavailable) return
+    setLaunchDaemonId(current.id)
+    create.mutate(
+      {
+        runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
+        ...(accountId ? { account_id: accountId } : {}),
+        ...(createCwd ? { create_cwd: true } : {}),
+        permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
+      }, // prettier-ignore
+      {
+        onSuccess: async (session) => {
+          // Its project only when it was set; one worked out (git, a folder) the new session works out itself.
+          if (activeProject && (preset?.setProject || role.trim())) {
+            const body = {
+              rename_project: false,
+              ...(preset?.setProject ? { project: activeProject } : {}),
+              ...(role.trim() ? { role: role.trim() } : {}),
+            }
+            await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
+              params: { path: { session_id: session.id } },
+              body,
+            })
+          }
+          rememberRuntime(runtime)
+          setOpen(false)
+          void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current.id, sessionId: session.id }, search: true })
+        },
+      },
+    )
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -104,34 +156,7 @@ export function NewSessionDialog({
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            if (create.isPending || (nodeName && !node) || accountUnavailable) return
-            setLaunchDaemonId(current.id)
-            create.mutate(
-              {
-                runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
-                ...(accountId ? { account_id: accountId } : {}),
-                permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
-              }, // prettier-ignore
-              {
-                onSuccess: async (session) => {
-                  // Its project only when it was set; one worked out (git, a folder) the new session works out itself.
-                  if (preset?.project && (preset.setProject || role.trim())) {
-                    const body = {
-                      rename_project: false,
-                      ...(preset.setProject ? { project: preset.project } : {}),
-                      ...(role.trim() ? { role: role.trim() } : {}),
-                    }
-                    await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
-                      params: { path: { session_id: session.id } },
-                      body,
-                    })
-                  }
-                  rememberRuntime(runtime)
-                  setOpen(false)
-                  void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current.id, sessionId: session.id }, search: true })
-                },
-              },
-            )
+            startSession()
           }}
         >
           {daemons.length > 1 ? (
@@ -269,9 +294,9 @@ export function NewSessionDialog({
             Name <span className={ink.aside}>optional, defaults to the directory name</span>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </Label>
-          {preset?.project ? (
+          {activeProject ? (
             <Label>
-              Role in {preset.project} <span className={ink.aside}>optional</span>
+              Role in {activeProject} <span className={ink.aside}>optional</span>
               <Input value={role} onChange={(e) => setRole(e.target.value)} placeholder="e.g. reviewer" />
             </Label>
           ) : null}
@@ -284,14 +309,14 @@ export function NewSessionDialog({
               onExtra={setExtra}
             />
           )}
-          {/* Last: with the place chosen ahead (a preset), only this is left to type; Enter starts it. */}
+          {/* Last: with the place chosen ahead (a preset with a folder), only this is left to type; Enter starts it. */}
           <Label>
             First message <span className={ink.aside}>optional, sent once it has started</span>
             <Textarea
               rows={3}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              autoFocus={!!preset}
+              autoFocus={Boolean(preset?.cwd)}
               placeholder="What it should do"
               onKeyDown={(e) => {
                 const picking = e.nativeEvent.isComposing || e.keyCode === 229
@@ -301,7 +326,16 @@ export function NewSessionDialog({
               }}
             />
           </Label>
-          {create.isError ? <SessionLaunchError error={create.error} daemonId={launchDaemonId} node={create.variables?.node} /> : null}
+          {showError ? (
+            <SessionLaunchError
+              error={create.error}
+              daemonId={launchDaemonId}
+              node={create.variables?.node}
+              home={home}
+              onCreateDirectory={() => startSession(true)}
+              onDismissCreateDirectory={() => create.reset()}
+            />
+          ) : null}
           <Button type="submit" disabled={create.isPending || accountUnavailable || (!!nodeName && !node)}>
             {create.isPending ? 'Starting…' : 'Start'}
           </Button>

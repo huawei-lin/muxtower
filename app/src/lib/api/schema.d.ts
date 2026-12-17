@@ -338,6 +338,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Folders
+         * @description Matching directories on this daemon or one of its online nodes, for New session autocomplete.
+         */
+        get: operations["list_folders_v1_folders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/health": {
         parameters: {
             query?: never;
@@ -2851,7 +2871,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "directory_missing" | "input_box_taken";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -3027,6 +3047,11 @@ export interface components {
              * @description extra arguments for the agent binary
              */
             args?: string[];
+            /**
+             * Create Cwd
+             * @description create `cwd` (and missing parents) when it does not exist yet
+             */
+            create_cwd?: boolean | null;
             /**
              * Cwd
              * @description its folder; none: the machine's default ([sessions] default_cwd)
@@ -3279,6 +3304,11 @@ export interface components {
              * @enum {string}
              */
             via: "webhook" | "cli" | "test";
+        };
+        /** FolderSuggestions */
+        FolderSuggestions: {
+            /** Folders */
+            folders: string[];
         };
         /**
          * FreshStartMessage
@@ -7079,6 +7109,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_folders_v1_folders_get: {
+        parameters: {
+            query?: {
+                prefix?: string;
+                node?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderSuggestions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
