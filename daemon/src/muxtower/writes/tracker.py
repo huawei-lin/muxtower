@@ -21,7 +21,14 @@ from typing import Any
 
 from muxtower.teams.checkout import CheckoutCache
 
-EDITING_TOOLS = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+EDITING_TOOLS = {
+    "Edit": "file_path",
+    "Write": "file_path",
+    "MultiEdit": "file_path",
+    "NotebookEdit": "notebook_path",
+    "edit_file": "Path",
+    "write_file": "Path",
+}
 PATCH_TOOLS = {"apply_patch"}
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
 PATCH_MOVE = re.compile(r"^\*\*\* Move to: (.+)$", re.MULTILINE)

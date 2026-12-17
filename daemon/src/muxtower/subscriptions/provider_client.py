@@ -2,6 +2,9 @@
 
 A failure is an Unavailable that says which host and how, never the reply's body or the request's headers."""
 
+import json
+import os
+import subprocess
 from typing import Any
 
 import httpx
@@ -13,6 +16,7 @@ CLAUDE_USAGE = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_PROFILE = "https://api.anthropic.com/api/oauth/profile"
 CODEX_USAGE = "https://chatgpt.com/backend-api/wham/usage"
 TIMEOUT_SECONDS = 15.0
+NOT_SIGNED_IN = ("not signed in", "not logged in", "not authenticated")
 
 
 def redact(text: str, token: Secret) -> str:
@@ -31,6 +35,33 @@ class ProviderClient:
 
     def codex_usage(self, token: Secret, account_id: str) -> Any:
         return self._get(CODEX_USAGE, token, {"ChatGPT-Account-Id": account_id})
+
+    def antigravity_usage(self, binary: str) -> Any:
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("TMUX", "MUXTOWER_"))}
+        try:
+            done = subprocess.run(  # noqa: S603 - fixed CLI subcommand, no shell
+                [binary, "usage", "--json"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=TIMEOUT_SECONDS,
+                check=False,
+            )
+        except FileNotFoundError:
+            return None
+        except subprocess.TimeoutExpired:
+            raise Unavailable("agy usage timed out") from None
+        except OSError as exc:
+            raise Unavailable(f"agy usage failed: {type(exc).__name__}") from None
+        combined = f"{done.stdout}\n{done.stderr}".lower()
+        if any(phrase in combined for phrase in NOT_SIGNED_IN):
+            return None
+        if done.returncode != 0:
+            raise Unavailable(f"agy usage exited {done.returncode}")
+        try:
+            return json.loads(done.stdout)
+        except ValueError:
+            raise Unavailable("agy usage answered no JSON") from None
 
     def _get(self, url: str, token: Secret, headers: dict[str, str]) -> Any:
         host = httpx.URL(url).host

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class PluginContext:
-    home: Path  # the runtime's home, where its files are
+    home: Path | None  # the runtime's home, where its files are (None when the plugin uses its own default)
     binary: str  # the runtime's executable, as a process's argv names it
     shared_server: bool  # its shared app-server's threads can be driven from here (a source for them runs)
     proc: Path = Path("/proc")
@@ -27,26 +27,39 @@ def _claude(context: PluginContext) -> ClaudeProcessPort:
     # (`sessions/<pid>.json` in its home), not by their argv.
     from muxtower.sessions.claude_processes import ClaudeProcesses
 
+    assert context.home is not None
     return ClaudeProcesses(context.home, context.proc)
 
 
 def _codex(context: PluginContext) -> ClaudeProcessPort:
     from muxtower.agents.codex.processes import CodexProcesses
 
+    assert context.home is not None
     return CodexProcesses(context.home, context.proc, shared=context.shared_server, binary=context.binary)
 
 
-PROCESS_PLUGINS: dict[str, Callable[[PluginContext], ClaudeProcessPort]] = {"claude": _claude, "codex": _codex}
+def _agy(context: PluginContext) -> ClaudeProcessPort:
+    from muxtower.agents.antigravity_processes import AntigravityProcesses
+
+    return AntigravityProcesses(context.home, context.proc)
+
+
+PROCESS_PLUGINS: dict[str, Callable[[PluginContext], ClaudeProcessPort]] = {
+    "claude": _claude,
+    "codex": _codex,
+    "agy": _agy,
+}
+_OWN_HOME_PLUGINS = frozenset({"agy"})
 
 
 def process_plugins(
     runtimes: "Mapping[str, RuntimeConfig]", shared_server: Callable[[str], bool]
 ) -> list[ClaudeProcessPort]:
-    """One plugin per runtime that declares one (a runtime with no home has no files to read).
-    `shared_server(runtime)`: a source for that runtime's shared app-server runs here."""
+    """One plugin per runtime that declares one (a runtime with no home has no files to read unless its plugin
+    owns its default home). `shared_server(runtime)`: a source for that runtime's shared app-server runs here."""
     plugins = []
     for spec in runtimes.values():
         home = agent_home(spec) if spec.processes else None
-        if spec.processes is not None and home is not None:
+        if spec.processes is not None and (home is not None or spec.processes in _OWN_HOME_PLUGINS):
             plugins.append(PROCESS_PLUGINS[spec.processes](PluginContext(home, spec.binary, shared_server(spec.name))))
     return plugins

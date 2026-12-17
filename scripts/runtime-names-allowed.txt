@@ -1,10 +1,11 @@
 # Repository-relative path, stripped source line, reason (tab-separated).
 daemon/src/muxtower/agents/logins/registry.py	"claude-code": LoginAdapter(	Registry key: the login check a runtime TOML names in `login_check` (LOGIN_ADAPTERS, keyed by check, not runtime).
 daemon/src/muxtower/agents/logins/registry.py	"codex": LoginAdapter(codex.check, codex.processes, codex.label),	Registry key: the login check a runtime TOML names in `login_check` (LOGIN_ADAPTERS, keyed by check, not runtime).
-daemon/src/muxtower/agents/plugins.py	PROCESS_PLUGINS: dict[str, Callable[[PluginContext], ClaudeProcessPort]] = {"claude": _claude, "codex": _codex}	Registry key: the process plugin a runtime TOML names in `processes` (PROCESS_PLUGINS, keyed by plugin, not runtime).
+daemon/src/muxtower/agents/plugins.py	"codex": _codex,	Registry key: the process plugin a runtime TOML names in `processes` (PROCESS_PLUGINS, keyed by plugin, not runtime).
 daemon/src/muxtower/config.py	OLD_LAUNCH_KEYS = {"claude-code": ("claude_code_mode", "claude_code_args"), "codex": ("codex_mode", "codex_args")}	Older settings keys (claude_code_mode, codex_args…) read as launch.mode/args for a daemon downgraded and back; goes with OLDEST.
 daemon/src/muxtower/config.py	binary: str = "codex"	The default executable of the headless Codex source's own setting (codex.binary), not a runtime check.
 daemon/src/muxtower/config.py	codex: CodexSettings = Field(default_factory=CodexSettings)	The [codex] section configures the headless Codex source itself (a4 exception); its move to a shared-server section is backlog.
+daemon/src/muxtower/hooks/antigravity.py	name = "antigravity"	Registry key: the hook harness a runtime TOML names in `hooks`.
 daemon/src/muxtower/hooks/claude_code.py	name = "claude-code"	Registry key: the hook harness a runtime TOML names in `hooks`.
 daemon/src/muxtower/hooks/codex.py	name = "codex"	Registry key: the hook harness a runtime TOML names in `hooks`.
 daemon/src/muxtower/runtimes/models.py	DEFAULT_RUNTIME = "claude-code"  # what starts when nothing names a runtime (a trigger's, MCP start_session)	The one default runtime, for a trigger whose config names none and MCP start_session without one; names it, compares nothing.
@@ -14,6 +15,7 @@ daemon/src/muxtower/sources/codex/thread.py	RUNTIME = "codex"  # the runtime of 
 daemon/src/muxtower/sources/linked.py	"opencode": LinkedProtocol("opencode", "--hostname", _opencode, _opencode_tracker, _opencode_actions)	Registry key: the linked protocol a runtime TOML names in `server.protocol` (LINKED_PROTOCOLS, keyed by protocol, not runtime).
 daemon/src/muxtower/sources/opencode/archive.py	STORE = Path("opencode") / "opencode.db"  # under the data home ($XDG_DATA_HOME, else ~/.local/share)	OpenCode's own store's place, inside its opencode-db format (a TRANSCRIPT_FORMATS entry)
 daemon/src/muxtower/sources/remote_control/view.py	RUNTIME = "claude-code"  # the runtime Remote Control sessions run (`RemoteControlSource.runtime`)	Remote Control is Claude's own source: it declares the runtime its sessions run (SessionSourcePort.runtime), as the Codex source does.
+daemon/src/muxtower/subscriptions/models.py	ANTIGRAVITY = "antigravity"	Plan-usage Provider enum value (whose plan), not a runtime.
 daemon/src/muxtower/subscriptions/models.py	CODEX = "codex"	Plan-usage Provider enum value (whose plan), not a runtime.
-app/src/features/plan-usage/model/plan-usage.ts	export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex' }	Older-daemon fallback keyed by the plan-usage PlanProvider enum (whose plan), not a runtime; for a daemon that sends no provider_label.
+app/src/features/plan-usage/model/plan-usage.ts	export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }	Older-daemon fallback keyed by the plan-usage PlanProvider enum (whose plan), not a runtime; for a daemon that sends no provider_label.
 app/src/features/sessions/components/rename-dialog.tsx	codex: "Codex's name",	Older-daemon fallback keyed by a stored name provenance ("codex", as daemon/sessions/names.py ALIASES reads it), not a runtime; for a daemon that sends no source_label.

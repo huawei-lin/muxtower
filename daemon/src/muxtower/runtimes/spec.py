@@ -182,6 +182,9 @@ class ApproveConfig(BaseModel):
     up_key: str = "Up"
     down_key: str = "Down"
     confirm_key: str = "Enter"
+    # Key that toggles a multi-select option when it differs from `confirm_key` (e.g. "Space" in TUIs where
+    # `confirm_key` submits the question immediately without a separate Next/Submit row). None: `confirm_key` toggles.
+    toggle_key: str | None = None
 
 
 class DenyConfig(BaseModel):

@@ -5,6 +5,7 @@ import dataclasses
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
@@ -123,3 +124,56 @@ def test_a_node_sessions_folder_reaches_the_hub(tmp_path: Path) -> None:
     hub.on_event(name, "sessions", [report(id="a1", cwd=START, working_dir=f"{START}/launch-plan")])
     [view] = source.views()
     assert view.id == "mac~a1" and view.working_dir == f"{START}/launch-plan"
+
+
+def _agy_cmd(command: str, cwd: str | None = None) -> str:
+    args = {"CommandLine": json.dumps(command)}
+    if cwd is not None:
+        args["Cwd"] = json.dumps(cwd)
+    return json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": args}]}) + "\n"
+
+
+def test_antigravity_tracks_cd_in_transcript_and_hook_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    t = tmp_path / "transcript_full.jsonl"
+    t.write_text(_agy_cmd("cd sub/app && pytest"))
+    cwds = TranscriptCwds()
+    assert cwds.latest(str(t), START) == f"{START}/sub/app"
+
+    # A subsequent command without `cd` runs back in base_dir.
+    with t.open("a") as f:
+        f.write(_agy_cmd("git status"))
+    assert cwds.latest(str(t), START) == START
+
+    # Explicit Cwd argument and absolute cd both work.
+    with t.open("a") as f:
+        f.write(_agy_cmd("ls", cwd=f"{START}/explicit"))
+    assert cwds.latest(str(t), START) == f"{START}/explicit"
+    with t.open("a") as f:
+        f.write(_agy_cmd(f"cd '{START}/abs dir'; pwd"))
+    assert cwds.latest(str(t), START) == f"{START}/abs dir"
+
+    # Hook cwd updates working_dir and survives daemon restart.
+    tmux = FakeTmux()
+    app, client, auth = _app(tmp_path, tmux)
+    work = tmp_path / "repo"
+    sub = work / "pkg"
+    sub.mkdir(parents=True)
+    res = client.post("/v1/sessions", json={"runtime": "antigravity", "cwd": str(work)}, headers=auth)
+    assert res.status_code == 201
+    sid = res.json()["id"]
+    target = json.loads((app.state.sessions.hook_files / f"{sid}.antigravity.json").read_text())
+    headers = {"Authorization": f"Bearer {target['token']}", "X-Muxtower-Session": sid}
+    r = client.post(
+        "/v1/hooks/antigravity",
+        headers=headers,
+        json={"hookEventName": "PreInvocation", "cwd": str(sub)},
+    )
+    assert r.status_code == 200
+    app.state.monitor.tick()
+    assert client.get("/v1/sessions", headers=auth).json()[0]["working_dir"] == str(sub)
+
+    # Simulate daemon restart: hook cwd reloads from SQLite.
+    app.state.sessions.live.clear()
+    app.state.monitor.tick()
+    assert client.get("/v1/sessions", headers=auth).json()[0]["working_dir"] == str(sub)

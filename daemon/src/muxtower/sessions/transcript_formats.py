@@ -151,7 +151,12 @@ def kind_of(key: str | None, path: str) -> TranscriptKind:
     """The format `key` names (the runtime's `transcript`); none: told by the file's name, logged once."""
     if key is not None and key in TRANSCRIPT_FORMATS:
         return TRANSCRIPT_FORMATS[key]
-    sniffed = "codex-rollout" if os.path.basename(path).startswith("rollout-") else "claude-jsonl"
+    if os.path.basename(path).startswith("rollout-"):
+        sniffed = "codex-rollout"
+    elif conversation_id(path) is not None:
+        sniffed = "agy-jsonl"
+    else:
+        sniffed = "claude-jsonl"
     if path not in _sniffed:
         if len(_sniffed) >= SNIFFED_KEPT:
             _sniffed.clear()

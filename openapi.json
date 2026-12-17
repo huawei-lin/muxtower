@@ -4563,7 +4563,8 @@
         "description": "A plan family, as a runtime's TOML names it (`plan`).",
         "enum": [
           "claude",
-          "codex"
+          "codex",
+          "antigravity"
         ],
         "title": "Provider",
         "type": "string"

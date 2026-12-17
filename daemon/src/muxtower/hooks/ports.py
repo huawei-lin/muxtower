@@ -52,6 +52,10 @@ class HookHarness(Protocol):
         (`MCP_TOKEN_ENV`: never in a file or an argv)."""
         ...
 
+    def launch_env(self, launch: HookLaunch) -> dict[str, str]:
+        """Extra environment variables for the launched agent process."""
+        ...
+
     def event(self, body: bytes) -> HookEvent:
         """Raises ValueError for a body that is not one of its events."""
         ...

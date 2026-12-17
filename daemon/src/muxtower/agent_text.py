@@ -22,7 +22,22 @@ def describe_tool_input(tool_input: Any) -> str | None:
     """The one thing a human needs to judge a tool call: the command, the path, the URL…"""
     if not isinstance(tool_input, dict):
         return None
-    for key in ("command", "cmd", "file_path", "path", "url", "pattern", "query", "prompt", "plan"):
+    for key in (
+        "command",
+        "CommandLine",
+        "cmd",
+        "file_path",
+        "path",
+        "Path",
+        "url",
+        "Url",
+        "pattern",
+        "query",
+        "Query",
+        "prompt",
+        "Prompt",
+        "plan",
+    ):
         value = tool_input.get(key)
         if isinstance(value, str) and value:
             return truncate(value)
@@ -40,14 +55,18 @@ def questions_of(tool_input: Any) -> list[PendingQuestion]:
     for q in raw if isinstance(raw, list) else []:
         options = [
             QuestionOption(
-                label=str(o["label"]), description=str(o["description"]) if o.get("description") else None,
+                label=str(o["label"]),
+                description=str(o["description"]) if o.get("description") else None,
                 preview=str(o["preview"]) if o.get("preview") else None,
             )
-            for o in q.get("options") or [] if isinstance(o, dict) and o.get("label")
+            if isinstance(o, dict)
+            else QuestionOption(label=o)
+            for o in q.get("options") or []
+            if (isinstance(o, dict) and o.get("label")) or (isinstance(o, str) and o)
         ] if isinstance(q, dict) else []  # fmt: skip
         if options and q.get("question"):
             found.append(PendingQuestion(
                 question=str(q["question"]), header=str(q["header"]) if q.get("header") else None,
-                multi_select=bool(q.get("multiSelect")), options=options,
+                multi_select=bool(q.get("multiSelect") or q.get("is_multi_select")), options=options,
             ))  # fmt: skip
     return found

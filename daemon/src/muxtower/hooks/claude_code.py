@@ -94,6 +94,9 @@ class ClaudeCodeHooks:
             args += [f"--mcp-config={config}"]
         return args
 
+    def launch_env(self, launch: HookLaunch) -> dict[str, str]:
+        return {}
+
     def event(self, body: bytes) -> HookEvent:
         try:
             return HookEvent.model_validate_json(body)

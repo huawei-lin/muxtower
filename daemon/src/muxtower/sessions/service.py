@@ -168,6 +168,8 @@ class SessionService:
             if raw:
                 fresh.hook = HookState.load(raw)
                 fresh.last_message = fresh.hook.last_message
+                fresh.hook_transcript = fresh.hook.transcript_path
+                fresh.hook_cwd = fresh.hook.cwd
                 # Last active when its last hook fired, not when this daemon started.
                 fresh.updated_at = datetime.now(UTC) - timedelta(seconds=time.monotonic() - fresh.hook.at)
             # One per session even when two threads ask at once (a hook, a link): its `writing` lock is shared.
@@ -357,7 +359,9 @@ class SessionService:
             allowed = guarded_tools(runtime, concierge, self.muxtower_tools)  # before anything starts
             if harnessed:
                 url = f"{self.config.local_url}/v1/hooks/{harnessed.name}"
-                argv += harnessed.launch_args(HookLaunch(session_id, hook_token, url, self.hook_files, mcp, allowed))
+                launch = HookLaunch(session_id, hook_token, url, self.hook_files, mcp, allowed)
+                argv += harnessed.launch_args(launch)
+                env.update(harnessed.launch_env(launch))
             if mcp and (harnessed or runtime.config.mcp_env):
                 # An `mcp_env` value may carry the owner's own config (merged in): a secret too.
                 secret.update(mcp_env(runtime.config, mcp, lambda key: self.tmux.inherited(self.config.socket, key)))
@@ -592,6 +596,8 @@ class SessionService:
         live = self.live_of(session_id)
         if event.transcript_path:
             live.hook_transcript = event.transcript_path
+        if event.cwd:
+            live.hook_cwd = event.cwd
         hooks = harness(runtime.config.hooks) if (runtime := self.runtime_of(record)) else None
         if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
             self.prompt_submitted(session_id)

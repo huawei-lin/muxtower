@@ -18,13 +18,22 @@ from datetime import UTC, datetime, timedelta
 from muxtower.subscriptions.models import LoginState, PlanLogin, PlanReport, PlanReports, Provider
 from muxtower.subscriptions.parse import (
     account_key,
+    antigravity_windows,
     claude_org,
     claude_windows,
     codex_plan,
     codex_windows,
     limited_by,
 )
-from muxtower.subscriptions.ports import ClaudeLogin, CodexLogin, LoginPort, NoPlan, PlanApiPort
+from muxtower.subscriptions.ports import (
+    AntigravityLogin,
+    ClaudeLogin,
+    CodexLogin,
+    LoginPort,
+    NoPlan,
+    PlanApiPort,
+    Secret,
+)
 from muxtower.subscriptions.sources import DEFAULTS, Keep, PlanSource, ask, missing, read_login, who
 
 logger = logging.getLogger("muxtower.plan_usage")
@@ -53,8 +62,10 @@ class PlanReader:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
         self._readers: dict[Provider, Callable[[PlanSource], PlanReport | None]] = {
-            Provider.CLAUDE: self._claude, Provider.CODEX: self._codex,
-        }  # fmt: skip
+            Provider.CLAUDE: self._claude,
+            Provider.CODEX: self._codex,
+            Provider.ANTIGRAVITY: self._antigravity,
+        }
 
     def reports(self) -> list[PlanReport]:
         now = self.clock()
@@ -205,6 +216,30 @@ class PlanReader:
             provider=Provider.CODEX, account=account_key(Provider.CODEX, login.account_id),
             plan=codex_plan(usage) or login.plan, windows=codex_windows(usage), observed_at=self.clock(),
         ), source)  # fmt: skip
+
+    def _antigravity(self, source: PlanSource) -> PlanReport | None:
+        login: AntigravityLogin | None = read_login(self.logins.antigravity, source)
+        if login is None:
+            missing(source)
+            return None
+        (usage,) = ask(Secret(""), source, lambda _: self.api.antigravity_usage(login.binary))
+        if usage is None:
+            missing(source)
+            return None
+        windows = antigravity_windows(usage)
+        if not windows:
+            logger.info("plan usage: %s returned no quota windows; kept the last reading", source.name)
+            raise Keep()
+        return who(
+            PlanReport(
+                provider=Provider.ANTIGRAVITY,
+                account=account_key(Provider.ANTIGRAVITY, login.account_id),
+                plan=None,
+                windows=windows,
+                observed_at=self.clock(),
+            ),
+            source,
+        )
 
     # --- the loop --------------------------------------------------------------------------------
 

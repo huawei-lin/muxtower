@@ -1,7 +1,7 @@
 import type { LoginState, MachineLogin, PlanAccount, PlanProvider, PlanUsage, UsageWindow } from '@/lib/api/types'
 
 /** A provider's name, for a daemon too old to say it (`provider_label`). */
-export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex' }
+export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }
 
 /** A plan's provider as people read it: as the daemon says, else (an older daemon) by its own words. */
 export function providerName(of: { provider: PlanProvider; provider_label?: string }) {

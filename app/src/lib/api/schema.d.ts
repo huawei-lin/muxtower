@@ -4489,7 +4489,7 @@ export interface components {
          * @description A plan family, as a runtime's TOML names it (`plan`).
          * @enum {string}
          */
-        Provider: "claude" | "codex";
+        Provider: "claude" | "codex" | "antigravity";
         /** PutPlaybook */
         PutPlaybook: {
             /**

@@ -165,7 +165,7 @@ class Indexer:
         stamp = f"{st.st_size}:{st.st_mtime_ns}"
         if was and was.stamp == stamp and was.session == t.session:
             return 0, 0
-        if not kind_of(t.transcript_format, t.path).by_line:  # read whole: its lines are not Claude Code's
+        if not kind.by_line or kind.key != "claude-jsonl":  # read whole: its lines are not Claude Code's
             return self._rollout(t, stamp, st.st_size), st.st_size
         offset, line = (was.offset, was.line) if was and was.offset <= st.st_size else (0, 0)
         replace = was is not None and (was.offset > st.st_size)  # rewritten: from the start

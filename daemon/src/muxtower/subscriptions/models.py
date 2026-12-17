@@ -21,9 +21,14 @@ class Provider(StrEnum):
 
     CLAUDE = "claude"
     CODEX = "codex"
+    ANTIGRAVITY = "antigravity"
 
 
-PROVIDER_LABELS = {Provider.CLAUDE: "Claude", Provider.CODEX: "Codex"}  # each family's name as people read it
+PROVIDER_LABELS = {
+    Provider.CLAUDE: "Claude",
+    Provider.CODEX: "Codex",
+    Provider.ANTIGRAVITY: "Antigravity",
+}  # each family's name as people read it
 PROVIDER_LABEL = Field(default="", description="its provider's name as people read it (`provider`'s)")
 
 

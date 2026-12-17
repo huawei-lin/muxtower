@@ -5,8 +5,8 @@ import pytest
 
 from muxtower.approval.answers import TerminalAnswers, check_answers
 from muxtower.errors import Conflict, Invalid
-from muxtower.runtimes.models import PendingQuestion, QuestionOption
-from muxtower.runtimes.spec import Step, load_runtimes
+from muxtower.runtimes.models import AgentState, PendingQuestion, QuestionOption
+from muxtower.runtimes.spec import ApproveConfig, MenuConfig, RuleConfig, Runtime, RuntimeConfig, Step, load_runtimes
 
 
 def question(text: str, labels: list[str], multi: bool = False) -> PendingQuestion:
@@ -163,3 +163,95 @@ def test_a_question_with_previews_is_answered_by_its_label() -> None:
     dialog = PreviewDialog([PendingQuestion(question="How should it stand out?", header="Highlight", options=options)])
     answer(dialog, [["Outline card"]])
     assert dialog.submitted and dialog.picked == [["Outline card"]]
+
+
+class SpaceToggleDialog:
+    """A TUI whose multi-select questions toggle with Space (`[ ]` / `[x]`) and submit immediately on Enter
+    without a separate Next/Submit row or final review screen."""
+
+    def __init__(self, questions: list[PendingQuestion]) -> None:
+        self.questions = questions
+        self.tab, self.cursor = 0, 0
+        self.ticked: list[set[str]] = [set() for _ in questions]
+        self.picked: list[list[str]] = [[] for _ in questions]
+        self.submitted = False
+
+    def key(self, step: Step) -> None:
+        q = self.questions[self.tab]
+        if step.key == "Down":
+            self.cursor = min(self.cursor + 1, len(q.options))
+        elif step.key == "Up":
+            self.cursor = max(self.cursor - 1, 0)
+        elif step.key == "Space" and q.multi_select and self.cursor < len(q.options):
+            self.ticked[self.tab] ^= {q.options[self.cursor].label}
+        elif step.key == "Enter" and self.cursor < len(q.options):
+            if q.multi_select:
+                self.picked[self.tab] = [o.label for o in q.options if o.label in self.ticked[self.tab]]
+            else:
+                self.picked[self.tab] = [q.options[self.cursor].label]
+            self.tab, self.cursor = self.tab + 1, 0
+            if self.tab == len(self.questions):
+                self.submitted = True
+
+    def screen(self) -> str:
+        if self.submitted:
+            return f"⡿  Working...\n{RULE}\n> \n{RULE}\nesc to cancel\n"
+        q = self.questions[self.tab]
+        lines = [RULE, f"Question {self.tab + 1}/{len(self.questions)}: {q.question}", ""]
+        for i, o in enumerate(q.options):
+            box = ("[x] " if o.label in self.ticked[self.tab] else "[ ] ") if q.multi_select else ""
+            lines.append(f"{'>' if self.cursor == i else ' '} {i + 1}. {box}{o.label}")
+        lines += [
+            f"{'>' if self.cursor == len(q.options) else ' '} {len(q.options) + 1}. Write-in...",
+            "",
+            (
+                "  ↑/↓ Navigate · space Toggle · enter Submit · esc Skip"
+                if q.multi_select
+                else "  ↑/↓ Navigate · enter Submit All · esc Skip"
+            ),
+            "esc to cancel",
+        ]
+        return "\n".join(lines)
+
+
+def _space_toggle_runtime() -> Runtime:
+    return Runtime(
+        RuntimeConfig(
+            name="space-toggle-test",
+            binary="test-agent",
+            default_state=AgentState.IDLE,
+            prompt=r"^─{8,}[^\n]*\n>[^\n]*\n─{8,}[^\n]*",
+            rules=[
+                RuleConfig(name="question", state=AgentState.NEEDS_ANSWER, pattern=r"↑/↓\s+Navigate\s*·", last_lines=6),
+                RuleConfig(name="working", state=AgentState.BUSY, pattern=r"esc\s+to\s+cancel", last_lines=3),
+            ],
+            menu=MenuConfig(cursor=">"),
+            approve=ApproveConfig(toggle_key="Space"),
+        ),
+        "test",
+    )
+
+
+def test_space_toggle_multi_select_and_single_select_answers_and_submits() -> None:
+    rt = _space_toggle_runtime()
+
+    def run_dialog(dialog: SpaceToggleDialog, answers: list[list[str]]) -> None:
+        def send(steps: list[Step]) -> None:
+            for step in steps:
+                dialog.key(step)
+
+        TerminalAnswers(rt, dialog.screen, send, sleep=lambda _: None).run(dialog.questions, answers)
+
+    single_multi = SpaceToggleDialog([FRUIT])
+    run_dialog(single_multi, [["Banana"]])
+    assert single_multi.submitted and single_multi.picked == [["Banana"]]
+
+    q2 = question("Which toppings?", ["Nuts", "Syrup"], multi=True)
+    both_multi = SpaceToggleDialog([FRUIT, q2])
+    run_dialog(both_multi, [["Cherry", "Apple"], ["Syrup"]])
+    assert both_multi.submitted and both_multi.picked == [["Apple", "Cherry"], ["Syrup"]]
+
+    q3 = question("Preferred drink?", ["Tea", "Coffee"], multi=False)
+    mixed = SpaceToggleDialog([FRUIT, q3])
+    run_dialog(mixed, [["Cherry", "Apple"], ["Coffee"]])
+    assert mixed.submitted and mixed.picked == [["Apple", "Cherry"], ["Coffee"]]
