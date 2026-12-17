@@ -136,7 +136,7 @@ def test_a_daemon_start_sweeps_launch_files_left_behind(make_app: Callable[..., 
 
 
 def test_a_runtime_is_known_by_the_agents_binary_not_the_wrappers_python() -> None:
-    from muxtower.sessions.reconcile import runtime_started
+    from muxtower.sessions.launch_marks import runtime_started
 
     runtimes = {name: SimpleNamespace(config=SimpleNamespace(binary=binary)) for name, binary in
                 (("scripts", "python3"), ("claude-code", "claude"))}  # fmt: skip

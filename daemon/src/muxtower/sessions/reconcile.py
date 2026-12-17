@@ -11,7 +11,6 @@ runs: on macOS, Claude Code's is its version."""
 import hashlib
 import logging
 import os
-import shlex
 import threading
 import time
 from collections.abc import Callable
@@ -21,36 +20,15 @@ from typing import Literal
 from muxtower.agents.account_launch import ACCOUNT_MARK
 from muxtower.agents.account_models import AccountBinding
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_TOKEN_ENV
-from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.exits import launched, settle_exit
-from muxtower.sessions.launch_files import unwrapped
+from muxtower.sessions.launch_marks import LAUNCHED_PREFIX, ours, runtime_started
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.sessions.service import SessionService
-from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
+from muxtower.terminal.ports import PaneInfo, PaneRef
 
 logger = logging.getLogger("muxtower.monitor")
 
 ASK_AGAIN_SECONDS = 600.0  # an mxt- pane found not to carry a session of ours is asked again after this
-LAUNCHED_PREFIX = "mxt-"  # muxtower's tmux sessions: mxt-<the session id's first 8> (`SessionService.launch`)
-SESSION_ENV = "MUXTOWER_SESSION_ID"
-
-
-def ours(marks: LaunchMarks) -> str | None:
-    """The id of the session muxtower started this pane for, from what it left on it; None if it is not one."""
-    session_id = marks.env.get(SESSION_ENV, "")
-    good = len(session_id) >= 8 and session_id.isalnum()
-    return session_id if good and marks.session_name == f"{LAUNCHED_PREFIX}{session_id[:8]}" else None
-
-
-def runtime_started(command: str, runtimes: dict[str, Runtime]) -> Runtime | None:
-    """The runtime whose binary a pane was started with (`env -u … claude …` too)."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        words = command.split()
-    by_binary = {rt.config.binary: rt for rt in runtimes.values()}
-    found = (os.path.basename(w) for w in unwrapped(words))  # never the wrapper's Python (a `python3` runtime)
-    return next((by_binary[w] for w in found if w in by_binary), None)
 
 
 def display_name(pane: PaneInfo) -> str:
