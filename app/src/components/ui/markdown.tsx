@@ -4,6 +4,7 @@ import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
+import { remarkCjkAutolink } from './markdown-autolink'
 import { remarkFormulas } from './markdown-math'
 import { MathFormula } from './math-formula'
 
@@ -65,7 +66,7 @@ export function Markdown({ children, className }: { children: string; className?
   return <div className={cn('flex min-w-0 flex-col gap-2 break-words', className)}>{parsed(children)}</div>
 }
 
-const PLUGINS = [remarkGfm, remarkCjkFriendly]
+const PLUGINS = [remarkGfm, remarkCjkAutolink, remarkCjkFriendly]
 /** How many texts keep what they were parsed into: a long conversation's replies (400 items at most),
  *  with room for a few others. */
 const KEEP = 600

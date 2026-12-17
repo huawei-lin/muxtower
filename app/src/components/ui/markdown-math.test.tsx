@@ -93,3 +93,11 @@ it('does not pair across Markdown boundaries or parse an oversized formula', () 
   const { sources } = parse('$unfinished\n\nends$ and `$z$`\n\n$$' + 'x'.repeat(4097) + '$$')
   expect(sources).toEqual([])
 })
+
+it('keeps URL punctuation inside TeX and the offsets of math after a CJK autolink', () => {
+  const formula = '$\\text{https://example.com/a（注）}$'
+  const { container, sources } = parse('📚 **https://example.com/a**（说明） ' + formula + ' $x_1$')
+  expect(container.querySelectorAll('a')).toHaveLength(1)
+  expect(container.querySelector('strong a')).toHaveAttribute('href', 'https://example.com/a')
+  expect(sources).toEqual([formula, '$x_1$'])
+})
