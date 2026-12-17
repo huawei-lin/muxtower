@@ -1,15 +1,21 @@
 # Reviewed bytes from @lobehub/icons-static-svg 1.107.0. Update URL and digest together.
 [claude-code]
+# The legacy circular badge supplies its own background.
+legacy_color_sha256 = "3165491d8e9062b3e4362b5506c57a568e18dfa9c7c585cc8605b88f04e529dd"
 url = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/claudecode-color.svg"
 sha256 = "670b3d8d749d0815ad8f7e62a59d51cb5e2053cb19403f3541a8aed7036a877f"
 presentation = "color"
 
 [codex]
+# Verified foreground only, with the original gradient and a two-unit inset viewBox.
+foreground_sha256 = "e4a0855fcc03cd313d62d38d9ac3f3f1f8fd582d93cc6f6ee74ea9400c8ae8bb"
 url = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/codex-color.svg"
 sha256 = "4a2f43ce46b5b6e3722c95088f88d26ef91e6a8c2e598e70642a1c54367386e4"
 presentation = "color"
 
 [opencode]
+# The legacy circular badge supplies its own background.
+legacy_color_sha256 = "5bcbf0acb09070f3b51e6d56dd9326fd16cf9277901bc2079442f5a090728938"
 url = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/opencode.svg"
 sha256 = "7cfa6e9d6726f7c9fa26c7d9aef0dfec52d20a137380454340f30f12ccbfd302"
 presentation = "mask"

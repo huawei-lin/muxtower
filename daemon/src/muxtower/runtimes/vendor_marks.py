@@ -96,7 +96,7 @@ class Marks:
                 digest = record.hashes[name]
                 source = vendor_sources.SOURCES.get(name)
                 if source and digest == source.sha256:
-                    icon = source.verified(data)
+                    icon = source.display(data)
                     logo = Logo(shape=rt.icon.id, icon=icon.id, presentation=source.presentation)
                 else:
                     # A record proves ownership only. Never lend another runtime its pin.
@@ -104,6 +104,8 @@ class Marks:
                         raise ValueError("mismatched vendor mark")
                     icon = static_icon(data)
                     logo = Logo(shape=rt.icon.id, icon=icon.id)
+                    if source and digest == source.legacy_color_sha256:
+                        logo.presentation = "color"
                 icons.add(icon)
                 result.logos[name] = logo
             except (OSError, ValueError):
