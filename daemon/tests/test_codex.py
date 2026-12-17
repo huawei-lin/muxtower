@@ -137,10 +137,16 @@ def test_a_pane_finds_its_codex_session_through_the_rollout_it_holds_open(tmp_pa
     assert agents.transcript(100) == str(rollout) and agents.name(100) == "Fix the flaky test"
 
 
+@pytest.mark.parametrize("linked", [False, True])
 def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server_holds_its_rollout(
     tmp_path: Path,
+    linked: bool,
 ) -> None:
     home = tmp_path / "codex"
+    if linked:  # the database names files through the link, the kernel by their target
+        storage = tmp_path / "storage"
+        storage.mkdir()
+        home.symlink_to(storage, target_is_directory=True)
     day = home / "sessions" / "2026" / "10" / "28"
     day.mkdir(parents=True)
     rollout = day / f"rollout-2026-10-28T01-00-00-{THREAD}.jsonl"
@@ -183,18 +189,18 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
         (proc / str(pid) / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
         (proc / str(pid) / "fd").mkdir()
         os.symlink(cwd, proc / str(pid) / "cwd")
-    os.symlink(own, proc / "900" / "fd" / "3")
+    os.symlink(own.resolve(), proc / "900" / "fd" / "3")
     codex = CodexProcesses(home, proc=proc, binary="codex")
     assert codex.transcript(100) == str(rollout) and codex.name(100) == "Fix the flaky test"
     assert codex.transcript(300) == str(rollout) and codex.name(300) == "Fix the flaky test"
     assert codex.transcript(500) is None and codex.transcript(700) is None
-    assert codex.transcript(900) == str(own)  # the rollout it holds, as before
+    assert codex.transcript(900) == str(own.resolve())  # the rollout it holds, as before
     # a Codex started with -c runs in its own process: it is never a thread of the shared app-server, even
     # while it has no rollout yet and another Codex of its folder has been busy since it started
     (proc / "900" / "fd" / "3").unlink()
     assert CodexProcesses(home, proc=proc, binary="codex").transcript(900) is None
     assert CodexProcesses(home, proc=proc, binary="codex").remote_id(900) is None
-    os.symlink(own, proc / "900" / "fd" / "3")
+    os.symlink(own.resolve(), proc / "900" / "fd" / "3")
     assert (
         CodexProcesses(home, shared=False, proc=proc, binary="codex").remote_id(100) is None
     )  # nothing there drives it

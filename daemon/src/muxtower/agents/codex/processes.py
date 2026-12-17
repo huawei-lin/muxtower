@@ -59,11 +59,23 @@ class CodexProcesses:
     def __init__(self, codex_home: Path, proc: Path = Path("/proc"), shared: bool = True, *, binary: str) -> None:
         self.binary = binary  # the runtime's executable (`RuntimeConfig.binary`): which processes are its clients
         self.home = codex_home  # the Codex runtime's home (`agents/home.py` runtime_home)
-        self.sessions = str(self.home / "sessions") + os.sep
         self.proc = proc
         self.shared = shared  # the threads of the shared app-server can be driven from here (`SharedCodexSource`)
         self._found: dict[int, tuple[float, tuple[str, str] | None]] = {}  # pane pid -> (when, thread)
-        self._seen: tuple[float, dict[int, list[str]], set[str]] = (-SHARED_TTL_SECONDS, {}, set())
+        self._seen: tuple[float, dict[int, list[str]], set[Path]] = (-SHARED_TTL_SECONDS, {}, set())
+
+    def _session_file(self, path: str) -> Path | None:
+        """The kernel names an open file by its real path. The database and home may use a symlink.
+        Compare their targets, keeping both the sessions directory and the file inside this account."""
+        try:
+            root = self.home.resolve(strict=True)
+            sessions = (root / "sessions").resolve(strict=True)
+            if sessions == root or not sessions.is_relative_to(root):
+                return None
+            target = Path(path).resolve(strict=True)
+            return target if target.is_relative_to(sessions) and target.is_file() else None
+        except (OSError, RuntimeError, ValueError):
+            return None
 
     def _rollout(self, pane_pid: int) -> str | None:
         """The rollout file the pane's Codex holds open, if it runs one."""
@@ -72,9 +84,9 @@ class CodexProcesses:
             (
                 f
                 for f in open_files(pids, self.proc)
-                if f.startswith(self.sessions)
+                if f.endswith(".jsonl")
                 and THREAD_ID.search(f)
-                and within(self.home, f)
+                and self._session_file(f) is not None
                 and rollout_parent(f) is None
             ),
             None,
@@ -99,13 +111,17 @@ class CodexProcesses:
                 return pid
         return None
 
-    def _clients(self) -> tuple[dict[int, list[str]], set[str]]:
+    def _clients(self) -> tuple[dict[int, list[str]], set[Path]]:
         """Every Codex someone types into on this machine, and the rollouts those hold open themselves (those
         threads are theirs, not the shared app-server's). Looked at once for all panes, every few seconds."""
         at, clients, held = self._seen
         if time.monotonic() - at >= SHARED_TTL_SECONDS:
             clients = {pid: argv for pid, argv in all_commands(self.proc).items() if is_codex_client(argv, self.binary)}
-            held = {f for f in open_files(clients, self.proc) if f.startswith(self.sessions)}
+            held = {
+                target
+                for f in open_files(clients, self.proc)
+                if f.endswith(".jsonl") and (target := self._session_file(f)) is not None
+            }
             self._seen = (time.monotonic(), clients, held)
         return clients, held
 
@@ -150,7 +166,9 @@ class CodexProcesses:
         rows = [
             r
             for r in rows
-            if str(r[1]) not in held and within(self.home, str(r[1])) and rollout_parent(str(r[1])) is None
+            if (target := self._session_file(str(r[1]))) is not None
+            and target not in held
+            and rollout_parent(str(r[1])) is None
         ]
         seen = " ".join(screen.split()).lower()
         shown = [r for r in rows if (first := " ".join(str(r[2]).split()).lower()[:SEEN_CHARS]) and first in seen]
