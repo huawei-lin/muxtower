@@ -55,7 +55,17 @@ export const hasUnacknowledgedTokens = (config: RuntimeConfig | undefined) =>
 export function resolveBundledOrigin(config: RuntimeConfig, origin: string): RuntimeConfig {
   const entries = config.daemons
   if (config.bundled_origin !== true || entries?.length !== 1 || 'token' in entries[0] || !/^https?:\/\//.test(origin)) return config
-  return { ...config, daemons: [{ ...entries[0], url: origin }] }
+  // Keep an ASGI root_path. Only replace the inferred protocol and authority.
+  let inferred: URL
+  try {
+    inferred = new URL(entries[0].url)
+  } catch {
+    return config
+  }
+  if (!['http:', 'https:'].includes(inferred.protocol) || inferred.username || inferred.password || inferred.search || inferred.hash)
+    return config
+  const url = normalizeUrl(origin + inferred.pathname)
+  return { ...config, daemons: [{ ...entries[0], url }] }
 }
 
 /** Config arrives after persisted daemons. Wait for it before offering a destination for a code. */
