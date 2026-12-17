@@ -2,7 +2,9 @@
 say so: other machines are there but not listed, try again shortly; never "this machine is all there is".
 While linked, a node lists every machine's sessions and starts one on another machine through its hub."""
 
+import asyncio
 import json
+import logging
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -10,11 +12,14 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from websockets.exceptions import ConnectionClosedError
+from websockets.frames import Close
 
 from muxtower.errors import Invalid, NotSent, Unavailable
 from muxtower.mcp.session_tools import StartArgs
 from muxtower.mcp.team_tools import INSTRUCTIONS
 from muxtower.nodes import client as hub_client
+from muxtower.nodes import protocol
 from muxtower.nodes.store import Joined
 
 
@@ -108,6 +113,110 @@ async def test_the_hub_answers_a_nodes_list_sessions(make_app: Callable[..., Fas
 
 def test_the_instructions_say_not_to_conclude_a_machine_has_no_muxtower() -> None:
     assert "Never conclude another machine has no muxtower" in INSTRUCTIONS
+
+
+async def test_stable_link_resets_backoff_after_abnormal_close(
+    make_app: Callable[..., FastAPI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    hub = _node(make_app, tmp_path).state.hub
+    now = [100.0]
+    delays: list[float] = []
+    monkeypatch.setattr(hub_client.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(hub_client.random, "uniform", lambda _a, _b: 0.0)
+
+    class Stop(BaseException):
+        pass
+
+    outcomes: list[Callable[[], None]] = []
+    for _ in range(6):
+        outcomes.append(lambda: (_ for _ in ()).throw(OSError("offline")))
+
+    def stable_drop() -> None:
+        hub._connected_at = now[0]
+        now[0] += hub_client.STABLE_LINK_SECONDS + 10.0
+        raise ConnectionClosedError(None, None)
+
+    def quick_drop() -> None:
+        hub._connected_at = now[0]
+        now[0] += 1.0
+        raise ConnectionClosedError(None, None)
+
+    def incompatible_drop() -> None:
+        hub._connected_at = now[0]
+        now[0] += hub_client.STABLE_LINK_SECONDS + 10.0
+        raise ConnectionClosedError(Close(protocol.CLOSE_INCOMPATIBLE, "old"), None)
+
+    outcomes.extend([stable_drop, quick_drop, incompatible_drop, lambda: (_ for _ in ()).throw(Stop())])
+    steps = iter(outcomes)
+
+    async def fake_link(_joined: Joined) -> None:
+        next(steps)()
+
+    async def fake_wait_for(coro: Any, timeout: float) -> Any:
+        coro.close()
+        delays.append(timeout)
+        raise TimeoutError
+
+    monkeypatch.setattr(hub, "_link", fake_link)
+    monkeypatch.setattr(hub_client.asyncio, "wait_for", fake_wait_for)
+    with caplog.at_level(logging.INFO, logger="muxtower.hub"), pytest.raises(Stop):
+        await hub.run_loop()
+
+    assert delays == [1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 1.0, 2.0, 4.0]
+    info_messages = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+    assert info_messages == [
+        "hub link failed, retrying in 1.0s",
+        "lost hub link, reconnecting in 1.0s",
+        "lost hub link, reconnecting in 2.0s",
+    ]
+
+
+async def test_leave_resets_backoff_without_logging_reconnect(
+    make_app: Callable[..., FastAPI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    hub = _node(make_app, tmp_path).state.hub
+    delays: list[float] = []
+    monkeypatch.setattr(hub_client.random, "uniform", lambda _a, _b: 0.0)
+
+    class Stop(BaseException):
+        pass
+
+    attempt = 0
+
+    async def fake_link(_joined: Joined) -> None:
+        nonlocal attempt
+        attempt += 1
+        if attempt <= 2:
+            raise OSError("offline")
+        if attempt == 3:
+            hub._connected_at = 10.0
+            hub.store.clear()
+            return
+        if attempt == 4:
+            raise OSError("offline again")
+        raise Stop
+
+    async def fake_wait_for(coro: Any, timeout: float) -> Any:
+        coro.close()
+        delays.append(timeout)
+        raise TimeoutError
+
+    orig_wait = asyncio.Event.wait
+
+    async def fake_event_wait(self: asyncio.Event) -> bool:
+        if hub.store.load() is None:
+            hub.store.save(Joined(url="https://hub.example", name="mac", token="t"))
+            return True
+        return await orig_wait(self)
+
+    monkeypatch.setattr(hub, "_link", fake_link)
+    monkeypatch.setattr(hub_client.asyncio, "wait_for", fake_wait_for)
+    monkeypatch.setattr(asyncio.Event, "wait", fake_event_wait)
+    with caplog.at_level(logging.INFO, logger="muxtower.hub"), pytest.raises(Stop):
+        await hub.run_loop()
+
+    assert delays == [1.0, 2.0, 1.0]
+    assert not any("lost hub link" in r.getMessage() for r in caplog.records)
 
 
 def _team_args() -> Any:

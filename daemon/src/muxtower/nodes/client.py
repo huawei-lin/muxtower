@@ -35,6 +35,7 @@ from muxtower.sessions.monitor import Monitor
 logger = logging.getLogger("muxtower.hub")
 
 MAX_BACKOFF_SECONDS = 30.0
+STABLE_LINK_SECONDS = 5.0  # a link open this long resets backoff even when it drops with an error
 ASK_SECONDS = 20.0
 START_ASK_SECONDS = 60.0  # start_session: the hub may start it on another node, which may take 45 s there
 # Just started, a node waits this long for its link before answering a team tool without the hub, which would
@@ -77,6 +78,7 @@ class HubClient:
         self.plan_usage: bool | None = None
         self.plan_usage_told: list[Callable[[], None]] = []
         self.started = time.monotonic()
+        self._connected_at: float | None = None
         self.down_since: datetime | None = datetime.now().astimezone()  # since when it has had no link
 
     # --- joining (blocking, from a request thread) --------------------------------------------
@@ -143,13 +145,18 @@ class HubClient:
         self._loop = asyncio.get_running_loop()
         self._wake = asyncio.Event()
         backoff = 1.0
+        last_logged_error: str | None = None
         while True:
             self._wake.clear()
             joined = self.store.load()
             if joined is None:
                 self.connected = False
+                backoff = 1.0
+                last_logged_error = None
                 await self._wake.wait()
                 continue
+            self._connected_at = None
+            incompatible = False
             try:
                 await self._link(joined)
                 backoff = 1.0
@@ -158,8 +165,11 @@ class HubClient:
                     logger.warning("the hub %s no longer knows this node; join it again", joined.url)
                     self.error = "the hub removed this node: join it again"
                     self.store.clear()
+                    backoff = 1.0
+                    last_logged_error = None
                     continue
                 if exc.rcvd is not None and exc.rcvd.code == protocol.CLOSE_INCOMPATIBLE:
+                    incompatible = True
                     if target := self.updater.refused():
                         await asyncio.to_thread(self.updater.install, target)  # restarts when it worked
                     self.error = self.updater.advice()
@@ -174,8 +184,25 @@ class HubClient:
                 logger.exception("hub link failed")
                 self.error = str(exc)
             self.connected = False
+            if self.store.load() is None:
+                backoff = 1.0
+                last_logged_error = None
+                continue
+            if (
+                not incompatible
+                and self._connected_at is not None
+                and time.monotonic() - self._connected_at >= STABLE_LINK_SECONDS
+            ):
+                backoff = 1.0
             delay = backoff + random.uniform(0, backoff / 2)  # noqa: S311 - jitter, not security
             backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
+            if not incompatible:
+                if self._connected_at is not None:
+                    logger.info("lost hub link, reconnecting in %.1fs", delay)
+                    last_logged_error = self.error
+                elif self.error != last_logged_error:
+                    logger.info("hub link failed, retrying in %.1fs", delay)
+                    last_logged_error = self.error
             try:
                 await asyncio.wait_for(self._wake.wait(), delay)
             except TimeoutError:
@@ -189,6 +216,7 @@ class HubClient:
         ) as ws:  # fmt: skip
             self._ws = ws
             self.connected, self.error, self.down_since = True, None, None
+            self._connected_at = time.monotonic()
             logger.info("linked to the hub %s as %s", joined.url, joined.name)
             self.hub_accounts = False
             self._session = LinkSession(ws, self.api, self.monitor, self.bus, self.hello, self._told)
