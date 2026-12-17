@@ -48,3 +48,16 @@ it('shows a video as a tile that loads nothing, and plays it, loaded then, in th
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' })
   expect(screen.getByRole('img', { name: 'a.png' })).toBeInTheDocument()
 })
+
+it('renders sent prompt images as right-aligned compact thumbnails above the prompt bubble', () => {
+  const items = [item(1, ['/tmp/first.png', '/tmp/second.png'])]
+  render(<ConversationView items={items} source={{ daemonId: 'd1', sessionId: 's1' }} />, { wrapper: wrapper() })
+  const first = screen.getByRole('img', { name: 'first.png' })
+  const second = screen.getByRole('img', { name: 'second.png' })
+  const text = screen.getByText('message 1')
+  expect(first.className).toContain('size-16')
+  expect(second.className).toContain('size-16')
+  expect(first.closest('div')?.className).toContain('justify-end')
+  // Images appear before (above) the prompt bubble in DOM order.
+  expect(first.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})

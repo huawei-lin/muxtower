@@ -2994,6 +2994,11 @@ export interface components {
             team?: components["schemas"]["TeamSender"] | null;
             /** Text */
             text?: string | null;
+            /**
+             * Thinking
+             * @description the agent's reasoning or thought process for this step, collapsed by default
+             */
+            thinking?: string | null;
             /** Tool Name */
             tool_name?: string | null;
         };

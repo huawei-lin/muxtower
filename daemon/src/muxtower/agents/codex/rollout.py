@@ -85,6 +85,22 @@ def _output_text(output: Any) -> str:
     return str(output or "")
 
 
+def _reasoning_text(*fields: Any) -> str:
+    """Extracts human-readable reasoning text from Codex summary/content fields (strings or text blocks)."""
+    for field in fields:
+        if isinstance(field, str) and (text := field.strip()):
+            return text
+        if isinstance(field, list):
+            parts = [
+                str(part.get("text") or "").strip() if isinstance(part, dict) else str(part).strip()
+                for part in field
+                if isinstance(part, (str, dict))
+            ]
+            if text := "\n\n".join(p for p in parts if p):
+                return text
+    return ""
+
+
 def tool_of(payload: dict[str, Any]) -> tuple[str, str | None]:
     """The tool a call runs and the one line that says what it does."""
     kind = payload.get("type")
@@ -118,8 +134,22 @@ class RolloutBuilder(Finding):
         self.items: dict[int, ConversationItem] = {}
         self._calls: dict[str, int] = {}  # call_id → its item's seq
         self._seq = 0
+        self._pending_thinking: list[str] = []
         self._child: bool | None = None  # until its first session_meta says
         self._prompts = Prompts()
+
+    def _note_thinking(self, text: str) -> list[ConversationItem]:
+        """Buffers reasoning to attach to the next reply or tool call (suppressing consecutive duplicates)."""
+        if text and (not self._pending_thinking or self._pending_thinking[-1] != text):
+            self._pending_thinking.append(text)
+        return []
+
+    def _take_thinking(self) -> str | None:
+        if not self._pending_thinking:
+            return None
+        joined = "\n\n".join(self._pending_thinking)
+        self._pending_thinking.clear()
+        return joined
 
     @property
     def last_reply(self) -> str | None:
@@ -162,16 +192,23 @@ class RolloutBuilder(Finding):
         """What the owner and the agent said, as Codex 0.164 and later write it."""
         kind = item.get("type")
         if kind == "UserMessage":
+            self._pending_thinking.clear()
             content = item.get("content")
             images = inline_images(content)
             prompt = self._prompts.item(self._seq, content, inline=bool(images))
             prompt.at = at
             return [self._inline(prompt, self._seq, images) or prompt]
+        elif kind == "Reasoning":
+            return self._note_thinking(
+                _reasoning_text(
+                    item.get("summary_text"), item.get("summary"), item.get("raw_content"), item.get("content")
+                )
+            )
         elif kind in ("AgentMessage", "Plan"):
             parts = item.get("content") if kind == "AgentMessage" else [{"text": item.get("text")}]
             texts = [str(c.get("text") or "") for c in parts or [] if isinstance(c, dict)]
             if text := "\n".join(t for t in texts if t.strip()).strip():
-                return [self._item(ConversationItemKind.REPLY, at, text=text)]
+                return [self._item(ConversationItemKind.REPLY, at, text=text, thinking=self._take_thinking())]
         return []
 
     def _apply(self, kind: str, payload: dict[str, Any], at: datetime | None) -> list[ConversationItem]:
@@ -183,22 +220,28 @@ class RolloutBuilder(Finding):
             return []
         if kind == "event_msg":
             if sub == "user_message":
-                content = [{"type": "text", "text": payload.get("message")}]
+                self._pending_thinking.clear()
+                content: list[dict[str, Any]] = [{"type": "text", "text": payload.get("message")}]
                 local = payload.get("local_images")
                 if isinstance(local, list):
                     content.extend({"type": "local_image", "path": path} for path in local)
-                prompt = self._prompts.item(self._seq, content)
+                inlines = inline_images(payload.get("images"))
+                prompt = self._prompts.item(self._seq, content, inline=bool(inlines))
                 prompt.at = at
-                return [prompt]
+                return [self._inline(prompt, self._seq, inlines) or prompt]
             if sub == "agent_message" and (text := str(payload.get("message") or "").strip()):
-                return [self._item(ConversationItemKind.REPLY, at, text=text)]
+                return [self._item(ConversationItemKind.REPLY, at, text=text, thinking=self._take_thinking())]
+            if sub == "agent_reasoning":
+                return self._note_thinking(_reasoning_text(payload.get("text")))
             if sub == "item_completed" and isinstance(payload.get("item"), dict):
                 return self._item_completed(payload["item"], at)
             if sub == "exec_command_end" and payload.get("exit_code") not in (0, None):
                 return self._finish(payload.get("call_id"), ItemStatus.ERROR)
             if sub in TURN_ENDS:
+                self._pending_thinking.clear()
                 return [self._item(ConversationItemKind.RESULT, at, status=ItemStatus.DONE)]
             if sub in ABORTED:
+                self._pending_thinking.clear()
                 reason = str(payload.get("reason") or "interrupted")
                 return [self._item(ConversationItemKind.RESULT, at, text=reason, status=ItemStatus.ERROR)]
             if sub == "error" and (text := str(payload.get("message") or "").strip()):
@@ -206,6 +249,8 @@ class RolloutBuilder(Finding):
             return []
         if kind != "response_item":
             return []
+        if sub == "reasoning":
+            return self._note_thinking(_reasoning_text(payload.get("summary"), payload.get("content")))
         if sub in TOOL_CALLS:
             name, what = tool_of(payload)
             done = sub == "web_search_call" or payload.get("status") == "failed"
@@ -218,7 +263,16 @@ class RolloutBuilder(Finding):
             )
             if call_id := payload.get("call_id"):
                 self._calls[str(call_id)] = self._seq
-            return [self._item(ConversationItemKind.TOOL, at, tool_name=name, text=what, status=status)]
+            return [
+                self._item(
+                    ConversationItemKind.TOOL,
+                    at,
+                    tool_name=name,
+                    text=what,
+                    thinking=self._take_thinking(),
+                    status=status,
+                )
+            ]
         if sub in TOOL_OUTPUTS:
             output = _output_text(payload.get("output"))
             seq = self._calls.get(str(payload.get("call_id")))

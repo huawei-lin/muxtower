@@ -102,6 +102,68 @@ it("shows an older daemon's images by path when an item has no media", async () 
   expect(asked).toEqual(['old:/tmp/old.png'])
 })
 
+it('renders Markdown local and file:/// images inline via the daemon without duplicating them below', async () => {
+  const item = {
+    seq: 9,
+    kind: 'reply',
+    text: 'Look at ![Chart](file:///srv/chart.png) and also /srv/extra.png',
+    images: ['/srv/chart.png', '/srv/extra.png'],
+    media: [file('/srv/chart.png'), file('/srv/extra.png')],
+  } as unknown as ConversationItem
+  show([item])
+  const chart = await screen.findAllByRole('img', { name: 'chart.png' })
+  const extra = await screen.findAllByRole('img', { name: 'extra.png' })
+  expect(chart).toHaveLength(1)
+  expect(extra).toHaveLength(1)
+  fireEvent.click(chart[0]!)
+  expect(screen.getByText('1 / 2')).toBeInTheDocument()
+})
+
+it('shows user-sent inline and local images on prompts, including image-only prompts', async () => {
+  const prompt = {
+    seq: 11,
+    kind: 'prompt',
+    text: null,
+    images: [],
+    media: [inline(0), file('/srv/sent.png')],
+  } as unknown as ConversationItem
+  show([prompt])
+  expect(await screen.findByRole('img', { name: 'Image 1' })).toBeInTheDocument()
+  expect(await screen.findByRole('img', { name: 'sent.png' })).toBeInTheDocument()
+})
+
+it('does not duplicate images shown by a tool run when the immediately following reply shows the same files', async () => {
+  const items = [
+    {
+      seq: 1,
+      kind: 'tool',
+      tool_name: 'read_file',
+      text: '/home/dev/docs/slide_01.png',
+      media: [file('/home/dev/docs/slide_01.png')],
+    } as unknown as ConversationItem,
+    {
+      seq: 2,
+      kind: 'tool',
+      tool_name: 'Read',
+      text: '/home/dev/docs/slide_02.png',
+      media: [inline(0)],
+    } as unknown as ConversationItem,
+    {
+      seq: 3,
+      kind: 'tool',
+      tool_name: 'read_file',
+      text: '/home/dev/docs/only_in_tool.png',
+      media: [file('/home/dev/docs/only_in_tool.png')],
+    } as unknown as ConversationItem,
+    reply(4, [file('docs/slide_01.png'), file('/home/dev/docs/slide_01.png'), file('/home/dev/docs/slide_02.png')]),
+  ]
+  show(items)
+  expect(await screen.findAllByRole('img', { name: 'slide_01.png' })).toHaveLength(1)
+  expect(await screen.findAllByRole('img', { name: 'slide_02.png' })).toHaveLength(1)
+  expect(await screen.findAllByRole('img', { name: 'only_in_tool.png' })).toHaveLength(1)
+  expect(screen.queryByRole('img', { name: "Image 1 of a tool's result" })).toBeNull()
+})
+
 it('keeps image-only prompts and gives blank prompts a short fallback without filtering ordinary JSON', async () => {
   const json = '{"outcome":"example"}'
   show([

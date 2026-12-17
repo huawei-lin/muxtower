@@ -18,7 +18,7 @@ MEDIA_TYPES = {
 }  # fmt: skip
 VIDEO_SUFFIXES = (".mp4", ".webm")
 MAX_BYTES = 10 * 1024 * 1024  # a screenshot is far less; a node sends it base64 in one frame (16 MB)
-IMAGE_TOOLS = frozenset({"Read", "SendUserFile", "view_image"})
+IMAGE_TOOLS = frozenset({"Read", "SendUserFile", "view_image", "read_file"})
 _EXT = r"(?:png|jpe?g|gif|webp|avif|mp4|webm)"
 # A path ending in an image or video extension: absolute, from the home folder (~/), or relative with a folder in
 # it (./a.png, out/a.png), set off from a name around it (Chinese text right before or after it, or punctuation,
@@ -29,6 +29,16 @@ _START = re.compile(r"(?<![A-Za-z0-9_/.~:@%-])(?:(~/|\.{1,2}/|/)|[A-Za-z0-9_.~/]
 _ENDING = re.compile(rf"\.{_EXT}(?![A-Za-z0-9_.-])", re.IGNORECASE)
 # Markdown's image: ![alt](path) or ![alt](<path>), where a bare name is a path too.
 _MARKDOWN = re.compile(rf"!\[[^\[\]\n]*\]\(\s*<?([^()\s<>]+\.{_EXT})>?(?:\s+\"[^\"]*\")?\s*\)", re.IGNORECASE)
+# A local file:// URI pointing to an image or video (e.g. file:///srv/out/chart.png).
+_FILE_URI = re.compile(rf"file://(/[^()\s<>\"'`\[\]{{}}|,;*?:]+\.{_EXT})(?![A-Za-z0-9_.-])", re.IGNORECASE)
+
+
+def _local_markdown_target(target: str) -> str | None:
+    """A Markdown image target as a local path, or None for web/data URLs."""
+    if target[:8].lower() == "file:///":
+        path = target[7:]
+        return path if ":" not in path else None
+    return target if ":" not in target else None
 
 
 def _paths(text: str) -> Iterator[tuple[int, str]]:
@@ -49,14 +59,52 @@ def _paths(text: str) -> Iterator[tuple[int, str]]:
             yield start.start(), text[start.start() : at]
 
 
+def _norm_media_path(path: str) -> str:
+    """Normalize a local media path for deduplication (strip `file://` prefix and leading `./`)."""
+    p = path[7:] if path[:8].lower() == "file:///" else path
+    while p.startswith("./"):
+        p = p[2:]
+    return p
+
+
+def same_media_path(a: str, b: str) -> bool:
+    """Whether two local paths name the same file (exact match after normalization, or a relative path that is
+    a trailing path suffix of an absolute/`~/` path)."""
+    na, nb = _norm_media_path(a), _norm_media_path(b)
+    if na == nb:
+        return True
+    a_abs = na.startswith(("/", "~/"))
+    b_abs = nb.startswith(("/", "~/"))
+    if a_abs != b_abs:
+        abs_p, rel_p = (na, nb) if a_abs else (nb, na)
+        if rel_p and abs_p.endswith("/" + rel_p):
+            return True
+    return False
+
+
+def dedupe_media_paths(paths: Iterable[str]) -> list[str]:
+    """Deduplicate media paths in order of first appearance, preferring the absolute/`~/` spelling when both a
+    relative and an absolute path point to the same file."""
+    out: list[str] = []
+    for path in paths:
+        norm = _norm_media_path(path)
+        matched = next((idx for idx, existing in enumerate(out) if same_media_path(existing, path)), None)
+        if matched is None:
+            out.append(path)
+        elif norm.startswith(("/", "~/")) and not _norm_media_path(out[matched]).startswith(("/", "~/")):
+            out[matched] = path
+    return out
+
+
 def shown_media(kind: str, tool_name: str | None, text: str | None) -> list[str]:
     """The image and video paths an item shows, as written, in the order it names them, each once: from what the
     owner and the agent wrote, and the files an image tool looked at or sent. Never another tool's input."""
     if not text or (kind == "tool" and tool_name not in IMAGE_TOOLS) or kind not in ("tool", "prompt", "reply"):
         return []
-    found = [(m.start(1), m.group(1)) for m in _MARKDOWN.finditer(text) if ":" not in m.group(1)]
+    found = [(m.start(1), p) for m in _MARKDOWN.finditer(text) if (p := _local_markdown_target(m.group(1))) is not None]
+    found += [(m.start(1), m.group(1)) for m in _FILE_URI.finditer(text)]
     found += [(start, path) for start, path in _paths(text) if "/" in path]
-    return list(dict.fromkeys(path for _, path in sorted(found)))
+    return dedupe_media_paths(path for _, path in sorted(found))
 
 
 def is_video(path: str) -> bool:

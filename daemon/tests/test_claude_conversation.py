@@ -79,3 +79,20 @@ def test_the_desktop_app_s_next_step_box_offers_its_replies_until_the_owner_writ
     assert reply.kind == K.REPLY  # no tool item for the box itself
     (answered_step, _) = b.feed([user(4, "Start on a branch.")])
     assert (answered_step.seq, answered_step.status) == (step.seq, "answered")
+
+
+def test_thinking_blocks_attach_to_reply_or_tool_and_do_not_replace_last_reply() -> None:
+    b = ConversationBuilder()
+    call = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "pytest"}}
+    b.feed(
+        [
+            assistant(1, {"type": "thinking", "thinking": "Run tests first."}, call),
+            assistant(2, {"type": "thinking", "thinking": "Check the equation first."}),
+            assistant(3, {"type": "text", "text": "The answer is 42."}),
+        ]
+    )
+    assert [(i.kind, i.text, i.thinking) for i in b.after(0, 10)] == [
+        (K.TOOL, "pytest", "Run tests first."),
+        (K.REPLY, "The answer is 42.", "Check the equation first."),
+    ]
+    assert b.last_reply == "The answer is 42."

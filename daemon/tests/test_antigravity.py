@@ -104,6 +104,7 @@ def test_transcript_identity_and_paging(tmp_path: Path, monkeypatch: pytest.Monk
         ("reply", "Done"),
         ("result", "Try again"),
     ]
+    assert [item.thinking for item in result.items] == [None, "private", "hidden", None]
     assert result.items[-1].status == "error"
     page = reader.conversation("sample", str(path), result.items[0].seq, 2, key)
     assert page.items == result.items[1:3]

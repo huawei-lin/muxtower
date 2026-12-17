@@ -1,24 +1,33 @@
 import type { ConversationItem } from '@/lib/api/types'
 import { teamGroup, teamSenders, type TeamGroup } from './team'
 
-/** What the conversation shows: items, runs of tool calls folded into one line, runs of team traffic
- *  folded into one row (`team.ts`), and the next step the agent offers (Claude desktop's box: replies to
- *  pick), last, while nobody has answered it. */
+/** What the conversation shows: items (with a reply's thinking optionally hidden when absorbed into a
+ *  preceding tool run), runs of tool calls folded into one line (optionally carrying the following reply's
+ *  absorbed thought), runs of team traffic folded into one row (`team.ts`), and the next step the agent
+ *  offers (Claude desktop's box: replies to pick), last, while nobody has answered it. Replies themselves
+ *  are never folded. */
 export type Row =
-  | { kind: 'item'; item: ConversationItem }
-  | { kind: 'tools'; items: ConversationItem[] }
+  | { kind: 'item'; item: ConversationItem; hideThinking?: boolean }
+  | { kind: 'tools'; items: ConversationItem[]; trailingThinking?: string }
   | { kind: 'next'; item: ConversationItem }
   | { kind: 'team'; group: TeamGroup }
+
+/** Append one non-team item to `out`, folding consecutive tools and absorbing a reply's thinking onto an
+ *  immediately preceding tool run when no turn boundary (`afterResult`) sits between them. */
+function pushItem(out: Row[], item: ConversationItem, afterResult: boolean): void {
+  const last = out[out.length - 1]
+  if (item.kind === 'tool' && last?.kind === 'tools') last.items.push(item)
+  else if (item.kind === 'tool') out.push({ kind: 'tools', items: [item] })
+  else if (item.kind === 'reply' && item.thinking && last?.kind === 'tools' && !afterResult && !last.trailingThinking) {
+    last.trailingThinking = item.thinking
+    out.push({ kind: 'item', item, hideThinking: true })
+  } else out.push({ kind: 'item', item })
+}
 
 /** Prompts, replies and tool runs as rows, tool calls in a row folded together. */
 function itemRows(items: ConversationItem[]): Row[] {
   const out: Row[] = []
-  for (const item of items) {
-    const last = out[out.length - 1]
-    if (item.kind === 'tool' && last?.kind === 'tools') last.items.push(item)
-    else if (item.kind === 'tool') out.push({ kind: 'tools', items: [item] })
-    else out.push({ kind: 'item', item })
-  }
+  for (const item of items) pushItem(out, item, false)
   return out
 }
 
@@ -27,23 +36,23 @@ export function conversationRows(items: ConversationItem[]): Row[] {
   let next: ConversationItem | undefined
   const senders = teamSenders(items)
   let run: ConversationItem[] = []
+  let afterResult = false
   const flush = (atEnd: boolean) => {
     if (!run.length) return
     const { group, last } = teamGroup(run, senders, atEnd, itemRows)
     if (group) out.push({ kind: 'team', group })
     if (last) out.push({ kind: 'item', item: last })
     run = []
+    afterResult = false
   }
   for (const item of items) {
     if (item.kind === 'next_step') next = item
-    else if (item.kind === 'result') continue
+    else if (item.kind === 'result') afterResult = true
     else if (senders.has(item.seq)) run.push(item)
     else {
       flush(false)
-      const last = out[out.length - 1]
-      if (item.kind === 'tool' && last?.kind === 'tools') last.items.push(item)
-      else if (item.kind === 'tool') out.push({ kind: 'tools', items: [item] })
-      else out.push({ kind: 'item', item })
+      pushItem(out, item, afterResult)
+      afterResult = false
     }
   }
   flush(true)
@@ -104,6 +113,20 @@ const KIND_OF: Record<string, keyof typeof ACTIVITIES> = {
   web_search: 'web',
   update_plan: 'plan',
   spawn_agent: 'agent',
+  // Standard / multi-agent tools
+  run_command: 'command',
+  read_file: 'read',
+  view_file: 'read',
+  edit_file: 'edit',
+  write_file: 'edit',
+  replace_file_content: 'edit',
+  multi_replace_file_content: 'edit',
+  grep_search: 'search',
+  find_by_name: 'search',
+  list_dir: 'search',
+  search_web: 'web',
+  read_url_content: 'fetch',
+  invoke_subagent: 'agent',
 }
 const activityOf = (tool: ConversationItem): Activity => {
   const kind = KIND_OF[tool.tool_name ?? ''] ?? (/plan/i.test(tool.tool_name ?? '') ? 'plan' : undefined)

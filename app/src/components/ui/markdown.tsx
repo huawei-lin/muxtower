@@ -1,9 +1,10 @@
 import type { ComponentProps, ReactElement } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
+import { MarkdownImg } from './markdown-image'
 import { remarkFormulas } from './markdown-math'
 import { MathFormula } from './math-formula'
 
@@ -40,6 +41,7 @@ const components: Components = {
       {children}
     </a>
   ),
+  img: MarkdownImg,
   code: ({ node: _node, className, children }) => (
     <code className={cn('rounded bg-surface-muted px-1 py-0.5 font-mono', className)}>{children}</code>
   ),
@@ -56,6 +58,13 @@ const components: Components = {
       <table className="min-w-full border-collapse text-xs">{children}</table>
     </div>
   ),
+}
+
+/** Keeps `file:///` image URLs so `MarkdownImg` can resolve local daemon-served images, while preserving
+ *  `react-markdown`'s default URL sanitization (`javascript:`, `vbscript:`, `data:` stay blocked). */
+function urlTransform(url: string, key: string): string {
+  if (key === 'src' && url.trim().slice(0, 8).toLowerCase() === 'file:///') return url.trim()
+  return defaultUrlTransform(url)
 }
 
 /** Agents' replies are Markdown (GitHub flavour: tables, task lists, strikethrough). Raw HTML in them
@@ -79,7 +88,12 @@ function parsed(text: string): ReactElement {
   if (elements) kept.delete(text)
   else {
     const math = text.includes('$') || text.includes('\\(') || text.includes('\\[')
-    elements = ReactMarkdown({ children: text, remarkPlugins: math ? [...PLUGINS, [remarkFormulas, text]] : PLUGINS, components })
+    elements = ReactMarkdown({
+      children: text,
+      remarkPlugins: math ? [...PLUGINS, [remarkFormulas, text]] : PLUGINS,
+      urlTransform,
+      components,
+    })
   }
   kept.set(text, elements)
   if (kept.size > KEEP) kept.delete(kept.keys().next().value!)

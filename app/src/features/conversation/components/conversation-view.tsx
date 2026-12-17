@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
-import { conversationMedia } from '../model/gallery'
+import { conversationMedia, itemMediaPaths } from '../model/gallery'
 import { conversationEntries, entryKey, estimateEntry, type Entry } from '../model/entries'
 import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
@@ -189,7 +189,7 @@ export function ConversationView({
       )
     const { row, mark } = entry
     const key = entryKey(entry)
-    const body = rowView(entry, key, mark)
+    const body = rowView(entry, i, key, mark)
     if (entry.group) {
       // An open group's row: a part of its card, the last one closing it.
       const next = entries[i + 1]
@@ -204,8 +204,10 @@ export function ConversationView({
     const apart = row.kind === 'team' ? (isOpen(key) ? 'pt-1' : 'py-1') : undefined
     return <div className={cn('flex flex-col gap-3', apart)}>{body}</div>
   }
-  const rowView = (entry: Extract<Entry, { kind: 'row' }>, key: string, mark: Mark | null) => {
+  const rowView = (entry: Extract<Entry, { kind: 'row' }>, i: number, key: string, mark: Mark | null) => {
     const { row } = entry
+    const rowIndex = shown.indexOf(row)
+    const activeRow = working && rowIndex === shown.length - 1
     return (
       <>
         {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
@@ -217,7 +219,20 @@ export function ConversationView({
             onToggle={(open) => setGroupOpen(groupPrefix + key, open)}
           />
         ) : row.kind === 'tools' ? (
-          <ToolRun tools={row.items} source={source} opened={opened.current.has(key)} onToggle={(open) => toggle(key, open)} />
+          <ToolRun
+            tools={row.items}
+            trailingThinking={row.trailingThinking}
+            source={source}
+            active={activeRow}
+            skipPaths={(() => {
+              const next = entries[i + 1]
+              return next?.kind === 'row' && next.row.kind === 'item' && next.row.item.kind === 'reply' && next.group === entry.group
+                ? itemMediaPaths(next.row.item)
+                : undefined
+            })()}
+            opened={opened.current.has(key)}
+            onToggle={(open) => toggle(key, open)}
+          />
         ) : row.kind === 'next' ? (
           <NextStepCard item={row.item} onReply={onReply} />
         ) : (
@@ -240,6 +255,7 @@ export function ConversationView({
                 item={row.item}
                 source={source}
                 focused={row.item.seq === focused}
+                hideThinking={row.hideThinking}
                 opened={opened.current.has(key)}
                 onToggle={(open) => toggle(key, open)}
               />

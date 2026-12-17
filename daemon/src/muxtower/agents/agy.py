@@ -1,4 +1,4 @@
-"""Antigravity's public conversation log. Never surface thinking or injected context."""
+"""Antigravity's public conversation log. Never surface injected context; attach reasoning as collapsible thinking."""
 
 import json
 from datetime import datetime
@@ -8,7 +8,7 @@ from uuid import UUID
 
 from muxtower.agent_text import truncate
 from muxtower.claude_conversation import SLOTS
-from muxtower.sessions.inline import Finding
+from muxtower.sessions.inline import Finding, with_files
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 
 
@@ -98,12 +98,31 @@ class AgyTranscript(Finding):
         if kind == "USER_INPUT":
             if text.startswith("<USER_REQUEST>"):
                 text = text.removeprefix("<USER_REQUEST>").partition("</USER_REQUEST>")[0].strip()
-            return [ConversationItem(seq=seq, at=at, kind=ConversationItemKind.PROMPT, text=text)] if text else []
+            media_paths: list[str] = []
+            raw_media = row.get("media")
+            if isinstance(raw_media, list):
+                for entry in raw_media:
+                    if isinstance(entry, dict):
+                        for key in ("uri", "path", "file_path"):
+                            if isinstance(val := entry.get(key), str) and val.strip():
+                                media_paths.append(val)
+                                break
+            if not text and not media_paths:
+                return []
+            prompt = ConversationItem(seq=seq, at=at, kind=ConversationItemKind.PROMPT, text=text or None)
+            return [with_files(prompt, media_paths)]
         if kind != "PLANNER_RESPONSE":
             return []
+        raw_thinking = row.get("thinking")
+        if not isinstance(raw_thinking, str):
+            raw_thinking = row.get("thought")
+        thinking: str | None = raw_thinking.strip() if isinstance(raw_thinking, str) and raw_thinking.strip() else None
         items = []
         if text:
-            items.append(ConversationItem(seq=seq, at=at, kind=ConversationItemKind.REPLY, text=text))
+            items.append(
+                ConversationItem(seq=seq, at=at, kind=ConversationItemKind.REPLY, text=text, thinking=thinking)
+            )
+            thinking = None
         calls = row.get("tool_calls")
         if isinstance(calls, list):
             for i, call in enumerate(calls[: SLOTS - 1], 1):
@@ -115,6 +134,8 @@ class AgyTranscript(Finding):
                             kind=ConversationItemKind.TOOL,
                             tool_name=call["name"],
                             text=detail(call.get("args")),
+                            thinking=thinking,
                         )
                     )
+                    thinking = None
         return items
