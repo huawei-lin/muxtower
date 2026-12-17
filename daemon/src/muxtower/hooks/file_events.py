@@ -3,6 +3,7 @@
 import json
 import logging
 import shlex
+import time
 from pathlib import Path
 
 from muxtower.agents.agy import transcript
@@ -90,7 +91,12 @@ FILE_HOOKS = {"agy-events": configure}
 HOOK_NOTES = {"agy-events": installed_note}
 
 
-def read_events(path: Path, offset: int) -> tuple[int, list[HookEvent]]:
+class FileEvent(HookEvent):
+    # The file is replayed from the start on restart. Only its writer knows the original time.
+    written: float | None = None
+
+
+def read_events(path: Path, offset: int) -> tuple[int, list[FileEvent]]:
     events = []
     try:
         with path.open("rb") as stream:
@@ -120,7 +126,9 @@ def read_events(path: Path, offset: int) -> tuple[int, list[HookEvent]]:
                     continue
                 if name in agy_event.EVENTS:
                     path_hint = transcript(row.get("conversationId"), row.get("transcriptPath"))
-                    events.append(HookEvent(hook_event_name=name, transcript_path=path_hint))
+                    ts = row.get("ts")
+                    written = ts if type(ts) in (int, float) and 0 < ts <= time.time() else None
+                    events.append(FileEvent(hook_event_name=name, transcript_path=path_hint, written=written))
     except FileNotFoundError:
         return offset, events
     except OSError:

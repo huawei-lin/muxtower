@@ -62,6 +62,8 @@ class Reconciler:
             hook_token_hash=None,
             auto_approve=False,
             created_at=datetime.now(UTC),
+            # Only on adoption. A later TUI redraw is not evidence of a new turn.
+            activity_at=datetime.fromtimestamp(pane.activity, UTC) if pane.activity else None,
             server_id=pane.server_id or None,
         )
 

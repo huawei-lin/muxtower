@@ -209,7 +209,7 @@ class Linker:
         with guard:
             said = tracker.resync(client)
         for linked in said:
-            self._apply(session_id, tracker, guard, linked)
+            self._apply(session_id, tracker, guard, linked, resync=True)
         self._publish_news(session_id, tracker, guard, now=True)
 
     def _state(self, session_id: str, tracker: Tracker, guard: threading.Lock, state: LinkState) -> None:
@@ -220,10 +220,12 @@ class Linker:
                 self.publish("sessions")
                 self.wake()
 
-    def _apply(self, session_id: str, tracker: Tracker, guard: threading.Lock, event: LinkedEvent) -> None:
+    def _apply(
+        self, session_id: str, tracker: Tracker, guard: threading.Lock, event: LinkedEvent, *, resync: bool = False
+    ) -> None:
         if event.kind != LinkedKind.TURN_ENDED:
             self._sent.pop(session_id, None)  # the turn a message started began (or it asks something)
-        entered = self.sessions.apply_linked(session_id, event)
+        entered = self.sessions.apply_linked(session_id, event, resync=resync)
         if entered is None:
             return  # no longer a session of ours
         with guard:

@@ -9,8 +9,21 @@ from muxtower.infra.db import Database
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.terminal.ports import PaneRef
 
+# The last finished turn is also evidence on older installations and for sessions without hooks.
+_SELECT = """SELECT sessions.*, session_marks.finished_at FROM sessions
+             LEFT JOIN session_marks ON session_marks.session_id = sessions.id"""
+
+
+def _stamp(at: datetime) -> str:
+    # Fixed width and zone for the atomic comparison, including within one second.
+    return at.astimezone(UTC).isoformat(timespec="microseconds")
+
 
 def _record(row: sqlite3.Row) -> SessionRecord:
+    created = datetime.fromisoformat(row["created_at"])
+    activity = datetime.fromisoformat(row["activity_at"]) if row["activity_at"] else None
+    if row["finished_at"]:
+        activity = max(activity or created, datetime.fromisoformat(row["finished_at"]))
     return SessionRecord(
         id=row["id"],
         name=row["name"],
@@ -21,7 +34,7 @@ def _record(row: sqlite3.Row) -> SessionRecord:
         tmux_session=row["tmux_session"],
         hook_token_hash=row["hook_token_hash"],
         auto_approve=bool(row["auto_approve"]),
-        created_at=datetime.fromisoformat(row["created_at"]),
+        created_at=created,
         named=bool(row["named"]),
         named_at=datetime.fromisoformat(row["named_at"]) if row["named_at"] else None,
         agent_name=row["agent_name"],
@@ -29,6 +42,7 @@ def _record(row: sqlite3.Row) -> SessionRecord:
         launch_args=json.loads(row["launch_args"]) if row["launch_args"] else None,
         agent_id=row["agent_id"],
         server_id=row["server_id"],
+        activity_at=activity,
         account=AccountBinding.model_validate_json(row["account_binding"]) if row["account_binding"] else None,
         launch_home=row["launch_home"],
         interrupted_at=datetime.fromisoformat(row["interrupted_at"]) if row["interrupted_at"] else None,
@@ -42,11 +56,11 @@ class SqliteSessionRepository:
 
     def list(self) -> list[SessionRecord]:
         with self.db.connect() as conn:
-            return [_record(r) for r in conn.execute("SELECT * FROM sessions ORDER BY created_at")]
+            return [_record(r) for r in conn.execute(_SELECT + " ORDER BY created_at")]
 
     def get(self, session_id: str) -> SessionRecord | None:
         with self.db.connect() as conn:
-            row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            row = conn.execute(_SELECT + " WHERE sessions.id = ?", (session_id,)).fetchone()
             return _record(row) if row else None
 
     def upsert(self, r: SessionRecord) -> None:
@@ -57,8 +71,8 @@ class SqliteSessionRepository:
                 """INSERT INTO sessions (id, name, runtime, cwd, source, socket, tmux_session, pane_id,
                                          hook_token_hash, auto_approve, created_at, named, launch_args, agent_id,
                                          server_id, interrupted_at, named_at, agent_name, agent_name_at,
-                                         account_binding, launch_home)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                         account_binding, launch_home, activity_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET name = excluded.name, runtime = excluded.runtime,
                        cwd = excluded.cwd, source = excluded.source, socket = excluded.socket,
                        tmux_session = excluded.tmux_session, pane_id = excluded.pane_id,
@@ -76,12 +90,25 @@ class SqliteSessionRepository:
                     r.named_at.isoformat() if r.named_at else None, r.agent_name,
                     r.agent_name_at.isoformat() if r.agent_name_at else None,
                     r.account.model_dump_json() if r.account else None, r.launch_home,
+                    _stamp(r.activity_at) if r.activity_at else None,
                 ),
             )  # fmt: skip
 
-    def save_hook_state(self, session_id: str, state: str | None) -> None:
+    def save_hook_state(self, session_id: str, state: str | None, at: datetime | None = None) -> None:
         with self.db.connect() as conn:
-            conn.execute("UPDATE sessions SET hook_state = ? WHERE id = ?", (state, session_id))
+            conn.execute(
+                """UPDATE sessions SET hook_state = :state,
+                       activity_at = CASE WHEN :at > coalesce(activity_at, created_at) THEN :at ELSE activity_at END
+                   WHERE id = :id""",
+                {"state": state, "at": _stamp(at) if at else None, "id": session_id},
+            )
+
+    def screen_activity(self, session_id: str, at: datetime) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET activity_at = :at WHERE id = :id AND :at > coalesce(activity_at, created_at)",
+                {"at": _stamp(at), "id": session_id},
+            )
 
     def load_hook_state(self, session_id: str) -> str | None:
         with self.db.connect() as conn:
