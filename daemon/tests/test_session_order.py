@@ -221,3 +221,26 @@ def test_conflicting_reopen_advances_only_an_explicit_archive_resume(
     record.interrupted_at = None
     opened = sessions.launch(runtime, record.cwd, [], None, hooks=True, again=record)
     assert sessions.get(sid).updated_at == opened.updated_at > RECENT
+
+
+def test_new_file_activity_publishes_even_while_still_busy(app: FastAPI, tmp_path: Path) -> None:
+    sessions = app.state.sessions
+    sid = _create(app, tmp_path, "busy", "antigravity")
+    path = sessions.hook_files / f"{sid}.events"
+
+    def report(at: datetime) -> bool:
+        with path.open("a") as stream:
+            stream.write(json.dumps({"event": "PreToolUse", "ts": at.timestamp()}) + "\n")
+        result = app.state.monitor.tick()
+        assert sessions.get(sid).state == "busy"
+        assert not result.attention
+        return bool(result.sessions_changed)
+
+    earlier = OLD.replace(day=2)
+    assert report(earlier)
+    assert sessions.get(sid).updated_at == earlier
+    assert report(RECENT)
+    assert sessions.get(sid).updated_at == RECENT
+    assert not report(RECENT)
+    assert not report(earlier)
+    assert sessions.get(sid).updated_at == RECENT
