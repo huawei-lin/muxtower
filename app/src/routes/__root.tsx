@@ -21,7 +21,16 @@ import { forgetEndedAttachments } from '@/lib/attachment-drafts'
 import { useColorScheme } from '@/lib/use-color-scheme'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
-import { useLayoutShortcut, usePanes } from '@/lib/layout-prefs'
+import { ResizeHandle } from '@/components/ui/resize-handle'
+import {
+  SIDEBAR_WIDTH_MIN,
+  SIDEBAR_WIDTH_MAX,
+  SIDEBAR_RESERVE,
+  paneStyle,
+  useLayoutPrefs,
+  useLayoutShortcut,
+  usePanes,
+} from '@/lib/layout-prefs'
 import { look } from '@/components/ui/intents'
 import { PlanUsageIsland } from '@/features/plan-usage/components/plan-usage-island'
 import { useWatchSettingsReturn } from '@/features/settings/model/return-to'
@@ -91,6 +100,9 @@ function RootLayout() {
   const sidebarOver = panes.listInDrawer && !panes.split
   // The drawer is the list's (in `_sessions`, the sidebar beside the list from `md`) or the sidebar's alone.
   useDrawerHistory(panes.listInDrawer || panes.sidebarAlone)
+  const sidebarRef = useRef<HTMLElement>(null)
+  const sidebarWidth = useLayoutPrefs((s) => s.sidebarWidth)
+  const setSidebarWidth = useLayoutPrefs((s) => s.setSidebarWidth)
   const content = useRef<HTMLDivElement>(null)
   const pushed = open && (panes.sidebarAlone || (sidebarOver && sidebarOpen))
   // Another drawer, or none (docked again: a wider layout, the window widened; a phone back on its list):
@@ -108,8 +120,24 @@ function RootLayout() {
       <SettledNotifications />
       <PlanUsageIsland />
       {panes.sidebarDocked ? (
-        <aside className={`${look.bar.side} flex w-56 shrink-0 flex-col xl:w-64`} aria-label="Navigation" data-component="sidebar">
+        <aside
+          ref={sidebarRef}
+          style={paneStyle(sidebarWidth, SIDEBAR_RESERVE)}
+          className={`${look.bar.side} relative flex w-56 shrink-0 flex-col xl:w-64`}
+          aria-label="Navigation"
+          data-component="sidebar"
+        >
           <Sidebar />
+          <ResizeHandle
+            target={sidebarRef}
+            label="Resize navigation sidebar"
+            min={SIDEBAR_WIDTH_MIN}
+            max={SIDEBAR_WIDTH_MAX}
+            reserve={SIDEBAR_RESERVE}
+            value={sidebarWidth}
+            onCommit={setSidebarWidth}
+            onReset={() => setSidebarWidth(null)}
+          />
         </aside>
       ) : panes.sidebarAlone ? (
         <Drawer drawer open={open} onOpenChange={setOpen} onPull={setPull} label="Navigation" push={content}>

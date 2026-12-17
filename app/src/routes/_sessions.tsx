@@ -39,7 +39,8 @@ import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
 import { cn } from '@/lib/cn'
 import { usePairDestination } from '@/lib/runtime-config'
-import { usePanes } from '@/lib/layout-prefs'
+import { ResizeHandle } from '@/components/ui/resize-handle'
+import { LIST_WIDTH_MIN, LIST_WIDTH_MAX, MAIN_MIN_WIDTH, paneStyle, useLayoutPrefs, usePanes } from '@/lib/layout-prefs'
 import { useControlSize } from '@/lib/use-control-size'
 import { ink, look } from '@/components/ui/intents'
 import { HeaderLinks, ShowPanes, ShowSidebarOver } from './-panes'
@@ -74,6 +75,10 @@ function SessionsLayout() {
   const panes = usePanes(Boolean(open))
   const controlSize = useControlSize()
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
+  const dockedList = panes.split && !asDrawer
+  const splitContainer = useRef<HTMLDivElement>(null)
+  const listWidth = useLayoutPrefs((s) => s.listWidth)
+  const setListWidth = useLayoutPrefs((s) => s.setListWidth)
   const listPane = useRef<HTMLElement>(null)
   const sidebarOver = panes.listInDrawer && !panes.split // a phone: the sidebar is a drawer over the list's
   useSidebarPull(listPane, panes.sidebarAlone || sidebarOver, sidebarOver) // a swipe right on the list: the sidebar, one level up
@@ -126,7 +131,7 @@ function SessionsLayout() {
   const counted = `${count} session${count === 1 ? '' : 's'}`
 
   return (
-    <div className="flex min-w-0 flex-1">
+    <div ref={splitContainer} className="flex min-w-0 flex-1">
       <Drawer drawer={asDrawer} open={drawerOpen} onOpenChange={setDrawer} onPull={setPull} wide={withSidebar} label="Sessions">
         {withSidebar ? (
           <div ref={setSidebarSlot} className={`${look.bar.side} flex w-56 shrink-0 flex-col pt-[env(safe-area-inset-top)]`} />
@@ -136,7 +141,8 @@ function SessionsLayout() {
         <Pane
           ref={listPane}
           ruled
-          className={asDrawer ? 'flex min-w-0 flex-1' : 'flex w-full md:w-80 md:shrink-0 xl:w-96'}
+          className={asDrawer ? 'flex min-w-0 flex-1' : 'relative flex w-full md:w-80 md:shrink-0 xl:w-96'}
+          style={dockedList ? paneStyle(listWidth, MAIN_MIN_WIDTH) : undefined}
           aria-label="Sessions"
           data-component="session list"
         >
@@ -254,6 +260,19 @@ function SessionsLayout() {
               )}
             </PaneBody>
           </DrawerContent>
+          {dockedList ? (
+            <ResizeHandle
+              target={listPane}
+              container={splitContainer}
+              label="Resize session list"
+              min={LIST_WIDTH_MIN}
+              max={LIST_WIDTH_MAX}
+              reserve={MAIN_MIN_WIDTH}
+              value={listWidth}
+              onCommit={setListWidth}
+              onReset={() => setListWidth(null)}
+            />
+          ) : null}
         </Pane>
       </Drawer>
       <div className={cn('min-w-0 flex-1', open ? 'flex' : 'hidden md:flex')}>

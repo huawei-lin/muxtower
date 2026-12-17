@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useLayoutPrefs } from '@/lib/layout-prefs'
+import { paneDrag, useLayoutPrefs } from '@/lib/layout-prefs'
 import { TerminalView } from './terminal-view'
 
 const LINE_PX = 20
@@ -126,6 +126,19 @@ describe('a deliberate frame change always refits, even back to the size before'
   afterEach(() => {
     setWindow(...win)
     useLayoutPrefs.setState({ layout: 'full', previous: 'full' })
+  })
+
+  it('holds fits through pauses in a pane drag and sends only its settled size', () => {
+    const onFit = vi.fn()
+    render(<TerminalView ansi={output(0, 50)} fontSize={13} onFit={onFit} />)
+    settle(() => paneDrag.setState(true))
+    for (const width of [900, 950, 1000]) {
+      boxWidth = width
+      settle(() => resized!())
+    }
+    expect(onFit).not.toHaveBeenCalled()
+    settle(() => paneDrag.setState(false))
+    expect(sizes(onFit)).toEqual(['124x30'])
   })
 
   it('full screen in, then out within 10 s: fitted to the bigger size, then back', () => {

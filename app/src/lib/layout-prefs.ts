@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { matches } from './shortcuts'
-import { create } from 'zustand'
+import { create, createStore } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { SIDEBAR_QUERY, SPLIT_QUERY, useMediaQuery } from './use-media-query'
 import { mergeWithDefaults } from './persist-merge'
@@ -23,16 +23,47 @@ export const LAYOUT_LABEL: Record<Layout, string> = {
   session: 'Session only',
 }
 
+// The narrowest existing docked widths keep room for the sidebar controls and marked role rows.
+export const SIDEBAR_WIDTH_MIN = 224
+export const SIDEBAR_WIDTH_MAX = 420
+export const LIST_WIDTH_MIN = 320
+export const LIST_WIDTH_MAX = 560
+export const MAIN_MIN_WIDTH = 400
+export const SIDEBAR_RESERVE = LIST_WIDTH_MIN + MAIN_MIN_WIDTH
+
+// Transient, shared with terminal fitting. Only the final width is persisted.
+export const paneDrag = createStore((): boolean => false)
+
+/** Clamps a pane width to `[min, max]`, rounded to whole CSS pixels. */
+export function clampPaneWidth(width: number, min: number, max: number): number {
+  const ceiling = Math.max(min, max)
+  return Math.round(Math.min(ceiling, Math.max(min, width)))
+}
+
+/** CSS also limits a saved width when its container shrinks, without losing the preference. */
+export const paneStyle = (width: number | null, reserve: number) => ({
+  width: width ?? undefined,
+  maxWidth: `calc(100% - ${reserve}px)`,
+})
+
 interface LayoutPrefs {
   layout: Layout
   /** Where Alt+F goes back to from `session`: the layout before it. */
   previous: Layout
+  /** Docked navigation sidebar width in px, or `null` for the responsive default. */
+  sidebarWidth: number | null
+  /** Docked session list width in px, or `null` for the responsive default. */
+  listWidth: number | null
   setLayout: (layout: Layout) => void
   /** Alt+F: the session only, or back to the layout before it. */
   toggleSessionOnly: () => void
+  setSidebarWidth: (width: number | null) => void
+  setListWidth: (width: number | null) => void
 }
 
 const isLayout = (v: unknown): v is Layout => typeof v === 'string' && (LAYOUTS as readonly string[]).includes(v)
+const validPaneWidth = (v: unknown, min: number, max: number): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? clampPaneWidth(v, min, max) : null
 
 /** Version 1 kept two booleans: the sidebar shown, the list shown. Each pair as the layout it was. */
 export function migrateLayout(persisted: unknown, version: number): unknown {
@@ -49,11 +80,15 @@ export const useLayoutPrefs = create<LayoutPrefs>()(
     (set) => ({
       layout: 'full',
       previous: 'full',
+      sidebarWidth: null,
+      listWidth: null,
       setLayout: (layout) => set((s) => (s.layout === layout ? s : layout === 'session' ? { layout, previous: s.layout } : { layout })),
       toggleSessionOnly: () =>
         set((s) =>
           s.layout === 'session' ? { layout: s.previous === 'session' ? 'full' : s.previous } : { layout: 'session', previous: s.layout },
         ),
+      setSidebarWidth: (width) => set({ sidebarWidth: validPaneWidth(width, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX) }),
+      setListWidth: (width) => set({ listWidth: validPaneWidth(width, LIST_WIDTH_MIN, LIST_WIDTH_MAX) }),
     }),
     {
       name: 'muxtower.layout',
@@ -61,10 +96,13 @@ export const useLayoutPrefs = create<LayoutPrefs>()(
       migrate: migrateLayout,
       merge: (persisted, current) => {
         const out = mergeWithDefaults(persisted, current)
+        const raw = persisted && typeof persisted === 'object' ? (persisted as Record<string, unknown>) : {}
         return {
           ...out,
           layout: isLayout(out.layout) ? out.layout : 'full',
           previous: isLayout(out.previous) ? out.previous : 'full',
+          sidebarWidth: validPaneWidth(raw.sidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX),
+          listWidth: validPaneWidth(raw.listWidth, LIST_WIDTH_MIN, LIST_WIDTH_MAX),
         }
       },
     },
