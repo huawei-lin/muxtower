@@ -6,6 +6,7 @@ import hashlib
 import logging
 import os
 import secrets
+import threading
 import time
 import uuid
 from collections.abc import Callable, Sequence
@@ -147,6 +148,14 @@ class SessionService:
         self.muxtower_tools: Callable[[], list[str]] | None = None
         self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
+        self._launch_lock = threading.Lock()
+        self._launching = 0
+        self._launch_generation = 0
+
+    def launch_generation(self) -> int | None:
+        """Equal non-None values around a pane scan mean no launch overlapped it, even one already finished."""
+        with self._launch_lock:
+            return None if self._launching else self._launch_generation
 
     # --- views ---------------------------------------------------------------------------------
 
@@ -383,42 +392,49 @@ class SessionService:
         tmux_session = f"mxt-{session_id[:8]}"
         self.sweep_leftovers()
         launch_file = self.launch_files.write(session_id, secret)
+        with self._launch_lock:
+            self._launching += 1
+            self._launch_generation += 1
         try:
-            pane = self.tmux.new_session(
-                self.config.socket, tmux_session, cwd, argv, env, DEFAULT_COLS, DEFAULT_ROWS, launch_file
+            try:
+                pane = self.tmux.new_session(
+                    self.config.socket, tmux_session, cwd, argv, env, DEFAULT_COLS, DEFAULT_ROWS, launch_file
+                )
+            except BaseException:
+                self.launch_files.remove(launch_file)
+                raise
+            record = SessionRecord(
+                id=session_id,
+                name=again.name if again else name or os.path.basename(cwd.rstrip("/")) or cwd,
+                runtime=runtime.name,
+                cwd=cwd,
+                source=SessionSource.LAUNCHED,
+                pane=pane,
+                tmux_session=tmux_session,
+                hook_token_hash=_hash(hook_token),
+                auto_approve=again.auto_approve if again else False,
+                created_at=again.created_at if again else datetime.now(UTC),
+                named=again.named if again else False,  # a name given at launch is no rename (`naming.py`)
+                named_at=again.named_at if again else (datetime.now(UTC) if name else None),
+                launch_args=again.launch_args if again else launch_options(list(args), runtime.config),
+                agent_id=again.agent_id if again else resume,
+                account=binding,
+                launch_home=str(home.root) if home else None,
+                server_id=self.tmux.server_id(self.config.socket),
             )
-        except BaseException:
-            self.launch_files.remove(launch_file)
-            raise
-        record = SessionRecord(
-            id=session_id,
-            name=again.name if again else name or os.path.basename(cwd.rstrip("/")) or cwd,
-            runtime=runtime.name,
-            cwd=cwd,
-            source=SessionSource.LAUNCHED,
-            pane=pane,
-            tmux_session=tmux_session,
-            hook_token_hash=_hash(hook_token),
-            auto_approve=again.auto_approve if again else False,
-            created_at=again.created_at if again else datetime.now(UTC),
-            named=again.named if again else False,  # a name given at launch is no rename (`naming.py`)
-            named_at=again.named_at if again else (datetime.now(UTC) if name else None),
-            launch_args=again.launch_args if again else launch_options(list(args), runtime.config),
-            agent_id=again.agent_id if again else resume,
-            account=binding,
-            launch_home=str(home.root) if home else None,
-            server_id=self.tmux.server_id(self.config.socket),
-        )
-        self.repo.upsert(record)
-        if (said := self.tmux.started(pane)) is not None:
-            self.launch_files.remove(launch_file)  # its wrapper may never have run
-            if again is not None and again.interrupted_at:
-                self.repo.upsert(again)
-            else:
-                self.repo.delete(session_id)
-            if binding is not None:
-                raise Conflict(f"{runtime.config.binary} exited while starting account {binding.label}")
-            raise Conflict(f"{runtime.config.binary} exited as it started:\n{said}")
+            self.repo.upsert(record)
+            if (said := self.tmux.started(pane)) is not None:
+                self.launch_files.remove(launch_file)  # its wrapper may never have run
+                if again is not None and again.interrupted_at:
+                    self.repo.upsert(again)
+                else:
+                    self.repo.delete(session_id)
+                if binding is not None:
+                    raise Conflict(f"{runtime.config.binary} exited while starting account {binding.label}")
+                raise Conflict(f"{runtime.config.binary} exited as it started:\n{said}")
+        finally:
+            with self._launch_lock:
+                self._launching -= 1
         if self.names and name and not again:
             self.names.note(session_id, record.name, MUXTOWER)
         if again:  # what it was before it was interrupted is no more
