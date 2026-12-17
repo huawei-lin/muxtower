@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, expect, it, vi } from 'vitest'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { ICON_AGAIN_MS, useRuntimeIcon } from './use-runtime-icon'
+import { ICON_AGAIN_MS, inspectSvg, isColoredSvg, useRuntimeIcon } from './use-runtime-icon'
 
 afterEach(() => vi.useRealTimers())
 
@@ -18,7 +18,7 @@ it('fetches a mark with the token as a blob: URL, and asks for nothing without o
     }),
   )
   const { result } = renderHook(() => useRuntimeIcon(daemon.id, 'm1'), { wrapper: wrapper() })
-  await waitFor(() => expect(result.current.data).toBe('blob:http://app.example/m'))
+  await waitFor(() => expect(result.current.data).toEqual({ url: 'blob:http://app.example/m', colored: false, currentColorOnly: false }))
   expect(auth).toEqual(['Bearer good'])
   const none = renderHook(() => useRuntimeIcon(daemon.id, null), { wrapper: wrapper() })
   expect(none.result.current.fetchStatus).toBe('idle')
@@ -44,5 +44,35 @@ it("asks again for a mark it could not have, so a node's shows once its node say
   expect(asked).toBe(2)
   known = true // its node said hello
   await vi.advanceTimersByTimeAsync(ICON_AGAIN_MS)
-  await waitFor(() => expect(result.current.data).toBe('blob:http://app.example/n'))
+  await waitFor(() => expect(result.current.data).toEqual({ url: 'blob:http://app.example/n', colored: false, currentColorOnly: false }))
+})
+
+it('distinguishes monochrome shapes from brand-coloured, gradient, and multi-tone SVGs', () => {
+  // Monochrome shapes stay masked so they follow the light and dark themes.
+  expect(isColoredSvg('<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor"><path d="M0 0h1"/></svg>')).toBe(false)
+  expect(isColoredSvg('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1"/></svg>')).toBe(false)
+  expect(isColoredSvg('<svg xmlns="http://www.w3.org/2000/svg"><path fill="#000" stroke="black" d="M0 0h1"/></svg>')).toBe(false)
+  expect(
+    isColoredSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg"><mask id="m"><rect fill="#fff" width="24" height="24"/></mask><path mask="url(#m)" fill="#000" d="M0 0h1"/></svg>',
+    ),
+  ).toBe(false)
+  expect(isColoredSvg('not xml')).toBe(false)
+
+  // Brand-coloured, gradient, and multi-tone SVGs keep their own colours.
+  expect(isColoredSvg('<svg xmlns="http://www.w3.org/2000/svg"><path fill="#D97757" d="M0 0h1"/></svg>')).toBe(true)
+  expect(isColoredSvg('<svg xmlns="http://www.w3.org/2000/svg"><path style="fill: rgb(49, 134, 255)" d="M0 0h1"/></svg>')).toBe(true)
+  expect(
+    isColoredSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop stop-color="#B1A7FF"/><stop offset="1" stop-color="#3941FF"/></linearGradient></defs><path fill="url(#g)" d="M0 0h1"/></svg>',
+    ),
+  ).toBe(true)
+  expect(
+    isColoredSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#111111" width="24" height="24"/><path fill="#ffffff" d="M4 4h16v16H4z"/></svg>',
+    ),
+  ).toBe(true)
+  expect(
+    inspectSvg('<svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>'),
+  ).toEqual({ colored: false, currentColorOnly: true })
 })

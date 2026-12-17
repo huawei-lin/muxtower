@@ -125,7 +125,7 @@ export function SessionRow({
           tip={session.context ? <UsageTip context={session.context} /> : null}
           accent={isAssistant(session)} // the concierge: set apart, as its row was before the cards
         >
-          <AgentMark agent={agentOf(session)} mark={markOf(entry)} className="size-4" />
+          <AgentMark agent={agentOf(session)} mark={markOf(entry)} className="size-7" />
         </AvatarTile>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div data-row-line="name" className="relative flex h-5 items-center gap-1">

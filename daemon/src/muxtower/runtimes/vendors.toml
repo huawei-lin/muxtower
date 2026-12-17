@@ -1,2 +1,3 @@
-claude-code = "https://www.niftybuttons.com/assets/icons/claude-code.svg"
-opencode = "https://www.niftybuttons.com/assets/icons/opencode.svg"
+claude-code = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg/icons/claude-color.svg"
+codex = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg/icons/codex-color.svg"
+opencode = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg/icons/opencode.svg"
