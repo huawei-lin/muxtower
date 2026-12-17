@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
+import { remarkCjkAutolink } from './markdown-autolink'
 import { hasHtmlTag, remarkSafeHtml } from './markdown-html'
 import { MarkdownImg } from './markdown-image'
 import { isLocalLinkHref, MarkdownLink, slugifyHeading } from './markdown-link'
@@ -117,11 +118,17 @@ export function Markdown({ children, className }: { children: string; className?
   )
 }
 
-const BASE_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkFriendly]
-const HTML_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkFriendly, remarkSafeHtml]
-const MATH_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkFriendly, [remarkMath, { singleDollarTextMath: false }]]
+const BASE_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkAutolink, remarkCjkFriendly]
+const HTML_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkAutolink, remarkCjkFriendly, remarkSafeHtml]
+const MATH_REMARK: NonNullable<Options['remarkPlugins']> = [
+  remarkGfm,
+  remarkCjkAutolink,
+  remarkCjkFriendly,
+  [remarkMath, { singleDollarTextMath: false }],
+]
 const MATH_HTML_REMARK: NonNullable<Options['remarkPlugins']> = [
   remarkGfm,
+  remarkCjkAutolink,
   remarkCjkFriendly,
   [remarkMath, { singleDollarTextMath: false }],
   remarkSafeHtml,

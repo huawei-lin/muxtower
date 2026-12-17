@@ -89,8 +89,8 @@ export function AvatarTile({
         title={tip ? undefined : bar?.label}
         data-avatar-target={bar ? '' : undefined}
         className={cn(
-          'relative flex size-10 items-center justify-center overflow-hidden rounded-md bg-surface-muted text-fg transition-colors group-hover/row:bg-border group-focus-visible/row:bg-border [&_svg]:size-4',
-          bar && 'cursor-pointer',
+          'relative flex size-10 items-center justify-center overflow-hidden rounded-md bg-surface-muted text-fg transition-colors group-hover/row:bg-border group-focus-visible/row:bg-border [&_svg]:size-5',
+          bar && 'cursor-pointer pb-[5px]',
           accent &&
             'bg-accent-soft text-accent ring-1 ring-accent/40 ring-inset group-hover/row:bg-accent-soft group-focus-visible/row:bg-accent-soft',
         )}
