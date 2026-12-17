@@ -129,3 +129,81 @@ it('leaves taps and drags on its controls to the player: no capture, no zoom, no
   expect(screen.getByText('1 / 2')).toBeInTheDocument()
   vi.restoreAllMocks()
 })
+
+it('pinches to zoom in and out with two fingers, pans cleanly on one remaining finger, and never swipes on release', () => {
+  render(<Viewer />)
+  const stage = screen.getByTestId('image-stage')
+  const inner = stage.firstElementChild as HTMLElement
+  vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+    top: 0,
+    left: 0,
+    right: 400,
+    bottom: 400,
+    width: 400,
+    height: 400,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  })
+  Object.defineProperty(stage, 'clientWidth', { value: 400, configurable: true })
+  Object.defineProperty(stage, 'clientHeight', { value: 400, configurable: true })
+  Object.defineProperty(inner, 'offsetWidth', { value: 400, configurable: true })
+  Object.defineProperty(inner, 'offsetHeight', { value: 200, configurable: true })
+
+  // Two fingers 100px apart around center (200, 200) spread to 300px apart -> scale 3
+  fireEvent.pointerDown(stage, { clientX: 150, clientY: 200, pointerId: 1, pointerType: 'touch' })
+  fireEvent.pointerDown(stage, { clientX: 250, clientY: 200, pointerId: 2, pointerType: 'touch' })
+  fireEvent.pointerMove(stage, { clientX: 50, clientY: 200, pointerId: 1, pointerType: 'touch' })
+  fireEvent.pointerMove(stage, { clientX: 350, clientY: 200, pointerId: 2, pointerType: 'touch' })
+  expect(inner.style.transform).toContain('scale(3)')
+
+  // Lift finger 2 and pan with finger 1 (no jump, and stays on slide 2)
+  fireEvent.pointerUp(stage, { clientX: 350, clientY: 200, pointerId: 2, pointerType: 'touch' })
+  fireEvent.pointerMove(stage, { clientX: 100, clientY: 230, pointerId: 1, pointerType: 'touch' })
+  expect(inner.style.transform).toBe('translate3d(50px, 30px, 0) scale(3)')
+  fireEvent.pointerUp(stage, { clientX: 100, clientY: 230, pointerId: 1, pointerType: 'touch' })
+  expect(screen.getByText('2 / 3')).toBeInTheDocument()
+
+  // Pinch back down below 1x -> snaps cleanly back to unzoomed without triggering a slide swipe
+  fireEvent.pointerDown(stage, { clientX: 50, clientY: 200, pointerId: 3, pointerType: 'touch' })
+  fireEvent.pointerDown(stage, { clientX: 350, clientY: 200, pointerId: 4, pointerType: 'touch' })
+  fireEvent.pointerMove(stage, { clientX: 170, clientY: 200, pointerId: 3, pointerType: 'touch' })
+  fireEvent.pointerMove(stage, { clientX: 230, clientY: 200, pointerId: 4, pointerType: 'touch' })
+  fireEvent.pointerUp(stage, { clientX: 230, clientY: 200, pointerId: 4, pointerType: 'touch' })
+  fireEvent.pointerMove(stage, { clientX: 10, clientY: 200, pointerId: 3, pointerType: 'touch' })
+  fireEvent.pointerUp(stage, { clientX: 10, clientY: 200, pointerId: 3, pointerType: 'touch' })
+  expect(inner.style.transform).toBe('')
+  expect(screen.getByText('2 / 3')).toBeInTheDocument()
+})
+
+it('zooms on trackpad pinch (ctrl+wheel) and blocks native Safari gesture zoom, while leaving video untouched', () => {
+  render(<Viewer />)
+  const stage = screen.getByTestId('image-stage')
+  const inner = stage.firstElementChild as HTMLElement
+
+  const wheel = new WheelEvent('wheel', { deltaY: -80, ctrlKey: true, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, wheel)
+  expect(wheel.defaultPrevented).toBe(true)
+  expect(inner.style.transform).toContain('scale(')
+
+  const gesture = new Event('gesturestart', { cancelable: true })
+  fireEvent(stage, gesture)
+  expect(gesture.defaultPrevented).toBe(true)
+})
+
+it('never pinch-zooms a video slide', () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  render(<VideoViewer />)
+  const video = placeVideo()
+  const stage = screen.getByTestId('image-stage')
+  const inner = stage.firstElementChild as HTMLElement
+
+  fireEvent.pointerDown(video, { clientX: 150, clientY: 100, pointerId: 1, pointerType: 'touch' })
+  fireEvent.pointerDown(video, { clientX: 250, clientY: 100, pointerId: 2, pointerType: 'touch' })
+  fireEvent.pointerMove(video, { clientX: 50, clientY: 100, pointerId: 1, pointerType: 'touch' })
+  fireEvent.pointerMove(video, { clientX: 350, clientY: 100, pointerId: 2, pointerType: 'touch' })
+  fireEvent.pointerUp(video, { clientX: 350, clientY: 100, pointerId: 2, pointerType: 'touch' })
+  fireEvent.pointerUp(video, { clientX: 50, clientY: 100, pointerId: 1, pointerType: 'touch' })
+  expect(inner.style.transform).toBe('')
+  vi.restoreAllMocks()
+})
