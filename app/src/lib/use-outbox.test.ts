@@ -94,3 +94,40 @@ it('in a long conversation, shown once whichever comes first: its prompt or its 
   rerender()
   expect(result.current.pending).toEqual([])
 })
+
+it('clears the pending bubble when an agent strips zero-width characters from a quoted math prompt', () => {
+  let items: ConversationItem[] = [{ seq: 10, kind: 'reply', text: 'formula reply' }]
+  let working = false
+  const { result, rerender } = renderHook(() => useOutgoing('nas', 's1', items, working))
+  act(() => result.current.track!('> x\n> \u200b\n> y\n\nquestion?').sent())
+  working = true
+  rerender()
+  expect(result.current.pending.map((m) => m.state)).toEqual(['waiting'])
+
+  items = [...items, { seq: 11, kind: 'prompt', text: '> x\n> \n> y\n\nquestion?' }, { seq: 12, kind: 'reply', text: 'answer!' }]
+  working = false
+  rerender()
+  expect(result.current.pending).toEqual([])
+  act(() => vi.advanceTimersByTime(GRACE_MS * 2))
+  expect(result.current.pending).toEqual([])
+})
+
+it.each([true, false])('reserves the exact echo across rerenders (strut sent first: %s)', (first) => {
+  const strut = '> x\n> \u200b\n> y'
+  const clean = '> x\n> \n> y'
+  let items: ConversationItem[] = [{ seq: 1, kind: 'prompt', text: clean }]
+  const { result, rerender } = renderHook(() => useOutgoing('d', 's', items))
+  act(() => {
+    for (const text of first ? [strut, clean] : [clean, strut]) result.current.track!(text).sent()
+  })
+  expect(result.current.pending).toHaveLength(2)
+  items = [...items, { seq: 2, kind: 'prompt', text: clean }]
+  rerender()
+  expect(result.current.pending.map((m) => m.text)).toEqual([strut])
+  items = [...items, { seq: 3, kind: 'reply', text: 'ok' }]
+  rerender()
+  expect(result.current.pending.map((m) => m.text)).toEqual([strut])
+  items = [...items, { seq: 4, kind: 'prompt', text: clean }]
+  rerender()
+  expect(result.current.pending).toEqual([])
+})

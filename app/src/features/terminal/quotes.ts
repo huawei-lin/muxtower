@@ -4,7 +4,7 @@
 
 const MAX_LINES = 12
 const MAX_CHARS = 1200
-// What a terminal draws around and inside its boxes: not part of what was said.
+// What a terminal draws around and inside its boxes, and blank math struts (U+200B): not part of what was said.
 const FRAME = /^[\s│┃║|╭╮╰╯┌┐└┘├┤─━═]+|[\s│┃║|╭╮╰╯┌┐└┘├┤─━═]+$/g
 
 /** A selection as a quote: each line without a terminal's frame around it, runs of blank lines as one,
@@ -13,7 +13,7 @@ export function quoteOf(selected: string): string {
   const lines = selected
     .replace(/\r/g, '')
     .split('\n')
-    .map((line) => line.replace(FRAME, ''))
+    .map((line) => line.replace(FRAME, '').replace(/^[ \t\u200b]+$/, ''))
     .filter((line, i, all) => line || (i > 0 && all[i - 1]))
   while (lines.length && !lines.at(-1)) lines.pop()
   let quote = lines.slice(0, MAX_LINES).join('\n')

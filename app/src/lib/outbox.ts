@@ -100,41 +100,53 @@ export const useOutbox = create<Outbox>()((set) => ({
 // kept only a placeholder for it), and spacing changes.
 const PASTED = /<\/?pasted_content\b[^>]*>/g
 const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+[^\]]*\]/g
-const keyOf = (text: string | null | undefined) => (text ?? '').replace(PASTED, '').replace(/\s+/g, '')
-const same = (sent: string, recorded: string) => {
-  const a = keyOf(sent)
-  const b = keyOf(recorded)
-  if (a === b) return true
-  const bare = keyOf(recorded.replace(PASTED, '').replace(PLACEHOLDER, ''))
-  // What was pasted, kept only as a placeholder: the rest of what it says must be in what was sent.
-  return bare.length < b.length && a.includes(bare)
+const keyOf = (text: string) => text.replace(PASTED, '').replace(/\s+/g, '')
+
+// Older quotes can contain a blank math strut. Only compare a cleaned copy of the outgoing
+// quote line, never remove zero-width breaks inside text or use that copy for placeholders.
+function candidate(message: Outgoing) {
+  const key = keyOf(message.text)
+  const clean = message.text.replace(/^>[ \t\u200b]+$/gm, '>')
+  return { message, key, stripped: clean === message.text ? undefined : keyOf(clean) }
 }
 
 export const newestSeq = (items: ConversationItem[] | undefined) => (items ?? []).reduce((max, i) => Math.max(max, i.seq), -1)
 
-/** Which sent messages, not confirmed yet, the conversation now has, and by which prompt. The agent takes
- *  what it is sent in order, so each prompt after a message was sent confirms the oldest message still
- *  waiting that it says (spacing, the tags around pasted text and placeholders for it aside). A prompt
- *  that says none of them was typed some other way (in the terminal): it confirms nothing. A prompt that
- *  confirmed a message confirms no other. A conversation started again since a message was sent (its items all older
- *  than what it was sent after: Claude Code's /clear) is looked through from its start. */
+/** Reserve exact echoes across the whole batch before trying spacing, quote struts and finally
+ *  paste placeholders. Equal sends wait in order. A relaxed match between distinct candidates
+ *  cannot tell us which one went in. Each prompt stays claimed across conversation updates. */
 export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<string, number> {
-  const prompts = items.filter((i) => i.kind === 'prompt').sort((a, b) => a.seq - b.seq)
-  const used = new Set(sent.flatMap((m) => (m.seq === undefined ? [] : [m.seq])))
   const done = new Map<string, number>()
-  const open = sent.filter((m) => m.seq === undefined && m.failed === undefined) // a failed one is in no conversation
-  // Sent before the conversation it went in was started again (`/clear`: a new one, with seqs from its start, all below
-  // what it was sent after): any of that one's prompts may be it.
+  const open = sent.filter((m) => m.seq === undefined && m.failed === undefined).map(candidate)
+  if (!open.length) return done
+  const used = new Set(sent.flatMap((m) => (m.seq === undefined ? [] : [m.seq])))
+  // A conversation started again (/clear) has all its seqs below the old watermark.
   const newest = newestSeq(items)
   const after = (m: Outgoing) => (m.afterSeq > newest ? -1 : m.afterSeq)
-  for (const prompt of prompts) {
-    if (used.has(prompt.seq)) continue
-    const message = open.find((m) => !done.has(m.id) && prompt.seq > after(m) && same(m.text, prompt.text ?? ''))
-    if (message) {
+  const prompts = items
+    .filter((i) => i.kind === 'prompt' && open.some(({ message }) => i.seq > after(message)))
+    .sort((a, b) => a.seq - b.seq)
+    .map(({ seq, text }) => {
+      const raw = text ?? ''
+      const key = keyOf(raw)
+      const bare = keyOf(raw.replace(PASTED, '').replace(PLACEHOLDER, ''))
+      return { seq, raw, key, bare }
+    })
+
+  function claim(matches: (m: ReturnType<typeof candidate>, prompt: (typeof prompts)[number]) => boolean) {
+    for (const prompt of prompts) {
+      if (used.has(prompt.seq)) continue
+      const eligible = open.filter((m) => !done.has(m.message.id) && prompt.seq > after(m.message) && matches(m, prompt))
+      const first = eligible[0]?.message
+      if (!first || eligible.some(({ message }) => message.text !== first.text)) continue
       used.add(prompt.seq)
-      done.set(message.id, prompt.seq)
+      done.set(first.id, prompt.seq)
     }
   }
+  claim((m, p) => m.message.text === p.raw)
+  claim((m, p) => p.key.length > 0 && m.key === p.key)
+  claim((m, p) => m.stripped === p.key && /[^>]/.test(p.key))
+  claim((m, p) => p.bare.length < p.key.length && m.key.includes(p.bare))
   return done
 }
 

@@ -56,6 +56,40 @@ describe('confirmed', () => {
     const sent = [{ ...message('a', 'hi', 1), seq: 2 }, message('b', 'again', 1)]
     expect(confirmed(sent, [prompt(1, 'hi'), prompt(2, 'hi')])).toEqual(new Map())
   })
+
+  it('accepts stripped math struts only on otherwise blank quote lines', () => {
+    const quoted = '> 𝑧\n> 𝑡\n> \u200b\n> next\n\nquestion?'
+    const clean = quoted.replace('\u200b', '')
+    const sent = [message('a', quoted, 1)]
+    expect(confirmed(sent, [prompt(2, clean)])).toEqual(new Map([['a', 2]]))
+    expect(confirmed(sent, [prompt(1, clean)])).toEqual(new Map())
+    expect(confirmed(sent, [prompt(2, clean + '[Image #1]')])).toEqual(new Map())
+    expect(confirmed([message('b', '\u200b', 0)], [prompt(1, '')])).toEqual(new Map())
+  })
+
+  it('preserves meaningful Unicode and control characters', () => {
+    for (const char of ['\u200b', '\u200c', '\u200d', '\u2060', '\u2067', '\u202e', '\u0001', '\u00ad']) {
+      expect(confirmed([message('a', '> a' + char + 'b', 0)], [prompt(1, '> ab')])).toEqual(new Map())
+      expect(confirmed([message('a', '> ' + char, 0)], [prompt(1, '>')])).toEqual(new Map())
+    }
+    expect(confirmed([message('a', 'cafe\u0301', 0)], [prompt(1, 'café')])).toEqual(new Map())
+  })
+
+  it('reserves later exact echoes before considering earlier relaxed ones', () => {
+    const text = '> x\n> \u200b\n> y'
+    for (const earlier of [text.replace('\u200b', ''), text + ' ', '[Pasted text #1]']) {
+      expect(confirmed([message('a', text, 0)], [prompt(1, earlier), prompt(2, text)])).toEqual(new Map([['a', 2]]))
+    }
+  })
+
+  it('leaves ambiguous struts and placeholders pending and takes identical sends in order', () => {
+    const one = message('a', '> x\n> \u200b\n> y', 0)
+    const two = message('b', '> x\n> \u200b\u200b\n> y', 0)
+    const clean = prompt(1, '> x\n>\n> y')
+    expect(confirmed([one, two], [clean])).toEqual(new Map())
+    expect(confirmed([one, two], [prompt(1, '[Pasted text #1]')])).toEqual(new Map())
+    expect(confirmed([one, { ...one, id: 'b' }], [clean])).toEqual(new Map([['a', 1]]))
+  })
 })
 
 it('is queued while the agent works, and not delivered a moment after it stopped without it', () => {
