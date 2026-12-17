@@ -128,6 +128,17 @@ CODEX_WORKING = """\
 › Ask Codex to do anything
 """
 
+CODEX_IMAGE_DRAFT = """\
+────────────────────────────────────────────────────────────
+› [Image #1] 请检查图表
+
+────────────────────────────────────────────────────────────
+  gpt-5.5 default · ~/projects/web
+  Reviewing the dashboard layout and checking the chart
+  labels on mobile
+  ⚠ Low usage remaining
+"""
+
 CODEX_IDLE = """\
 › Ask Codex to do anything
 
