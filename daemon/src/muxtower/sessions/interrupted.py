@@ -7,6 +7,9 @@ keeps the session. What starts
 one again is kept from its start: the options it was started with (never its first prompt, never a
 token) and the agent's own id for its conversation, resumed (`claude --resume <id>`, `codex resume <id>`)."""
 
+from muxtower.agents.agy_files import valid_id
+from muxtower.agents.agy_options import safe_options
+from muxtower.errors import Conflict
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.models import Capabilities, Session, StateSource
@@ -21,8 +24,13 @@ STOPPED = Capabilities(
 )
 
 
+RECOVERY_OPTIONS = {"agy": (safe_options, valid_id)}
+
+
 def launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
     """The options among `args` (with the values they take), without a prompt or an earlier resume."""
+    if policy := RECOVERY_OPTIONS.get(config.processes or ""):
+        return policy[0](args, config.option_values)
     kept: list[str] = []
     takes_value = set(config.option_values)
     resume = set(config.resume)
@@ -45,9 +53,21 @@ def launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
     return kept
 
 
+def stored_options(args: list[str], config: RuntimeConfig, again: SessionRecord | None) -> list[str] | None:
+    """Show the mode actually launched after a recovery policy has removed unsafe options."""
+    if again and config.processes not in RECOVERY_OPTIONS:
+        return again.launch_args
+    return launch_options(args, config)
+
+
 def resume_args(record: SessionRecord, config: RuntimeConfig) -> list[str]:
     """The arguments it is started again with: its options, then its conversation resumed when known."""
     options = list(record.launch_args or [])
+    if policy := RECOVERY_OPTIONS.get(config.processes or ""):
+        clean, valid = policy
+        if record.agent_id and not valid(record.agent_id):
+            raise Conflict("invalid conversation id")
+        options = clean(options, config.option_values, replay=True)
     return [*options, *config.resume, record.agent_id] if record.agent_id and config.resume else options
 
 

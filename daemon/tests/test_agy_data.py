@@ -1,0 +1,135 @@
+"""Public rows, search and working folder share a single guarded log."""
+
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from muxtower.agents.agy import transcript
+from muxtower.agents.agy_files import default_home, open_public, public_file
+from muxtower.claude_conversation import SLOTS
+from muxtower.search.index import SearchIndex, Source
+from muxtower.search.indexer import Indexer
+from muxtower.sessions.transcript_cwd import TranscriptCwds
+from muxtower.sessions.transcripts import Transcripts
+
+CID = "11111111-2222-4333-8444-555555555555"
+KEY = "agy-jsonl"
+
+
+@pytest.fixture
+def log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path)
+    monkeypatch.setenv("HOME", str(alias))
+    path = default_home() / "brain" / CID / ".system_generated/logs/transcript.jsonl"
+    path.parent.mkdir(parents=True)
+    return path
+
+
+def line(kind: str, **row: object) -> str:
+    return json.dumps(dict(type=kind, **row)) + "\n"
+
+
+def command(path: str) -> str:
+    return line(
+        "PLANNER_RESPONSE",
+        source="MODEL",
+        tool_calls=[
+            {"name": "run_command", "args": {"Cwd": json.dumps(path), "CommandLine": '"cd /guess"', "secret": "hidden"}}
+        ],
+    )
+
+
+def test_public_search_follows_same_rows_and_seq_after_upgrade(log: Path, tmp_path: Path) -> None:
+    log.write_text(
+        line("USER_INPUT", source="USER_EXPLICIT", content="<USER_REQUEST>Find launch</USER_REQUEST>hidden")
+        + line("USER_INPUT", source="SYSTEM", content="hidden")
+        + line("USER_INPUT", content="<USER_REQUEST>hidden")
+        + line("PLANNER_RESPONSE", source="OTHER", content="hidden")
+        + line("GENERIC", content="hidden")
+        + command("/project")
+        + line("PLANNER_RESPONSE", thinking="hidden", content="Launch ready")
+    )
+    path = str(log)
+    session = SimpleNamespace(id="s", node=None, state="idle", archived_at=None, runtime="example")
+    local = SimpleNamespace(
+        repo=SimpleNamespace(get=lambda sid: session), transcript_of=lambda sid: path, transcript_key=lambda name: KEY
+    )
+    directory = SimpleNamespace(recent=lambda tick: [session], local=local)
+    indexer = Indexer(SearchIndex(tmp_path / "search.db"), directory, None, lambda: True, budget=1)
+    st = log.stat()
+    indexer.index.add(Source("file:" + path, "s", st.st_size, 7, f"{st.st_size}:{st.st_mtime_ns}"), [])
+    assert sum(indexer.tick() for _ in range(7)) == 2
+    assert indexer.read_bytes == st.st_size
+    assert indexer.tick() == 0 and indexer.read_bytes == st.st_size
+    reader = Transcripts()
+    result = reader.conversation("s", path, 0, 10, KEY)
+    assert [i.text for i in result.items] == ["Find launch", "cd /guess", "Launch ready"]
+    assert "hidden" not in result.model_dump_json()
+    assert indexer.index.search("hidden") == []
+    assert indexer.index.search("guess") == []
+    hits = indexer.index.search("launch")
+    assert sorted(h.seq for h in hits) == [SLOTS, 7 * SLOTS]
+    for hit in hits:
+        assert reader.window("s", path, hit.seq, 1, KEY).items[0].seq == hit.seq
+    with log.open("a") as f:
+        f.write(line("PLANNER_RESPONSE", content="Append"))
+    assert indexer.tick() == 1
+    assert [h.seq for h in indexer.index.search("Append")] == [8 * SLOTS]
+    assert reader.poll({"s": path})["s"][0].text == "Append"
+    log.rename(log.with_name("transcript_full.jsonl"))
+    log.symlink_to(log.with_name("transcript_full.jsonl"))
+    assert reader.conversation("s", path, 0, 10, KEY).items == []
+    assert reader.window("s", path, SLOTS, 1, KEY).items == []
+    assert indexer.tick() == 0 and indexer.index.search("launch") == []
+
+
+def test_folder_only_from_explicit_complete_commands(log: Path) -> None:
+    log.write_text(command("/first") + line("GENERIC", cwd="/hidden") + command("relative") + command("/a/../b"))
+    cwds = TranscriptCwds()
+    assert cwds.latest(str(log), KEY) == "/first"
+    assert cwds.latest(str(log), KEY) == "/first" and cwds.reads == 1
+    with log.open("a") as f:
+        f.write(command("/second").rstrip())
+    assert cwds.latest(str(log), KEY) == "/first"
+    with log.open("a") as f:
+        f.write("\n")
+    assert cwds.latest(str(log), KEY) == "/second"
+    log.write_text(command("/third"))
+    assert cwds.latest(str(log), KEY) == "/third"
+    log.unlink()
+    assert cwds.latest(str(log), KEY) is None
+
+
+def test_private_hint_is_never_opened(log: Path) -> None:
+    private = log.with_name("transcript_full.jsonl")
+    private.write_text(command("/hidden"))
+    assert transcript(CID, str(private.resolve())) == str(log)
+    assert not public_file(str(log))
+    for key in [KEY, None]:
+        assert TranscriptCwds().latest(str(private), key) is None
+        assert Transcripts().conversation("s", str(private), 0, 10, key).items == []
+    with pytest.raises(OSError):
+        open_public(str(private))
+    os.link(private, log)
+    assert not public_file(str(log))
+    with pytest.raises(OSError):
+        open_public(str(log))
+
+
+@pytest.mark.parametrize(
+    "part", [".gemini", "antigravity-cli", "brain", CID, ".system_generated", "logs", "transcript.jsonl"]
+)
+def test_no_symlink_below_home(log: Path, part: str, tmp_path: Path) -> None:
+    log.write_text(command("/private"))
+    current = next(p for p in (log, *log.parents) if p.name == part)
+    moved = tmp_path / "elsewhere"
+    current.rename(moved)
+    current.symlink_to(moved)
+    assert transcript(CID, str(log)) is None
+    assert not public_file(str(log))
+    with pytest.raises(OSError):
+        open_public(str(log))

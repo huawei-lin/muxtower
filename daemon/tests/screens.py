@@ -1198,3 +1198,76 @@ AGY_TRUST = """Do you trust the contents of this project?
   No, exit
 
   ↑/↓ Navigate · enter Confirm"""
+
+AGY_EDIT = """\
+  shift+tab to auto-approve file edits
+  Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+  esc to cancel"""
+
+AGY_TOOL = """\
+example/inspect
+
+Allow calling this tool?
+> 1. Yes, allow tool call
+  2. Yes, and always allow tool 'example/inspect' in this conversation
+  3. No, deny tool call
+
+  ↑/↓ Navigate · tab Amend
+esc to cancel"""
+
+AGY_COMMAND = f"""\
+Command
+{RULE}
+
+Requesting permission for:
+   pytest -q
+
+Run this command?
+  1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'pytest'
+  3. Yes, and always allow for commands that start with 'pytest' (Persist to settings.json)
+> 4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                              Gemini · high"""
+
+AGY_QUESTION = f"""\
+Question
+{RULE}
+
+Question 1/1: Pick a build
+> 1. Debug
+  2. Release
+
+  ↑/↓ Navigate · enter Submit · esc Skip
+esc to cancel"""
+
+AGY_SIGN_IN = """\
+Welcome to the Antigravity CLI. You are currently not signed in.
+
+Select login method:
+> 1. Google OAuth
+  2. Use a Google Cloud project
+
+  ↑/↓ Navigate · enter Select"""
+
+AGY_COMPLETIONS = f"""\
+{RULE}
+> /br
+{RULE}
+> /browser   Invoke a browser agent for web tasks.
+
+  ↑/↓ Navigate · enter Select · tab Complete
+  esc to cancel                 auto · Gemini · high"""
+
+AGY_TASK = f"""\
+{RULE}
+>
+{RULE}
+  ● [12:00:00] pytest -q running
+{RULE}
+? for shortcuts                                             Gemini · low · 1 task(s) · /tasks"""

@@ -153,6 +153,9 @@ class MenuConfig(BaseModel):
     """How a dialog's choices look: one line starts with the cursor glyph, the other choices sit in the
     same column right above/below it, optionally numbered ("1. Yes")."""
 
+    # A cursor shared with the composer is ambiguous. Only a dialog rule's "choices" capture
+    # identifies rows then. Hook-only and free-standing label searches get no targets.
+    rule_only: StrictBool = False
     cursor: str = "❯"
     # Other glyphs a dialog of its marks the highlighted choice with, tried when none shows `cursor` (Codex's
     # first-start sign-in uses ">").
@@ -865,7 +868,16 @@ class Runtime:
             if found:
                 # Choices only for a rule that asks something: an error, idle or busy screen carries none.
                 reads_menu = rule.state in APPROVABLE_STATES and not rule.takes_text and rule.kind != PANEL
-                menu = self.parse_menu(screen, rule.menu_notes) if reads_menu else None
+                menu = None
+                if reads_menu:
+                    if self.config.menu.rule_only:
+                        rows = found.groupdict().get("choices")
+                        if rows and dialog is not None:
+                            menu = self._captured_menu(dialog, rows.splitlines())
+                            if menu is None:
+                                continue
+                    else:
+                        menu = self.parse_menu(screen, rule.menu_notes)
                 if rule.state in APPROVABLE_STATES and dialog is not None:
                     if rule.takes_text or rule.login:
                         # A text field can echo credentials. Its contents are never dialog detail.
@@ -881,6 +893,8 @@ class Runtime:
                     # A panel is read with the rule that frames it, as a dialog that took the whole screen is.
                     top = self._panel_top(lines, box)
                     framed = lines[top:box] if top is not None and isinstance(box, int) else dialog
+                    if self.config.menu.rule_only and menu is not None:
+                        framed = found.group().splitlines()
                     tool, detail = self.context_of(framed, self.details.get(rule.name))
                     sender = None
                     if (said := self.senders.get(rule.name)) and (who := said.search("\n".join(dialog))):
@@ -1033,9 +1047,28 @@ class Runtime:
                 return tool, cut
         return tool, None
 
+    def _captured_menu(self, dialog: list[str], rows: list[str]) -> Menu | None:
+        """A complete, single-line-per-choice list from the matched dialog. A redraw can leave
+        two highlights, duplicate numbers or a missing row. Never navigate a partial list."""
+        cursor = self.config.menu.cursor
+        # A second cursor above the list can be the start of a draft quoting the entire dialog.
+        if sum(line.lstrip().startswith(cursor) for line in dialog) != 1:
+            return None
+        highlighted = [i for i, row in enumerate(rows) if row.lstrip().startswith(cursor)]
+        if len(highlighted) != 1 or len(rows) < 2:
+            return None
+        menu = self._menu_at(rows, highlighted[0], cursor)
+        if menu is None or len(menu.options) != len(rows):
+            return None
+        if any(o.key != str(i) or not o.label for i, o in enumerate(menu.options, 1)):
+            return None
+        return menu
+
     def parse_menu(self, screen: str, notes: bool = False) -> Menu | None:
         """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input. With
         `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice."""
+        if self.config.menu.rule_only:
+            return None
         shown = screen.rstrip().splitlines()
         where = self.dialog_lines(shown, self.box_at(shown), with_frame=True) or []
         lines = left_of_preview(where[-self.config.menu.search_last_lines :])

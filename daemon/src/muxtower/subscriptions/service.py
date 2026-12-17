@@ -31,6 +31,7 @@ from muxtower.subscriptions.models import (
     PlanReports,
     Provider,
 )
+from muxtower.subscriptions.parse import account_key
 
 logger = logging.getLogger("muxtower.plan_usage")
 
@@ -86,7 +87,7 @@ class PlanBook:
         except ValidationError:
             logger.info("plan usage: %s sent a report this hub cannot read", machine)
             return
-        if due := self.take(machine, told.reports, told.logins):
+        if due := self.take(machine, told.all_reports, told.logins):
             asyncio.get_running_loop().run_in_executor(None, self.announce, due)
 
     def forget(self, machine: str) -> None:
@@ -167,6 +168,9 @@ def _accounts(
     grouped: dict[tuple[Provider, str], list[tuple[str, PlanReport]]] = {}
     for machine, reports in by_machine.items():
         for (provider, account, _), report in reports.items():
+            if provider is Provider.ANTIGRAVITY:
+                # No stable subscription id in the native reply. Identical homes on two nodes are distinct.
+                account = account_key(provider, f"{machine}:{account}")
             grouped.setdefault((provider, account), []).append((machine, report))
     accounts = []
     for (provider, account), seen in sorted(grouped.items()):

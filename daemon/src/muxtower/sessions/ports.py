@@ -146,6 +146,18 @@ class TranscriptLookup(Protocol):
 
 
 @runtime_checkable
+class ScopedProcesses(ClaudeProcessPort, TranscriptLookup, Protocol):
+    """Only consulted for the declaring runtime, never for a global id or pane lookup."""
+
+    runtime: str
+
+    def matches_home(self, launch_home: str | None) -> bool: ...
+    def accepts_hint(self, pane_pid: int) -> bool | None:
+        """True accepts a valid hook, False supersedes it, None defers until a complete sample."""
+        ...
+
+
+@runtime_checkable
 class ConversationLookup(TranscriptLookup, Protocol):
     """Conversations found by id in the files an agent keeps on this machine, its process gone or not."""
 

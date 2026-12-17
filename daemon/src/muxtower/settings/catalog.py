@@ -158,9 +158,9 @@ FIELDS: tuple[Field, ...] = (
           group="advanced.alerts"),
     Field("usage.tick_ms", "Usage alerts", "Screen capture slower than (ms)", "number", "now", group="advanced.alerts"),
     Field("usage.rss_mb", "Usage alerts", "Memory above (MB)", "number", "now", group="advanced.alerts"),
-    Field("plan_usage.enabled", "Plan usage", "Read Claude and Codex plan usage", "bool", "now",
-          "Every machine reads the plans its own CLIs are signed into, every 5 minutes, without ever signing them in "
-          "again; off: no machine reads them", group="notifications.plan_usage"),
+    Field("plan_usage.enabled", "Plan usage", "Read plan usage", "bool", "now",
+          "Every 5 minutes on each machine. Turning this off stops all plan checks.",
+          group="notifications.plan_usage"),
     Field("updates.check", "Updates", "Tell me when a newer muxtower is out", "bool", "now",
           "The hub asks PyPI once a day, sending nothing about you; a line in Daemons once yours is a week old, "
           "or at once for a security or data-loss fix; never a notification", group="notifications.updates"),

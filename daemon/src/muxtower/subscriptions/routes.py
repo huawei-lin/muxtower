@@ -8,8 +8,8 @@ router = APIRouter(prefix="/v1", tags=["plan-usage"])
 
 @router.get("/plan-usage")
 def plan_usage(request: Request, _: CurrentDevice) -> PlanUsage:
-    """The Claude and Codex plans the machines here are signed into, each with how much is used and which
-    machines use it; read every five minutes while the setting is on. Asking costs nothing."""
+    """Plan usage by account and machine, checked every five minutes while enabled.
+    Native CLI checks also require a local opt-in. This request reads only the latest reports."""
     state = request.app.state
     enabled = state.settings.plan_usage.enabled
     book = state.plan_book

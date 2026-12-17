@@ -1,7 +1,7 @@
 import type { LoginState, MachineLogin, PlanAccount, PlanProvider, PlanUsage, UsageWindow } from '@/lib/api/types'
 
 /** A provider's name, for a daemon too old to say it (`provider_label`). */
-export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex' }
+export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }
 
 /** A plan's provider as people read it: as the daemon says, else (an older daemon) by its own words. */
 export function providerName(of: { provider: PlanProvider; provider_label?: string }) {
@@ -60,12 +60,14 @@ const isLimited = (a: PlanAccount) => limitedUntil(a) !== null
 
 const ORDER: Record<UsageWindow['kind'], number> = { session: 0, weekly: 1, other: 2, weekly_scoped: 3 }
 
+const scoped = (w: UsageWindow) => w.kind === 'weekly_scoped' || !!w.model
+
 /** The account-wide windows (the 5 hours, the week, then any other length); the per-model ones apart. */
 export const mainWindows = (account: PlanAccount) =>
   windowsOf(account)
-    .filter((w) => w.kind !== 'weekly_scoped')
+    .filter((w) => !scoped(w))
     .sort((a, b) => ORDER[a.kind] - ORDER[b.kind])
-export const modelWindows = (account: PlanAccount) => windowsOf(account).filter((w) => w.kind === 'weekly_scoped')
+export const modelWindows = (account: PlanAccount) => windowsOf(account).filter(scoped)
 
 /** A plan as named ("max" → "Max"); null when not said. */
 export const planName = (account: PlanAccount) => (account.plan ? account.plan.charAt(0).toUpperCase() + account.plan.slice(1) : null)

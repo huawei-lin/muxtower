@@ -1,4 +1,4 @@
-"""The Claude and Codex plans this owner's machines are signed into, and how much of each is used.
+"""The plans reported by this owner's machines, and how much of each is used.
 
 Each daemon reads the plans its own machine's CLIs are signed into (every five minutes, while the hub's setting
 `plan_usage.enabled` is on) and a node tells its hub (`PlanReports`, the `plan_usage` event). The hub keeps the
@@ -21,9 +21,14 @@ class Provider(StrEnum):
 
     CLAUDE = "claude"
     CODEX = "codex"
+    ANTIGRAVITY = "antigravity"
 
 
-PROVIDER_LABELS = {Provider.CLAUDE: "Claude", Provider.CODEX: "Codex"}  # each family's name as people read it
+PROVIDER_LABELS = {
+    Provider.CLAUDE: "Claude",
+    Provider.CODEX: "Codex",
+    Provider.ANTIGRAVITY: "Antigravity",
+}  # each family's name as people read it
 PROVIDER_LABEL = Field(default="", description="its provider's name as people read it (`provider`'s)")
 
 
@@ -38,7 +43,7 @@ class UsageWindow(BaseModel):
     id: str = Field(description="stable within its account: session, weekly, weekly:<model>, or <seconds>s")
     kind: WindowKind
     label: str = Field(description='in full, e.g. "5-hour session", "Week, all models", "Week, Opus"')
-    model: str | None = Field(default=None, description="weekly_scoped: the model it counts")
+    model: str | None = Field(default=None, description="the model or model group for a scoped window")
     seconds: int | None = Field(default=None, description="its length, when the provider says it")
     percent: float | None = Field(default=None, description="used, 0 to 100; null: the reply had no such figure")
     resets_at: datetime | None = Field(default=None, description="null: not said")
@@ -88,7 +93,13 @@ class PlanReports(BaseModel):
     """What a node tells its hub (event `plan_usage`): every account it reads, whole, each time."""
 
     reports: list[PlanReport] = Field(default_factory=list)
+    # Older hubs validate the whole reports list against their own Provider enum. Keep it readable.
+    additional: list[PlanReport] = Field(default_factory=list)
     logins: list[PlanLogin] = Field(default_factory=list, description="configured accounts not read, and why")
+
+    @property
+    def all_reports(self) -> list[PlanReport]:
+        return self.reports + self.additional
 
 
 class PlanUsageSetting(BaseModel):

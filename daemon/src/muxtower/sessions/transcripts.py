@@ -76,6 +76,7 @@ class _Followed:
     key: str | None  # its format (`transcript_formats.py`), as its session's runtime names it
     offset: int = 0
     partial: bytes = b""
+    version: tuple[int, int, int] | None = None
     warned: float = -WARN_EVERY  # monotonic: when it was last told it could not be read
     builder: TranscriptFormat = field(init=False)
 
@@ -139,14 +140,22 @@ class Transcripts:
     def _read(self, followed: _Followed) -> list[ConversationItem]:
         """Blocking: the lines appended since the last read, into the builder; returns new items."""
         try:
-            size = os.path.getsize(followed.path)
-            if size < followed.offset:  # rewritten: start over
+            kind = kind_of(followed.key, followed.path)
+            if kind.public and not kind.public(followed.path):
+                followed.offset, followed.partial, followed.builder = 0, b"", kind.builder()
+                return []
+            st = os.stat(followed.path)
+            size = st.st_size
+            old = followed.version
+            followed.version = (st.st_ino, st.st_mtime_ns, size)
+            rewritten = kind.public and old and (old[0] != st.st_ino or old[2] == size and old[1] != st.st_mtime_ns)
+            if rewritten or size < followed.offset:  # rewritten: start over
                 followed.offset, followed.partial, followed.builder = 0, b"", builder_for(followed.path, followed.key)
             if size == followed.offset:
                 return []
             if followed.offset == 0:
                 return self._first(followed, size)
-            with open(followed.path, "rb") as f:
+            with kind.open(followed.path) as f:
                 f.seek(followed.offset)
                 chunk = followed.partial + f.read()
                 followed.offset = f.tell()
@@ -165,7 +174,7 @@ class Transcripts:
             return []  # stay at offset zero so later appends are checked too
         for tail in (*TAILS, size):
             followed.builder = builder_for(followed.path, followed.key)
-            with open(followed.path, "rb") as f:
+            with kind.open(followed.path) as f:
                 if size > tail:
                     f.seek(size - tail)
                     f.readline()  # skip the cut line
@@ -190,7 +199,7 @@ class Transcripts:
                                 thread=kind.agent_id(path))  # fmt: skip
         with self._lock:
             followed = self._followed.get(session_id)
-            if followed is None or followed.path != path:  # a new Claude Code session (/clear, resume)
+            if followed is None or followed.path != path or followed.key != key:
                 followed = self._followed[session_id] = _Followed(path, key)
             self._read(followed)
             items = followed.builder.after(after, limit)
@@ -204,15 +213,17 @@ class Transcripts:
         kind = kind_of(key, path)
         if kind.store is not None:
             return Conversation(session_id=session_id, items=kind.store(path).after(seq - 1, limit), latest_seq=0)
+        if kind.public and not kind.public(path):
+            return Conversation(session_id=session_id, items=[], latest_seq=0)
         if not kind.by_line:
             builder = kind.builder()
-            with open(path, "rb") as f:
+            with kind.open(path) as f:
                 builder.feed_lines(f.read().splitlines())
             return Conversation(session_id=session_id, items=builder.after(seq - 1, limit), latest_seq=0)
         line = max(1, seq // SLOTS)
         start = max(1, line - WINDOW_BEFORE)
         lines: list[bytes] = []
-        with open(path, "rb") as f:
+        with kind.open(path) as f:
             for n, raw in enumerate(f, 1):
                 if n >= start:
                     lines.append(raw)
@@ -227,9 +238,10 @@ class Transcripts:
         """Blocking: whether an item of the whole transcript shows the file `written` (`ConversationItem.media`), by
         the same rules as the items kept: each line naming it is read as the conversation reads it. For a path named
         further back than the items kept in memory (MAX_ITEMS)."""
+        kind = kind_of(key, path)
         needles = {written.encode(), json.dumps(written)[1:-1].encode()}
         try:
-            with open(path, "rb") as f:
+            with kind.open(path) as f:
                 for n, raw in enumerate(f, 1):
                     if not any(needle in raw for needle in needles):
                         continue
@@ -255,7 +267,7 @@ class Transcripts:
         builder._seq, builder.inline_for = line - 1, seq
         batch: list[bytes] = []
         try:
-            with open(path, "rb") as f:
+            with kind.open(path) as f:
                 for n, raw in enumerate(f, 1):
                     if n < line:
                         continue

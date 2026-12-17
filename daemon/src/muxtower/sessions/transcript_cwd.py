@@ -9,9 +9,11 @@ appended since. A file that shrank or was replaced is read again from its end.""
 import json
 import os
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
+
+from muxtower.sessions.transcript_formats import TranscriptKind, kind_of
 
 FIRST_READS = (65_536, 1_048_576, 4_194_304)  # how far back the first look goes, one step at a time
 CODEX_ENTRIES = ("turn_context", "session_meta")
@@ -27,11 +29,11 @@ def cwd_of(entry: Any) -> str | None:
     return cwd if isinstance(cwd, str) and cwd.startswith("/") else None
 
 
-def last_cwd_in(lines: list[bytes]) -> str | None:
+def last_cwd_in(lines: list[bytes], extract: Callable[[Any], str | None] = cwd_of) -> str | None:
     for line in reversed(lines):
         try:
-            found = cwd_of(json.loads(line))
-        except ValueError:
+            found = extract(json.loads(line))
+        except (ValueError, RecursionError):
             continue
         if found:
             return found
@@ -53,9 +55,12 @@ class TranscriptCwds:
         self._lock = threading.Lock()
         self.reads = 0  # files opened to read: what tests count
 
-    def latest(self, transcript: str) -> str | None:
+    def latest(self, transcript: str, key: str | None = None) -> str | None:
         """The folder its latest line that names one was written in; None when none does (or it is gone)."""
         try:
+            kind = kind_of(key, transcript)
+            if kind.public and not kind.public(transcript):
+                raise FileNotFoundError
             st = os.stat(transcript)
         except OSError:
             with self._lock:
@@ -66,10 +71,15 @@ class TranscriptCwds:
             known = self._read.get(transcript)
         if known is not None and known.stamp == stamp:
             return known.cwd
-        if known is not None and known.stamp[0] == st.st_ino and known.upto <= st.st_size:
-            read = self._appended(transcript, known, stamp)
+        if (
+            known is not None
+            and known.stamp[0] == st.st_ino
+            and known.upto <= st.st_size
+            and (not kind.cwd or (known.stamp[2] < st.st_size and st.st_size - known.upto <= FIRST_READS[-1]))
+        ):
+            read = self._appended(transcript, known, stamp, kind)
         else:
-            read = self._from_end(transcript, stamp)
+            read = self._from_end(transcript, stamp, kind)
         with self._lock:
             self._read[transcript] = read
         return read.cwd
@@ -79,23 +89,23 @@ class TranscriptCwds:
         with self._lock:
             self._read = {k: v for k, v in self._read.items() if k in keep}
 
-    def _appended(self, transcript: str, known: _Read, stamp: tuple[int, int, int]) -> _Read:
+    def _appended(self, transcript: str, known: _Read, stamp: tuple[int, int, int], kind: TranscriptKind) -> _Read:
         self.reads += 1
         try:
-            with Path(transcript).open("rb") as f:
+            with kind.open(transcript) as f:
                 f.seek(known.upto)
                 data = f.read(stamp[2] - known.upto)
         except OSError:
             return known
         whole = data.rfind(b"\n") + 1  # a line still being written is read once it ends
-        cwd = last_cwd_in(data[:whole].splitlines()) or known.cwd
+        cwd = last_cwd_in(data[:whole].splitlines(), kind.cwd or cwd_of) or known.cwd
         return _Read(stamp, known.upto + whole, cwd)
 
-    def _from_end(self, transcript: str, stamp: tuple[int, int, int]) -> _Read:
+    def _from_end(self, transcript: str, stamp: tuple[int, int, int], kind: TranscriptKind) -> _Read:
         self.reads += 1
         size, upto = stamp[2], 0
         try:
-            with Path(transcript).open("rb") as f:
+            with kind.open(transcript) as f:
                 for back in FIRST_READS:
                     start = max(0, size - back)
                     f.seek(start)
@@ -105,7 +115,7 @@ class TranscriptCwds:
                     lines = data[:whole].splitlines()
                     if start > 0 and lines:
                         lines = lines[1:]  # it starts inside a line
-                    if (cwd := last_cwd_in(lines)) or start == 0:
+                    if (cwd := last_cwd_in(lines, kind.cwd or cwd_of)) or start == 0:
                         return _Read(stamp, upto, cwd)
         except OSError:
             return _Read(stamp, 0, None)

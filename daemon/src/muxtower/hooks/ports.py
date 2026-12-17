@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from muxtower.hooks.events import AskingTools, HookEvent
 
@@ -55,3 +55,10 @@ class HookHarness(Protocol):
     def event(self, body: bytes) -> HookEvent:
         """Raises ValueError for a body that is not one of its events."""
         ...
+
+
+@runtime_checkable
+class LaunchEnvironment(Protocol):
+    """An opt-in harness supplying its own private environment, including any tokens it needs."""
+
+    def launch_env(self, launch: HookLaunch) -> dict[str, str]: ...

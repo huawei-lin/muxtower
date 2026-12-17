@@ -21,7 +21,9 @@ export function PlanAccounts() {
   const logins = loginsOf(data)
   return (
     <div className="flex flex-col gap-2">
-      <p className={ink.hint}>The Claude and Codex subscriptions your machines' CLIs are signed into, checked every 5 minutes.</p>
+      <p className={ink.hint}>
+        Machines check Claude and Codex plans every 5 minutes. To include Antigravity, set its CLI path in config.toml on each machine.
+      </p>
       {accounts.length ? (
         <ul className={`${look.list} flex flex-col`}>
           {accounts.map((a) => (
@@ -31,7 +33,7 @@ export function PlanAccounts() {
           ))}
         </ul>
       ) : !others.length && !logins.length ? (
-        <p className={ink.meta}>No machine has reported a signed-in Claude or Codex yet.</p>
+        <p className={ink.meta}>No machine has reported plan usage yet.</p>
       ) : null}
       <OtherAccounts id="plan-usage-others" accounts={others} logins={logins} now={now} threshold={threshold} full />
     </div>

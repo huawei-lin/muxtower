@@ -19,6 +19,7 @@ from muxtower.notify.service import PushService
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.settings.service import SettingsService
 from muxtower.sources.remote_control.service import RemoteControlSource
+from muxtower.subscriptions.antigravity_client import NativeUsage
 from muxtower.subscriptions.credentials import CliLogins
 from muxtower.subscriptions.models import Provider
 from muxtower.subscriptions.provider_client import ProviderClient
@@ -46,9 +47,22 @@ def plan_sources(accounts: Sequence[AccountConfig], runtimes: Mapping[str, Runti
         except ValueError:
             logger.warning("plan usage: account %s's runtime names an unknown plan; not read", account.id)
             continue
+        if provider is Provider.ANTIGRAVITY:
+            continue  # no verified way to select an explicit account with the native usage command
         label = account.label or account.id
         sources.append(PlanSource(provider, account.id, label, account.runtime, account.config_dir))
     return sources
+
+
+def native_usage(cli: Mapping[str, Path], runtimes: Mapping[str, RuntimeConfig], home: Path) -> NativeUsage | None:
+    """Local opt-in only. No file checks or CLI calls until a poll enabled by the hub."""
+    for family, path in cli.items():
+        if family == Provider.ANTIGRAVITY and path.is_absolute():
+            for spec in runtimes.values():
+                if spec.plan == family and Path(spec.binary).name == path.name and not spec.account_home_env:
+                    return NativeUsage(path, home)
+        logger.warning("ignoring plan_usage.cli entry without a matching native plan reader")
+    return None
 
 
 def _zone(name: str) -> ZoneInfo | None:
@@ -69,12 +83,14 @@ def wire_plan_usage(
         return settings.plan_usage.enabled
 
     sources = plan_sources(accounts, runtimes or {})
-    reader = PlanReader(CliLogins(Path.home(), runtimes or {}), ProviderClient(), enabled, accounts=sources)
+    home = Path.home()
+    native = native_usage(settings.plan_usage.cli, runtimes or {}, home)
+    reader = PlanReader(CliLogins(home, runtimes or {}), ProviderClient(), enabled, accounts=sources, native=native)
     book = PlanBook(push.notify_plan, lambda: _zone(settings.inbox.timezone))
 
     def read() -> None:
         told = reader.told()
-        book.announce(book.take(daemon_name, told.reports, told.logins))
+        book.announce(book.take(daemon_name, told.all_reports, told.logins))
 
     reader.changed.append(read)
     nodes.plans = lambda name, data: book.heard(name, data) if settings.plan_usage.enabled else None  # a late one

@@ -14,8 +14,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from muxtower.agents.home import AgentHome
+from muxtower.agents.processes import AgentProcesses
 from muxtower.hooks.events import apply_event
-from muxtower.hooks.file_events import FILE_HOOKS, FileEvent, read_events
+from muxtower.hooks.file_events import FILE_HOOKS, TRANSCRIPT, FileEvent, read_events
 from muxtower.infra.bus import EventBus
 from muxtower.infra.pane_reads import process_snapshot
 from muxtower.runtimes.models import AgentState, Queue
@@ -27,6 +28,7 @@ from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, SessionS
 from muxtower.sessions.reconcile import Reconciler
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_cwd import TranscriptCwds
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.terminal.ports import PaneInfo
 
@@ -150,9 +152,13 @@ class Monitor(Reconciler):
                 continue  # gone; the next reconcile drops it
             live = svc.live_of(record.id)
             offset = live.event_offset
+            prior_hint = live.hook_transcript
             events: list[FileEvent] = []
             if local:
-                offset, events = read_events(svc.hook_files / f"{record.id}.events", offset)
+                metadata = (
+                    record.source == SessionSource.LAUNCHED and record.account is None and record.launch_home is None
+                )
+                offset, events = read_events(svc.hook_files / f"{record.id}.events", offset, metadata=metadata)
                 events = [e for e in events if not svc.helper_transcript(record, e.transcript_path)]
             classification = runtime.classify(text) if runtime else Classification(AgentState.UNKNOWN, None)
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
@@ -171,13 +177,21 @@ class Monitor(Reconciler):
             try:
                 before = svc.effective(record)
                 activity = 0.0
+                # An HTTP report can arrive between the file read and taking the writer lock.
+                newer_hint = live.hook_transcript != prior_hint
+                state_event = False
                 for event in events:
+                    if event.hook_event_name == TRANSCRIPT:
+                        if not newer_hint:
+                            live.hook_transcript = event.transcript_path
+                        continue  # Metadata alone must never replay an action or move a session.
+                    state_event = True
                     if event.transcript_path:
                         live.hook_transcript = event.transcript_path
                     live.hook = apply_event(live.hook, event)
                     if event.hook_event_name != "SessionStart" and event.written:
                         activity = max(activity, event.written)
-                if events and live.hook:
+                if state_event and live.hook:
                     at = datetime.fromtimestamp(activity, UTC) if activity else None
                     if at and at <= (record.activity_at or record.created_at):
                         at = None
@@ -202,7 +216,7 @@ class Monitor(Reconciler):
                     and after.state == classification.state
                     and after.state != before.state
                     and AgentState.UNKNOWN not in (before.state, after.state)
-                    and not events
+                    and not state_event
                 ):
                     at = datetime.fromtimestamp(wall, UTC)
                     svc.repo.screen_activity(record.id, at)
@@ -220,6 +234,9 @@ class Monitor(Reconciler):
                 live.queue, result.sessions_changed = queue, True
             pid = pane.pid if pane else 0
             processes = self.processes
+            scoped = processes.scoped.get(record.runtime) if isinstance(processes, AgentProcesses) else None
+            if scoped:
+                processes = scoped
             account = record.account
             home = None
             if readers := svc.account_readers:
@@ -234,14 +251,30 @@ class Monitor(Reconciler):
                     processes = readers.processes(home)
                 elif home is not None:
                     processes = None
+            if scoped and (account is not None or home is not None or not scoped.matches_home(record.launch_home)):
+                processes = None
             lookup = processes if isinstance(processes, PaneAgentLookup) else None
+            hook_transcript = live.hook_transcript
             with process_snapshot():
                 remote_id = processes.remote_id(pid, text) if home is None and processes and pid else None
                 named = processes.transcript(pid, text) if processes and pid else None
                 title = processes.name(pid, text) if processes and pid else None
                 origin = lookup.name_origin(pid, text) if lookup and pid and title else None
                 in_background = bool(lookup and pid and lookup.moved(pid, text))
-            hook_transcript = live.hook_transcript
+                accept = scoped.accepts_hint(pid) if scoped and processes and hook_transcript else False
+                if scoped and hook_transcript and not accept:
+                    # Supersede an old hint without clearing a concurrent hook writer's new one.
+                    if accept is False and live.writing.acquire(blocking=False):
+                        try:
+                            if live.hook_transcript == hook_transcript:
+                                live.hook_transcript = None
+                        finally:
+                            live.writing.release()
+                    hook_transcript = None
+            key = svc.transcript_key(record.runtime)
+            if hook_transcript and (kind := TRANSCRIPT_FORMATS.get(key or "")) and kind.public:
+                if account is not None or not kind.public(hook_transcript):
+                    hook_transcript = None  # its public file may still be on the way
             if home is not None:
                 if named and not home.contains(named):
                     named = None
@@ -263,7 +296,7 @@ class Monitor(Reconciler):
             alt_screen, attached = bool(pane and pane.alternate), bool(pane and pane.attached)
             if transcript:
                 svc.know_agent(record, transcript)
-            if (works_in := self.cwds.latest(transcript) if transcript else None) != live.works_in:
+            if (works_in := self.cwds.latest(transcript, key) if transcript else None) != live.works_in:
                 live.works_in, result.sessions_changed = works_in, True
             if remote_id and remote_id != live.remote_id:  # a new bridge (a restart, a resume): the old ones stay its
                 svc.repo.note_remote_ids(record.id, [remote_id, *(lookup.former_remote_ids(pid) if lookup else ())])

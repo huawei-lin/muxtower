@@ -15,6 +15,7 @@ from typing import Literal
 from uuid import uuid4
 
 from muxtower.agents.home import AgentHome
+from muxtower.agents.processes import AgentProcesses
 from muxtower.approval.models import Answers, ApprovalResult
 from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
@@ -645,6 +646,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         record = self.local.repo.get(session_id)
         if not isinstance(self.processes, ConversationLookup) or record is None or not record.agent_id:
             return None
+        if isinstance(self.processes, AgentProcesses) and (scope := self.processes.scoped.get(record.runtime)):
+            if record.account is not None or not scope.matches_home(record.launch_home):
+                return None
+            return scope.transcript_for(record.agent_id)
         if record.account is not None:
             readers = self.local.account_readers
             home = AgentHome(record.account.runtime, record.account.root)

@@ -27,7 +27,7 @@ from muxtower.cli.serve import add_serve_parser
 from muxtower.cli.trigger import add_trigger_parser
 from muxtower.config import load_settings
 from muxtower.continuing.models import RestoredContinued
-from muxtower.hooks.file_events import FILE_HOOKS
+from muxtower.hooks.agy_install import LOCAL_HOOKS
 from muxtower.infra.db import Database
 from muxtower.nodes.protocol import OLDEST, PROTOCOL
 from muxtower.sessions.models import Listing, Session
@@ -208,8 +208,8 @@ def main(argv: list[str] | None = None) -> None:
 
     add_serve_parser(sub)
 
-    hook = sub.add_parser("local-hook", help="install or remove a local event hook")
-    hook.add_argument("plugin", choices=FILE_HOOKS)
+    hook = sub.add_parser("local-hook", help="install or remove a local event hook or MCP bridge")
+    hook.add_argument("plugin", choices=LOCAL_HOOKS)
     hook.add_argument("action", choices=("install", "remove"))
     args = p.parse_args(argv)
     if args.command == "marks":
@@ -225,7 +225,7 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "local-hook":
         try:
-            FILE_HOOKS[args.plugin](args.action == "remove", load_settings().state_dir)
+            LOCAL_HOOKS[args.plugin](args.action == "remove", load_settings().state_dir)
         except (OSError, ValueError):
             p.error("cannot update local hooks safely")
         return

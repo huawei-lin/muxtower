@@ -145,20 +145,56 @@ In an asking mode, team members stop at every permission prompt and tasks sent t
 
 ## Antigravity CLI
 
-Run `muxtower run antigravity` after completing onboarding in `agy`. Handle approvals
-in the terminal. With the optional hook, the conversation view reads prompts, replies,
-tool summaries and errors from the matching conversation's `transcript.jsonl` under
-`~/.gemini/antigravity-cli/brain/`. It skips model thinking and raw tool output.
-Archived conversations remain readable while agy keeps their logs.
+Complete onboarding in `agy`, then run `muxtower run antigravity`. The CLI decides
+permissions unless you select a mode. New session offers Plan first, Accept edits
+and Auto. [Auto requires sandbox and account support](https://antigravity.google/docs/cli/reference/).
+Recovery keeps Plan first and drops initial prompts and more permissive mode flags.
 
-For hook-driven state, run `muxtower local-hook agy-events install` on the machine
-where you run agy, then start a new session. This opt-in exception adds a tagged
-entry in `~/.gemini/config/hooks.json`. Events are unauthenticated. Screen dialogs
-stay authoritative. The command runs a private script copy in muxtower's state
-directory. Run install again to refresh it or repair an older entry. Remove the
-entry with `muxtower local-hook agy-events remove`.
-Without hooks, muxtower recognizes the terminal prompt and cancellation hint.
-The CLI has no permission event. Check permission requests in the terminal.
+Use the app to pick an option on a complete numbered command, file edit, tool
+or single-choice question. Check the terminal for sign-in, trust, plan review,
+network access, wrapped or multi-select questions and ambiguous screens such
+as a queued prompt still visible above a new menu. No option is auto-selected.
+
+**Conversation and search.** For the default home, a unique open presence lock
+or a validated hook can identify the conversation. muxtower reads the public
+`transcript.jsonl` under `~/.gemini/antigravity-cli/brain/`. It skips thinking
+and raw tool output. An ambiguous lock or a missing public log can leave only
+Screen available. Archived conversations depend on the CLI keeping those logs.
+
+**Optional integrations.** Run these on the agent machine as the daemon user,
+with the same state directory. Install only the features you want.
+
+| Command | What it adds |
+| --- | --- |
+| `muxtower local-hook agy-http install` | Authenticated lifecycle events and a conversation hint through a tagged entry in `~/.gemini/config/hooks.json` |
+| `muxtower local-hook agy-mcp install` | Session tools through a local stdio bridge in `~/.gemini/config/mcp_config.json` |
+| `muxtower local-hook agy-events install` | The original unauthenticated local file events, as an alternative to HTTP |
+
+Replace `install` with `remove` to undo an installation. To switch from file
+events to HTTP, remove `agy-events` first. Ordinary launches never edit these
+files. The entries are global, but an unmanaged CLI gets no session tools.
+After changes, start a new session. Rerun install to refresh a helper after
+an upgrade. A changed entry or a different installation can prevent the
+bridge from activating. Check the entry before trying again.
+
+**Optional plan usage.** With a signed-in default profile and a CLI supporting
+[`agy usage --json`](https://antigravity.google/docs/cli/reference/), add this
+to the machine's `~/.config/muxtower/config.toml`, substituting the trusted
+absolute path to its registered binary. Restart that daemon.
+
+```toml
+[plan_usage.cli]
+antigravity = "/opt/example/bin/agy"
+```
+
+The path can only be set locally. While the hub enables plan usage, the daemon
+runs the command at most every five minutes. The CLI may contact its service and
+refresh its own credentials. muxtower never reads those credentials. A failed
+command clears the reading. Each machine has one default profile slot, even
+after switching logins in the same home. Alternate accounts are unsupported.
+Remove the entry and restart to opt out.
+
+### Headless setup
 
 On headless Linux without a secrets service, agy may need SSH_CONNECTION to
 find its file-stored login. Save this executable as `~/.local/bin/agy-headless`.

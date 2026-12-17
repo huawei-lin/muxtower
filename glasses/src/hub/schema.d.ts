@@ -645,8 +645,8 @@ export interface paths {
         };
         /**
          * Plan Usage
-         * @description The Claude and Codex plans the machines here are signed into, each with how much is used and which
-         *     machines use it; read every five minutes while the setting is on. Asking costs nothing.
+         * @description Plan usage by account and machine, checked every five minutes while enabled.
+         *     Native CLI checks also require a local opt-in. This request reads only the latest reports.
          */
         get: operations["plan_usage_v1_plan_usage_get"];
         put?: never;
@@ -4489,7 +4489,7 @@ export interface components {
          * @description A plan family, as a runtime's TOML names it (`plan`).
          * @enum {string}
          */
-        Provider: "claude" | "codex";
+        Provider: "claude" | "codex" | "antigravity";
         /** PutPlaybook */
         PutPlaybook: {
             /**
@@ -6468,7 +6468,7 @@ export interface components {
             label: string;
             /**
              * Model
-             * @description weekly_scoped: the model it counts
+             * @description the model or model group for a scoped window
              */
             model?: string | null;
             /**

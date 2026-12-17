@@ -3,12 +3,19 @@ answers (a pane runs one agent; each plugin finds only its own)."""
 
 from muxtower.sessions.claude_processes import ClaudeProcess
 from muxtower.sessions.naming import AgentName
-from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup, PaneAgentLookup, TranscriptLookup
+from muxtower.sessions.ports import (
+    ClaudeProcessPort,
+    ConversationLookup,
+    PaneAgentLookup,
+    ScopedProcesses,
+    TranscriptLookup,
+)
 
 
 class AgentProcesses:
     def __init__(self, plugins: list[ClaudeProcessPort]) -> None:
-        self.plugins = plugins
+        self.scoped = {p.runtime: p for p in plugins if isinstance(p, ScopedProcesses)}
+        self.plugins = [p for p in plugins if not isinstance(p, ScopedProcesses)]
 
     def remote_id(self, pane_pid: int, screen: str = "") -> str | None:
         return next((found for p in self.plugins if (found := p.remote_id(pane_pid, screen))), None)

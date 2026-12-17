@@ -1,13 +1,11 @@
-"""This machine's plans, read every five minutes from the providers with the CLIs' own sign-ins.
+"""This machine's plans, read every five minutes while the hub's setting is on.
 
-Each poll reads the sign-ins again (`credentials.py`) and keeps them only for the poll: the Default login of each
-provider (the CLI's own folder) and each configured account of a runtime with plans (`PlanSource`, from
-`[[accounts]]`: its own folder). A token that has expired, or expires within two minutes, is not used: the CLI
-signs in again itself (never this: a refresh here would sign Claude Code out), and the last reading stays, with
-its time. Anything that fails keeps the last reading too, and is logged without the token. A Default login not
-signed in here is left out; a configured account that cannot be read says why (`PlanLogin`: missing, expired,
-unreadable, or idle until its CLI renews its token), logged once each time that changes. While the setting is off
-nothing is read and nothing is kept (a node follows its hub's setting: `nodes/client.py`)."""
+For HTTP providers each poll reads the Default login and configured accounts from their own folders.
+An expired token or one with less than two minutes left is left to its CLI to renew. A failure keeps
+the last reading with its time. Configured logins that cannot be read say why (PlanLogin).
+The optional native CLI manages its own credentials. A failure clears its report because the profile
+may have signed out. Switching off clears every report.
+"""
 
 import asyncio
 import logging
@@ -37,12 +35,17 @@ class PlanReader:
     def __init__(
         self, logins: LoginPort, api: PlanApiPort, enabled: Callable[[], bool],
         clock: Callable[[], datetime] = lambda: datetime.now(UTC), accounts: Sequence[PlanSource] = (),
+        native: Callable[[datetime], PlanReport | None] | None = None,
     ) -> None:  # fmt: skip
         self.logins = logins
         self.api = api
         self.enabled = enabled  # blocking (a node reads whether it is one): called off the event loop
         self.clock = clock
+        self.native = native
+        self._next_native: datetime | None = None
         self.sources = (*DEFAULTS, *accounts)
+        if native is not None:
+            self.sources += (PlanSource(Provider.ANTIGRAVITY),)
         self.changed: list[Callable[[], None]] = []  # after each change, on the polling thread
         self.version = 0  # one more on each change: a node's link sends the reports again (`nodes/session.py`)
         self._lock = threading.Lock()
@@ -53,7 +56,9 @@ class PlanReader:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
         self._readers: dict[Provider, Callable[[PlanSource], PlanReport | None]] = {
-            Provider.CLAUDE: self._claude, Provider.CODEX: self._codex,
+            Provider.CLAUDE: self._claude,
+            Provider.CODEX: self._codex,
+            Provider.ANTIGRAVITY: self._native,
         }  # fmt: skip
 
     def reports(self) -> list[PlanReport]:
@@ -85,7 +90,13 @@ class PlanReader:
 
     def told(self) -> PlanReports:
         """What the hub is told (`plan_usage`)."""
-        return PlanReports(reports=self.reports(), logins=self.login_states())
+        reports = self.reports()
+        original = {Provider.CLAUDE, Provider.CODEX}
+        return PlanReports(
+            reports=[r for r in reports if r.provider in original],
+            additional=[r for r in reports if r.provider not in original],
+            logins=self.login_states(),
+        )
 
     # --- reading (blocking) --------------------------------------------------------------------
 
@@ -175,6 +186,19 @@ class PlanReader:
         if source.account_id and not refreshable and expires_at <= self.clock():
             raise Keep(LoginState.EXPIRED, drop=True)
         raise Keep(LoginState.IDLE)
+
+    def _native(self, source: PlanSource) -> PlanReport | None:
+        if self.native is None or source.account_id is not None or source.root is not None:
+            return None
+        # The hub may have switched off while another provider was being read.
+        now = self.clock()
+        if self._next_native is not None and now < self._next_native:
+            raise Keep()  # another provider woke the loop
+        if not self.enabled():
+            return None
+        self._next_native = now + timedelta(seconds=POLL_SECONDS)
+        report = self.native(now)
+        return report if self.enabled() else None
 
     def _claude(self, source: PlanSource) -> PlanReport | None:
         login: ClaudeLogin | None = read_login(self.logins.claude, source)

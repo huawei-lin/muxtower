@@ -344,10 +344,29 @@ class UsageSettings(BaseModel):
 
 
 class PlanUsageSettings(BaseModel):
-    """`[plan_usage]`: the Claude and Codex plans this machine's CLIs are signed into (`subscriptions/`). The
-    hub's applies to every machine: a node reads its plans only while its hub says so."""
+    """The hub switches plan usage for all machines. Native CLI readers also require a local opt-in."""
 
     enabled: bool = True
+    cli: dict[str, Path] = Field(default_factory=dict)
+
+    @field_validator("cli", mode="before")
+    @classmethod
+    def _commands(cls, raw: object) -> dict[str, Path]:
+        paths: dict[str, Path] = {}
+        if not isinstance(raw, dict):
+            logger.warning("ignoring plan_usage.cli: expected a table of absolute paths")
+            return paths
+        for key, value in raw.items():
+            if (
+                isinstance(key, str)
+                and isinstance(value, str | Path)
+                and Path(value).is_absolute()
+                and "\0" not in str(value)
+            ):
+                paths[key] = Path(value)
+            else:
+                logger.warning("ignoring invalid plan_usage.cli entry: expected an absolute path")
+        return paths
 
 
 class UpdatesSettings(BaseModel):

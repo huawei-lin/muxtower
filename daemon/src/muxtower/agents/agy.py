@@ -2,54 +2,62 @@
 
 import json
 from datetime import datetime
-from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 from muxtower.agent_text import truncate
+from muxtower.agents.agy_files import conversation_id as conversation_id
+from muxtower.agents.agy_files import transcript as transcript
 from muxtower.claude_conversation import SLOTS
 from muxtower.sessions.inline import Finding
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 
 
-def conversation_id(path: str) -> str | None:
-    if not path.endswith("/transcript.jsonl"):
-        return None
-    file = Path(path)
-    if file.parts[-3:] != (".system_generated", "logs", "transcript.jsonl"):
-        return None
-    cid = file.parent.parent.parent.name
-    try:
-        return cid if str(UUID(cid)) == cid else None
-    except ValueError:
-        return None
-
-
-def transcript(cid: object, reported: object) -> str | None:
-    if not isinstance(cid, str) or not isinstance(reported, str) or "\x00" in reported:
-        return None
-    root = Path.home() / ".gemini/antigravity-cli/brain"
-    path = Path(reported).expanduser() if reported.startswith("~/") else Path(reported)
-    if path.name not in ("transcript.jsonl", "transcript_full.jsonl"):
-        return None
-    target = path.with_name("transcript.jsonl")
-    if conversation_id(str(target)) != cid or target.parent.parent.parent.parent != root:
-        return None
-    try:
-        if target.resolve() != root.resolve() / target.relative_to(root):
+def argument(value: object) -> str | None:
+    """The public log encodes individual string arguments as JSON strings."""
+    if isinstance(value, str) and value.startswith('"'):
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
             return None
-    except (OSError, RuntimeError, ValueError):
-        return None
-    return str(target)
+    return value if isinstance(value, str) and value and "\x00" not in value else None
 
 
 def detail(args: object) -> str | None:
     if isinstance(args, dict):
-        for key in ("Path", "AbsolutePath", "TargetFile", "CommandLine", "Query", "Url"):
-            value = args.get(key)
-            if isinstance(value, str):
-                return truncate(value.strip('"'))
+        for key in ("CommandLine", "Path", "AbsolutePath", "TargetFile", "Query", "Url", "Prompt"):
+            if value := argument(args.get(key)):
+                return truncate(value)
     return None
+
+
+def planner(row: dict[str, Any]) -> bool:
+    return row.get("type") == "PLANNER_RESPONSE" and row.get("source") in (None, "MODEL")
+
+
+def working_dir(entry: Any) -> str | None:
+    """A tool's explicit folder, never inferred from shell text."""
+    if not isinstance(entry, dict) or not planner(entry):
+        return None
+    calls = entry.get("tool_calls")
+    if isinstance(calls, list):
+        for call in reversed(calls):
+            if (
+                isinstance(call, dict)
+                and call.get("name") == "run_command"
+                and isinstance(args := call.get("args"), dict)
+            ):
+                cwd = argument(args.get("Cwd", args.get("cwd")))
+                if cwd and cwd.startswith("/") and ".." not in cwd.split("/"):
+                    return cwd
+    return None
+
+
+def _request(text: str) -> str:
+    start, end = "<USER_REQUEST>", "</USER_REQUEST>"
+    if start in text:
+        body, closed, _ = text.partition(start)[2].partition(end)
+        return body.strip() if closed and start not in body else ""
+    return text.partition("<ADDITIONAL_METADATA>")[0].strip() if end not in text else ""
 
 
 class AgyTranscript(Finding):
@@ -67,7 +75,7 @@ class AgyTranscript(Finding):
             self._seq += 1
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if isinstance(row, dict):
                 added.extend(self._items(row))
@@ -79,25 +87,30 @@ class AgyTranscript(Finding):
     def _items(self, row: dict[str, Any]) -> list[ConversationItem]:
         try:
             at = datetime.fromisoformat(str(row.get("created_at")))
-        except ValueError:
+        except (ValueError, RecursionError):
             at = None
         seq = self._seq * SLOTS
         content = row.get("content")
         text = content.strip() if isinstance(content, str) else ""
         kind = row.get("type")
-        if row.get("status") in ("ERROR", "FAILED") or kind == "ERROR":
+        if kind == "USER_INPUT" and row.get("source") not in (None, "USER_EXPLICIT"):
+            return []
+        if kind not in ("USER_INPUT", "ERROR") and not planner(row):
+            return []
+        if kind == "ERROR" and row.get("source") not in (None, "MODEL"):
+            return []
+        if kind == "ERROR" or row.get("status") in ("ERROR", "FAILED"):
             return [
                 ConversationItem(
                     seq=seq,
                     at=at,
                     kind=ConversationItemKind.RESULT,
                     status=ItemStatus.ERROR,
-                    text=truncate(text) if text else "Tool or model request failed",
+                    text=truncate(text) if kind == "ERROR" and text else "Tool or model request failed",
                 )
             ]
         if kind == "USER_INPUT":
-            if text.startswith("<USER_REQUEST>"):
-                text = text.removeprefix("<USER_REQUEST>").partition("</USER_REQUEST>")[0].strip()
+            text = _request(text)
             return [ConversationItem(seq=seq, at=at, kind=ConversationItemKind.PROMPT, text=text)] if text else []
         if kind != "PLANNER_RESPONSE":
             return []
@@ -107,7 +120,7 @@ class AgyTranscript(Finding):
         calls = row.get("tool_calls")
         if isinstance(calls, list):
             for i, call in enumerate(calls[: SLOTS - 1], 1):
-                if isinstance(call, dict) and isinstance(call.get("name"), str):
+                if isinstance(call, dict) and isinstance(call.get("name"), str) and call["name"].strip():
                     items.append(
                         ConversationItem(
                             seq=seq + i,

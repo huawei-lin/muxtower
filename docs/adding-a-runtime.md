@@ -83,4 +83,7 @@ approval before adding a global hook. The opt-in command
 `~/.gemini/config/hooks.json`. The [CLI hook](https://antigravity.google/docs/hooks/)
 does nothing outside managed panes. It records only event name, conversation ID,
 transcript path and time under the session ID in the daemon's hooks directory.
-It receives no muxtower token. See [Agents](agents.md) for removal.
+It receives no muxtower token. The alternative `agy-http` hook and independent
+`agy-mcp` bridge require separate explicit installation. Credentials reach each
+enabled helper through the private launch environment. See
+[Agents](agents.md#antigravity-cli) for activation and removal.

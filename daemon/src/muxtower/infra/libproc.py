@@ -142,10 +142,11 @@ class LibProc:
         info = self.bsd(pid)
         return info[2] if info else None
 
-    def open_files(self, pid: int) -> list[str] | None:
-        nfds = 4096
-        raw = self._info(pid, PROC_PIDLISTFDS, nfds * FDINFO_SIZE)
-        if raw is None:
+    def open_files(self, pid: int, *, strict: bool = False) -> list[str] | None:
+        """Strict callers need proof of uniqueness. A full buffer could omit another vnode."""
+        capacity = 4096 * FDINFO_SIZE
+        raw = self._info(pid, PROC_PIDLISTFDS, capacity)
+        if raw is None or (strict and (not raw or len(raw) >= capacity or len(raw) % FDINFO_SIZE)):
             return None
         found = []
         buf = ctypes.create_string_buffer(FDPATH_SIZE)
@@ -154,7 +155,15 @@ class LibProc:
             if kind != PROX_FDTYPE_VNODE:
                 continue
             got = self.c.proc_pidfdinfo(pid, fd, PROC_PIDFDVNODEPATHINFO, buf, FDPATH_SIZE)
-            if got == FDPATH_SIZE and (path := path_at(buf.raw, FILEINFO_SIZE + VNODE_INFO_SIZE)):
+            if got != FDPATH_SIZE:
+                if strict:
+                    return None
+                continue
+            offset = FILEINFO_SIZE + VNODE_INFO_SIZE
+            data = buf.raw
+            if strict and (data[offset : offset + 1] != b"/" or b"\0" not in data[offset:]):
+                return None
+            if path := path_at(data, offset):
                 found.append(path)
         return found
 

@@ -169,11 +169,17 @@ class Indexer:
         kind = kind_of(t.transcript_format, t.path)
         if kind.store is not None:  # kept in its agent's store (an ended session's): read once, whole
             return self._stored(t, was, kind.store), 0
+        if kind.public and not kind.public(t.path):
+            if was:
+                self.index.forget([t.key])
+            return 0, 0
         try:
             st = os.stat(t.path)
         except OSError:
             return 0, 0
         stamp = f"{st.st_size}:{st.st_mtime_ns}"
+        prefix = f"{kind.key}:{st.st_dev}:{st.st_ino}:" if kind.index_by_builder else ""
+        stamp = prefix + stamp
         if was and was.stamp == stamp and was.session == t.session:
             return 0, 0
         if not kind.by_line:  # read whole: its lines are not Claude Code's
@@ -182,10 +188,17 @@ class Indexer:
             return added, used
         offset, line = (was.offset, was.line) if was and was.offset <= st.st_size else (0, 0)
         replace = was is not None and (was.offset > st.st_size)  # rewritten: from the start
+        # A previous release used the default line decoder and could mark an empty index complete.
+        if (
+            kind.index_by_builder
+            and was
+            and (not (was.stamp or "").startswith(prefix) or was.offset == st.st_size or was.session != t.session)
+        ):
+            offset, line, replace = 0, 0, True
         lines: list[bytes] = []
         used = 0
         try:
-            with open(t.path, "rb") as f:
+            with kind.open(t.path) as f:
                 f.seek(offset)
                 while used < limit:
                     raw = f.readline()
@@ -196,8 +209,13 @@ class Indexer:
         except OSError:
             return 0, 0
         done = offset + used >= st.st_size
-        rows = list(claude_rows(lines, line + 1))
-        source = Source(t.key, t.session, offset + used, line + len(lines), stamp if done else None)
+        if kind.index_by_builder:
+            builder = kind.builder()
+            builder._seq = line
+            rows = item_rows(builder.feed_lines(lines))
+        else:
+            rows = list(claude_rows(lines, line + 1))
+        source = Source(t.key, t.session, offset + used, line + len(lines), stamp if done else prefix or None)
         self.read_bytes += used
         return self.index.add(source, rows, replace=replace), used
 

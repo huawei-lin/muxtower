@@ -74,8 +74,8 @@ const ROWS: Row[] = [
   row('asr.language', 'Voice input', 'Language', 'text', 'restart', '', { help: 'E.g. zh; empty: detected per recording', more: true }),
   row('usage.cpu_percent', 'Usage alerts', 'CPU above (% of one core, 1 min)', 'number', 'now', 20),
   row('usage.rss_mb', 'Usage alerts', 'Memory above (MB)', 'number', 'now', 500),
-  row('plan_usage.enabled', 'Plan usage', 'Read Claude and Codex plan usage', 'bool', 'now', true, {
-    help: 'Every machine reads the plans its own CLIs are signed into, every 5 minutes; off: no machine reads them',
+  row('plan_usage.enabled', 'Plan usage', 'Read plan usage', 'bool', 'now', true, {
+    help: 'Every 5 minutes on each machine. Turning this off stops all plan checks.',
   }),
   row(
     'triggers.start_mode',
