@@ -82,7 +82,9 @@ export function watchFrame(onChange: (change: FrameChange) => void): () => void 
   document.addEventListener('fullscreenchange', fullscreen)
   document.addEventListener('webkitfullscreenchange', fullscreen)
   screen.orientation?.addEventListener?.('change', rotation)
-  const layout = useLayoutPrefs.subscribe((s, prev) => s.layout !== prev.layout && onChange('layout'))
+  const layout = useLayoutPrefs.subscribe(
+    (s, prev) => (s.layout !== prev.layout || s.sidebarWidth !== prev.sidebarWidth || s.listWidth !== prev.listWidth) && onChange('layout'),
+  )
   const drawer = useLayoutDrawer.subscribe((s, prev) => s.open !== prev.open && onChange('drawer'))
   return () => {
     window.removeEventListener('resize', resize)

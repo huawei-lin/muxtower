@@ -2,6 +2,7 @@ import { ArrowDown, MoveHorizontal } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { countRender } from '@/lib/diagnostics'
 import { onFontsLoaded } from '@/lib/fonts'
+import { paneDrag } from '@/lib/layout-prefs'
 import { TOUCH_QUERY } from '@/lib/use-media-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -149,6 +150,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
       setEmojiScale(scrollBox, probe.current, emojiProbe.current)
       clearTimeout(timer)
       timer = setTimeout(() => {
+        if (paneDrag.getState()) return
         const line = probe.current!.getBoundingClientRect()
         const style = getComputedStyle(scrollBox)
         const width = scrollBox.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
@@ -170,6 +172,9 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     observer.observe(scrollBox)
     const stopFonts = onFontsLoaded(measure)
     // The frame changed on purpose: fit once it settles (the debounce above), never taken for a bounce.
+    const stopDrag = paneDrag.subscribe((active) => {
+      if (!active) measure()
+    })
     const unwatch = watchFrame((c) => {
       if (c === 'fullscreen') epoch++
       change = c
@@ -177,6 +182,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     })
     return () => {
       clearTimeout(timer)
+      stopDrag()
       unwatch()
       observer.disconnect()
       stopFonts()
