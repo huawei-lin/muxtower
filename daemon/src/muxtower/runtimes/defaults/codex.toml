@@ -219,8 +219,8 @@ dangerous = true
 # The first Enter and its retry can each leave a blank line immediately above the footer rule.
 box = '^›(?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*[^\s›][^\n]*)*)(?:(?:\n[ \t]*){1,2}(?=\n─{8,}))?(?:\n(?![ \t]*[›>])[^\n]*){0,5}\Z'
 image = '\[Image #\d+\]'
-# Empty, it shows a faint placeholder (or a suggestion) right after its glyph; what is typed is drawn plain.
-placeholder = '^(?:\x1b\[[0-9;]*m)*›(?:\x1b\[[0-9;]*m)*[ \t\u00a0]*\x1b\[2m'
+# The faint span may start with one inverse cursor glyph. A plain draft after it still counts.
+placeholder = '^(?:\x1b\[[0-9;]*m)*›(?:(?:\x1b\[[0-9;]*m)*[ \t\u00a0]+)?(?P<faint>\x1b\[.*)$'
 hook_events = ["UserPromptSubmit"]
 retry_after = 2.5
 give_up_after = 2.5

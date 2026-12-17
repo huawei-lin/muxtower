@@ -151,21 +151,49 @@ def test_nothing_is_typed_into_a_box_that_holds_text(
     assert res.status_code == 409 and "already holds text" in res.json()["detail"] and pane.sent == []
     assert client.post(f"/v1/sessions/{sid}/input", json={"key": "C-u"}, headers=auth).status_code == 204  # keys go
 
-    # Empty, or showing only a faint placeholder or suggestion (Claude Code 2.1.341, Codex 0.172 draw them so):
-    # typed into.
-    for faint in ('\x1b[39m❯\u00a0 \x1b[2mTry "fix lint errors"\x1b[0m', "\x1b[39m❯\u00a0 \x1b[2madd a test\x1b[0m"):
-        pane.ansi = f"● Done.\n\n{RULE}\n{faint}\n{RULE}\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+    # Empty, or showing only a faint placeholder or suggestion (Claude Code 2.1.341 draws `\x1b[2m…`; 2.1.347+
+    # puts an inverse-video cursor on its first character before combined dim `\x1b[0;2m…`): typed into.
+    faint_lines = (
+        '\x1b[39m❯\u00a0 \x1b[2mTry "fix lint errors"\x1b[0m',
+        "\x1b[39m❯\u00a0 \x1b[2madd a test\x1b[0m",
+        "\x1b[39m❯\u00a0\x1b[7m帮\x1b[0;2m我补充一下这个模块的单元测试\x1b[0m",
+        "\x1b[39m❯\u00a0\x1b[7my\x1b[0;2mes, open it\x1b[0m",
+        "\x1b[39m❯\u00a0\x1b[7m🛠️\x1b[0;2m fix build\x1b[0m",
+        "\x1b[39m❯\u00a0\x1b[7ma\x1b[0;2muto\x1b[0m",  # matches a word in the footer below; box line still wins
+    )
+    for faint in faint_lines:
+        pane.ansi = f"● Done.\n\n{RULE}\n{faint}\n{RULE}\n  ⏵⏵ auto mode on (shift+tab to cycle)\n"
         send(client, auth, sid, CJK)
-    assert pane.sent[1:] == [("text", CJK), ("key", "Enter")] * 2
-    pane.ansi = f"● Done.\n\n{RULE}\n\x1b[39m❯\u00a0 typed by someone\n{RULE}\n  ⏵⏵ bypass permissions on\n"
-    assert client.post(f"/v1/sessions/{sid}/input", json={"text": CJK, "enter": True}, headers=auth).status_code == 409
+    assert pane.sent[1:] == [("text", CJK), ("key", "Enter")] * len(faint_lines)
+    # Typed text, even with an inverse cursor on its first character, extended colour codes containing "2", or a
+    # trailing faint hint after typed words, is never treated as an empty box.
+    typed_lines = (
+        "\x1b[39m❯\u00a0 typed by someone",
+        "\x1b[39m❯\u00a0\x1b[7mt\x1b[0myped with cursor on first char",
+        "\x1b[39m❯\u00a0\x1b[38;2;200;200;200mtruecolor typed text\x1b[0m",
+        "\x1b[39m❯\u00a0\x1b[38;5;2mgreen typed text\x1b[0m",
+        "\x1b[39m❯\u00a0/rename \x1b[2m[name]\x1b[0m",
+    )
+    sent = pane.sent.copy()
+    for typed_line in typed_lines:
+        pane.ansi = f"● Done.\n\n{RULE}\n{typed_line}\n{RULE}\n  ⏵⏵ bypass permissions on\n"
+        res = client.post(f"/v1/sessions/{sid}/input", json={"text": CJK, "enter": True}, headers=auth)
+        assert res.status_code == 409 and pane.sent == sent, typed_line
 
 
 def test_codex_tells_its_placeholder_from_typed_text(app: FastAPI) -> None:
     codex = app.state.sessions.runtimes["codex"]
     footer = "\n\n  gpt-5.5 default · ~/projects/web\n"
     assert codex.typed_text("\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m" + footer) == ""
+    assert codex.typed_text("\x1b[1m›\x1b[0m \x1b[7mA\x1b[0;2msk Codex to do anything\x1b[0m" + footer) == ""
+    assert codex.typed_text("\x1b[1m›\x1b[0m \x1b[7mh\x1b[0mello there" + footer) == "hello there"
+    assert codex.typed_text("\x1b[1m›\x1b[0m \x1b[38;2;200;200;200mhello there\x1b[0m" + footer) == "hello there"
     assert codex.typed_text("\x1b[1m›\x1b[0m hello there" + footer) == "hello there"
+    assert codex.typed_text("›\x1b[2mAsk anything\x1b[0m" + footer) == ""
+    assert codex.typed_text("› \x1b[38;5;7;7me\u0301\x1b[27;38;2;7;2;0;2mdit\x1b[0m" + footer) == ""
+    assert codex.typed_text("› \x1b[2mAsk\x1b[0m me" + footer) == "Ask me"
+    assert codex.typed_text("› \x1b[7mA\x1b[0;2m" + footer) == "A"
+    assert codex.typed_text("› \x1b[2mAsk\x1b[0m\n  draft" + footer) == "Ask\n  draft"
 
 
 def test_still_there_it_is_typed_but_not_sent_and_send_presses_enter_alone(
@@ -319,6 +347,8 @@ def test_claudes_queued_hint_is_an_empty_box(app: FastAPI) -> None:
     claude = app.state.sessions.runtimes["claude-code"]
     hint = f"● Working.\n{RULE}\n\x1b[39m❯ Press up to edit queued messages\n{RULE}\n  esc to interrupt\n"
     assert claude.typed_text(hint) == ""
+    longer = hint.replace("queued messages", "queued messages later")
+    assert claude.typed_text(longer) == "Press up to edit queued messages later"
     assert claude.typed_text(hint.replace("Press up to edit queued messages", "fix the tests")) == "fix the tests"
 
 
@@ -365,6 +395,9 @@ def test_codex_image_draft_retries_once(
 def test_codex_image_box_with_wrapped_footer_blocks_a_second_message(app: FastAPI) -> None:
     codex = app.state.sessions.runtimes["codex"]
     assert codex.typed_text(screens.CODEX_IMAGE_DRAFT) == "[Image #1] 请检查图表"
+    styled = screens.CODEX_IMAGE_DRAFT.replace("› [Image", "› \x1b[7m[\x1b[0;2mImage")
+    styled = styled.replace("图表\n", "图表\x1b[0m\n\n")
+    assert codex.typed_text(styled) == "[Image #1] 请检查图表"
     assert codex.typed_in(f"› old message\n\n\n\n{RULE}\n  model\n  status\n  warning") is None
     assert codex.typed_in("› old message\n\n  one\n  two\n  three\n  four\n  five") is None
 

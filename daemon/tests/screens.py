@@ -503,6 +503,8 @@ SUGGESTION_ANSI = (
     f"\x1b[38;5;244m{RULE}\n"
     "\x1b[39m  \x1b[38;5;211m⏵⏵ bypass permissions on\x1b[38;5;246m (shift+tab to cycle)\x1b[39m\n"
 )
+# An inverse cursor covers just the first grapheme of a faint suggestion.
+INVERSE_SUGGESTION_ANSI = SUGGESTION_ANSI.replace("\x1b[2myes, open it", "\x1b[7my\x1b[0;2mes, open it")
 TYPED_ANSI = SUGGESTION_ANSI.replace("\x1b[2myes, open it\x1b[0m", "yes, open it")  # typed by someone: plain
 
 # Claude Code dialogs no rule knows by name: each one's chrome (top rule, title, option markers, footer) as
