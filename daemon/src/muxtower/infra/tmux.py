@@ -22,7 +22,7 @@ SECRET_ENV = Path(secret_env.__file__)  # the launch wrapper, run by path with -
 TIMEOUT_SECONDS = 3.0
 _FIELDS = (
     "#{pane_id}\t#{session_name}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{socket_path}"
-    "\t#{window_activity}\t#{alternate_on}\t#{session_attached}"
+    "\t#{window_activity}\t#{alternate_on}\t#{session_attached}\t#{pane_dead}\t#{pane_dead_status}\t#{pane_dead_signal}"
 )
 # What marks a process as running inside a Claude Code session (its id, its Remote Control bridge, "child
 # session"). A daemon started from one inherits it, and so would a tmux server it starts: an agent launched
@@ -131,7 +131,12 @@ def own_scope(cgroup: Path = Path("/proc/self/cgroup")) -> list[str]:
         return []
     found = shutil.which("systemd-run", path=_ENV.get("PATH"))
     said = "--description=tmux server of muxtower's sessions"  # else the whole command, its token too
-    return [found, "--user", "--scope", "--quiet", "--collect", said, "--"] if found else []
+    # OOMPolicy=continue: a child command OOM inside a session must not make systemd kill the whole tmux server.
+    return (
+        [found, "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", said, "--"]
+        if found
+        else []
+    )
 
 
 def _macos_foreground_server(socket: str) -> bool:
@@ -260,7 +265,11 @@ class TmuxCli:
                 break
             time.sleep(0.1)
         if not dead:
-            self._run(pane.socket, "set-option", "-w", "-t", pane.pane_id, "remain-on-exit", "off", check=False)
+            kept = self._run(
+                pane.socket, "set-option", "-w", "-t", pane.pane_id, "remain-on-exit", "failed", check=False
+            )
+            if kept.returncode != 0:  # tmux < 3.2 has only on/off
+                self._run(pane.socket, "set-option", "-w", "-t", pane.pane_id, "remain-on-exit", "off", check=False)
             shown = self._run(pane.socket, "display-message", "-p", "-t", pane.pane_id, "#{pane_dead}", check=False)
             dead = shown.returncode != 0 or shown.stdout.strip() == "1"  # it ended just then
             if not dead:
@@ -339,12 +348,18 @@ class TmuxCli:
         panes = []
         for line in result.stdout.splitlines():
             parts = line.split("\t")
-            if len(parts) == 9:
+            if len(parts) == 12:
                 pid = int(parts[4]) if parts[4].isdigit() else 0
                 activity = int(parts[6]) if parts[6].isdigit() else 0
                 alternate, attached = parts[7] == "1", parts[8] not in ("", "0")
+                dead = parts[9] == "1"
+                dead_status = int(parts[10]) if dead and parts[10].lstrip("-").isdigit() else None
+                dead_signal = int(parts[11]) if dead and parts[11].lstrip("-").isdigit() else None
                 pane_id, session, command, cwd, server = parts[0], parts[1], parts[2], parts[3], parts[5]
-                info = PaneInfo(socket, pane_id, session, command, cwd, pid, server, activity, alternate, attached)
+                info = PaneInfo(
+                    socket, pane_id, session, command, cwd, pid, server, activity, alternate, attached,
+                    dead, dead_status, dead_signal,
+                )  # fmt: skip
                 panes.append(info)
         return panes
 
@@ -440,6 +455,9 @@ class TmuxCli:
         if attached not in ("", "0"):
             self._run(pane.socket, "resize-window", "-A", "-t", pane.pane_id, check=False)
         self._run(pane.socket, "set-option", "-w", "-u", "-t", pane.pane_id, "window-size", check=False)
+
+    def keep_failed(self, pane: PaneRef) -> None:
+        self._run(pane.socket, "set-option", "-w", "-t", pane.pane_id, "remain-on-exit", "failed", check=False)
 
     def kill_session(self, socket: str, name: str) -> None:
         self._run(socket, "kill-session", "-t", f"={name}", check=False)

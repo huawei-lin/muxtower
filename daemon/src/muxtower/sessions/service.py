@@ -204,7 +204,7 @@ class SessionService:
             c.busy_stale_hidden,
             live.linked,
             has_background_tasks=bool(live.background_tasks),
-            background_keeps_busy=bool(c.background_tasks and c.background_tasks.keeps_busy),
+            background_keeps_busy=runtime.background_tasks_keep_busy(live.background_tasks),
         )
 
     def view(self, record: SessionRecord) -> Session:

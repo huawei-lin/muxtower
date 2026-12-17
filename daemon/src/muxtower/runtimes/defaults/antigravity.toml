@@ -162,12 +162,21 @@ steer = [{ key = "M-m" }]
 
 [background_tasks]
 # Running background commands, timers, and subagents shown in the tray below the input box
-# (e.g. "  ● [10:08:47] for host in lightsail mac-mini m... running", "  ● [10:05:45] 16m timer running").
+# (e.g. "  ● [10:08:47] for host in lightsail mac-mini m... running",
+#       "  ● [10:05:45] 16m timer running",
+#       "  ● Agent(self: Daemon Conflict Resolver) · Gemini 4 Neon  Generating · 20m42s").
 lines = [
-  '^[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+((?:\[\d{2}:\d{2}:\d{2}\][ \t]+)?\S[^\n]*?\b(?:running|waiting|in[ \t]+progress)\b[^\n]*)$',
+  '^[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+((?:\[\d{2}:\d{2}:\d{2}\][ \t]+)?\S[^\n]*?\b(?i:running|waiting|in[ \t]+progress)\b[^\n]*)$',
+  '^[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+(Agent\([^\n]+\)(?:[ \t]+·[ \t]+|[ \t]{2,})(?![^\n]*\b(?i:idle|done|completed|finished|failed|stopped|cancell?ed|exited|killed)\b)\S[^\n]*|Agent\([^\n]+(?:…|\.\.\.))$',
 ]
 fallback = [
-  '[·|][ \t]*(\d+[ \t]+tasks?(?:\(s\))?)[ \t]*(?:·[ \t]*/tasks|$)',
+  '[·|][ \t]*([1-9]\d*[ \t]+(?:tasks?|subagents?)(?:\(s\))?)(?=[ \t]*(?:[·|]|$))',
+]
+# Subagents are never daemons, so a visible running subagent keeps an otherwise-idle session BUSY
+# even without an active BackgroundWait hook (adopted pane, missed hook, or long silent step).
+keeps_busy_patterns = [
+  '^Agent\(',
+  '^[1-9]\d*[ \t]+subagents?(?:\(s\))?$',
 ]
 last_lines = 12
 

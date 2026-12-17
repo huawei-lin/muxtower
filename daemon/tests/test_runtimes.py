@@ -465,9 +465,21 @@ def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Pa
         "──────────────────────────────────────────────────\n"
         "❯ \n"
         "──────────────────────────────────────────────────\n"
-        "  ⏵⏵ auto mode on · 1 background shell, 1 background monitor, 1 cron job · ↓ to manage\n"
+        "  ⏵⏵ auto mode on · 1 background shell, 1 background monitor, 1 cron job, 2 subagents · ↓ to manage\n"
     )
-    assert cc.background_tasks_of(broad_cc) == ["1 background shell", "1 background monitor", "1 cron job"]
+    assert cc.background_tasks_of(broad_cc) == [
+        "1 background shell",
+        "1 background monitor",
+        "1 cron job",
+        "2 subagents",
+    ]
+    assert cc.background_tasks_keep_busy(["2 subagents"]) is True
+    assert (
+        cc.background_tasks_of(
+            broad_cc.replace("1 background shell, 1 background monitor, 1 cron job, 2 subagents", "0 tasks")
+        )
+        == []
+    )
     assert cc.config.background_tasks is not None and cc.config.background_tasks.keeps_busy is True
     # Text typed inside the prompt box or quoted above it is never taken as a live background task.
     draft_only = (
@@ -493,18 +505,24 @@ def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Pa
         "1 subagent running",
     ]
     assert cx.background_tasks_of("› \n  2 agents running · /ps to view\n") == ["2 agents running"]
+    assert cx.background_tasks_of("› \n  0 background terminals running · /ps to view\n") == []
+    assert cx.background_tasks_keep_busy(["2 agents running"]) is True
     assert cx.config.background_tasks is not None and cx.config.background_tasks.keeps_busy is True
     assert cx.background_tasks_of("1 background terminal running\n" + "\n" * 6 + "› \n  gpt-5 · ~/repo\n") == []
 
-    # Custom runtime with per-line bullet tasks and a footer count fallback.
+    # Custom runtime with per-line bullet tasks, selective keeps_busy_patterns, and a footer count fallback.
     (tmp_path / "tasks.toml").write_text(
         """
 name = "tasks"
 binary = "tasks"
 prompt = '^─{8,}[^\\n]*\\n>[^\\n]*\\n─{8,}[^\\n]*(?:\\n[^\\n]*){0,12}\\Z'
 [background_tasks]
-lines = ['^[ \\t]*[●⏺○][ \\t]+((?:\\[\\d{2}:\\d{2}:\\d{2}\\][ \\t]+)?\\S[^\\n]*?\\b(?:running|waiting)\\b[^\\n]*)$']
-fallback = ['[·|][ \\t]*(\\d+[ \\t]+tasks?(?:\\(s\\))?)[ \\t]*(?:·[ \\t]*/tasks|$)']
+lines = [
+  '^[ \\t]*[●⏺○][ \\t]+((?:\\[\\d{2}:\\d{2}:\\d{2}\\][ \\t]+)?\\S[^\\n]*?\\b(?:running|waiting)\\b[^\\n]*)$',
+  '^[ \\t]*[●⏺○][ \\t]+(Agent\\([^\\n]+\\)[ \\t]+·[ \\t]+\\S[^\\n]*)$',
+]
+fallback = ['[·|][ \\t]*([1-9]\\d*[ \\t]+(?:tasks?|subagents?)(?:\\(s\\))?)(?=[ \\t]*(?:[·|]|$))']
+keeps_busy_patterns = ['^Agent\\(', '^[1-9]\\d*[ \\t]+subagents?(?:\\(s\\))?$']
 last_lines = 10
 """
     )
@@ -523,13 +541,28 @@ last_lines = 10
         "[10:08:47] for host in lightsail mac-mini m... running",
         "[10:05:45] 16m timer running",
     ]
+    assert custom.background_tasks_keep_busy(custom.background_tasks_of(tray)) is False
+    subagent_tray = (
+        "──────────────────────────────────────────────────\n"
+        ">\n"
+        "──────────────────────────────────────────────────\n"
+        "  ● Agent(self: Worker) · Model  Generating · 20m42s\n"
+        "──────────────────────────────────────────────────\n"
+        "? for shortcuts              auto · 1 subagent(s)\n"
+    )
+    sub_items = custom.background_tasks_of(subagent_tray)
+    assert sub_items == ["Agent(self: Worker) · Model Generating · 20m42s"]
+    assert custom.background_tasks_keep_busy(sub_items) is True
     collapsed_tray = (
         "──────────────────────────────────────────────────\n"
         ">\n"
         "──────────────────────────────────────────────────\n"
-        "? for shortcuts              auto · 2 task(s) · /tasks\n"
+        "? for shortcuts              auto · 2 task(s) · 1 subagent(s) · /tasks\n"
     )
-    assert custom.background_tasks_of(collapsed_tray) == ["2 task(s)"]
+    collapsed_items = custom.background_tasks_of(collapsed_tray)
+    assert collapsed_items == ["2 task(s)", "1 subagent(s)"]
+    assert custom.background_tasks_keep_busy(collapsed_items) is True
+    assert custom.background_tasks_keep_busy(["2 task(s)"]) is False
 
 
 def test_an_mcp_env_template_that_cannot_be_merged_is_turned_off_and_the_rest_kept(

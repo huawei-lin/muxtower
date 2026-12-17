@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -469,6 +470,44 @@ def test_antigravity_screen_rules() -> None:
         ]
     )
     assert rt.background_tasks_of(footer_only) == ["2 task(s)"]
+    assert rt.background_tasks_keep_busy(rt.background_tasks_of(footer_only)) is False
+
+    # Running subagents in the tray (e.g. Generating / Running / Thinking / narrow truncation) and footer fallback.
+    sub_tasks = rt.background_tasks_of(screens.ANTIGRAVITY_SUBAGENT_WAIT)
+    assert sub_tasks == ["Agent(self: Daemon Conflict Resolver) · Gemini 4 Neon Generating · 20m42s"]
+    assert rt.background_tasks_keep_busy(sub_tasks) is True
+    assert rt.classify(screens.ANTIGRAVITY_SUBAGENT_WAIT).state == AgentState.IDLE
+
+    sub_role_with_status_word = "\n".join(
+        [
+            "  ● Agent(self: Quoted Old Worker) · Gemini 4 Neon  Generating · 5m00s",
+            rule120,
+            ">",
+            rule120,
+            "  ● Agent(self: Fix Failed Tests) · Gemini 4 Neon  Running command · 1m05s",
+            "  ● Agent(self: Narrow Truncated Wor…",
+            "  ● Agent(self: Finished Worker) · Gemini 4 Neon  Completed · 2m10s",
+            "  ● Agent(self: Idle Worker) · Gemini 4 Neon  Idle",
+            rule120,
+            "? for shortcuts                                    auto · Gemini 4 Neon · high · 2 subagent(s)",
+        ]
+    )
+    assert rt.background_tasks_of(sub_role_with_status_word) == [
+        "Agent(self: Fix Failed Tests) · Gemini 4 Neon Running command · 1m05s",
+        "Agent(self: Narrow Truncated Wor…",
+    ]
+    sub_footer_only = "\n".join(
+        [
+            rule120,
+            ">",
+            rule120,
+            "? for shortcuts                          auto · Gemini 4 Neon · high · 1 task(s) · 1 subagent(s) · /tasks",
+        ]
+    )
+    assert rt.background_tasks_of(sub_footer_only) == ["1 task(s)", "1 subagent(s)"]
+    assert rt.background_tasks_keep_busy(rt.background_tasks_of(sub_footer_only)) is True
+    zero_footer = "\n".join([rule120, ">", rule120, "? for shortcuts · 0 task(s) · 0 subagent(s)"])
+    assert rt.background_tasks_of(zero_footer) == []
 
     # Long wrapped watch event quoting "Allow calling this tool?" must not trigger needs_permission.
     rule = "─" * 120
@@ -1033,6 +1072,29 @@ def test_antigravity_stop_with_fully_idle_false_stays_busy_until_fully_idle(
         ).status_code
         == 200
     )
+    assert app.state.directory.get(sid).state == AgentState.IDLE
+
+    # A visibly running subagent in the tray keeps the session BUSY even across a long silent Generating stretch
+    # (past busy_stale_seconds and busy_stale_hidden_seconds), on an IDLE hook, or with no hook (adopted pane),
+    # and clears immediately back to IDLE once the subagent disappears from the tray.
+    pane.screen = screens.ANTIGRAVITY_SUBAGENT_WAIT
+    app.state.monitor.tick()
+    sub_view = app.state.directory.get(sid)
+    assert sub_view.state == AgentState.BUSY
+    assert sub_view.background_tasks == ["Agent(self: Daemon Conflict Resolver) · Gemini 4 Neon Generating · 20m42s"]
+
+    # Even with an old BackgroundWait hook past busy_stale_seconds, the detected subagent prevents STALE_HOOK.
+    live.hook = HookState(AgentState.BUSY, at=time.monotonic() - hidden - 30, background=True)
+    app.state.monitor.tick()
+    assert app.state.directory.get(sid).state == AgentState.BUSY
+
+    # Once the subagent finishes and clears from the tray, Stop(fullyIdle=True) returns the session to IDLE.
+    pane.screen = "\n".join(["─" * 60, ">", "─" * 60, "? for shortcuts"])
+    live.hook = HookState(AgentState.IDLE, at=time.monotonic())
+    app.state.monitor.tick()
+    done_view = app.state.directory.get(sid)
+    assert done_view.state == AgentState.IDLE
+    assert done_view.background_tasks == []
     assert live.hook is not None and live.hook.state == AgentState.IDLE
     assert app.state.directory.get(sid).state == AgentState.IDLE
 

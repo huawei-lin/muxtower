@@ -196,7 +196,7 @@ steer = [{ key = "Enter" }]
 [background_tasks]
 # Running background terminals, agents, or tasks shown around the composer (e.g. "1 background terminal running · /ps to view").
 lines = [
-  '(?i)(?:^|[·•◦,])[ \t]*(\d+[ \t]+(?:background[ \t]+(?:terminals?|agents?|tasks?|commands?|shells?)|(?:sub)?agents?)[ \t]+running)[ \t]*(?=[·,]|$|\()',
+  '(?i)(?:^|[·•◦,])[ \t]*([1-9]\d*[ \t]+(?:background[ \t]+(?:terminals?|agents?|tasks?|commands?|shells?)|(?:sub)?agents?)[ \t]+running)[ \t]*(?=[·,]|$|\()',
 ]
 above_prompt_lines = 4
 last_lines = 6
