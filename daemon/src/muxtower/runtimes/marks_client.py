@@ -1,12 +1,12 @@
-"""Download only the small, static subset of SVG used for vendor marks."""
+"""Download pinned marks. Keep the static subset for validating legacy files."""
 
 import asyncio
 import re
-from urllib.parse import urlsplit
 from xml.parsers import expat
 
 import httpx
 
+from muxtower.runtimes import vendor_sources
 from muxtower.runtimes.icons import MAX_BYTES, Icon, checked_icon
 
 TOTAL_SECONDS = 10
@@ -60,18 +60,18 @@ def static_icon(data: bytes) -> Icon:
 
 
 def download(url: str) -> Icon:
-    parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.netloc != "www.niftybuttons.com":
+    source = next((item for item in vendor_sources.SOURCES.values() if item.url == url), None)
+    if source is None:
         raise ValueError("unknown source")
     # CLI and synchronous routes both run outside the event loop. Bound the entire
     # exchange, including headers and a body that keeps trickling past read timeouts.
     try:
-        return asyncio.run(_download(url))
+        return source.verified(asyncio.run(_download(source.url)))
     except (TimeoutError, httpx.HTTPError) as exc:
         raise ValueError("download failed") from exc
 
 
-async def _download(url: str) -> Icon:
+async def _download(url: str) -> bytes:
     async with (
         asyncio.timeout(TOTAL_SECONDS),
         httpx.AsyncClient(timeout=4, follow_redirects=False, trust_env=False) as client,
@@ -88,4 +88,4 @@ async def _download(url: str) -> Icon:
             if len(data) + len(chunk) > MAX_BYTES:
                 raise ValueError("too large")
             data.extend(chunk)
-        return static_icon(bytes(data))
+        return bytes(data)

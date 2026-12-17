@@ -71,9 +71,11 @@ export const ink = {
   brand: text({ mono: true, weight: 'semibold' }),
 } as const
 
+// Older hubs and legacy downloads rely on a light ground. New colour artwork supplies its own contrast.
+export const vendorLogo = ({ legacy }: { legacy: boolean }) => cn('object-contain', legacy && 'bg-logo')
+
 /** Boxes. */
 export const look = {
-  vendorLogo: 'bg-logo object-contain',
   /** Set off from the page, quietly: a card inside a card, a placeholder, a tab strip's ground. */
   panel: surface.muted,
   /** Outlined, on the ground around it. */

@@ -36,6 +36,7 @@ it('switches only matching shapes, preserving custom node marks and showing a pa
   )
   const toggle = await screen.findByRole('switch', { name: 'Use vendor logos' })
   expect(toggle).not.toBeChecked()
+  expect(screen.queryByRole('button', { name: 'Download missing logos' })).toBeNull()
   fireEvent.click(toggle)
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not download logos for Example.')
   expect(screen.getByText('No logo available for Other.')).toBeVisible()
@@ -44,4 +45,51 @@ it('switches only matching shapes, preserving custom node marks and showing a pa
   expect(container.querySelector('svg')).toBeNull()
   fireEvent.click(toggle)
   await waitFor(() => expect(container.querySelectorAll('[data-mask-icon]')).toHaveLength(2))
+})
+
+it('fills missing logos on an enabled hub in one explicit request and updates mounted marks', async () => {
+  const daemonId = addDaemon().id
+  const original = { enabled: true, unavailable: [], logos: {}, error: 'Previous download failed.' }
+  const requests: unknown[] = []
+  let finish!: () => void
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  URL.createObjectURL = vi.fn(() => 'blob:mark')
+  server.use(
+    http.get(DAEMON_URL + '/v1/runtimes/marks', () => HttpResponse.json(original)),
+    http.put(DAEMON_URL + '/v1/runtimes/marks', async ({ request }) => {
+      requests.push(await request.json())
+      await pending
+      return HttpResponse.json({ ...original, logos: { sample: { shape: 'base', icon: 'colour' } }, error: null })
+    }),
+    http.get(
+      DAEMON_URL + '/v1/runtimes/icons/:id',
+      () => new HttpResponse('<svg xmlns="http://www.w3.org/2000/svg"/>', { headers: { 'Content-Type': 'image/svg+xml' } }),
+    ),
+  )
+  const { container } = render(
+    <>
+      <VendorMarksPanel daemonId={daemonId} />
+      <AgentMark agent="Example" mark={{ daemonId, id: 'base', runtime: 'sample' }} />
+    </>,
+    { wrapper: wrapper() },
+  )
+  const toggle = await screen.findByRole('switch', { name: 'Use vendor logos' })
+  expect(toggle).toBeChecked()
+  expect(screen.getByRole('alert')).toHaveTextContent(original.error)
+  expect(requests).toEqual([])
+  const fetchMissing = screen.getByRole('button', { name: 'Download missing logos' })
+  fireEvent.click(fetchMissing)
+  await waitFor(() => expect(requests).toEqual([{ enabled: true }]))
+  expect(toggle).toBeDisabled()
+  expect(fetchMissing).toBeDisabled()
+  expect(screen.getByRole('status')).toHaveTextContent('Downloading')
+  finish()
+  await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
+  expect(toggle).toBeChecked()
+  expect(toggle).toBeEnabled()
+  expect(screen.getByRole('status')).toHaveTextContent('Logo check complete.')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(requests).toEqual([{ enabled: true }])
 })

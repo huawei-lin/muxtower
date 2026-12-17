@@ -20,7 +20,7 @@ export interface TileBar {
 }
 
 /**
- * A square tile at the start of a list row (40 px, a muted ground), holding a 24 px mark (`children`: what
+ * A square tile at the start of a list row (40 px, a muted ground), holding a mark (`children`: what
  * the row is), with a small mark on its top-right corner (`corner`: a `StatusSquare`) and, when given, a bar
  * along its bottom edge (`bar`). With a bar it is a target of its own inside the row's link, never focusable
  * (nothing inside a link is): named by the bar's label, and a press on it is told apart from the row's

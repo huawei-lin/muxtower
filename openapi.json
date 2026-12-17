@@ -3024,6 +3024,16 @@
             "title": "Icon",
             "type": "string"
           },
+          "presentation": {
+            "default": "legacy",
+            "enum": [
+              "legacy",
+              "color",
+              "mask"
+            ],
+            "title": "Presentation",
+            "type": "string"
+          },
           "shape": {
             "title": "Shape",
             "type": "string"

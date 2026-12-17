@@ -3795,6 +3795,12 @@ export interface components {
         Logo: {
             /** Icon */
             icon: string;
+            /**
+             * Presentation
+             * @default legacy
+             * @enum {string}
+             */
+            presentation: "legacy" | "color" | "mask";
             /** Shape */
             shape: string;
         };

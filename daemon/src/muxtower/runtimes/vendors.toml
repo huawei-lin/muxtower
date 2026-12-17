@@ -1,2 +1,20 @@
-claude-code = "https://www.niftybuttons.com/assets/icons/claude-code.svg"
-opencode = "https://www.niftybuttons.com/assets/icons/opencode.svg"
+# Reviewed bytes from @lobehub/icons-static-svg 1.107.0. Update URL and digest together.
+[claude-code]
+url = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/claudecode-color.svg"
+sha256 = "670b3d8d749d0815ad8f7e62a59d51cb5e2053cb19403f3541a8aed7036a877f"
+presentation = "color"
+
+[codex]
+url = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/codex-color.svg"
+sha256 = "4a2f43ce46b5b6e3722c95088f88d26ef91e6a8c2e598e70642a1c54367386e4"
+presentation = "color"
+
+[opencode]
+url = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/opencode.svg"
+sha256 = "7cfa6e9d6726f7c9fa26c7d9aef0dfec52d20a137380454340f30f12ccbfd302"
+presentation = "mask"
+
+[antigravity]
+url = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/antigravity-color.svg"
+sha256 = "652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca"
+presentation = "color"

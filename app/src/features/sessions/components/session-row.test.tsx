@@ -70,6 +70,7 @@ describe('SessionRow', () => {
     const third = line('said')
     expect(third.children[0]).toHaveTextContent('Bash: npm test')
     expect(third.children[1]?.tagName).toBe('TIME')
+    expect(document.querySelector('[data-avatar] svg')?.parentElement).toHaveClass('size-4')
     // The state is on the avatar's corner, named.
     expect(screen.getByRole('img', { name: 'Needs approval' })).toBeInTheDocument()
   })

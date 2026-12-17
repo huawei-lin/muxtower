@@ -1,6 +1,7 @@
 """Only made-up marks and local responses."""
 
 import asyncio
+import hashlib
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.runtimes import vendor_sources
 from muxtower.runtimes.icons import RuntimeIcons
 from muxtower.runtimes.marks_client import download, static_icon
 from muxtower.runtimes.vendor_marks import Marks
@@ -61,6 +63,17 @@ def test_source_and_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
             download(source)
 
 
+@pytest.fixture
+def synthetic_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The injected downloader returns this test's local shape for each resource."""
+    pins = {
+        name: source.model_copy(update={"sha256": hashlib.sha256(SVG).hexdigest()})
+        for name, source in vendor_sources.SOURCES.items()
+    }
+    monkeypatch.setattr(vendor_sources, "SOURCES", pins)
+
+
+@pytest.mark.usefixtures("synthetic_pins")
 def test_ownership_and_live_api(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:
     marks: Marks = app.state.vendor_marks
     names = list(marks.urls)
@@ -88,6 +101,7 @@ def test_ownership_and_live_api(app: FastAPI, client: TestClient, auth: dict[str
     assert owner.read_bytes() == SVG and downloaded.read_bytes() == SVG + b" "
 
 
+@pytest.mark.usefixtures("synthetic_pins")
 def test_off_and_failure(tmp_path: Path) -> None:
     icons = RuntimeIcons()
     marks = Marks(tmp_path, lambda _: static_icon(SVG))
@@ -123,6 +137,7 @@ def test_total_deadline_cancels_a_trickling_stream(monkeypatch: pytest.MonkeyPat
     assert response.num_bytes_downloaded == 1
 
 
+@pytest.mark.usefixtures("synthetic_pins")
 def test_interrupted_install_is_removable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from muxtower.runtimes import vendor_marks
 
@@ -149,6 +164,7 @@ def test_interrupted_install_is_removable(tmp_path: Path, monkeypatch: pytest.Mo
     assert not list(tmp_path.glob("*.svg"))
 
 
+@pytest.mark.usefixtures("synthetic_pins")
 def test_broken_record_keeps_files_and_allows_new_downloads(tmp_path: Path) -> None:
     marks = Marks(tmp_path, lambda _: static_icon(SVG))
     icons = RuntimeIcons()
@@ -165,6 +181,7 @@ def test_broken_record_keeps_files_and_allows_new_downloads(tmp_path: Path) -> N
     assert existing.read_bytes() == SVG
 
 
+@pytest.mark.usefixtures("synthetic_pins")
 def test_linked_directory_and_linked_files(tmp_path: Path) -> None:
     directory = tmp_path / "dotfiles"
     directory.mkdir()

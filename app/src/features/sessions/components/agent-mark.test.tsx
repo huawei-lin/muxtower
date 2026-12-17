@@ -75,3 +75,59 @@ it('asks an older hub only once as new marks scroll into view', async () => {
   }
   expect(requests).toBe(1)
 })
+
+it.each(['color', 'mask', 'legacy', undefined] as const)('draws a %s vendor logo at tile and compact sizes', async (presentation) => {
+  const { id: daemonId } = addDaemon()
+  const mark = { daemonId, id: 'base', runtime: 'sample' }
+  const asked: string[] = []
+  server.use(
+    http.get(DAEMON_URL + '/v1/runtimes/marks', () =>
+      HttpResponse.json({ enabled: true, logos: { sample: { shape: 'base', icon: 'brand', presentation } } }),
+    ),
+    http.get(DAEMON_URL + '/v1/runtimes/icons/:id', ({ params }) => {
+      asked.push(String(params.id))
+      return new HttpResponse(SVG, { headers: { 'Content-Type': 'image/svg+xml' } })
+    }),
+  )
+  render(
+    <>
+      <AgentMark agent="Tile" mark={mark} tile />
+      <AgentMark agent="Details" mark={mark} />
+      <AgentMark agent="Sidebar" mark={mark} className="size-4" />
+    </>,
+    { wrapper: wrapper() },
+  )
+  const tile = screen.getByRole('img', { name: 'Tile' })
+  await waitFor(() => expect(tile).toHaveClass('size-5.5'))
+  const details = screen.getByRole('img', { name: 'Details' })
+  const sidebar = screen.getByRole('img', { name: 'Sidebar' })
+  expect(details).toHaveClass('size-3.5')
+  expect(sidebar).toHaveClass('size-4')
+  for (const box of [tile, details, sidebar]) {
+    expect(box.querySelector('svg')).toBeNull()
+    if (presentation === 'mask') {
+      expect(box.querySelector('img')).toBeNull()
+      expect(box.querySelector('[data-mask-icon]')).toHaveClass('bg-current')
+    } else {
+      const image = box.querySelector('img')
+      expect(image).toHaveClass('size-full', 'object-contain')
+      if (presentation === 'color') expect(image).not.toHaveClass('bg-logo')
+      else expect(image).toHaveClass('bg-logo')
+    }
+  }
+  expect(asked.filter((id) => id === 'brand')).toHaveLength(1)
+})
+
+it('keeps a custom shape small when another shape has a vendor logo', async () => {
+  const { id: daemonId } = addDaemon()
+  server.use(
+    http.get(DAEMON_URL + '/v1/runtimes/marks', () =>
+      HttpResponse.json({ enabled: true, logos: { sample: { shape: 'base', icon: 'brand', presentation: 'color' } } }),
+    ),
+    http.get(DAEMON_URL + '/v1/runtimes/icons/:id', () => new HttpResponse(SVG, { headers: { 'Content-Type': 'image/svg+xml' } })),
+  )
+  render(<AgentMark agent="Custom" mark={{ daemonId, id: 'custom', runtime: 'sample' }} tile />, { wrapper: wrapper() })
+  const box = screen.getByRole('img', { name: 'Custom' })
+  await waitFor(() => expect(box.querySelector('[data-mask-icon]')).not.toBeNull())
+  expect(box).toHaveClass('size-4')
+})
