@@ -42,7 +42,7 @@ export function SessionDetails({ daemonId, session }: { daemonId: string; sessio
 
 function DetailsBody({ daemonId, session }: { daemonId: string; session: Session }) {
   const parent = useSession(daemonId, session.fork_of ?? '').session
-  const mark = session.runtime_icon ? { daemonId, id: session.runtime_icon } : null
+  const mark = session.runtime_icon ? { daemonId, id: session.runtime_icon, runtime: session.runtime } : null
   // Which daemon reported it, where this device pairs with more than one of its own (a hub's node reached
   // directly is no daemon of its own): the list's rows leave it to this page.
   const daemon = useDaemon(daemonId)

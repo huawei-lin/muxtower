@@ -75,3 +75,23 @@ it('asks an older hub only once as new marks scroll into view', async () => {
   }
   expect(requests).toBe(1)
 })
+
+it('renders a coloured custom SVG mark as an inert image without a vendor background circle', async () => {
+  const daemon = addDaemon()
+  const coloredSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#D97757" d="M12 2 22 12 12 22 2 12Z"/></svg>'
+  server.use(
+    http.get(
+      `${DAEMON_URL}/v1/runtimes/icons/color1`,
+      () => new HttpResponse(coloredSvg, { headers: { 'Content-Type': 'image/svg+xml' } }),
+    ),
+  )
+  const { container } = render(<AgentMark agent="Claude Code" mark={{ daemonId: daemon.id, id: 'color1', runtime: 'claude-code' }} />, {
+    wrapper: wrapper(),
+  })
+  await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
+  const img = container.querySelector('img')!
+  expect(img).toHaveAttribute('src', 'blob:http://app.example/mark')
+  expect(img).toHaveClass('size-full', 'object-contain')
+  expect(img).not.toHaveClass('bg-logo')
+  expect(container.querySelector('[data-mask-icon]')).toBeNull()
+})
