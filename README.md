@@ -77,6 +77,8 @@ To try it without a phone, open http://127.0.0.1:8731 on this machine; HTTPS is 
 
 ## Development
 
+[Contributing to muxtower](https://github.com/jiaton/muxtower/blob/main/CONTRIBUTING.md) covers the project’s scope and which contributions fit the project.
+
 `daemon/` is the Python package, `app/` the web app, `glasses/` the glasses app, `site/` muxtower.dev. `make check` runs what CI runs; see [AGENTS.md](https://github.com/jiaton/muxtower/blob/main/AGENTS.md) and [docs/design.md](https://github.com/jiaton/muxtower/blob/main/docs/design.md).
 
 ## License
