@@ -146,3 +146,69 @@ it('a send that fails after eviction cannot create previews in a new draft with 
   expect(create).toHaveBeenCalledTimes(MAX_DRAFTS + 2)
   expect(revoke).toHaveBeenCalledTimes(2)
 })
+
+function pictureOfSize(mib: number) {
+  const blob = new Blob(['picture'])
+  Object.defineProperty(blob, 'size', { value: mib * 1024 * 1024 })
+  vi.mocked(shrink).mockResolvedValueOnce({ blob, type: 'image/png' })
+}
+
+it('only the last composer leaving evicts an oversized draft and aborts its pending base64 read', async () => {
+  const read = vi.fn()
+  const abort = vi.fn()
+  vi.stubGlobal(
+    'FileReader',
+    class {
+      readAsDataURL = read
+      onabort?: () => void
+      onloadend?: () => void
+      abort() {
+        abort()
+        this.onabort?.()
+        this.onloadend?.()
+      }
+    },
+  )
+  const a = show()
+  const b = show()
+  pictureOfSize(101)
+  await act(async () => a.result.current.add([shot]))
+  let send!: NonNullable<ReturnType<typeof takeAttachments>>
+  act(() => {
+    send = takeAttachments('hub/s1')!
+  })
+  const cancelled = expect(send.encode()).rejects.toMatchObject({ name: 'AbortError' })
+  expect(read).toHaveBeenCalledOnce()
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:preview-1')
+  a.unmount()
+  expect(send.valid()).toBe(true)
+  expect(abort).not.toHaveBeenCalled()
+  b.rerender('other/s1')
+  await cancelled
+  expect(abort).toHaveBeenCalledOnce()
+  expect(send.valid()).toBe(false)
+  act(() => send.finish(false))
+  expect(attachmentDraft('hub/s1')).toBeUndefined()
+  expect(create).toHaveBeenCalledOnce()
+})
+
+it.each([true, false])('counts every outstanding send until it finishes (first finished: %s)', async (finished) => {
+  const { result, rerender } = show()
+  const take = async () => {
+    pictureOfSize(51)
+    await act(async () => result.current.add([shot]))
+    let send!: NonNullable<ReturnType<typeof takeAttachments>>
+    act(() => {
+      send = takeAttachments('hub/s1')!
+    })
+    return send
+  }
+  const first = await take()
+  const second = await take()
+  if (finished) act(() => first.finish(true))
+  rerender('other/s1')
+  expect(first.valid()).toBe(false)
+  expect(second.valid()).toBe(finished)
+  act(() => second.finish(false))
+  expect(attachmentDraft('hub/s1')?.pictures.length ?? 0).toBe(finished ? 1 : 0)
+})

@@ -15,7 +15,7 @@ import { useFiles } from '../hooks/use-files'
 import { useComposerPanel, usePanelSwipe } from '../hooks/use-composer-panel'
 import { useGuardedKeys } from '../hooks/use-guarded-keys'
 import { useComposerKeys } from '../hooks/use-composer-keys'
-import { base64, imagesIn } from '../images'
+import { imagesIn } from '../images'
 import { withQuotes, type Quote } from '../quotes'
 import { draftKey as keyOf, useDrafts } from '../store'
 import { ImageCards } from './image-cards'
@@ -33,6 +33,32 @@ import { look } from '@/components/ui/intents'
 import { Fold } from '@/components/ui/fold'
 import { keepFocus } from '@/components/ui/gesture'
 import { useAttachPickers } from '@/lib/attach-picker'
+
+/** Send outside the component so the pending promise never holds the render's files or previews.
+ * Per-call mutation callbacks are lost on navigation, but the promise still settles. */
+async function submitAttached(
+  key: string,
+  { text, quotes, message }: { text: string; quotes: Quote[]; message: string },
+  send: ReturnType<typeof useSendInput>['mutateAsync'],
+) {
+  const taken = takeAttachments(key)
+  if (!taken) return
+  const { setDraft, setQuotes } = useDrafts.getState()
+  setDraft(key, '')
+  setQuotes(key, [])
+  try {
+    const encoded = await taken.encode()
+    if (!encoded || !taken.valid()) return
+    await send({ text: message, enter: true, ...encoded })
+    taken.finish(true)
+  } catch {
+    if (!taken.valid()) return
+    const now = useDrafts.getState()
+    setDraft(key, [text, now.drafts[key] ?? ''].filter(Boolean).join('\n'))
+    setQuotes(key, [...quotes, ...(now.quotes[key] ?? [])])
+    taken.finish(false)
+  }
+}
 
 const NO_QUOTES: Quote[] = []
 /** While the key pad shows and the box is empty, a computer's keys that drive its keys (`padKeyOf`). Not
@@ -196,30 +222,6 @@ function Composer({
     return { text: nowText, quotes: nowQuotes, message: withQuotes(nowQuotes, nowText) }
   }
 
-  /** With pictures or files: they and the words leave the textarea together, and come back to it if not
-   *  sent. */
-  const submitAttached = async () => {
-    const { text, quotes, message } = now()
-    const taken = takeAttachments(draftKey)
-    if (!taken) return
-    setText('')
-    setQuotes(draftKey, [])
-    try {
-      const encoded = await Promise.all(taken.pictures.map(async (a) => ({ media_type: a.type, data: await base64(a.blob) })))
-      if (!taken.valid()) return
-      const ids = taken.files.flatMap((f) => (f.attachment ? [f.attachment.id] : []))
-      // Per-call mutation callbacks are lost when navigating away. The promise still settles.
-      await send.mutateAsync({ text: message, enter: true, images: encoded, ...(ids.length ? { attachments: ids } : {}) })
-      taken.finish(true)
-    } catch {
-      if (!taken.valid()) return
-      const now = useDrafts.getState()
-      setDraft(draftKey, [text, now.drafts[draftKey] ?? ''].filter(Boolean).join('\n'))
-      setQuotes(draftKey, [...quotes, ...(now.quotes[draftKey] ?? [])])
-      taken.finish(false)
-    }
-  }
-
   // Send pressed while files are still uploading: it goes once they are done (or failed, or removed).
   const [waiting, setWaiting] = useState<AbortSignal>()
   const submit = () => {
@@ -234,7 +236,7 @@ function Composer({
     if (pictures.pending) return // a picture is still being made small: Send waits for it
     if (files.uploading) return setWaiting(files.signal)
     setWaiting(undefined)
-    if (attached) return void submitAttached()
+    if (attached) return void submitAttached(draftKey, now(), send.mutateAsync)
     const { text, quotes, message } = now()
     if (!message) return
     const [sentText, sentQuotes] = [text, quotes]

@@ -22,7 +22,7 @@ let hold: Promise<void> | null = null
 let encoding: Promise<string> | undefined
 vi.mock('../images', async (actual) => ({
   ...(await actual<typeof import('../images')>()),
-  base64: async (blob: Blob) => encoding ?? (await actual<typeof import('../images')>()).base64(blob),
+  base64: async (blob: Blob, signal: AbortSignal) => encoding ?? (await actual<typeof import('../images')>()).base64(blob, signal),
   shrink: async (file: Blob) => {
     await hold
     return { blob: file, type: file.type }

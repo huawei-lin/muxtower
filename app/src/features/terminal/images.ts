@@ -35,12 +35,17 @@ export async function shrink(file: Blob): Promise<{ blob: Blob; type: ImageType 
 }
 
 /** The bytes as base64, for the message body. */
-export const base64 = (blob: Blob) =>
+export const base64 = (blob: Blob, signal: AbortSignal) =>
   new Promise<string>((resolve, reject) => {
+    signal.throwIfAborted()
     const reader = new FileReader()
+    const abort = () => reader.abort()
+    reader.onabort = () => reject(signal.reason)
+    reader.onloadend = () => signal.removeEventListener('abort', abort)
     reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '')
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(blob)
+    signal.addEventListener('abort', abort, { once: true })
   })
 
 /** The pictures among pasted or dropped files. */
