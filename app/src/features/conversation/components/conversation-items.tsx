@@ -8,7 +8,7 @@ import { Markdown } from '@/components/ui/markdown'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import type { ShownOutgoing } from '@/lib/outbox'
-import { itemMedia } from '../model/gallery'
+import { itemMedia, rowMedia } from '../model/gallery'
 import { toolName, toolRunSummary } from '../model/rows'
 import { ConversationImages } from './conversation-images'
 import { SharedFileItem } from './shared-file'
@@ -30,8 +30,11 @@ const sameSource = (a?: ConversationSource, b?: ConversationSource) =>
   a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId)
 const sameItem = (a: { item: ConversationItem; source?: ConversationSource; focused?: boolean }, b: typeof a) =>
   a.item === b.item && a.focused === b.focused && sameSource(a.source, b.source)
-const sameRun = (a: { tools: ConversationItem[]; source?: ConversationSource }, b: typeof a) =>
-  a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i]) && sameSource(a.source, b.source)
+const sameRun = (a: { tools: ConversationItem[]; source?: ConversationSource; followingReply?: ConversationItem }, b: typeof a) =>
+  a.tools.length === b.tools.length &&
+  a.tools.every((t, i) => t === b.tools[i]) &&
+  sameSource(a.source, b.source) &&
+  a.followingReply === b.followingReply
 
 /** Whether the reader opened a row (a tool run, a long prompt's Show more), kept by the view: a row drawn
  *  again after it was scrolled far away opens as it was left. */
@@ -40,9 +43,16 @@ export interface Opened {
   onToggle?: (open: boolean) => void
 }
 
-/** What these items show under them (`itemMedia`), each once. */
-function Images({ source, items }: { source?: ConversationSource; items: ConversationItem[] }) {
-  const media = useMemo(() => [...new Map(items.flatMap(itemMedia).map((m) => [m.key, m])).values()], [items])
+function Images({
+  source,
+  items,
+  followingReply,
+}: {
+  source?: ConversationSource
+  items: ConversationItem[]
+  followingReply?: ConversationItem
+}) {
+  const media = useMemo(() => rowMedia(items, followingReply), [items, followingReply])
   return source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} /> : null
 }
 
@@ -51,9 +61,10 @@ function Images({ source, items }: { source?: ConversationSource; items: Convers
 export const ToolRun = memo(function ToolRun({
   tools,
   source,
+  followingReply,
   opened = false,
   onToggle,
-}: { tools: ConversationItem[]; source?: ConversationSource } & Opened) {
+}: { tools: ConversationItem[]; source?: ConversationSource; followingReply?: ConversationItem } & Opened) {
   const [open, setOpen] = useState(opened)
   const summary = toolRunSummary(tools)
   return (
@@ -92,7 +103,7 @@ export const ToolRun = memo(function ToolRun({
         </ul>
       ) : null}
       <div className="mt-2 empty:hidden">
-        <Images source={source} items={tools} />
+        <Images source={source} items={tools} followingReply={followingReply} />
       </div>
     </div>
   )

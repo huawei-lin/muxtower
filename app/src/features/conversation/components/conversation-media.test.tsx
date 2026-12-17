@@ -113,3 +113,26 @@ it('keeps image-only prompts and gives blank prompts a short fallback without fi
   expect(screen.getByText('(no text)')).toBeInTheDocument()
   expect(screen.getByText(json)).toBeInTheDocument()
 })
+
+it('leaves repeated tool files to the next reply, retaining snapshots and gallery order', async () => {
+  const path = '/work/docs/slide.png'
+  const items: ConversationItem[] = [
+    { seq: 1, kind: 'tool', media: [file(path), file('out/chart.png')] },
+    { seq: 2, kind: 'tool', tool_name: 'Read', text: path, media: [file(path), inline(0)] },
+    { seq: 3, kind: 'tool', media: [file('out/only_in_tool.png')] },
+    reply(4, [file('docs/slide.png'), file(path), file('./out/chart.png'), file('out/chart.png')]),
+  ]
+  show(items)
+  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(5))
+  expect(asked.sort()).toEqual(['2/0', 'out/only_in_tool.png', 'docs/slide.png', path, './out/chart.png'].sort())
+  expect(screen.getByRole('img', { name: "Image 1 of a tool's result" })).toBeInTheDocument()
+  const slides = screen.getAllByRole('img', { name: 'slide.png' })
+  expect(slides).toHaveLength(2)
+  fireEvent.click(slides[1]!)
+  expect(screen.getByText('4 / 5')).toBeInTheDocument()
+})
+
+it('keeps a tool thumbnail across an intervening prompt', async () => {
+  show([{ seq: 1, kind: 'tool', media: [file('out/a.png')] }, { seq: 2, kind: 'prompt', text: 'Again' }, reply(3, [file('out/a.png')])])
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'a.png' })).toHaveLength(2))
+})

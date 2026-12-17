@@ -1,5 +1,6 @@
 import type { ConversationItem, MediaRef, SharedFile } from '@/lib/api/types'
 import { mediaKind, type MediaKind } from '@/lib/media'
+import type { Row } from './rows'
 
 /** One thing the conversation's gallery shows large, a picture or a video: a file an item names
  *  (`ConversationItem.media`, `from: 'file'`, by its path as written), an image inside a tool's result
@@ -57,17 +58,58 @@ export function sharedMedia(file: SharedFile): GalleryMedia | null {
 /** The daemon no longer keeps it (`expires_at` passed): the item stays, the file is gone. */
 export const isExpired = (file: SharedFile, now = Date.now()) => Date.parse(file.expires_at) <= now
 
-/** Every picture and video a conversation shows, in its order, each once: what its items show and the files
- *  its agent shared (not those already expired; those that cannot show go once known: `withoutKeys`). */
-export function conversationMedia(items: ConversationItem[], now = Date.now()): GalleryMedia[] {
-  const out = new Map<string, GalleryMedia>()
+/** Compare only within a row and its following reply. Keep the original spelling for authorization.
+ *  Removing ./ must never turn a relative path into an absolute or home-relative one. */
+function rowKey(media: GalleryMedia): string {
+  if (media.from !== 'file' || !media.path.startsWith('./')) return media.key
+  let at = 2
+  while (media.path.startsWith('./', at)) at += 2
+  const rest = media.path.slice(at)
+  return !rest || rest.startsWith('/') || rest.startsWith('~/') ? media.key : `file:${rest}`
+}
+
+/** A tool run leaves repeated files to its immediately following reply. Inline results are snapshots,
+ *  independent of the file's current contents, even if the call names that file. */
+export function rowMedia(items: ConversationItem[], followingReply?: ConversationItem): GalleryMedia[] {
+  if (!followingReply && items.length === 1) {
+    const item = items[0]!
+    if (!item.media?.length && !item.images?.length) return []
+  }
+  const seen = new Set(followingReply ? itemMedia(followingReply).map(rowKey) : [])
+  const out: GalleryMedia[] = []
   for (const item of items) {
-    for (const media of itemMedia(item)) if (!out.has(media.key)) out.set(media.key, media)
-    if (item.kind === 'shared' && item.shared && !isExpired(item.shared, now)) {
-      const media = sharedMedia(item.shared)
-      if (media) out.set(media.key, media)
+    for (const media of itemMedia(item)) {
+      const key = rowKey(media)
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(media)
     }
   }
+  return out
+}
+
+export function nextReply(next?: Row): ConversationItem | undefined {
+  return next?.kind === 'item' && next.item.kind === 'reply' ? next.item : undefined
+}
+
+/** The same thumbnails in row order, including folded groups, each key once. */
+export function conversationMedia(rows: Row[], now = Date.now()): GalleryMedia[] {
+  const out = new Map<string, GalleryMedia>()
+  function collect(group: Row[]) {
+    group.forEach((row, i) => {
+      if (row.kind === 'team') return collect(row.group.rows)
+      if (row.kind === 'next') return
+      if (row.kind === 'item' && row.item.kind === 'shared') {
+        const file = row.item.shared
+        const media = file && !isExpired(file, now) && sharedMedia(file)
+        if (media) out.set(media.key, media)
+        return
+      }
+      const list = row.kind === 'tools' ? rowMedia(row.items, nextReply(group[i + 1])) : rowMedia([row.item])
+      for (const media of list) if (!out.has(media.key)) out.set(media.key, media)
+    })
+  }
+  collect(rows)
   return [...out.values()]
 }
 

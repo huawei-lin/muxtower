@@ -243,3 +243,17 @@ def test_a_videos_pieces_look_up_the_conversation_once_and_open_the_file_each_ti
     assert len(looked) == 1  # whether it is shown: looked up once
     (work / "out" / "clip.mp4").write_text("replaced by text")
     assert client.get(f"/v1/sessions/{sid}/media", params={"path": "out/clip.mp4"}).status_code == 415
+
+
+def test_media_access_requires_the_written_path_even_for_aliases(tmp_path: Path, where: tuple[Path, Path]) -> None:
+    home, work = where
+    (work / "out" / "a.png").write_bytes(PNG)
+    (home / "out").mkdir()
+    (home / "out" / "a.png").write_bytes(PNG + b"other")
+    client, sid, items = _served(tmp_path, home, work, said("assistant", text("./out/a.png and ~/out/a.png")))
+    assert [m["path"] for m in items[0]["media"]] == ["./out/a.png", "~/out/a.png"]
+    url = f"/v1/sessions/{sid}/media"
+    assert client.get(url, params={"path": "./out/a.png"}).content == PNG
+    assert client.get(url, params={"path": "~/out/a.png"}).content == PNG + b"other"
+    for alias in ("out/a.png", str(work / "out" / "a.png"), str(home / "out" / "a.png")):
+        assert client.get(url, params={"path": alias}).status_code == 404
