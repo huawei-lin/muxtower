@@ -1,5 +1,5 @@
 import { Plus, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
@@ -10,7 +10,7 @@ import type { Track } from '@/lib/use-outbox'
 import { MAC, SEND_KEYS } from '@/lib/send-keys'
 import { setSuggestionTaker } from '@/lib/suggestion-key'
 import { useAcceptSuggestion, useSendInput } from '../api/use-terminal'
-import { useAttachments } from '../hooks/use-attachments'
+import { takeAttachments, useAttachments } from '../hooks/use-attachments'
 import { useFiles } from '../hooks/use-files'
 import { useComposerPanel, usePanelSwipe } from '../hooks/use-composer-panel'
 import { useGuardedKeys } from '../hooks/use-guarded-keys'
@@ -68,7 +68,12 @@ export function padKeyOf(e: { key: string; shiftKey: boolean; ctrlKey: boolean; 
  *  `useAttachments`), shown above the words. Any other file (every file, where it takes no pictures) is
  *  uploaded as it is added and goes with the message by id (`useFiles`); Send waits for uploads on their way. Other features add to it: `extra` beside Send (the microphone), and `cover`, shown
  *  instead of the row while it is there (speaking). */
-export function InputBar({
+export function InputBar(props: ComponentProps<typeof Composer>) {
+  // A pending Send and its mutation observer belong only to the box that requested it.
+  return <Composer key={JSON.stringify([props.daemonId, props.sessionId, props.textDialog?.rule])} {...props} />
+}
+
+function Composer({
   daemonId,
   sessionId,
   keys = [],
@@ -128,8 +133,8 @@ export function InputBar({
   const setQuotes = useDrafts((s) => s.setQuotes)
   const message = withQuotes(quotes, draft)
   const touch = useMediaQuery(TOUCH_QUERY) // a phone: its keyboard covers half the screen, its return key is a new line
-  const pictures = useAttachments()
-  const files = useFiles(daemonId, sessionId)
+  const pictures = useAttachments(draftKey, !textDialog)
+  const files = useFiles(daemonId, sessionId, !textDialog)
   /** Files added (picked, pasted, dropped): pictures as pictures where the session takes them, the rest
    *  uploaded. */
   const attach = (list: FileList | File[] | null | undefined) => {
@@ -195,27 +200,28 @@ export function InputBar({
    *  sent. */
   const submitAttached = async () => {
     const { text, quotes, message } = now()
-    const [sentText, sentQuotes, taken, takenFiles] = [text, quotes, pictures.take(), files.take()]
+    const taken = takeAttachments(draftKey)
+    if (!taken) return
     setText('')
     setQuotes(draftKey, [])
-    const back = () => {
-      const now = useDrafts.getState()
-      setText([sentText, now.drafts[draftKey] ?? ''].filter(Boolean).join('\n'))
-      setQuotes(draftKey, [...sentQuotes, ...(now.quotes[draftKey] ?? [])])
-      pictures.restore(taken)
-      files.restore(takenFiles)
-    }
     try {
-      const encoded = await Promise.all(taken.map(async (a) => ({ media_type: a.type, data: await base64(a.blob) })))
-      const ids = takenFiles.flatMap((f) => (f.attachment ? [f.attachment.id] : []))
-      send.mutate({ text: message, enter: true, images: encoded, ...(ids.length ? { attachments: ids } : {}) }, { onError: back })
+      const encoded = await Promise.all(taken.pictures.map(async (a) => ({ media_type: a.type, data: await base64(a.blob) })))
+      if (!taken.valid()) return
+      const ids = taken.files.flatMap((f) => (f.attachment ? [f.attachment.id] : []))
+      // Per-call mutation callbacks are lost when navigating away. The promise still settles.
+      await send.mutateAsync({ text: message, enter: true, images: encoded, ...(ids.length ? { attachments: ids } : {}) })
+      taken.finish(true)
     } catch {
-      back()
+      if (!taken.valid()) return
+      const now = useDrafts.getState()
+      setDraft(draftKey, [text, now.drafts[draftKey] ?? ''].filter(Boolean).join('\n'))
+      setQuotes(draftKey, [...quotes, ...(now.quotes[draftKey] ?? [])])
+      taken.finish(false)
     }
   }
 
   // Send pressed while files are still uploading: it goes once they are done (or failed, or removed).
-  const [waiting, setWaiting] = useState(false)
+  const [waiting, setWaiting] = useState<AbortSignal>()
   const submit = () => {
     if (textDialog) {
       if (dialogDraft.trim() && !send.isPending)
@@ -226,8 +232,8 @@ export function InputBar({
       return
     }
     if (pictures.pending) return // a picture is still being made small: Send waits for it
-    if (files.uploading) return setWaiting(true)
-    setWaiting(false)
+    if (files.uploading) return setWaiting(files.signal)
+    setWaiting(undefined)
     if (attached) return void submitAttached()
     const { text, quotes, message } = now()
     if (!message) return
@@ -293,8 +299,8 @@ export function InputBar({
   const submitLater = useRef(submit)
   submitLater.current = submit
   useEffect(() => {
-    if (waiting && !files.uploading) submitLater.current()
-  }, [waiting, files.uploading])
+    if (waiting && !waiting.aborted && !files.uploading && !pictures.pending) submitLater.current()
+  }, [waiting, files.uploading, pictures.pending])
 
   // Nothing in the box (no words, quotes or pictures): ⌘↵ sends the agent's suggestion, if one shows.
   const empty = !draft.trim() && !quotes.length && !pictures.items.length && !files.items.length
@@ -556,7 +562,7 @@ export function InputBar({
               <SendButton
                 offered={offered}
                 uploading={files.uploading > 0}
-                waiting={waiting}
+                waiting={Boolean(waiting && !waiting.aborted)}
                 narrow={narrow}
                 disabled={offered ? accept.isPending : send.isPending || pictures.pending > 0 || (!message && !attached)}
               />

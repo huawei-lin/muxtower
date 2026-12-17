@@ -1,63 +1,83 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { MAX_IMAGES, shrink, type Attachment } from '../images'
+import { useEffect } from 'react'
+import { type Picture, attachmentDraft, emptyDraft, saveAttachments, showAttachments, useAttachmentDrafts } from '@/lib/attachment-drafts'
+import { MAX_IMAGES, shrink } from '../images'
+import { MAX_FILES } from '../files'
 
-/** Lets the browser paint (a placeholder) before the work that follows. */
+/** Lets the browser paint a placeholder before decoding a photo. */
 const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
 
-/** The pictures attached to the message being written, up to MAX_IMAGES, and how many are still being
- *  made small (`pending`: shown as placeholders at once, a large photo takes a moment). Each preview's
- *  object URL is revoked when it is removed, sent or the box goes. */
-export function useAttachments() {
-  const [items, setItems] = useState<Attachment[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState(0)
-  const live = useRef(items)
-  live.current = items
-  const reserved = useRef(0) // pending, as add() counts it before React renders
-  useEffect(() => () => live.current.forEach((a) => URL.revokeObjectURL(a.preview)), [])
+export function useAttachments(key: string, enabled = true) {
+  const draft = useAttachmentDrafts((s) => (enabled ? s.get(key) : undefined))
+  useEffect(() => (enabled ? showAttachments(key) : undefined), [key, enabled])
 
-  const add = useCallback(async (files: File[]) => {
-    setError(null)
-    const room = Math.max(0, MAX_IMAGES - live.current.length - reserved.current)
-    if (files.length > room) setError(`Up to ${MAX_IMAGES} pictures in a message.`)
-    const taken = files.slice(0, room)
-    reserved.current += taken.length
-    setPending(reserved.current)
-    for (const file of taken) {
-      try {
-        await painted()
-        const { blob, type } = await shrink(file)
-        const item = { id: crypto.randomUUID(), blob, type, preview: URL.createObjectURL(blob) }
-        setItems((now) => (now.length < MAX_IMAGES ? [...now, item] : (URL.revokeObjectURL(item.preview), now)))
-      } catch {
-        setError('Could not read that picture.')
-      } finally {
-        reserved.current -= 1
-        setPending(reserved.current)
-      }
-    }
-  }, [])
-
-  const remove = useCallback((id: string) => {
-    setItems((now) => {
-      now.filter((a) => a.id === id).forEach((a) => URL.revokeObjectURL(a.preview))
-      return now.filter((a) => a.id !== id)
+  const add = async (files: File[]) => {
+    const current = attachmentDraft(key) ?? emptyDraft()
+    const taken = files.slice(0, MAX_IMAGES - current.pictures.length - current.pending)
+    saveAttachments(key, {
+      ...current,
+      error: files.length > taken.length ? `Up to ${MAX_IMAGES} pictures in a message.` : null,
+      pending: current.pending + taken.length,
+      pendingBytes: current.pendingBytes + taken.reduce((n, f) => n + f.size, 0),
     })
-  }, [])
+    const owner = current.owner
+    for (const file of taken) {
+      await painted()
+      if (owner.signal.aborted) return
+      let picture: Picture | undefined
+      try {
+        const resized = await shrink(file)
+        if (owner.signal.aborted) return
+        picture = { ...resized, id: crypto.randomUUID(), preview: URL.createObjectURL(resized.blob) }
+      } catch {
+        // A failed decode still releases its reserved slot below.
+      }
+      const now = attachmentDraft(key)
+      if (now?.owner !== owner) return
+      const next = { ...now, pending: now.pending - 1, pendingBytes: now.pendingBytes - file.size }
+      if (picture) next.pictures = [...now.pictures, picture]
+      else next.error = 'Could not read that picture.'
+      saveAttachments(key, next)
+    }
+  }
 
-  /** Hands the pictures over for sending and empties the box (their previews go). */
-  const take = useCallback(() => {
-    const taken = live.current
-    taken.forEach((a) => URL.revokeObjectURL(a.preview))
-    setItems([])
-    return taken
-  }, [])
+  const remove = (id: string) => {
+    const now = attachmentDraft(key)
+    if (now) saveAttachments(key, { ...now, pictures: now.pictures.filter((p) => p.id !== id) })
+  }
+  const dismissError = () => {
+    const now = attachmentDraft(key)
+    if (now) saveAttachments(key, { ...now, error: null })
+  }
+  return { items: draft?.pictures ?? [], pending: draft?.pending ?? 0, error: draft?.error, add, remove, dismissError }
+}
 
-  /** Puts pictures that could not be sent back (with new previews). */
-  const restore = useCallback((back: Attachment[]) => {
-    setItems((now) => [...back.map((a) => ({ ...a, preview: URL.createObjectURL(a.blob) })), ...now].slice(0, MAX_IMAGES))
-  }, [])
-
-  const dismissError = () => setError(null)
-  return { items, pending, error, dismissError, add, remove, take, restore }
+/** Take both kinds together. A failed send restores the original message ahead of any newer attachments,
+ * even if the composer unmounted. Discarding the draft invalidates an outstanding send. */
+export function takeAttachments(key: string) {
+  const draft = attachmentDraft(key)
+  if (!draft || draft.pending || draft.files.some((f) => f.status === 'uploading')) return
+  const { owner, pictures } = draft
+  const files = draft.files.filter((f) => f.status === 'ready')
+  saveAttachments(key, { ...emptyDraft(), owner, sending: draft.sending + 1 })
+  const valid = () => attachmentDraft(key)?.owner === owner
+  const finish = (sent: boolean) => {
+    const now = attachmentDraft(key)
+    if (now?.owner !== owner) return
+    const next = { ...now, sending: now.sending - 1 }
+    if (!sent) {
+      const room = MAX_IMAGES - now.pending
+      const restored: Picture[] = []
+      for (const picture of pictures.slice(0, room)) {
+        try {
+          restored.push({ ...picture, preview: URL.createObjectURL(picture.blob) })
+        } catch {
+          next.error = 'Could not read that picture.'
+        }
+      }
+      next.pictures = [...restored, ...now.pictures].slice(0, room)
+      next.files = [...files, ...now.files].slice(0, MAX_FILES)
+    }
+    saveAttachments(key, next)
+  }
+  return { pictures, files, valid, finish }
 }

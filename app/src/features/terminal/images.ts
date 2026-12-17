@@ -7,12 +7,7 @@ const KEEP_BYTES = 1_500_000 // smaller than this and small enough: sent as it i
 const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
 export type ImageType = (typeof TYPES)[number]
 
-export interface Attachment {
-  id: string
-  blob: Blob
-  type: ImageType
-  preview: string // an object URL: revoke it when the attachment goes
-}
+export type { Picture as Attachment } from '@/lib/attachment-drafts'
 
 const isType = (type: string): type is ImageType => (TYPES as readonly string[]).includes(type)
 

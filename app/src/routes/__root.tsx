@@ -17,6 +17,7 @@ import { isSettled } from '@/features/sessions/model/facets'
 import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
 import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
 import { useConfiguredDaemons } from '@/lib/runtime-config'
+import { forgetEndedAttachments } from '@/lib/attachment-drafts'
 import { useColorScheme } from '@/lib/use-color-scheme'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
@@ -34,6 +35,9 @@ export const Route = createRootRoute({ component: RootLayout })
 function SettledNotifications() {
   const daemons = useAllSessions()
   const received = useSessionsReceived()
+  useEffect(() => {
+    for (const { daemon, sessions } of daemons) forgetEndedAttachments(daemon.id, sessions)
+  }, [daemons])
   useCloseSettledNotifications((daemonId, sessionId, since) => {
     const known = daemons.find((d) => d.daemon.id === daemonId)
     return settledIn(known && { updatedAt: received[daemonId] ?? 0, sessions: known.sessions }, sessionId, since, isSettled)

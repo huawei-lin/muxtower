@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { useShallow } from 'zustand/react/shallow'
+import { forgetAttachments, useAttachmentDrafts } from '../attachment-drafts'
 import { randomId } from '@/lib/id'
 import { isActive, useFallback, withDirect, type DirectNode } from './fallback'
 import type { Daemon } from './types'
@@ -53,6 +54,20 @@ export const useDaemonsStore = create<DaemonsState>()(
     { name: 'muxtower.daemons', version: 1, merge: mergeWithDefaults },
   ),
 )
+
+// Upload ids belong to a pairing. A hub can be paired again with the same id, and forgetting
+// one also removes its direct nodes. Merely switching to or from a fallback keeps both drafts.
+useDaemonsStore.subscribe(({ daemons }, previous) => {
+  if (daemons === previous.daemons || !useAttachmentDrafts.getState().size) return
+  const changed = new Set<string>()
+  for (const old of previous.daemons) {
+    const next = daemons.find((d) => d.id === old.id)
+    if (!next?.token || next.rejected || next.url !== old.url || next.token !== old.token) changed.add(old.id)
+  }
+  for (const { id, via } of previous.daemons) {
+    if (changed.has(id) || (via && changed.has(via))) forgetAttachments((key) => key.startsWith(id + '/'))
+  }
+})
 
 /** Daemons this device talks to now: paired, the token not rejected, and a hub's node (`via`) only while
  *  its hub is down (`fallback.ts`). */

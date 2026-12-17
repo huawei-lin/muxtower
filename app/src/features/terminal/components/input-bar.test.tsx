@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDrafts } from '../store'
+import { forgetSessionAttachments, forgetAttachments } from '@/lib/attachment-drafts'
 import type { TokenSource } from '@/components/ui/token-menu'
 import { InputBar } from './input-bar'
 import { attachChoices } from './composer-controls'
@@ -13,13 +14,15 @@ const acceptReset = vi.fn()
 // What the suggestion's request did, as a test sets it: a refusal shows its banner.
 const acceptState: { isError: boolean; error: Error | null } = { isError: false, error: null }
 vi.mock('../api/use-terminal', () => ({
-  useSendInput: () => ({ mutate, isPending: false, isError: false }),
+  useSendInput: () => ({ mutate, mutateAsync: mutate, isPending: false, isError: false }),
   useAcceptSuggestion: () => ({ mutate: acceptSuggestion, isPending: false, reset: acceptReset, ...acceptState }),
 }))
 // jsdom draws no pictures: one that fits is sent as it is anyway. `hold` keeps the next one in the works.
 let hold: Promise<void> | null = null
+let encoding: Promise<string> | undefined
 vi.mock('../images', async (actual) => ({
   ...(await actual<typeof import('../images')>()),
+  base64: async (blob: Blob) => encoding ?? (await actual<typeof import('../images')>()).base64(blob),
   shrink: async (file: Blob) => {
     await hold
     return { blob: file, type: file.type }
@@ -36,10 +39,14 @@ function device(phone: boolean) {
 }
 
 beforeEach(() => {
+  encoding = undefined
   mutate.mockClear()
   useDrafts.setState({ drafts: {}, quotes: {}, filled: {} })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  act(() => forgetAttachments(() => true))
+  vi.unstubAllGlobals()
+})
 
 const box = () => screen.getByRole('textbox', { name: 'Message the agent' })
 const reply = () => screen.getByRole('textbox', { name: 'Reply to this quote' })
@@ -321,6 +328,62 @@ describe('InputBar', () => {
       text: 'what broke?', enter: true, images: [{ media_type: 'image/png', data: 'iVBORw==' }],
     }) // prettier-ignore
     expect(screen.queryByRole('list', { name: 'Pictures' })).toBeNull()
+  })
+
+  it('keeps pasted pictures alongside draft text when switching to another session and coming back', async () => {
+    device(false)
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn(() => 'blob:kept')
+        static revokeObjectURL = vi.fn()
+      },
+    )
+    const { rerender, unmount } = render(<InputBar daemonId="nas" sessionId="s1" images />)
+    const shot = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' })
+    await act(async () => {
+      fireEvent.paste(box(), { clipboardData: { files: [shot] } })
+    })
+    await vi.waitFor(() => expect(screen.getByRole('list', { name: 'Pictures' }).querySelectorAll('img')).toHaveLength(1))
+    fireEvent.change(box(), { target: { value: 'check this screenshot' } })
+
+    rerender(<InputBar daemonId="nas" sessionId="s1" images textDialog={{ rule: 'login', login: true }} />)
+    expect(screen.queryByRole('list', { name: 'Pictures' })).toBeNull()
+
+    // Switching to another session shows an empty box without s1's picture.
+    rerender(<InputBar daemonId="nas" sessionId="s2" images />)
+    expect(box()).toHaveValue('')
+    expect(screen.queryByRole('list', { name: 'Pictures' })).toBeNull()
+
+    // Unmounting and remounting s1 (as navigating back does) keeps both draft text and picture.
+    unmount()
+    render(<InputBar daemonId="nas" sessionId="s1" images />)
+    expect(box()).toHaveValue('check this screenshot')
+    expect(screen.getByRole('list', { name: 'Pictures' }).querySelectorAll('img')).toHaveLength(1)
+  })
+
+  it('discarding the draft while encoding prevents the old picture from being sent', async () => {
+    device(false)
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn(() => 'blob:pending')
+        static revokeObjectURL = vi.fn()
+      },
+    )
+    let finish!: (value: string) => void
+    encoding = new Promise((resolve) => {
+      finish = resolve
+    })
+    render(<InputBar daemonId="hub" sessionId="s1" images />)
+    const shot = new File(['shot'], 'shot.png', { type: 'image/png' })
+    fireEvent.paste(box(), { clipboardData: { files: [shot] } })
+    await screen.findByRole('img', { name: 'Picture 1' })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:pending')
+    act(() => forgetSessionAttachments('hub', 's1'))
+    await act(async () => finish('c2hvdA=='))
+    expect(mutate).not.toHaveBeenCalled()
   })
 
   it('photos are one tap in the toolbar at any width; camera (touch) and file are in the + panel', () => {
@@ -609,6 +672,7 @@ describe("the agent's suggested prompt", () => {
       fireEvent.keyDown(box(), { key: 'Escape' })
       expect(sentKeys()).toEqual(['Escape'])
       unmount()
+      encoding = undefined
       mutate.mockClear()
       device(true)
       render(<InputBar daemonId="nas" sessionId="pad5" />)
