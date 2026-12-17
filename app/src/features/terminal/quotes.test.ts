@@ -15,6 +15,13 @@ describe('quoteOf', () => {
     expect(quoteOf(long).endsWith('line 11 …')).toBe(true)
     expect(quoteOf('x'.repeat(2000))).toHaveLength(1202)
   })
+
+  it('strips invisible zero-width edge struts (such as KaTeX U+200B lines) without dropping ZWJ emojis', () => {
+    expect(quoteOf('line 1\n\u200b\n\u200b\nline 2\u200b')).toBe('line 1\n\nline 2')
+    expect(quoteOf('\ufeffhello \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67')).toBe(
+      'hello \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67',
+    )
+  })
 })
 
 describe('withQuotes', () => {

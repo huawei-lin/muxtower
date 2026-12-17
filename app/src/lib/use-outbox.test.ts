@@ -94,3 +94,20 @@ it('in a long conversation, shown once whichever comes first: its prompt or its 
   rerender()
   expect(result.current.pending).toEqual([])
 })
+
+it('clears the pending bubble when an agent strips zero-width characters from a quoted math prompt', () => {
+  let items: ConversationItem[] = [{ seq: 10, kind: 'reply', text: 'formula reply' }]
+  let working = false
+  const { result, rerender } = renderHook(() => useOutgoing('nas', 's1', items, working))
+  act(() => result.current.track!('> x\n> \u200b\n> y\n\nquestion?').sent())
+  working = true
+  rerender()
+  expect(result.current.pending.map((m) => m.state)).toEqual(['waiting'])
+
+  items = [...items, { seq: 11, kind: 'prompt', text: '> x\n> \n> y\n\nquestion?' }, { seq: 12, kind: 'reply', text: 'answer!' }]
+  working = false
+  rerender()
+  expect(result.current.pending).toEqual([])
+  act(() => vi.advanceTimersByTime(GRACE_MS * 2))
+  expect(result.current.pending).toEqual([])
+})

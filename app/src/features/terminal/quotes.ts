@@ -4,8 +4,8 @@
 
 const MAX_LINES = 12
 const MAX_CHARS = 1200
-// What a terminal draws around and inside its boxes: not part of what was said.
-const FRAME = /^[\s│┃║|╭╮╰╯┌┐└┘├┤─━═]+|[\s│┃║|╭╮╰╯┌┐└┘├┤─━═]+$/g
+// What a terminal draws around and inside its boxes, plus invisible edge struts (e.g. KaTeX U+200B): not part of what was said.
+const FRAME = /^[\s\u200b\u2060\ufeff│┃║|╭╮╰╯┌┐└┘├┤─━═]+|[\s\u200b\u2060\ufeff│┃║|╭╮╰╯┌┐└┘├┤─━═]+$/g
 
 /** A selection as a quote: each line without a terminal's frame around it, runs of blank lines as one,
  *  and a long one cut short (`…`). Empty when nothing is left. */
