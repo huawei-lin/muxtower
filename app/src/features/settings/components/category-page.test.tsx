@@ -1,10 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, expect, it } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { usePlanUsagePrefs } from '@/features/plan-usage/store'
 import { claude, fakeHub } from '@/features/plan-usage/test/hub'
 import type { MachineSettings, SettingView } from '@/lib/api/types'
+import { buildPairLink } from '@/features/pairing/pair-link'
+import { useDaemonsStore } from '@/lib/daemons/store'
 import { wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { APP_LAYOUT } from '../model/app-layout'
@@ -93,4 +95,42 @@ it('the threshold is not offered while plan usage is off', async () => {
   await open('notifications')
   await screen.findByRole('switch', { name: 'Read plan usage' })
   expect(screen.queryByRole('radiogroup', { name: /Highlight from/ })).toBeNull()
+})
+
+it('keeps failed pairing targets available while the first paired hub loads its settings', async ({ onTestFinished }) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  useDaemonsStore.setState({ daemons: [] })
+  let first = 0
+  let second = 0
+  const paired = () => HttpResponse.json({ device_name: 'Phone', token: 'sample', daemon_name: 'Box' })
+  server.use(
+    http.get('*/config.json', () => HttpResponse.json({})),
+    http.post('https://one.example/v1/pair/claim', () => {
+      first++
+      return paired()
+    }),
+    http.post('https://two.example/v1/pair/claim', () => (++second === 1 ? HttpResponse.error() : paired())),
+    http.get('*/v1/settings', () => HttpResponse.json(LISTED)),
+    http.get('*/v1/nodes', () => HttpResponse.json([])),
+    http.get('*/v1/me', () => HttpResponse.error()),
+  )
+  await open('device')
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a daemon' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Link' }))
+  const link = buildPairLink('https://app.example', [
+    { url: 'https://one.example', code: 'FIRST' },
+    { url: 'https://two.example', code: 'SECOND' },
+  ])
+  fireEvent.change(screen.getByLabelText('Pairing link'), { target: { value: link } })
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Pair 2 daemons' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(within(screen.getByRole('dialog', { name: 'Add a daemon' })).getAllByText('Paired')).toHaveLength(2))
+  expect([first, second]).toEqual([1, 2])
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(screen.queryByRole('dialog', { name: 'Add a daemon' })).toBeNull()
+  useDaemonsStore.setState({ daemons: [] })
 })

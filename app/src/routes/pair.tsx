@@ -18,8 +18,8 @@ function PairPage() {
   })
 
   return (
-    <div className="flex flex-1 items-start justify-center overflow-y-auto p-4 md:items-center">
-      <div className="w-full max-w-md">
+    <div className="flex min-w-0 flex-1 justify-center overflow-y-auto p-4">
+      <div className="h-fit w-full min-w-0 max-w-md md:my-auto">
         {targets.length ? (
           <Card className="flex flex-col gap-4">
             <div>

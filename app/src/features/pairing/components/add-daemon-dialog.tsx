@@ -6,11 +6,12 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 
 import { parsePairLink, type PairTarget } from '../pair-link'
+import { PairEntry } from './pair-entry'
 import { PairClaim } from './pair-claim'
 import { QrScanner } from './qr-scanner'
 
 import { tab } from '@/components/ui/list-row'
-import { ink, look } from '@/components/ui/intents'
+import { look } from '@/components/ui/intents'
 
 type Mode = 'scan' | 'link' | 'code'
 
@@ -28,13 +29,11 @@ export function AddDaemonDialog({
   const [targets, setTargets] = useState<PairTarget[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [link, setLink] = useState('')
-  const [url, setUrl] = useState(initialUrl ?? '')
-  const [code, setCode] = useState('')
-
   const accept = useCallback((text: string) => {
     const found = parsePairLink(text)
     if (found.length) {
       setTargets(found)
+      setLink('')
       setProblem(null)
     } else setProblem('That is not a muxtower pairing link.')
   }, [])
@@ -43,12 +42,22 @@ export function AddDaemonDialog({
     onOpenChange(next)
     if (!next) {
       setTargets(null)
+      setLink('')
       setProblem(null)
     }
   }
 
   const tabFor = (value: Mode, icon: ReactNode, label: string) => (
-    <Button variant="plain" role="tab" aria-selected={mode === value} onClick={() => setMode(value)} className={tab()}>
+    <Button
+      variant="plain"
+      role="tab"
+      aria-selected={mode === value}
+      onClick={() => {
+        setProblem(null)
+        setMode(value)
+      }}
+      className={tab()}
+    >
       {icon}
       {label}
     </Button>
@@ -56,7 +65,7 @@ export function AddDaemonDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent title="Add a daemon" description="Use the code from `muxtower pair`, or a link from another device.">
+      <DialogContent title="Add a daemon" description="Enter a code from muxtower pair or use a link from another device.">
         {targets ? (
           <PairClaim targets={targets} onDone={() => close(false)} />
         ) : (
@@ -76,42 +85,18 @@ export function AddDaemonDialog({
                   accept(link)
                 }}
               >
-                <Input placeholder="https://…/pair#…" value={link} onChange={(e) => setLink(e.target.value)} aria-label="Pairing link" />
-                <Button type="submit">Continue</Button>
-              </form>
-            ) : null}
-            {mode === 'code' ? (
-              <form
-                className="flex flex-col gap-3"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  setTargets([{ url: url.trim(), code: code.trim() }])
-                }}
-              >
                 <Input
-                  type="text"
-                  inputMode="url"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  required
-                  placeholder="https://daemon.example"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  aria-label="Daemon URL"
-                />
-                <Input
-                  required
-                  placeholder="K7QM-3XPA"
-                  autoCapitalize="characters"
-                  autoComplete="one-time-code"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  aria-label="Pairing code"
-                  className={ink.readout}
+                  type="password"
+                  autoComplete="off"
+                  placeholder="https://…/pair#…"
+                  value={link}
+                  onChange={(e) => setLink(e.target.value)}
+                  aria-label="Pairing link"
                 />
                 <Button type="submit">Continue</Button>
               </form>
             ) : null}
+            {mode === 'code' ? <PairEntry initialUrl={initialUrl} onNext={(target) => setTargets([target])} /> : null}
           </>
         )}
       </DialogContent>

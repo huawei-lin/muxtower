@@ -1,5 +1,5 @@
 import { KeyRound, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -77,10 +77,24 @@ function DaemonHere({ daemon, onPair }: { daemon: Daemon; onPair: () => void }) 
   )
 }
 
+const OpenPairing = createContext<(target: { url?: string }) => void>(() => {})
+
+/** The first successful claim reloads the settings panel. Keep the dialog and any failed
+ *  targets above that loading boundary until the user closes it. */
+export function PairingHost({ children }: { children: ReactNode }) {
+  const [adding, setAdding] = useState<{ url?: string } | null>(null)
+  return (
+    <OpenPairing.Provider value={setAdding}>
+      {children}
+      {adding && <AddDaemonDialog open onOpenChange={(open) => !open && setAdding(null)} initialUrl={adding.url} />}
+    </OpenPairing.Provider>
+  )
+}
+
 /** Settings › This device › Daemons on this device: each daemon this device is paired with, and adding one. */
 export function DaemonsHere() {
   const daemons = useOwnDaemons()
-  const [adding, setAdding] = useState<{ url?: string } | null>(null)
+  const setAdding = useContext(OpenPairing)
   return (
     <div className="flex flex-col gap-2">
       <PresetWarning />
@@ -98,12 +112,6 @@ export function DaemonsHere() {
       <Button size="sm" variant="secondary" className="self-start" onClick={() => setAdding({})}>
         <Plus /> Add a daemon
       </Button>
-      <AddDaemonDialog
-        key={adding?.url ?? 'new'}
-        open={adding !== null}
-        onOpenChange={(open) => !open && setAdding(null)}
-        initialUrl={adding?.url}
-      />
     </div>
   )
 }

@@ -39,7 +39,7 @@ import { searchTerms } from '@/features/sessions/model/filter'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
 import { cn } from '@/lib/cn'
-import { useUnpairedDaemons } from '@/lib/daemons/store'
+import { usePairDestination } from '@/lib/runtime-config'
 import { usePanes } from '@/lib/layout-prefs'
 import { useControlSize } from '@/lib/use-control-size'
 import { ink, look } from '@/components/ui/intents'
@@ -65,7 +65,6 @@ function SessionsLayout() {
     [search, group, chipGroups],
   )
   const { entries, daemons, loading } = useSessionEntries()
-  const unpaired = useUnpairedDaemons()
   // Its params only, kept while equal: the layout draws again when another session opens, not on each step
   // of the router's navigation (the match itself is a new object at each).
   const open = useMatch({
@@ -115,7 +114,7 @@ function SessionsLayout() {
   )
   const kept = keptEntries(entries, visible, opened, query)
 
-  if (!daemons.length) return <Onboarding unpairedName={unpaired[0]?.name} unpairedUrl={unpaired[0]?.url} />
+  if (!daemons.length) return <Onboarding />
 
   // Side chats sit under the session they were asked beside, folded (one that needs you stays out);
   // forks are listed under the session they were forked from.
@@ -266,17 +265,19 @@ function SessionsLayout() {
   )
 }
 
-function Onboarding({ unpairedName, unpairedUrl }: { unpairedName?: string; unpairedUrl?: string }) {
+function Onboarding() {
+  const { target, isPending } = usePairDestination()
+  if (isPending) return <Loading />
   return (
-    <div className="flex flex-1 items-start justify-center overflow-y-auto p-4 md:items-center">
-      <div className="w-full max-w-md">
-        {unpairedName && unpairedUrl ? (
-          <EmptyState icon={<Server />} title={`Pair this device with ${unpairedName}`}>
+    <div className="flex min-w-0 flex-1 justify-center overflow-y-auto p-4">
+      <div className="h-fit w-full min-w-0 max-w-md wrap-anywhere md:my-auto">
+        {target ? (
+          <EmptyState icon={<Server />} title={`Pair this device with ${target.name}`}>
             <div className="flex flex-col items-center gap-3">
               <p>
                 Run <code className={ink.code}>muxtower pair</code> on that machine and enter the code.
               </p>
-              <PairCodeForm url={unpairedUrl} />
+              <PairCodeForm key={target.url} url={target.url} />
             </div>
           </EmptyState>
         ) : (
