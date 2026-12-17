@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { RowTip } from './row-tip'
 import { cn } from '@/lib/cn'
 import type { MeterTone } from './meter'
 import { HOLD_MS, TIP_HOVER_MS, useHold } from './press'
@@ -47,6 +48,7 @@ export function AvatarTile({
   bar?: TileBar | null
   tip?: ReactNode
 }) {
+  const avatar = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -82,7 +84,12 @@ export function AvatarTile({
       }
     : {}
   return (
-    <span data-avatar="" className={cn('relative size-10 shrink-0', tip && 'select-none [-webkit-touch-callout:none]')} {...tipProps}>
+    <span
+      ref={avatar}
+      data-avatar=""
+      className={cn('relative size-10 shrink-0', tip && 'select-none [-webkit-touch-callout:none]')}
+      {...tipProps}
+    >
       <span
         role={bar ? 'img' : undefined}
         aria-label={bar?.label}
@@ -105,13 +112,9 @@ export function AvatarTile({
       </span>
       {corner ? <span className="absolute -top-[3px] -right-[3px]">{corner}</span> : null}
       {tip && open ? (
-        <span
-          aria-hidden
-          data-avatar-tip=""
-          className="absolute top-full left-0 z-30 mt-1 flex w-max flex-col gap-1 rounded-md bg-surface px-2 py-1.5 text-xs font-medium whitespace-nowrap text-fg shadow-card ring-1 ring-border"
-        >
+        <RowTip anchor={avatar} kind="avatar">
           {tip}
-        </span>
+        </RowTip>
       ) : null}
     </span>
   )

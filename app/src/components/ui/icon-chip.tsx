@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { RowTip } from './row-tip'
 import { cn } from '@/lib/cn'
 import { HOLD_MS, useHold } from './press'
 
@@ -123,7 +124,18 @@ export function MarkCardItem({ icon: Icon, children }: { icon: LucideIcon; child
   )
 }
 
-export function MarkStrip({ children, items, more }: { children: ReactNode; items: MarkItem[]; more?: ReactNode }) {
+export function MarkStrip({
+  children,
+  items,
+  more,
+  focused,
+}: {
+  focused: boolean
+  children: ReactNode
+  items: MarkItem[]
+  more?: ReactNode
+}) {
+  const strip = useRef<HTMLSpanElement>(null)
   return (
     <>
       <span
@@ -135,24 +147,22 @@ export function MarkStrip({ children, items, more }: { children: ReactNode; item
         {children}
       </span>
       <span
+        ref={strip}
         data-mark-strip=""
         className="absolute inset-y-0 right-0 z-20 flex max-w-[calc(100%-5rem)] items-center justify-end gap-1 overflow-hidden bg-(--row-ground,var(--color-bg)) py-0.5 pl-1"
       >
         {children}
       </span>
-      <span
-        aria-hidden
-        inert
-        data-mark-card=""
-        className="absolute top-full right-0 z-30 mt-1 hidden max-w-full flex-col gap-1 rounded-md bg-surface px-2 py-1.5 text-xs font-medium text-fg shadow-card ring-1 ring-border group-focus-visible/row:flex"
-      >
-        {items.map(({ icon, label }) => (
-          <MarkCardItem key={label} icon={icon}>
-            {label}
-          </MarkCardItem>
-        ))}
-        {more}
-      </span>
+      {focused ? (
+        <RowTip anchor={strip} kind="marks">
+          {items.map(({ icon, label }) => (
+            <MarkCardItem key={label} icon={icon}>
+              {label}
+            </MarkCardItem>
+          ))}
+          {more}
+        </RowTip>
+      ) : null}
     </>
   )
 }

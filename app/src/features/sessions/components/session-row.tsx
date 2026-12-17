@@ -94,6 +94,7 @@ export function SessionRow({
   // Near where its agent compacts: a bar along the avatar, which then opens the session's usage rather
   // than the session.
   const ring = ringOf(session.context)
+  const [focused, setFocused] = useState(false)
   const [usage, setUsage] = useState(false)
   const source = sourceOf(session)
   const kind = sourceKind(sourceKindOf(session), source)
@@ -110,6 +111,8 @@ export function SessionRow({
         aria-current={selected ? 'page' : undefined}
         data-row-link
         className={listRow()}
+        onFocus={(e) => setFocused(e.currentTarget.matches(':focus-visible'))}
+        onBlur={() => setFocused(false)}
         onClick={(e) => {
           if (!ring || !isAvatarPress(e.target)) return
           e.preventDefault()
@@ -133,6 +136,7 @@ export function SessionRow({
               <span className={`${look.tag} max-w-40 shrink-0 truncate`}>{context.places(entry).name}</span>
             ) : null}
             <MarkStrip
+              focused={focused}
               items={[...marks, ...(device ? [{ icon: Monitor, label: `Machine: ${device}` }] : []), ...(context.hideSource ? [] : [kind])]}
               more={session.context ? <UsageTip context={session.context} /> : null}
             >

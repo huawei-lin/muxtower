@@ -245,7 +245,7 @@ test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing 
       const name = line.children[0]!.getBoundingClientRect()
       const strip = line.querySelector('[data-mark-strip]')!.getBoundingClientRect()
       const labels = [...line.querySelectorAll('[data-mark-strip] [data-chip-label]')].map((l) => l.getBoundingClientRect().width)
-      const card = [...line.querySelectorAll('[data-mark-card] [data-mark-item]')]
+      const card = [...document.querySelectorAll('[data-mark-card] [data-mark-item]')]
         .map((l) => l.getBoundingClientRect())
         .map((b) => ({ top: b.top, width: b.width }))
       return { name: name.width, nameLeft: name.left, line: line.getBoundingClientRect().height, strip: strip.width, labels, card }
@@ -262,6 +262,7 @@ test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing 
   await page.mouse.move(1270, 5)
   await page.keyboard.press('Shift+Tab') // a key pressed: focus now shows as the keyboard's
   await row.focus()
+  await expect(page.locator('[data-mark-card]')).toBeVisible()
   // One a line: each mark (and the machine) under the one before.
   await expect.poll(async () => (await measure()).card.every((item) => item.width > 10)).toBe(true)
   const tops = (await measure()).card.map((item) => item.top)
