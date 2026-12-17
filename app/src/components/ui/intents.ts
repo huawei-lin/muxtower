@@ -180,7 +180,7 @@ export const treeLink = ({ selected = false }: { selected?: boolean }) =>
 /** A message in the conversation: one the owner sent, one on its way, one that did not go in. */
 export const bubble = ({ state, focused = false }: { state: 'prompt' | 'pending' | 'undelivered'; focused?: boolean }) =>
   cn(
-    'rounded-lg px-3 py-2 whitespace-pre-wrap',
+    'max-w-full rounded-lg px-3 py-2 whitespace-pre-wrap wrap-anywhere',
     found(focused),
     state === 'undelivered'
       ? cn(box({ outline: 'default', dashed: true }), text({ tone: 'muted' }))

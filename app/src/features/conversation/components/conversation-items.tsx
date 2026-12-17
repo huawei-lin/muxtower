@@ -168,7 +168,7 @@ export const ItemView = memo(function ItemView({
  *  8 px apart: the line's small buttons (Send now, Resend) reach 8 px past their edges there (`SMALL_HIT`), and
  *  must not reach the bubble (its Show more). */
 function SentColumn(props: ComponentProps<'div'>) {
-  return <div className="flex flex-col items-end gap-1 pointer-coarse:gap-2" {...props} />
+  return <div className="flex flex-col items-end gap-1 wrap-anywhere pointer-coarse:gap-2" {...props} />
 }
 
 /** A message the conversation has that the agent has not taken in yet (a `pending` prompt): faded, with
