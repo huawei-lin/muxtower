@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from muxtower.agents.home import within
+from muxtower.infra.pane_reads import once_per_pane
 from muxtower.infra.procfs import Children, alive, family, started_at
 from muxtower.sessions.claude_files import ProcessFiles, TranscriptIndex
 from muxtower.sessions.models import GitPlace
@@ -167,6 +168,7 @@ class ClaudeProcesses:
         changed in place."""
         return self.files.stamp(), self.index.stamp()
 
+    @once_per_pane
     def _info(self, pane_pid: int) -> dict[str, object] | None:
         """The process file of the pane's Claude Code, if it runs one."""
         for pid in family(pane_pid, Children(self.proc), SEARCH_DEPTH):
