@@ -43,3 +43,10 @@ name = "ready"
 state = "idle"
 last_lines = 3
 pattern = '^>[^\n]*\n─{8,}\n\? for shortcuts(?: |$)'
+
+# A queued follow-up replaces the cancel hint. Require the spinner and queue directly above the empty box.
+[[rules]]
+name = "queued-generation"
+state = "busy"
+last_lines = 6
+pattern = '^[\u2801-\u28ff]  Generating\.\.\.\n▸ [^\n]+\n─{8,}\n> *\n─{8,}\n *Press up to edit queued messages$'

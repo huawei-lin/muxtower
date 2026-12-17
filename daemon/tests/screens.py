@@ -1186,6 +1186,12 @@ OPENCODE_PERMISSION = """\
 
 AGY_READY = ">\n─────────────────────────────\n? for shortcuts"
 AGY_BUSY = "⣷  Generating...\n>\n─────────────────────────────\nesc to cancel"
+AGY_QUEUED = f"""⣯  Generating...
+▸ Review the notes (alt+m to send immediately)
+{RULE}
+>
+{RULE}
+  Press up to edit queued messages"""
 AGY_TRUST = """Do you trust the contents of this project?
 
 > Yes, I trust this folder

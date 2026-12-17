@@ -32,6 +32,23 @@ def test_terminal_runtime(tmp_path: Path) -> None:
     assert load_runtimes(tmp_path)["antigravity"].config.binary == "agy-headless"
 
 
+def test_queued_message_replaces_cancel_hint() -> None:
+    runtime = load_runtimes(None)["antigravity"]
+    queued = screens.AGY_QUEUED
+    assert runtime.classify("Previous reply\n" + queued).state == AgentState.BUSY
+    assert runtime.classify(queued.replace("⣯", " ")).state == AgentState.UNKNOWN
+    assert runtime.classify(queued.replace("▸", " ")).state == AgentState.UNKNOWN
+    assert runtime.classify(queued.splitlines()[-1]).state == AgentState.UNKNOWN
+    assert runtime.classify(queued + "\n" + screens.AGY_TRUST).state == AgentState.NEEDS_TRUST
+    assert runtime.classify(queued + "\n" + screens.AGY_READY).state == AgentState.IDLE
+
+
+def test_new_error_takes_precedence_over_queued_screen() -> None:
+    runtime = load_runtimes(None)["antigravity"]
+    screen = ScreenState(runtime.classify(screens.AGY_QUEUED), screens.AGY_QUEUED, 1)
+    assert merge(HookState(AgentState.ERROR, 2), screen, 3).state == AgentState.ERROR
+
+
 def test_file_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     config = tmp_path / ".gemini/config/hooks.json"
