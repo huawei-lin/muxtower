@@ -80,7 +80,11 @@ export default defineConfig(({ mode }) => ({
           filename: 'sw.ts',
           registerType: 'autoUpdate',
           injectRegister: 'auto',
-          injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'] },
+          injectManifest: {
+            globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+            // Optional even offline. MathFormula keeps the original source if the import fails.
+            globIgnores: ['assets/katex-render-*.{js,css}', 'assets/KaTeX_*.woff2'],
+          },
           devOptions: { enabled: false },
           // Fetch the manifest with cookies: behind a sign-in gate, a manifest fetched without them is the
           // sign-in page, and the browser then offers no install.

@@ -10,7 +10,7 @@ const script = source.replace('%BASE_URL%', '/demo/') // as vite writes it for t
 const realSession = globalThis.sessionStorage
 const realLocal = globalThis.localStorage
 
-type Listener = (e: { target?: unknown; preventDefault: () => void }) => void
+type Listener = (e: { payload?: Error; target?: unknown; preventDefault: () => void }) => void
 
 /** One page load: the inline script, then (for the demo) its entry's storage swap. Returns what fails on
  *  that page: a lazy chunk (`vite:preloadError`), or the script at `src`; reloads are counted in `reloads`. */
@@ -32,16 +32,22 @@ async function load(demo: boolean, reloads: { count: number }, src?: string) {
   }
   const fail = listeners.get(src ? 'error' : 'vite:preloadError')
   if (!fail) throw new Error('no listener')
-  return () => fail({ target: { tagName: 'SCRIPT', src }, preventDefault: () => {} })
+  return (payload?: Error) => {
+    const preventDefault = vi.fn()
+    fail({ target: { tagName: 'SCRIPT', src }, payload, preventDefault })
+    return preventDefault
+  }
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
 beforeEach(() => {
+  delete window.mathImport
   realSession.clear()
   document.body.innerHTML = ''
 })
 afterEach(() => {
+  delete window.mathImport
   Object.defineProperty(globalThis, 'sessionStorage', { value: realSession, configurable: true })
   Object.defineProperty(globalThis, 'localStorage', { value: realLocal, configurable: true })
 })
@@ -92,4 +98,30 @@ it('a failing script of our own reloads at most twice; a third-party one (a bloc
   await settle()
   expect(reloads.count).toBe(2)
   expect(document.querySelector('[role=alert]')).not.toBeNull()
+})
+
+it.each(['Unable to preload CSS for https://example.test/demo/assets/katex-render-abc.css', 'Importing a module script failed.'])(
+  'lets optional math reject without reloading for %s',
+  async (message) => {
+    const reloads = { count: 0 }
+    ;(await load(false, reloads, 'https://example.test/demo/assets/katex-render-abc.js'))()
+    const fail = await load(false, reloads)
+    const pending: { error?: Error } = {}
+    window.mathImport = pending
+    const error = new Error(message)
+    expect(fail(error)).not.toHaveBeenCalled()
+    pending.error = error
+    delete window.mathImport
+    await settle()
+    expect(reloads.count).toBe(0)
+  },
+)
+
+it('recovers a different chunk failing during the optional import even with the same error message', async () => {
+  const reloads = { count: 0 }
+  const fail = await load(false, reloads)
+  window.mathImport = { error: new Error('Importing a module script failed.') }
+  fail(new Error('Importing a module script failed.'))
+  await settle()
+  expect(reloads.count).toBe(1)
 })

@@ -75,13 +75,27 @@
               : Promise.resolve()
           cleared.catch(function () {}).then(function () { location.reload() })
         }
+        // Optional lazy assets have a source-text fallback. Leave vite's error uncancelled so
+        // a failed stylesheet rejects the import too, instead of drawing unstyled math.
+        function optionalMath(message) {
+          return /\/assets\/katex-render-[\w-]+\.(js|css)\b/.test(message)
+        }
         addEventListener('error', function (e) {
           var t = e.target
           var url = t && (t.tagName === 'SCRIPT' ? t.src : t.tagName === 'LINK' && /stylesheet|modulepreload/.test(t.rel) ? t.href : '')
-          if (url && url.indexOf(OWN) === 0) recover()
+          if (url && url.indexOf(OWN) === 0 && !optionalMath(url)) recover()
         }, true)
         // A page's code, fetched when it is first opened (vite's lazy chunks).
         addEventListener('vite:preloadError', function (e) {
+          // Safari may omit the URL. Let the import reject, then compare the exact error
+          // MathFormula caught. An unrelated chunk failing at the same time still recovers.
+          var pending = window.mathImport
+          if (pending && e.payload) {
+            setTimeout(function () {
+              if (pending.error !== e.payload) recover()
+            }, 0)
+            return
+          }
           e.preventDefault()
           recover()
         })
