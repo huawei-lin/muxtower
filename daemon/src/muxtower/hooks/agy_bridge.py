@@ -25,8 +25,8 @@ EVENTS = ("SessionStart", "PreInvocation", "PostInvocation", "PreToolUse", "Post
 
 def port(url: str, path: str) -> int | None:
     """Only the daemon's exact loopback endpoint. No DNS, proxy, redirects or URL credentials."""
-    match = re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})" + re.escape(path), url)
-    if match and 0 < (number := int(match[1])) <= 65535:
+    match = re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})(/.*)", url)
+    if match and match[2] == path and 0 < (number := int(match[1])) <= 65535:
         return number
     return None
 
@@ -42,7 +42,7 @@ def post(path: str, payload: bytes) -> bytes | None:
         return None
     token = os.environ.get("MUXTOWER_HOOK_TOKEN" if hook else "MUXTOWER_MCP_TOKEN", "")
     prefix = "" if hook else f"session.{sid}."
-    if not re.fullmatch(re.escape(prefix) + "[a-zA-Z0-9_-]+", token):
+    if not token.startswith(prefix) or not re.fullmatch("[a-zA-Z0-9_-]+", token.removeprefix(prefix)):
         return None
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     if hook:
