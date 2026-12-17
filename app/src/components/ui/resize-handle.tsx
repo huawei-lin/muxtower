@@ -10,7 +10,6 @@ interface DragState {
   startX: number
   startWidth: number
   currentWidth: number
-  ceiling: number
   previousInlineWidth: string
   previousCursor: string
   previousUserSelect: string
@@ -99,12 +98,14 @@ export function ResizeHandle({ target, label, container, value, min, max, reserv
     const el = target.current
     paneDrag.setState(false)
     if (commit && drag.moved) {
+      // The container may have shrunk since the last move, even without a new pointer event.
+      const width = clampPaneWidth(drag.currentWidth, min, ceilingNow())
       // React skips the style update when the saved value hasn't changed.
-      if (el && drag.currentWidth === value) el.style.setProperty('width', drag.previousInlineWidth)
-      onCommit(drag.currentWidth)
+      if (el && width === value) el.style.setProperty('width', drag.previousInlineWidth)
+      onCommit(width)
     } else {
       el?.style.setProperty('width', unmount ? '' : drag.previousInlineWidth)
-      handle?.setAttribute('aria-valuenow', String(Math.round(drag.startWidth)))
+      if (el) handle?.setAttribute('aria-valuenow', String(Math.round(el.getBoundingClientRect().width)))
     }
   }
 
@@ -119,7 +120,6 @@ export function ResizeHandle({ target, label, container, value, min, max, reserv
     e.preventDefault()
     e.stopPropagation()
     const startWidth = el.getBoundingClientRect().width
-    const ceiling = ceilingNow()
     const pointerId = e.pointerId
 
     const onMove = (ev: globalThis.PointerEvent) => {
@@ -129,7 +129,7 @@ export function ResizeHandle({ target, label, container, value, min, max, reserv
       const dx = ev.clientX - drag.startX
       if (!drag.moved && Math.abs(dx) < 1) return
       drag.moved = true
-      const next = clampPaneWidth(drag.startWidth + dx, min, drag.ceiling)
+      const next = clampPaneWidth(drag.startWidth + dx, min, ceilingNow())
       drag.currentWidth = next
       node.style.setProperty('width', `${next}px`)
       handleRef.current?.setAttribute('aria-valuenow', String(next))
@@ -157,8 +157,7 @@ export function ResizeHandle({ target, label, container, value, min, max, reserv
       pointerId,
       startX: e.clientX,
       startWidth,
-      currentWidth: clampPaneWidth(startWidth, min, ceiling),
-      ceiling,
+      currentWidth: startWidth,
       previousInlineWidth: el.style.width,
       previousCursor: document.body.style.cursor,
       previousUserSelect: document.body.style.userSelect,

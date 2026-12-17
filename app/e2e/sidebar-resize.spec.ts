@@ -170,3 +170,35 @@ test('the docked touch divider leaves every key reachable at the narrowest split
     )
     .toBe(true)
 })
+
+test('a shrinking viewport bounds the drag and its commit, while Escape preserves the preference', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  const handle = page.getByRole('separator', { name: 'Resize session list' })
+  const list = page.locator('section[aria-label="Sessions"]').first()
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('muxtower.layout') ?? '{}').state?.listWidth)
+  for (const action of ['cancel', 'release', 'release without another move']) {
+    await handle.press('Home')
+    await handle.press('Shift+ArrowRight')
+    await expect(handle).toHaveAttribute('aria-valuenow', '432')
+    const b = (await handle.boundingBox())!
+    const x = b.x + b.width / 2
+    await page.mouse.move(x, 300)
+    await page.mouse.down()
+    await page.mouse.move(x + 80, 300)
+    await expect(handle).toHaveAttribute('aria-valuenow', '512')
+    await page.setViewportSize({ width: 1024, height: 900 })
+    await expect(handle).toHaveAttribute('aria-valuemax', '400')
+    await expect(handle).toHaveAttribute('aria-valuenow', '400')
+    if (action !== 'release without another move') await page.mouse.move(x + 108, 300)
+    await expect(handle).toHaveAttribute('aria-valuenow', '400')
+    await expect(list).toHaveCSS('width', '400px')
+    if (action === 'cancel') await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await expect(handle).toHaveAttribute('aria-valuenow', '400')
+    const expected = action === 'cancel' ? 432 : 400
+    expect(await saved()).toBe(expected)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(list).toHaveCSS('width', `${expected}px`)
+  }
+})
