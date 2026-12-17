@@ -24,26 +24,37 @@ import asyncio
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
 from muxtower.agents.account_models import AccountBinding
 from muxtower.config import RecoverySettings
-from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
+from muxtower.errors import BoxTaken, Conflict, Invalid, NotFound, Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.recovery.resumable import Resumability, relaunch_of
+from muxtower.runtimes.models import AgentState
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.interrupted import resume_args
 from muxtower.sessions.models import ResumeBlock, Session
 from muxtower.sessions.ports import ArchiveRecord, ConversationLookup, SessionRecord, SessionSource
 from muxtower.sessions.service import SessionService
+from muxtower.teams.heads import events_head
+from muxtower.terminal.models import SendInput
 from muxtower.terminal.ports import PaneRef
 
 logger = logging.getLogger("muxtower.recovery")
 
 CHECK_SECONDS = 30.0  # besides every change of the session list
 PROVEN_SECONDS = 60.0  # a session started again whose pane lasts this long has started: no longer put back
+_AUTO_CONTINUE_BODY = (
+    "Your session was interrupted by a restart and automatically resumed. "
+    "Please check your previous progress and continue any interrupted work or background/cron tasks."
+)
+AUTO_CONTINUE_PROMPT = f"{events_head()} {_AUTO_CONTINUE_BODY}"
+AUTO_CONTINUE_TIMEOUT_SECONDS = 120.0  # give up if a recovered agent stays blocked (e.g. login) this long
+AUTO_CONTINUE_NO_PROMPT_DELAY = 2.0  # brief settle wait for resumable runtimes without a prompt-box regex
 
 
 def _local_id(session_id: str) -> str:
@@ -68,6 +79,12 @@ class RecoveryService:
         self._launch_lock = threading.Lock()
         self._told: set[str] = set()  # interrupted sessions already handled for `mode`
         self.now: Callable[[], datetime] = lambda: datetime.now(UTC)
+        self.clock: Callable[[], float] = time.monotonic
+        # Wired by app.py: sends the continuation prompt once a recovered busy session's prompt is ready.
+        self.send_input: Callable[[str, SendInput], None] | None = None
+        self.input_lock: Callable[[str], threading.Lock] | None = None
+        self._continue_since: dict[str, float] = {}
+        self._continue_lock = threading.Lock()
         self._holding = threading.Lock()  # one decision per hold at a time (reconcile, check, archiving)
         if sessions is not None:  # (a hub-only test builds one without)
             sessions.ended_early = self.ended_early
@@ -87,20 +104,22 @@ class RecoveryService:
             raise failures[0][1]
         return started
 
-    def recover_many(self, session_ids: list[str]) -> tuple[list[Session], list[tuple[str, Exception]]]:
+    def recover_many(
+        self, session_ids: list[str], *, auto_continue: bool = False
+    ) -> tuple[list[Session], list[tuple[str, Exception]]]:
         started: list[Session] = []
         failures: list[tuple[str, Exception]] = []
         for session_id in dict.fromkeys(session_ids):
             try:
                 with self._launch_lock:
-                    session = self._recover(session_id)
+                    session = self._recover(session_id, auto_continue=auto_continue)
                 if session is not None:
                     started.append(session)
             except (Conflict, Invalid, NotFound, Unavailable) as exc:
                 failures.append((session_id, exc))
         return started, failures
 
-    def _recover(self, session_id: str) -> Session | None:
+    def _recover(self, session_id: str, *, auto_continue: bool = False) -> Session | None:
         if self.on_node(session_id):
             if self.ask_node is None:
                 raise Conflict(f"{session_id} runs on a node, which this daemon cannot ask")
@@ -116,9 +135,15 @@ class RecoveryService:
         runtime = self.sessions.concierge_runtime(runtime, self.sessions.is_concierge(record.id))
         if record.agent_id:
             record.agent_id = self.resumability.main_agent(record.runtime, record.agent_id, record.account)
+        should_continue = bool(auto_continue and record.interrupted_busy and runtime.config.resume and record.agent_id)
         args = resume_args(record, runtime.config)
         logger.info("starting interrupted session %s (%s) again", record.id, record.name)
-        started = self.sessions.launch(runtime, record.cwd, args, None, hooks=True, again=record)
+        started = self.sessions.launch(
+            runtime, record.cwd, args, None, hooks=True, again=record, keep_interrupted_busy=should_continue
+        )
+        if should_continue:
+            with self._continue_lock:
+                self._continue_since[record.id] = self.clock()
         if self.archive is not None:
             self.archive.repo.hold(record.id, self.now())
         return started
@@ -236,17 +261,88 @@ class RecoveryService:
                 self.sessions.forget(record.id)
         return True
 
+    def deliver_continues(self) -> None:
+        """Called after each monitor tick: sends a continuation prompt once an auto-recovered busy session is
+        idle at its prompt box. Idle-before-interruption sessions are never queued here."""
+        if self.send_input is None or self.sessions is None:
+            return
+        pending = [r for r in self.sessions.repo.list() if r.interrupted_busy and not r.interrupted_at]
+        active_ids = {r.id for r in pending}
+        with self._continue_lock:
+            for stale in set(self._continue_since) - active_ids:
+                del self._continue_since[stale]
+        now = self.clock()
+        for record in pending:
+            with self._continue_lock:
+                since = self._continue_since.setdefault(record.id, now)
+            runtime = self.sessions.runtime_of(record)
+            if runtime is None or not runtime.config.resume or not record.agent_id:
+                self._clear_continue(record.id)
+                continue
+            if now - since > AUTO_CONTINUE_TIMEOUT_SECONDS:
+                logger.warning(
+                    "session %s (%s): gave up waiting to auto-continue after recovery", record.id, record.name
+                )
+                self._clear_continue(record.id)
+                continue
+            live = self.sessions.live.get(record.id)
+            if live is None or live.screen is None:
+                continue
+            eff = self.sessions.effective(record)
+            if eff.state == AgentState.BUSY:
+                self._clear_continue(record.id)  # already resumed working on its own or via owner input
+                continue
+            if eff.state != AgentState.IDLE:
+                continue  # wait for trust/permission/login dialog to clear
+            if runtime.prompt is not None:
+                if live.screen.classification.box_missing:
+                    continue  # CLI is still booting; prompt box not rendered yet
+            elif now - since < AUTO_CONTINUE_NO_PROMPT_DELAY:
+                continue
+            lock = self.input_lock(record.id) if self.input_lock else None
+            if lock is not None and not lock.acquire(blocking=False):
+                continue
+            try:
+                fresh = self.sessions.repo.get(record.id)
+                if fresh is None or fresh.interrupted_at or not fresh.interrupted_busy:
+                    self._clear_continue(record.id)
+                    continue
+                self._clear_continue(record.id)
+                logger.info("session %s (%s): sending auto-continue prompt after recovery", record.id, record.name)
+                self.send_input(record.id, SendInput(text=f"{events_head()} {_AUTO_CONTINUE_BODY}", enter=True))
+            except BoxTaken:
+                logger.info("session %s (%s): input box holds text; skipping auto-continue", record.id, record.name)
+            except Exception:  # noqa: BLE001 - never let a failed auto-continue break the monitor loop
+                logger.warning("session %s (%s): could not send auto-continue prompt", record.id, record.name)
+            finally:
+                if lock is not None:
+                    lock.release()
+
+    def _clear_continue(self, session_id: str) -> None:
+        self.sessions.repo.set_interrupted_busy(session_id, False)
+        with self._continue_lock:
+            self._continue_since.pop(session_id, None)
+
     def check(self) -> int:
         """Blocking. Handles the newly interrupted by `mode`; returns how many the owner is to be asked about."""
         self.settle()
-        found = {s.id for s in self.interrupted()}
-        new = sorted(found - self._told)
+        records = {r.id: r for r in self.sessions.repo.list() if r.interrupted_at}
+        found = set(records)
+        # Recover sessions that were busy first, then most recently active first (never alphabetical by hex id).
+        new = sorted(
+            found - self._told,
+            key=lambda sid: (
+                not records[sid].interrupted_busy,
+                -(records[sid].last_active_at or records[sid].interrupted_at or records[sid].created_at).timestamp(),
+                sid,
+            ),
+        )
         self._told &= found
         if not new:
             return 0
         self._told |= set(new)
         if self.settings.mode == "auto":
-            _, failures = self.recover_many(new)
+            _, failures = self.recover_many(new, auto_continue=True)
             for session_id, error in failures:
                 logger.warning("could not automatically recover session %s: %s", session_id, error)
             return len(failures)
