@@ -20,7 +20,7 @@ export interface TileBar {
 }
 
 /**
- * A square tile at the start of a list row (40 px, a muted ground), holding a 16 px mark (`children`: what
+ * A square tile at the start of a list row (40 px, a muted ground), holding a 24 px mark (`children`: what
  * the row is), with a small mark on its top-right corner (`corner`: a `StatusSquare`) and, when given, a bar
  * along its bottom edge (`bar`). With a bar it is a target of its own inside the row's link, never focusable
  * (nothing inside a link is): named by the bar's label, and a press on it is told apart from the row's
@@ -96,8 +96,10 @@ export function AvatarTile({
         title={tip ? undefined : bar?.label}
         data-avatar-target={bar ? '' : undefined}
         className={cn(
-          'relative flex size-10 items-center justify-center overflow-hidden rounded-md bg-surface-muted text-fg transition-colors group-hover/row:bg-border group-focus-visible/row:bg-border [&_svg]:size-4',
-          bar && 'cursor-pointer',
+          'relative flex size-10 items-center justify-center overflow-hidden rounded-md bg-surface-muted text-fg transition-colors group-hover/row:bg-border group-focus-visible/row:bg-border',
+          // Shift the centre 2 px away from the status ring and, when present, the 5 px bar.
+          corner && 'pr-1',
+          bar && 'cursor-pointer pb-1',
           accent &&
             'bg-accent-soft text-accent ring-1 ring-accent/40 ring-inset group-hover/row:bg-accent-soft group-focus-visible/row:bg-accent-soft',
         )}
@@ -110,7 +112,7 @@ export function AvatarTile({
           </span>
         ) : null}
       </span>
-      {corner ? <span className="absolute -top-[3px] -right-[3px]">{corner}</span> : null}
+      {corner ? <span className="absolute -top-1 -right-[7px]">{corner}</span> : null}
       {tip && open ? (
         <RowTip anchor={avatar} kind="avatar">
           {tip}

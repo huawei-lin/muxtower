@@ -2,7 +2,9 @@ import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } fr
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
-import { wrapper } from '@/test/render'
+import { http, HttpResponse } from 'msw'
+import { addDaemon, wrapper } from '@/test/render'
+import { DAEMON_URL, server } from '@/test/server'
 import { SessionHeader } from './session-header'
 
 // Made-up session: every field the details list says.
@@ -40,8 +42,8 @@ function phone() {
   })) as unknown as typeof window.matchMedia // prettier-ignore
 }
 
-function renderHeader(session: Session) {
-  const root = createRootRoute({ component: () => <SessionHeader daemonId="d1" session={session} /> })
+function renderHeader(session: Session, daemonId = 'd1') {
+  const root = createRootRoute({ component: () => <SessionHeader daemonId={daemonId} session={session} /> })
   const router = createRouter({ routeTree: root, history: createMemoryHistory() })
   const Wrapper = wrapper()
   render(
@@ -189,6 +191,38 @@ describe('the session header', () => {
     }
     await waitFor(() => expect(within(details).getAllByRole('button', { name: 'Copied' }).length).toBeGreaterThan(0))
     vi.unstubAllGlobals()
+  })
+
+  it('matches the vendor mark by runtime and shape in details, keeping the whole square on a light backing', async () => {
+    const daemon = addDaemon()
+    const icons: string[] = []
+    server.use(
+      http.get(DAEMON_URL + '/v1/runtimes/marks', () =>
+        HttpResponse.json({ enabled: true, logos: { sample: { shape: 'base', icon: 'colour' } }, unavailable: [], error: null }),
+      ),
+      http.get(DAEMON_URL + '/v1/runtimes/icons/:id', ({ params }) => {
+        icons.push(String(params.id))
+        return new HttpResponse('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>', {
+          headers: { 'Content-Type': 'image/svg+xml' },
+        })
+      }),
+    )
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = () => 'blob:mark'
+      },
+    )
+    try {
+      renderHeader({ ...base, runtime: 'sample', runtime_label: 'Sample', runtime_icon: 'base' }, daemon.id)
+      fireEvent.click(await screen.findByRole('button', { name: 'Session details' }))
+      const details = await screen.findByRole('dialog', { name: 'Session details' })
+      await waitFor(() => expect(details.querySelector('dd img')).toHaveClass('size-full', 'object-contain', 'bg-logo'))
+      expect(details.querySelector('dd img')).not.toHaveClass('rounded-full')
+      expect(icons.filter((id) => id === 'colour')).toHaveLength(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('opens the same details as a sheet on a phone', async () => {

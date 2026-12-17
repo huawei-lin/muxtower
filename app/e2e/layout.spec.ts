@@ -219,7 +219,28 @@ for (const [width, touch] of [
         .map((row) => {
           const box = row.getBoundingClientRect()
           const marks = [...row.querySelectorAll('[data-icon-chip]')].map((m) => m.getBoundingClientRect().right)
-          return { bar: row.querySelector('[data-tile-bar]') !== null, height: box.height, right: box.right, marks }
+          // Measure the whole square a solid logo would paint, including its corners.
+          const avatar = row.querySelector('[data-avatar]')!
+          const tile = avatar.getBoundingClientRect()
+          const logo = avatar.querySelector(':scope > :first-child > [role="img"]')!.getBoundingClientRect()
+          const status = avatar.querySelector('[data-state]')!.getBoundingClientRect()
+          const name = row.querySelector('[data-row-name]')!.getBoundingClientRect()
+          const bar = avatar.querySelector('[data-tile-bar]')?.getBoundingClientRect()
+          return {
+            bar: bar?.height,
+            logo: [logo.width, logo.height],
+            // The status square has a 2 px ring around it.
+            gaps: [
+              logo.left - tile.left,
+              logo.top - tile.top,
+              status.left - 2 - logo.right,
+              name.left - status.right - 2,
+              (bar?.top ?? tile.bottom) - logo.bottom,
+            ],
+            height: box.height,
+            right: box.right,
+            marks,
+          }
         }),
     )
     const withBar = rows.filter((r) => r.bar).map((r) => r.height)
@@ -227,7 +248,12 @@ for (const [width, touch] of [
     expect(withBar.length).toBeGreaterThan(0)
     expect(without.size, 'rows without a bar have one height').toBe(1)
     for (const height of withBar) expect(height).toBe([...without][0])
-    for (const row of rows) for (const right of row.marks) expect(right).toBeLessThanOrEqual(row.right + 0.5)
+    for (const { logo, gaps, bar, right, marks } of rows) {
+      for (const edge of marks) expect(edge).toBeLessThanOrEqual(right + 0.5)
+      expect(logo).toEqual([24, 24])
+      for (const gap of gaps) expect(gap).toBeGreaterThan(0)
+      if (bar) expect(bar).toBe(5)
+    }
   })
 
 // A mark opening (a mouse on it, or its row focused from the keyboard: all of the row's marks) grows over the
