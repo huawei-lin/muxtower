@@ -499,6 +499,9 @@ class RuntimeConfig(BaseModel):
     # Seconds between typed text and the Enter that sends it. A TUI that takes quickly typed characters
     # for a paste (Codex) turns an Enter right behind them into a new line instead of sending.
     enter_delay: Annotated[float, SHIPPED] = Field(default=0.0, ge=0, le=2)
+    # Fallback text typed before submitting an image-only message (when the agent's TUI detaches pasted image
+    # paths into a separate attachment bar, leaving the prompt box empty so Enter would be ignored).
+    image_only_text: Annotated[str | None, SHIPPED] = None
     # Closing its pane: the hangup only (None, or `escalate = false`), or then SIGTERM and SIGKILL (`StopConfig`).
     stop: Annotated[StopConfig | None, SHIPPED, MERGE_TABLE] = None
     # How to tell that a typed message was sent, and send it again with one more Enter when it was not
