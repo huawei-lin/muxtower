@@ -191,7 +191,7 @@ export function NewSessionDialog({
                   aria-pressed={r.name === runtime}
                   disabled={!r.available}
                   title={r.available ? undefined : `${r.binary} is not installed on this daemon`}
-                  className={chip({ kind: 'choice' })}
+                  className={chip({ kind: 'logoChoice' })}
                   onClick={() => {
                     if (r.name !== runtime) setAccountId(null)
                     setRuntime(r.name)
