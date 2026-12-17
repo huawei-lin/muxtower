@@ -98,7 +98,7 @@ it.each(['color', 'mask', 'legacy', undefined] as const)('draws a %s vendor logo
     { wrapper: wrapper() },
   )
   const tile = screen.getByRole('img', { name: 'Tile' })
-  await waitFor(() => expect(tile).toHaveClass('size-5.5'))
+  await waitFor(() => expect(tile).toHaveClass('size-5'))
   const details = screen.getByRole('img', { name: 'Details' })
   const sidebar = screen.getByRole('img', { name: 'Sidebar' })
   expect(details).toHaveClass('size-3.5')

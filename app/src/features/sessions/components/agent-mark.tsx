@@ -25,7 +25,7 @@ export function AgentMark({
   const candidate = mark?.runtime && marks.data?.enabled ? marks.data.logos[mark.runtime] : undefined
   const logo = candidate && candidate.shape === mark?.id ? candidate : undefined
   const icon = useRuntimeIcon(mark?.daemonId, logo?.icon ?? mark?.id)
-  const size = tile ? (logo && icon.data ? 'size-5.5' : 'size-4') : 'size-3.5'
+  const size = tile ? (logo && icon.data ? 'size-5' : 'size-4') : 'size-3.5'
   const named = decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': agent, title: agent }
   return (
     <span {...named} className={cn('inline-flex shrink-0', size, className)}>
