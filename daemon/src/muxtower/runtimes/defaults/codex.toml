@@ -216,8 +216,8 @@ dangerous = true
 # or ">" line, indented or not (a past message above a question's choices, or a dialog's, is no box; a "› 1." is a
 # choice). Typed text and an Enter right behind it can be taken for a paste and a new line (`enter_delay`): a
 # message still there is sent with Enter once more. Codex shows a burst of characters a moment late: given longer.
-# A missed Enter can add a blank line just above the rule, before a wrapped status and warning.
-box = '^›(?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*[^\s›][^\n]*)*)(?:\n[ \t]*(?=\n─{8,}))?(?:\n(?![ \t]*[›>])[^\n]*){0,5}\Z'
+# The first Enter and its retry can each leave a blank line immediately above the footer rule.
+box = '^›(?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*[^\s›][^\n]*)*)(?:(?:\n[ \t]*){1,2}(?=\n─{8,}))?(?:\n(?![ \t]*[›>])[^\n]*){0,5}\Z'
 image = '\[Image #\d+\]'
 # Empty, it shows a faint placeholder (or a suggestion) right after its glyph; what is typed is drawn plain.
 placeholder = '^(?:\x1b\[[0-9;]*m)*›(?:\x1b\[[0-9;]*m)*[ \t\u00a0]*\x1b\[2m'

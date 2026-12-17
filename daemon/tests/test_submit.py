@@ -350,6 +350,9 @@ def test_codex_image_draft_retries_once(
         after(app, clock, 3)
         assert unsent(client, auth, sid) is None and pane.sent == [*original, ("key", "Enter")]
         return
+    # Both Enters became newlines. The status now fits on one line.
+    pane.screen = pane.screen.replace("图表\n", "图表\n\n").replace("\n  labels on mobile", "")
+    assert app.state.terminal.box_taken(sid)
     after(app, clock, 3)
     said = unsent(client, auth, sid)
     assert said is not None
@@ -362,6 +365,7 @@ def test_codex_image_draft_retries_once(
 def test_codex_image_box_with_wrapped_footer_blocks_a_second_message(app: FastAPI) -> None:
     codex = app.state.sessions.runtimes["codex"]
     assert codex.typed_text(screens.CODEX_IMAGE_DRAFT) == "[Image #1] 请检查图表"
+    assert codex.typed_in(f"› old message\n\n\n\n{RULE}\n  model\n  status\n  warning") is None
     assert codex.typed_in("› old message\n\n  one\n  two\n  three\n  four\n  five") is None
 
 
