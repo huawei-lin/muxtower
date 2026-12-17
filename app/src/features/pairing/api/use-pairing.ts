@@ -25,7 +25,7 @@ export function useClaim() {
             )
             if (typeof result?.token !== 'string' || !result.token || typeof result.daemon_name !== 'string')
               return { ok: false, message: 'Unexpected response. Check the daemon address.' }
-            useDaemonsStore.getState().add({ name: target.name || result.daemon_name, url, token: result.token })
+            useDaemonsStore.getState().add({ name: target.name || result.daemon_name, followName: !target.name, url, token: result.token })
             return { ok: true, message: 'Paired' }
           } catch (error) {
             // The response or a proxy error may echo the request, including the code.

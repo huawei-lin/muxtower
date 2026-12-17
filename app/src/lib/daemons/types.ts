@@ -3,6 +3,8 @@ export type StreamAuth = 'cookie' | 'subprotocol' | 'query'
 export interface Daemon {
   id: string
   name: string
+  /** Follow server renames for automatic labels. Undefined on older saved devices. */
+  followName?: boolean
   url: string
   /** Null until the daemon has been paired (e.g. the bundled daemon before pairing). */
   token: string | null

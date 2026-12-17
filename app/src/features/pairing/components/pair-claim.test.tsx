@@ -60,7 +60,7 @@ it('keeps successes across retries, including a malformed sibling, and only subm
   render(
     <PairClaim
       targets={[
-        { url: 'https://one.example', code: 'FIRST' },
+        { url: 'https://one.example', code: 'FIRST', name: 'Office' },
         { url: 'https://user:secret@invalid.example', code: 'SECOND' },
         { url: 'https://two.example', code: 'THIRD' },
       ]}
@@ -83,6 +83,9 @@ it('keeps successes across retries, including a malformed sibling, and only subm
   expect(seen).toEqual(['one', 'two', 'two', 'three'])
   fireEvent.click(button('Continue'))
   expect(done).toHaveBeenCalledOnce()
+  const paired = useDaemonsStore.getState().daemons
+  expect(paired.find((d) => d.url === 'https://one.example')).toMatchObject({ name: 'Office', followName: false })
+  expect(paired.find((d) => d.url === 'https://two.example')).toMatchObject({ name: 'Box', followName: true })
   useDaemonsStore.setState({ daemons: [] })
 })
 
