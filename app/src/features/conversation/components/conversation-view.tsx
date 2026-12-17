@@ -17,6 +17,7 @@ import { groupCard, ink, look } from '@/components/ui/intents'
 import { cn } from '@/lib/cn'
 import { Banner } from '@/components/ui/banner'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Spinner } from '@/components/ui/indicators'
 import { useHoldSelection } from '@/components/ui/use-hold-selection'
 import { TimeCard } from '@/components/ui/time-card'
 import { TimeDivider } from '@/components/ui/time-divider'
@@ -61,6 +62,7 @@ export function ConversationView({
   waiting = 'Not taken in yet',
   onSendAgain,
   queued,
+  backgroundTasks = [],
   working = false,
   loaded = true,
   onShowTerminal,
@@ -83,6 +85,8 @@ export function ConversationView({
   onSendAgain?: (text: string) => void
   /** What the queued messages offer, under the last of them: they go in together. */
   queued?: QueuedOffer
+  /** Running background tasks, timers, shells, or subagents read from the terminal's status area. */
+  backgroundTasks?: string[]
   /** The agent is at work: a team group at the end is still going on. */
   working?: boolean
   /** Its items were read (an empty conversation then says so; while they load, nothing is said). */
@@ -254,58 +258,72 @@ export function ConversationView({
   // any opens it there).
   const allMedia = useMemo(() => byItems(mediaOf, items, conversationMedia), [items])
   const view = (
-    <div className={`${look.surface} relative flex min-h-0 flex-1 flex-col overflow-hidden`}>
-      <div
-        ref={scroller}
-        role="log"
-        aria-label="Conversation"
-        data-component="conversation"
-        data-bounded // its items are kept to a bound (diagnostics measure growth without them)
-        tabIndex={0}
-        className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3`}
-      >
-        {entries.length === 0 && loaded ? (
-          // None yet: a fresh agent before its first message (OpenCode makes its session only then), or one that
-          // never had one. Calm, as a fresh Claude session looks: the first message fills it in.
-          <div className="py-6">
-            <EmptyState icon={<MessagesSquare />} title="No conversation yet">
-              {onShowTerminal ? (
-                <Button variant="link" size="sm" onClick={onShowTerminal}>
-                  Show terminal
-                </Button>
-              ) : null}
-            </EmptyState>
-          </div>
-        ) : null}
-        <VirtualRows
-          scroller={scroller}
-          handle={list}
-          count={entries.length}
-          keyOf={keyOf}
-          estimate={estimate}
-          render={render}
-          keep={keep}
-          atEnd={focus === undefined}
-          endSlack={BOTTOM_SLACK}
-          follow={following}
-          onReachEnd={reachedEnd}
-        />
-        <TimeCard scroller={scroller} describe={fullTime} />
-      </div>
-      {behind ? (
-        <Button
-          size="sm"
-          variant="secondary"
-          floating
-          className="absolute right-3 bottom-3"
-          onClick={() => {
-            release()
-            list.current?.scrollToEnd()
-            setBehind(false)
-          }}
+    <div className={`${look.surface} flex min-h-0 flex-1 flex-col overflow-hidden`}>
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          ref={scroller}
+          role="log"
+          aria-label="Conversation"
+          data-component="conversation"
+          data-bounded // its items are kept to a bound (diagnostics measure growth without them)
+          tabIndex={0}
+          className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3`}
         >
-          <ArrowDown /> New messages
-        </Button>
+          {entries.length === 0 && loaded ? (
+            // None yet: a fresh agent before its first message (OpenCode makes its session only then), or one that
+            // never had one. Calm, as a fresh Claude session looks: the first message fills it in.
+            <div className="py-6">
+              <EmptyState icon={<MessagesSquare />} title="No conversation yet">
+                {onShowTerminal ? (
+                  <Button variant="link" size="sm" onClick={onShowTerminal}>
+                    Show terminal
+                  </Button>
+                ) : null}
+              </EmptyState>
+            </div>
+          ) : null}
+          <VirtualRows
+            scroller={scroller}
+            handle={list}
+            count={entries.length}
+            keyOf={keyOf}
+            estimate={estimate}
+            render={render}
+            keep={keep}
+            atEnd={focus === undefined}
+            endSlack={BOTTOM_SLACK}
+            follow={following}
+            onReachEnd={reachedEnd}
+          />
+          <TimeCard scroller={scroller} describe={fullTime} />
+        </div>
+        {behind ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            floating
+            className="absolute right-3 bottom-3"
+            onClick={() => {
+              release()
+              list.current?.scrollToEnd()
+              setBehind(false)
+            }}
+          >
+            <ArrowDown /> New messages
+          </Button>
+        ) : null}
+      </div>
+      {backgroundTasks.length ? (
+        <div role="status" aria-label="Running in background" className={`${look.bar.top} shrink-0 px-3 py-2`}>
+          <ul className="flex flex-col gap-1">
+            {backgroundTasks.map((task) => (
+              <li key={task} className={`${ink.codeMeta} flex items-center gap-2`}>
+                <Spinner className="size-3 shrink-0" />
+                <span className="min-w-0 truncate">{task}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </div>
   )

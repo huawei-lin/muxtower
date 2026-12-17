@@ -112,3 +112,235 @@ def test_codex_gone_to_a_shell_is_not_working_forever() -> None:
 def test_the_hidden_wait_defaults_to_the_box_s() -> None:
     config = RUNTIMES["codex"].config.model_copy(update={"busy_stale_hidden_seconds": None})
     assert config.busy_stale_hidden == config.busy_stale_seconds
+
+
+def test_live_background_tasks_prevent_busy_hook_from_expiring() -> None:
+    """An explicit background-wait BUSY hook stays alive past busy_stale_hidden while live background tasks
+    remain visible on screen, expires on busy_stale once they clear on an idle prompt box, and never traps
+    a regular foreground BUSY hook whose Stop was missed while an unrelated background shell stays open."""
+    bg_hook = HookState(AgentState.BUSY, at=0, background=True)
+    idle = shown(screens.IDLE_BOX, 1)
+    still = merge(
+        bg_hook, idle, now=1 + 10 * HIDDEN, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=True
+    )
+    assert (still.state, still.source) == (AgentState.BUSY, StateSource.HOOK)
+    cleared = merge(
+        bg_hook, idle, now=1 + STALE + 1, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=False
+    )
+    assert (cleared.state, cleared.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+
+    # Without background_keeps_busy (e.g. runtimes whose Stop hook explicitly reports whether background work
+    # remains), a regular foreground BUSY hook still expires on busy_stale.
+    fg_hook = HookState(AgentState.BUSY, at=0, background=False)
+    expired_fg = merge(
+        fg_hook, idle, now=1 + STALE + 1, busy_stale=STALE, busy_stale_hidden=HIDDEN, has_background_tasks=True
+    )
+    assert (expired_fg.state, expired_fg.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+
+    # With background_keeps_busy=True (Claude Code / Codex), visible background tasks keep an otherwise-idle
+    # session BUSY even after a Stop hook, without overruling errors or attention prompts.
+    idle_hook = HookState(AgentState.IDLE, at=2)
+    active_bg = merge(
+        idle_hook,
+        idle,
+        now=10,
+        busy_stale=STALE,
+        busy_stale_hidden=HIDDEN,
+        has_background_tasks=True,
+        background_keeps_busy=True,
+    )
+    assert (active_bg.state, active_bg.source, active_bg.matched_rule) == (
+        AgentState.BUSY,
+        StateSource.SCREEN,
+        "background-tasks",
+    )
+    done_bg = merge(
+        idle_hook,
+        idle,
+        now=10,
+        busy_stale=STALE,
+        busy_stale_hidden=HIDDEN,
+        has_background_tasks=False,
+        background_keeps_busy=True,
+    )
+    assert (done_bg.state, done_bg.source) == (AgentState.IDLE, StateSource.HOOK)
+
+    err_hook = HookState(AgentState.ERROR, at=2, detail="rate limited")
+    err_with_bg = merge(
+        err_hook,
+        idle,
+        now=10,
+        busy_stale=STALE,
+        busy_stale_hidden=HIDDEN,
+        has_background_tasks=True,
+        background_keeps_busy=True,
+    )
+    assert (err_with_bg.state, err_with_bg.source) == (AgentState.ERROR, StateSource.HOOK)
+
+    perm_hook = HookState(AgentState.NEEDS_PERMISSION, at=2, tool_name="Monitor")
+    perm_with_bg = merge(
+        perm_hook,
+        idle,
+        now=10,
+        busy_stale=STALE,
+        busy_stale_hidden=HIDDEN,
+        has_background_tasks=True,
+        background_keeps_busy=True,
+    )
+    assert (perm_with_bg.state, perm_with_bg.source) == (AgentState.NEEDS_PERMISSION, StateSource.HOOK)
+
+
+def test_claude_and_codex_stay_busy_while_background_tasks_are_visible_after_stop(app, tmux, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Claude Code ("1 shell, 1 monitor") and Codex ("1 background terminal running") remain BUSY after a Stop
+    hook while background tasks are visible, flip to IDLE once they disappear, and still allow accepting a
+    faint prompt suggestion at the idle prompt box."""
+    from muxtower.sessions.models import CreateSession
+
+    cc = app.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path)))
+    cc_pane = next(p for p in tmux.panes.values() if p.info.session_name == cc.tmux_session)
+    cc_pane.screen = (
+        "✻ Cooked for 1s · done 8:02 AM · 1 shell, 1 monitor still running\n"
+        "──────────────────────────────────────────────────────────\n"
+        "❯ 还有多久\n"
+        "──────────────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage\n"
+    )
+    cc_pane.ansi = (
+        "──────────────────────────────────────────────────────────\n"
+        "❯ \x1b[2m还有多久\x1b[0m\n"
+        "──────────────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage\n"
+    )
+    live = app.state.sessions.live_of(cc.id)
+    live.hook = apply_event(None, HookEvent(hook_event_name="Stop"))
+    app.state.monitor.tick()
+
+    view = app.state.directory.get(cc.id)
+    assert view.state == AgentState.BUSY
+    assert view.background_tasks == ["1 shell", "1 monitor"]
+    assert view.suggestion == "还有多久"
+
+    # Accepting the faint suggestion at the prompt box still works while background tasks keep state BUSY.
+    app.state.directory.accept_suggestion(cc.id, "还有多久")
+    assert cc_pane.sent == [("key", "Right"), ("key", "Enter")]
+
+    # Once the background shell and monitor exit, the session settles back to IDLE.
+    cc_pane.screen = screens.IDLE_BOX
+    cc_pane.ansi = screens.IDLE_BOX
+    app.state.monitor.tick()
+    done_view = app.state.directory.get(cc.id)
+    assert done_view.state == AgentState.IDLE
+    assert done_view.background_tasks == []
+
+    # Codex: background terminal running also keeps BUSY after Stop and clears to IDLE when finished.
+    cx = app.state.sessions.create(CreateSession(runtime="codex", cwd=str(tmp_path)))
+    cx_pane = next(p for p in tmux.panes.values() if p.info.session_name == cx.tmux_session)
+    cx_pane.screen = "› \n  1 background terminal running · /ps to view\n"
+    app.state.sessions.live_of(cx.id).hook = apply_event(None, HookEvent(hook_event_name="Stop"))
+    app.state.monitor.tick()
+    cx_view = app.state.directory.get(cx.id)
+    assert cx_view.state == AgentState.BUSY
+    assert cx_view.background_tasks == ["1 background terminal running"]
+
+    cx_pane.screen = screens.CODEX_IDLE
+    app.state.monitor.tick()
+    cx_done = app.state.directory.get(cx.id)
+    assert cx_done.state == AgentState.IDLE
+    assert cx_done.background_tasks == []
+
+
+def test_hook_state_dump_preserves_elapsed_wall_age_across_restarts() -> None:
+    """Reloading a persisted hook after a daemon restart keeps its real elapsed age instead of resetting to 0."""
+    import json
+    import time
+
+    hook = HookState(AgentState.BUSY, at=time.monotonic() - 5.0, background=True)
+    dumped = json.loads(hook.dump())
+    assert dumped["background"] is True
+    assert "wall" in dumped
+    # Simulate the hook having been saved 300 seconds ago before a daemon restart.
+    dumped["wall"] = time.time() - 300.0
+    reloaded = HookState.load(json.dumps(dumped))
+    assert reloaded.background is True
+    assert 295.0 <= time.monotonic() - reloaded.at <= 305.0
+
+    # Legacy rows without `wall` fall back to `age` and default `background` to False.
+    legacy = {"state": "busy", "age": 12.0, "tool_name": None, "detail": None, "last_message": None, "questions": []}
+    old = HookState.load(json.dumps(legacy))
+    assert old.background is False
+    assert 10.0 <= time.monotonic() - old.at <= 15.0
+
+
+def test_daemon_restart_immediately_expires_stale_busy_hook_on_quiet_idle_pane(app, tmux, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """After a daemon restart, a persisted BUSY hook older than busy_stale on a pane whose last tmux activity
+    was also older than busy_stale settles to IDLE on the very first monitor tick (instead of waiting another
+    busy_stale or busy_stale_hidden window)."""
+    import dataclasses
+    import json
+    import time
+
+    from muxtower.sessions.models import CreateSession
+
+    created = app.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path)))
+    pane = next(iter(tmux.panes.values()))
+    pane.screen = screens.IDLE_BOX
+    pane.info = dataclasses.replace(pane.info, activity=int(time.time() - STALE - 120))
+
+    # Persist an old background-wait BUSY hook from 3 minutes ago, then clear in-memory live state (restart).
+    stale_hook = json.loads(HookState(AgentState.BUSY, at=time.monotonic(), background=True).dump())
+    stale_hook["wall"] = time.time() - STALE - 120
+    app.state.sessions.repo.save_hook_state(created.id, json.dumps(stale_hook))
+    app.state.sessions.live.clear()
+
+    app.state.monitor.tick()
+    eff = app.state.sessions.effective(app.state.sessions.record(created.id))
+    assert (eff.state, eff.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+
+
+def test_selective_keeps_busy_patterns_keep_matching_entries_busy_only(app, tmux, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A runtime with keeps_busy=False and keeps_busy_patterns keeps only matching background items BUSY
+    (even after Stop or with no hook), while non-matching items (such as daemon tasks) remain IDLE after Stop."""
+    from muxtower.runtimes.spec import load_runtimes
+    from muxtower.sessions.models import CreateSession
+
+    (tmp_path / "custom.toml").write_text(
+        """
+name = "custom"
+binary = "custom"
+default_state = "idle"
+prompt = '^─{8,}[^\\n]*\\n>[^\\n]*\\n─{8,}[^\\n]*(?:\\n[^\\n]*){0,12}\\Z'
+[background_tasks]
+lines = [
+  '^[ \\t]*●[ \\t]+((?:\\[\\d{2}:\\d{2}:\\d{2}\\][ \\t]+)?\\S[^\\n]*?\\brunning\\b[^\\n]*)$',
+  '^[ \\t]*●[ \\t]+(Agent\\([^\\n]+\\)[ \\t]+·[ \\t]+\\S[^\\n]*)$',
+]
+keeps_busy_patterns = ['^Agent\\(']
+last_lines = 10
+"""
+    )
+    app.state.sessions.runtimes["custom"] = load_runtimes(tmp_path)["custom"]
+    created = app.state.sessions.create(CreateSession(runtime="custom", cwd=str(tmp_path)))
+    pane = next(p for p in tmux.panes.values() if p.info.session_name == created.tmux_session)
+    rule = "─" * 50
+
+    # Daemon task after Stop stays IDLE (keeps_busy is False and entry does not match keeps_busy_patterns).
+    pane.screen = f"{rule}\n>\n{rule}\n  ● [10:00:00] dev server running\n{rule}\n? for shortcuts\n"
+    app.state.sessions.live_of(created.id).hook = apply_event(None, HookEvent(hook_event_name="Stop"))
+    app.state.monitor.tick()
+    daemon_view = app.state.directory.get(created.id)
+    assert daemon_view.state == AgentState.IDLE
+    assert daemon_view.background_tasks == ["[10:00:00] dev server running"]
+
+    # Subagent entry matches keeps_busy_patterns -> stays BUSY even after Stop.
+    pane.screen = f"{rule}\n>\n{rule}\n  ● Agent(self: Worker) · Model  Generating · 20m42s\n{rule}\n? for shortcuts\n"
+    app.state.monitor.tick()
+    sub_view = app.state.directory.get(created.id)
+    assert sub_view.state == AgentState.BUSY
+    assert sub_view.background_tasks == ["Agent(self: Worker) · Model Generating · 20m42s"]
+
+    # Once the subagent clears, the session returns to IDLE.
+    pane.screen = f"{rule}\n>\n{rule}\n? for shortcuts\n"
+    app.state.monitor.tick()
+    done_view = app.state.directory.get(created.id)
+    assert done_view.state == AgentState.IDLE
+    assert done_view.background_tasks == []

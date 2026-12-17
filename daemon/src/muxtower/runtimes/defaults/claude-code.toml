@@ -376,6 +376,15 @@ shown = '(?m)^❯[^\n]*\n(?:[ \t][^\n]*\n)*?[ \t]+(?:⎿\s+Queued\s+·\s+)?ctrl\
 box_empty = '─{8,}[^\n]*\n❯[\s\u00a0]*(?:Press\s+up\s+to\s+edit\s+queued\s+messages\s*)?\n─{8,}'
 keys = [{ key = "C-x" }, { key = "C-s" }]
 
+[background_tasks]
+# Running background shells, tasks, agents, monitors, or cron jobs shown in the status bar under the prompt box
+# (e.g. "⏵⏵ auto mode on · 1 shell · ↓ to manage", "⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage").
+lines = [
+  '(?i)(?:^|[·,])[ \t]*([1-9]\d*[ \t]+(?:(?:background|local|remote)[ \t]+)?(?:tasks?|(?:sub)?agents?|shells?|bash(?:es)?|monitors?|cron(?:[ \t]+jobs?)?)(?:[ \t]+running)?)[ \t]*(?=[·,]|$|\()',
+]
+last_lines = 4
+keeps_busy = true
+
 [submit]
 # Characters that reach it in one read take it for a paste past about 64 (CJK or not), and an Enter in that read
 # becomes a new line: the message stays in the box (2.1.341; it happens when it reads late, a busy moment). So a

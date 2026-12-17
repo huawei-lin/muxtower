@@ -120,6 +120,22 @@ AGENT_KINDS = frozenset(
 )
 
 
+_TASK_DONE = frozenset({"completed", "stopped", "failed", "cancelled", "canceled", "killed", "done", "error"})
+_MAX_BACKGROUND_TASKS = 8
+
+
+def _task_label(task: Any) -> str | None:
+    if isinstance(task, str):
+        text = " ".join(task.split())
+        return text[:120] if text else None
+    if isinstance(task, dict):
+        for key in ("description", "summary", "command", "title", "name", "task_type", "type", "task_id", "id"):
+            val = task.get(key)
+            if isinstance(val, str) and (text := " ".join(val.split())):
+                return text[:120]
+    return None
+
+
 @dataclass
 class ConversationBuilder(Finding):
     items: dict[int, ConversationItem] = field(default_factory=dict)
@@ -132,6 +148,7 @@ class ConversationBuilder(Finding):
     _local: set[int] = field(default_factory=set)  # prompts (item seq) that ran a local command: no reply asked
     _last_prompt: int | None = None  # the newest prompt's item seq, while no turn ended since
     _turn_end: tuple[int, TurnEnd | None] | None = None  # (latest_event_seq it was read at, what it said)
+    _background_tasks: dict[str, str] = field(default_factory=dict)  # running background task id -> label
 
     def _went_in(self, taken: list[Waiting]) -> list[ConversationItem]:
         """These prompts went in: no longer pending."""
@@ -162,6 +179,52 @@ class ConversationBuilder(Finding):
         """When the agent last said or did something (a reply, a tool call, a prompt to the owner, the end
         of a turn): not what the owner sent, and not other events (a connection coming back)."""
         return max((i.at for i in self.items.values() if i.at and i.kind in AGENT_KINDS), default=None)
+
+    @property
+    def background_tasks(self) -> list[str]:
+        """Currently running background tasks reported by Remote Control system events."""
+        seen: set[str] = set()
+        out: list[str] = []
+        for label in self._background_tasks.values():
+            if label not in seen:
+                seen.add(label)
+                out.append(label)
+                if len(out) >= _MAX_BACKGROUND_TASKS:
+                    break
+        return out
+
+    def _apply_background_task(self, payload: dict[str, Any]) -> None:
+        subtype = payload.get("subtype")
+        if subtype == "background_tasks_changed":
+            raw_tasks = payload.get("tasks")
+            if not isinstance(raw_tasks, list):
+                return
+            updated: dict[str, str] = {}
+            for idx, entry in enumerate(raw_tasks):
+                if isinstance(entry, dict) and str(entry.get("status") or "").lower() in _TASK_DONE:
+                    continue
+                key = (
+                    str(entry.get("task_id") or entry.get("id") or f"bg-{idx}")
+                    if isinstance(entry, dict)
+                    else f"bg-{idx}"
+                )
+                if label := _task_label(entry):
+                    updated[key] = label
+            self._background_tasks = updated
+            return
+        task_id = str(payload.get("task_id") or payload.get("id") or "")
+        if not task_id:
+            return
+        if subtype == "task_started":
+            if label := _task_label(payload):
+                self._background_tasks[task_id] = label
+        elif subtype == "task_updated":
+            if str(payload.get("status") or "").lower() in _TASK_DONE:
+                self._background_tasks.pop(task_id, None)
+            elif task_id in self._background_tasks and (label := _task_label(payload)):
+                self._background_tasks[task_id] = label
+        elif subtype == "task_notification":
+            self._background_tasks.pop(task_id, None)
 
     def after(self, seq: int, limit: int) -> list[ConversationItem]:
         newer = [self.items[s] for s in sorted(self.items) if s > seq]
@@ -340,6 +403,14 @@ class ConversationBuilder(Finding):
 
         elif kind == "system" and payload.get("subtype") == "local_command":
             self._local_command(payload)
+
+        elif kind == "system" and payload.get("subtype") in (
+            "background_tasks_changed",
+            "task_started",
+            "task_updated",
+            "task_notification",
+        ):
+            self._apply_background_task(payload)
 
         elif kind == "result":
             self._last_prompt = None  # its turn ended: what comes later says nothing of it

@@ -163,7 +163,10 @@ class Monitor(Reconciler):
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])
             previous = live.screen
-            since = previous.since if previous and previous.classification.state == classification.state else now
+            if first_sight and classification.rule is None and pane and pane.activity:
+                since = now - max(0.0, wall - pane.activity)
+            else:
+                since = previous.since if previous and previous.classification.state == classification.state else now
             ansi = None
             wanted = self._viewers.get(record.id)
             if wanted:
@@ -176,6 +179,9 @@ class Monitor(Reconciler):
             queue = runtime.queue_of(text) if runtime else Queue.NONE
             if queue != live.queue:
                 live.queue, result.sessions_changed = queue, True
+            background_tasks = runtime.background_tasks_of(text) if runtime else []
+            if background_tasks != live.background_tasks:
+                live.background_tasks, result.sessions_changed = background_tasks, True
             pid = pane.pid if pane else 0
             processes = self.processes
             account = record.account

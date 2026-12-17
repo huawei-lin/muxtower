@@ -373,3 +373,128 @@ def test_opencode_links_to_its_server_and_escalates_its_stop() -> None:
     assert config.slash_via_terminal  # its /compact, /new are its TUI's
     assert not load_runtimes(None)["claude-code"].config.slash_via_terminal
     assert config.resume == ["--session"]  # started again on its own conversation (`ses_…`)
+
+
+def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Path) -> None:
+    cc = claude()
+    assert cc.background_tasks_of(screens.DONE_QUOTING) == ["1 shell"]
+    assert cc.background_tasks_of(screens.STATUS_BAR_ONLY) == ["1 shell"]
+    assert cc.background_tasks_of(screens.BUSY_BOX) == []
+    multi_cc = (
+        "──────────────────────────────────────────────────\n"
+        "❯ check\n"
+        "  2 tasks\n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 2 local agents · 1 shell · ↓ to manage\n"
+    )
+    assert cc.background_tasks_of(multi_cc) == ["2 local agents", "1 shell"]
+    comma_cc = (
+        "✻ Cooked for 1s · done 8:02 AM · 1 shell, 1 monitor still running\n"
+        "──────────────────────────────────────────────────\n"
+        "❯ how much longer\n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage\n"
+    )
+    assert cc.background_tasks_of(comma_cc) == ["1 shell", "1 monitor"]
+    broad_cc = (
+        "──────────────────────────────────────────────────\n"
+        "❯ \n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 1 background shell, 1 background monitor, 1 cron job, 2 subagents · ↓ to manage\n"
+    )
+    assert cc.background_tasks_of(broad_cc) == [
+        "1 background shell",
+        "1 background monitor",
+        "1 cron job",
+        "2 subagents",
+    ]
+    assert cc.background_tasks_keep_busy(["2 subagents"]) is True
+    assert (
+        cc.background_tasks_of(
+            broad_cc.replace("1 background shell, 1 background monitor, 1 cron job, 2 subagents", "0 tasks")
+        )
+        == []
+    )
+    assert cc.config.background_tasks is not None and cc.config.background_tasks.keeps_busy is True
+    # Text typed inside the prompt box or quoted above it is never taken as a live background task.
+    draft_only = (
+        "● Summary: 3 background tasks completed earlier.\n"
+        "──────────────────────────────────────────────────\n"
+        "❯ 2 tasks\n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on (shift+tab to cycle)\n"
+    )
+    assert cc.background_tasks_of(draft_only) == []
+
+    cx = load_runtimes(None)["codex"]
+    assert cx.background_tasks_of(screens.CODEX_IDLE) == []
+    assert cx.background_tasks_of(screens.CODEX_WORKING) == []
+    assert cx.background_tasks_of("• 1 background terminal running · /ps to view\n› \n  gpt-5 · ~/repo\n") == [
+        "1 background terminal running"
+    ]
+    assert cx.background_tasks_of("› \n  2 background terminals running · /ps to view\n") == [
+        "2 background terminals running"
+    ]
+    assert cx.background_tasks_of("› \n  1 background terminal running, 1 subagent running · /ps to view\n") == [
+        "1 background terminal running",
+        "1 subagent running",
+    ]
+    assert cx.background_tasks_of("› \n  2 agents running · /ps to view\n") == ["2 agents running"]
+    assert cx.background_tasks_of("› \n  0 background terminals running · /ps to view\n") == []
+    assert cx.background_tasks_keep_busy(["2 agents running"]) is True
+    assert cx.config.background_tasks is not None and cx.config.background_tasks.keeps_busy is True
+    assert cx.background_tasks_of("1 background terminal running\n" + "\n" * 6 + "› \n  gpt-5 · ~/repo\n") == []
+
+    # Custom runtime with per-line bullet tasks, selective keeps_busy_patterns, and a footer count fallback.
+    (tmp_path / "tasks.toml").write_text(
+        """
+name = "tasks"
+binary = "tasks"
+prompt = '^─{8,}[^\\n]*\\n>[^\\n]*\\n─{8,}[^\\n]*(?:\\n[^\\n]*){0,12}\\Z'
+[background_tasks]
+lines = [
+  '^[ \\t]*[●⏺○][ \\t]+((?:\\[\\d{2}:\\d{2}:\\d{2}\\][ \\t]+)?\\S[^\\n]*?\\b(?:running|waiting)\\b[^\\n]*)$',
+  '^[ \\t]*[●⏺○][ \\t]+(Agent\\([^\\n]+\\)[ \\t]+·[ \\t]+\\S[^\\n]*)$',
+]
+fallback = ['[·|][ \\t]*([1-9]\\d*[ \\t]+(?:tasks?|subagents?)(?:\\(s\\))?)(?=[ \\t]*(?:[·|]|$))']
+keeps_busy_patterns = ['^Agent\\(', '^[1-9]\\d*[ \\t]+subagents?(?:\\(s\\))?$']
+last_lines = 10
+"""
+    )
+    custom = load_runtimes(tmp_path)["tasks"]
+    tray = (
+        "  ● [09:00:00] quoted old task running\n"
+        "──────────────────────────────────────────────────\n"
+        ">\n"
+        "──────────────────────────────────────────────────\n"
+        "  ● [10:08:47] for host in host-a host-b m... running\n"
+        "  ● [10:05:45] 16m timer running\n"
+        "──────────────────────────────────────────────────\n"
+        "? for shortcuts              auto · 2 task(s) · /tasks\n"
+    )
+    assert custom.background_tasks_of(tray) == [
+        "[10:08:47] for host in host-a host-b m... running",
+        "[10:05:45] 16m timer running",
+    ]
+    assert custom.background_tasks_keep_busy(custom.background_tasks_of(tray)) is False
+    subagent_tray = (
+        "──────────────────────────────────────────────────\n"
+        ">\n"
+        "──────────────────────────────────────────────────\n"
+        "  ● Agent(self: Worker) · Model  Generating · 20m42s\n"
+        "──────────────────────────────────────────────────\n"
+        "? for shortcuts              auto · 1 subagent(s)\n"
+    )
+    sub_items = custom.background_tasks_of(subagent_tray)
+    assert sub_items == ["Agent(self: Worker) · Model Generating · 20m42s"]
+    assert custom.background_tasks_keep_busy(sub_items) is True
+    collapsed_tray = (
+        "──────────────────────────────────────────────────\n"
+        ">\n"
+        "──────────────────────────────────────────────────\n"
+        "? for shortcuts              auto · 2 task(s) · 1 subagent(s) · /tasks\n"
+    )
+    collapsed_items = custom.background_tasks_of(collapsed_tray)
+    assert collapsed_items == ["2 task(s)", "1 subagent(s)"]
+    assert custom.background_tasks_keep_busy(collapsed_items) is True
+    assert custom.background_tasks_keep_busy(["2 task(s)"]) is False

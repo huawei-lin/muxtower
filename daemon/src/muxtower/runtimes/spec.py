@@ -223,6 +223,31 @@ class SendQueuedConfig(BaseModel):
         return _anchored(pattern)
 
 
+class BackgroundTasksConfig(BaseModel):
+    """Running background tasks, timers, shells, or subagents shown in the terminal's status area, surfaced in
+    the conversation view so the reader can see what is still running without switching to the terminal.
+    Each pattern in `lines` is searched across each line of the bottom status window (its group 1 becomes one
+    displayed entry); if none matches, `fallback` patterns are tried (e.g. a narrow footer count)."""
+
+    lines: Annotated[list[str], ATOMIC] = Field(default_factory=list)
+    fallback: Annotated[list[str], ATOMIC] = Field(default_factory=list)
+    last_lines: int = Field(default=10, ge=1)
+    above_prompt_lines: int = Field(default=0, ge=0)
+    require_prompt: bool = False
+    max_items: int = Field(default=8, ge=1, le=20)
+    # When true, visible background tasks keep an otherwise-idle session in BUSY even after a Stop hook
+    # (for runtimes like Claude Code and Codex whose Stop hook does not report whether background work remains).
+    keeps_busy: StrictBool = False
+    # Patterns matched against extracted `background_tasks` entries that always represent active non-daemon work
+    # (for runtimes where `keeps_busy` is false because daemon tasks also appear in the tray).
+    keeps_busy_patterns: Annotated[list[str], ATOMIC] = Field(default_factory=list)
+
+    @field_validator("lines", "fallback", "keeps_busy_patterns")
+    @classmethod
+    def anchored_task_patterns(cls, patterns: list[str]) -> list[str]:
+        return [_anchored(p) for p in patterns]
+
+
 class SubmitConfig(BaseModel):
     """How to tell that a message typed into the input box was sent (`terminal/submit.py`). Characters that reach
     the agent in one read with the Enter behind them can be taken for a paste, the Enter for a new line in it
@@ -602,6 +627,7 @@ class RuntimeConfig(BaseModel):
     context: Annotated[ContextConfig, MERGE_TABLE] = Field(default_factory=ContextConfig)
     suggestion: Annotated[SuggestionConfig | None, MERGE_TABLE] = None
     send_queued: Annotated[SendQueuedConfig | None, MERGE_TABLE] = None
+    background_tasks: Annotated[BackgroundTasksConfig | None, MERGE_TABLE] = None
     approve: Annotated[ApproveConfig, MERGE_TABLE] = Field(default_factory=ApproveConfig)
     deny: Annotated[DenyConfig, MERGE_TABLE] = Field(default_factory=DenyConfig)
     panel: Annotated[PanelConfig, MERGE_TABLE] = Field(default_factory=PanelConfig)
@@ -745,6 +771,12 @@ class Runtime:
         queued = config.send_queued
         self.queued_shown = one("send_queued.shown", queued.shown) if queued else None
         self.queued_box_empty = one("send_queued.box_empty", queued.box_empty) if queued else None
+        bg = config.background_tasks
+        self.background_task_lines = each("background_tasks.lines", bg.lines) if bg else []
+        self.background_task_fallback = each("background_tasks.fallback", bg.fallback) if bg else []
+        self.background_task_keeps_busy = (
+            each("background_tasks.keeps_busy_patterns", bg.keeps_busy_patterns) if bg else []
+        )
         submit = config.submit
         self.submit_box = one("submit.box", submit.box, MULTILINE) if submit else None
         self.submit_image = maybe("submit.image", submit.image) if submit else None
@@ -909,6 +941,73 @@ class Runtime:
         if not self.queued_shown.search("\n".join(above)):
             return Queue.NONE
         return Queue.READY if self.queued_box_empty.match("\n".join(lines[box:])) else Queue.DRAFT
+
+    def _status_window(self, lines: list[str], box: int | None | Unfinished, cfg: BackgroundTasksConfig) -> list[str]:
+        """Lines around the bottom status area (excluding the user's input box itself) for background tasks."""
+        if box is TIMED_OUT:
+            return []
+        if isinstance(box, int):
+            above = lines[max(0, box - cfg.above_prompt_lines) : box] if cfg.above_prompt_lines else []
+            # If the prompt box is framed by horizontal rules (`─{8,}`), start below its closing rule; else
+            # skip only the prompt cursor line itself (e.g. Codex's `› ` composer line).
+            if len(lines[box]) >= 8 and set(lines[box].strip()) <= {"─", "━", "╌"}:
+                close = next(
+                    (
+                        i
+                        for i in range(box + 1, len(lines))
+                        if len(lines[i].strip()) >= 8 and set(lines[i].strip()) <= {"─", "━", "╌"}
+                    ),
+                    box,
+                )
+                below = lines[close + 1 :]
+            else:
+                below = lines[box + 1 :]
+            return [*above, *below]
+        return [] if cfg.require_prompt else lines[-cfg.last_lines :]
+
+    def background_tasks_of(self, screen: str) -> list[str]:
+        """Running background tasks, timers, shells, or subagents currently visible in the terminal status area."""
+        cfg = self.config.background_tasks
+        if cfg is None or (not self.background_task_lines and not self.background_task_fallback):
+            return []
+        lines = screen.rstrip().splitlines()
+        window = self._status_window(lines, self.box_at(lines), cfg)
+        if not window:
+            return []
+
+        def collect(patterns: list[ScreenPattern]) -> list[str]:
+            found_items: list[str] = []
+            seen: set[str] = set()
+            for line in window:
+                for pat in patterns:
+                    pos = 0
+                    while pos < len(line):
+                        matched = pat.search(line[pos:])
+                        if not matched:
+                            break
+                        raw = (matched.group(1) if matched.lastindex else matched.group(0)) or ""
+                        text = " ".join(raw.split())
+                        if text and text not in seen:
+                            seen.add(text)
+                            found_items.append(text)
+                            if len(found_items) >= cfg.max_items:
+                                return found_items
+                        pos += max(matched.end(), 1)
+            return found_items
+
+        items = collect(self.background_task_lines)
+        if not items and self.background_task_fallback:
+            items = collect(self.background_task_fallback)
+        return items
+
+    def background_tasks_keep_busy(self, tasks: list[str]) -> bool:
+        """Whether any extracted background task entry keeps an otherwise-idle session BUSY."""
+        cfg = self.config.background_tasks
+        if cfg is None or not tasks:
+            return False
+        if cfg.keeps_busy:
+            return True
+        return any(pat.search(task) for task in tasks for pat in self.background_task_keeps_busy)
 
     def typed_in(self, screen: str) -> str | None:
         """What is typed in the input box at the bottom (`SubmitConfig.box`, group 1); None when the box does not

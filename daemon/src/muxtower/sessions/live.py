@@ -45,22 +45,28 @@ class HookState:
     options: list[Option] = field(default_factory=list)  # a linked server's ways to answer its request
     request_id: str | None = None  # a linked server's id of the request it waits on
     interrupted: bool = False  # idle because the owner stopped the turn (a linked server said so): no "finished"
+    background: bool = False  # paused waiting on non-daemon background tasks or subagents
 
     def dump(self) -> str:
-        """JSON for storage; the monotonic time is stored as an age so it survives a restart."""
-        age = time.monotonic() - self.at
-        data = {"state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
-                "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions],
-                "interrupted": self.interrupted, "options": [o.model_dump() for o in self.options],
-                "request_id": self.request_id}  # fmt: skip
+        """JSON for storage; the wall-clock time is stored so the hook's true age survives a restart."""
+        age = max(0.0, time.monotonic() - self.at)
+        data = {
+            "state": self.state.value, "age": age, "wall": time.time() - age,
+            "tool_name": self.tool_name, "detail": self.detail, "last_message": self.last_message,
+            "questions": [q.model_dump() for q in self.questions], "interrupted": self.interrupted,
+            "options": [o.model_dump() for o in self.options], "request_id": self.request_id,
+            "background": self.background,
+        }  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
     def load(cls, raw: str) -> "HookState":
         data = json.loads(raw)
+        wall = data.get("wall")
+        age = max(0.0, time.time() - float(wall)) if wall is not None else float(data.get("age", 0))
         return cls(
             state=AgentState(data["state"]),
-            at=time.monotonic() - float(data.get("age", 0)),
+            at=time.monotonic() - age,
             tool_name=data.get("tool_name"),
             detail=data.get("detail"),
             last_message=data.get("last_message"),
@@ -68,6 +74,7 @@ class HookState:
             interrupted=bool(data.get("interrupted")),
             options=[Option.model_validate(o) for o in data.get("options") or []],
             request_id=data.get("request_id"),
+            background=bool(data.get("background", False)),
         )
 
 
@@ -113,6 +120,7 @@ class LiveSession:
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)
     queue: Queue = Queue.NONE  # whether a message waits in its queue, as its screen shows it (`queued.py`)
     trust_note: str | None = None  # why team trust left its trust dialog to the owner (`teamtrust/`)
+    background_tasks: list[str] = field(default_factory=list)  # running tasks/timers/shells shown in terminal status
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -144,6 +152,8 @@ def merge(
     busy_stale: float = 0.0,
     busy_stale_hidden: float = 0.0,
     linked: bool = False,
+    has_background_tasks: bool = False,
+    background_keeps_busy: bool = False,
 ) -> Effective:
     if linked:
         return _linked(hook)
@@ -202,12 +212,24 @@ def merge(
         return Effective(screen_state, StateSource.SCREEN, rule, None)
     if hook and screen and screen.dialog_authoritative and screen_state == hook.state:
         return Effective(hook.state, StateSource.HOOK, None, None)
-    if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None:
+    if (
+        hook is not None
+        and hook.state == AgentState.BUSY
+        and busy_stale
+        and screen is not None
+        and not (has_background_tasks and (hook.background or background_keeps_busy))
+    ):
         # Without the box the screen may hide work (a view of the agent's own): only a far longer wait ends it.
+        # While an agent explicitly waits on background work (`hook.background`) or its runtime treats visible
+        # background tasks as active work (`background_keeps_busy`), live tasks keep BUSY alive; once they clear
+        # on an idle prompt box, expire on `busy_stale`.
         wait = busy_stale_hidden if screen.classification.box_missing else busy_stale
         if wait and now - max(hook.at, screen.since) > wait:
             # No Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work.
             return Effective(screen_state, StateSource.STALE_HOOK, None, None)
+    if has_background_tasks and background_keeps_busy:
+        if hook is None or hook.state in (AgentState.IDLE, AgentState.BUSY, AgentState.UNKNOWN):
+            return Effective(AgentState.BUSY, StateSource.SCREEN, "background-tasks", None)
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)
     return Effective(screen_state, StateSource.DEFAULT, None, None)

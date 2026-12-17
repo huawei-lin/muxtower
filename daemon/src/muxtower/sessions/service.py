@@ -185,7 +185,16 @@ class SessionService:
         if runtime is None:
             return merge(live.hook, live.screen, time.monotonic(), linked=live.linked)
         c = runtime.config
-        return merge(live.hook, live.screen, time.monotonic(), c.busy_stale_seconds, c.busy_stale_hidden, live.linked)
+        return merge(
+            live.hook,
+            live.screen,
+            time.monotonic(),
+            c.busy_stale_seconds,
+            c.busy_stale_hidden,
+            live.linked,
+            has_background_tasks=bool(live.background_tasks),
+            background_keeps_busy=runtime.background_tasks_keep_busy(live.background_tasks),
+        )
 
     def view(self, record: SessionRecord) -> Session:
         return session_view(self, record)

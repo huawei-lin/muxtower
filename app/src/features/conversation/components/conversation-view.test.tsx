@@ -102,3 +102,15 @@ it('says a message held for a dialog goes in when the session is back at its pro
   )
   expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull() // the hub types it in anyway
 })
+
+it('shows running background tasks from the terminal status area at the bottom of the conversation', () => {
+  const items = [{ seq: 1, kind: 'reply' as const, text: 'Started the checks.' }]
+  const { rerender } = render(
+    <ConversationView items={items} backgroundTasks={['[10:08:47] for host in lightsail... running', '[10:05:45] 16m timer running']} />,
+  )
+  const status = screen.getByRole('status', { name: 'Running in background' })
+  expect(status.textContent).toContain('[10:08:47] for host in lightsail... running')
+  expect(status.textContent).toContain('[10:05:45] 16m timer running')
+  rerender(<ConversationView items={items} backgroundTasks={[]} />)
+  expect(screen.queryByRole('status', { name: 'Running in background' })).toBeNull()
+})
