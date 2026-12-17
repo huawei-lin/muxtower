@@ -219,7 +219,7 @@ for (const [width, touch] of [
         .map((row) => {
           const box = row.getBoundingClientRect()
           const marks = [...row.querySelectorAll('[data-icon-chip]')].map((m) => m.getBoundingClientRect().right)
-          // Measure the whole square a solid logo would paint, including its corners.
+          // The demo uses 16 px shapes. A 22 px vendor mark extends 3 px farther on each side.
           const avatar = row.querySelector('[data-avatar]')!
           const tile = avatar.getBoundingClientRect()
           const logo = avatar.querySelector(':scope > :first-child > [role="img"]')!.getBoundingClientRect()
@@ -229,14 +229,9 @@ for (const [width, touch] of [
           return {
             bar: bar?.height,
             logo: [logo.width, logo.height],
+            textGap: name.left - status.right - 2,
             // The status square has a 2 px ring around it.
-            gaps: [
-              logo.left - tile.left,
-              logo.top - tile.top,
-              status.left - 2 - logo.right,
-              name.left - status.right - 2,
-              (bar?.top ?? tile.bottom) - logo.bottom,
-            ],
+            gaps: [logo.left - tile.left, logo.top - tile.top, status.left - 2 - logo.right, (bar?.top ?? tile.bottom) - logo.bottom],
             height: box.height,
             right: box.right,
             marks,
@@ -248,10 +243,11 @@ for (const [width, touch] of [
     expect(withBar.length).toBeGreaterThan(0)
     expect(without.size, 'rows without a bar have one height').toBe(1)
     for (const height of withBar) expect(height).toBe([...without][0])
-    for (const { logo, gaps, bar, right, marks } of rows) {
+    for (const { logo, gaps, textGap, bar, right, marks } of rows) {
       for (const edge of marks) expect(edge).toBeLessThanOrEqual(right + 0.5)
-      expect(logo).toEqual([24, 24])
-      for (const gap of gaps) expect(gap).toBeGreaterThan(0)
+      expect(logo).toEqual([16, 16])
+      expect(textGap).toBeGreaterThan(0)
+      for (const gap of gaps) expect(gap).toBeGreaterThan(3)
       if (bar) expect(bar).toBe(5)
     }
   })
