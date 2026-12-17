@@ -24,6 +24,7 @@ from muxtower.errors import Unavailable
 from muxtower.runtimes.models import AgentState
 from muxtower.search.index import SearchIndex, Source
 from muxtower.search.text import Row, claude_rows, item_rows, items_from_json
+from muxtower.search.whole import WholeFiles
 from muxtower.sessions.transcript_formats import kind_of
 
 logger = logging.getLogger("muxtower.search")
@@ -32,7 +33,6 @@ TICK_SECONDS = 5.0
 BUDGET_BYTES = 20 * 1024 * 1024  # read a tick (4 MB/s); a quarter while a session works
 ITEM_SOURCES_A_TICK = 3  # conversations fetched whole a tick (Remote Control's ask its API)
 SWEEP_TICKS = 12  # sources no session has any more: dropped this often
-ROLLOUT_MAX = 32 * 1024 * 1024  # a Codex rollout read again whole up to this size
 ITEMS_LIMIT = 400
 STORED = "stored"  # the stamp of a conversation read from its agent's store: an ended one, which does not change
 DUTY = 0.1  # at most this share of the time spent indexing (`pause_after`)
@@ -46,6 +46,7 @@ class Target:
     transcript_format: str | None = None  # its format, as its session's runtime names it (`transcript_formats.py`)
     stamp: str | None = None  # an items source's: what changes when it does
     items: Callable[[], list[Any]] | None = None
+    busy: bool = False
 
 
 def _conversation(directory: Any, session_id: str) -> list[Any]:
@@ -73,6 +74,7 @@ class Indexer:
         self.tick_seconds = tick
         self._ticks = 0
         self._stop = threading.Event()
+        self._whole = WholeFiles(index)
         self.read_bytes = 0  # since start: for the numbers it reports
         self.rows = 0
         self.caught_up = False  # the last round found nothing left to read
@@ -109,7 +111,13 @@ class Indexer:
                     path = None
             if path:
                 found.append(
-                    Target(f"file:{path}", s.id, path=path, transcript_format=d.local.transcript_key(s.runtime))
+                    Target(
+                        f"file:{path}",
+                        s.id,
+                        path=path,
+                        transcript_format=d.local.transcript_key(s.runtime),
+                        busy=s.state == AgentState.BUSY,
+                    )
                 )
             elif s.capabilities.conversation:
                 found.append(Target(f"items:{s.id}", s.id, stamp=s.updated_at.isoformat() if s.updated_at else None,
@@ -122,6 +130,7 @@ class Indexer:
         """Blocking: one round within the budget; returns the rows added."""
         if not self.enabled():
             self.caught_up = False
+            self._whole.retain(set())
             if self.index.path.exists():
                 logger.info("full-text search is off: its index is deleted")
                 self.index.delete()
@@ -129,6 +138,7 @@ class Indexer:
         targets, busy = self.targets()
         budget = self.budget // 4 if busy else self.budget
         added, fetched = 0, 0
+        self._whole.deferred = False
         known = {s.key: s for s in self.index.sources()}
         for t in targets:
             if t.path:
@@ -148,8 +158,9 @@ class Indexer:
             gone = [k for k in known if k not in keep]
             if gone:
                 self.index.forget(gone)
+            self._whole.retain(keep)
         self.rows += added
-        self.caught_up = added == 0 and budget > 0 and fetched == 0
+        self.caught_up = added == 0 and budget > 0 and fetched == 0 and not self._whole.deferred
         return added
 
     def _file(self, t: Target, was: Source | None, limit: int) -> tuple[int, int]:
@@ -165,8 +176,10 @@ class Indexer:
         stamp = f"{st.st_size}:{st.st_mtime_ns}"
         if was and was.stamp == stamp and was.session == t.session:
             return 0, 0
-        if not kind_of(t.transcript_format, t.path).by_line:  # read whole: its lines are not Claude Code's
-            return self._rollout(t, stamp, st.st_size), st.st_size
+        if not kind.by_line:  # read whole: its lines are not Claude Code's
+            added, used = self._whole.read(t, was, stamp, st.st_size)
+            self.read_bytes += used
+            return added, used
         offset, line = (was.offset, was.line) if was and was.offset <= st.st_size else (0, 0)
         replace = was is not None and (was.offset > st.st_size)  # rewritten: from the start
         lines: list[bytes] = []
@@ -197,18 +210,6 @@ class Indexer:
             return 0
         return self.index.add(Source(t.key, t.session, 0, 0, STORED), item_rows(items), replace=True)
 
-    def _rollout(self, t: Target, stamp: str, size: int) -> int:
-        if size > ROLLOUT_MAX:
-            return 0
-        try:
-            with open(t.path or "", "rb") as f:
-                builder = kind_of(t.transcript_format, t.path or "").builder()
-                items = builder.feed_lines(f.read().splitlines())
-        except OSError:
-            return 0
-        self.read_bytes += size
-        return self.index.add(Source(t.key, t.session, size, 0, stamp), item_rows(items), replace=True)
-
     def _items(self, t: Target) -> int:
         try:
             rows: list[Row] = item_rows(t.items() if t.items else [])
@@ -232,8 +233,8 @@ class Indexer:
         while not self._stop.is_set():
             began = time.thread_time()
             try:
-                added = self.tick()
-                if not added and not reported and self.read_bytes:
+                self.tick()
+                if self.caught_up and not reported and self.read_bytes:
                     reported = True
                     logger.info(
                         "search index caught up: %.0f MB read, %d items, index %.1f MB, %.0f s",

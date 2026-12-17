@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.claude_conversation import SLOTS
 from muxtower.runtimes.models import AgentState
+from muxtower.search import whole
 from muxtower.search.index import SearchIndex, Source
 from muxtower.search.indexer import Indexer
 from muxtower.search.service import SearchService
@@ -246,3 +247,73 @@ def test_a_hub_shows_each_node_s_index() -> None:
         ("mac", "caught_up"),
         ("silly", None),
     ]
+
+
+def test_whole_file_rollout_reindex_is_throttled_and_keeps_caught_up_false(tmp_path: Path, monkeypatch: Any) -> None:
+    """An item transcript that keeps changing is rebuilt at most once per WHOLE_REINDEX_SECONDS; while a
+    changed file is skipped, its stamp is not updated and caught_up stays False."""
+    now = [1000.0]
+    monkeypatch.setattr(whole, "monotonic", lambda: now[0])
+
+    rollout = tmp_path / "rollout-2026-10-26T15-34-31-01a17a59-dab8-7653-8913-a86ab262d3c2.jsonl"
+    first_msg = json.dumps(
+        {
+            "timestamp": "2026-10-26T22:34:40Z",
+            "type": "event_msg",
+            "payload": {"type": "user_message", "message": "initial alpha prompt"},
+        }
+    )
+    rollout.write_text(first_msg + "\n")
+    d = Directory()
+    d.state = AgentState.BUSY
+    d.paths["s1"] = str(rollout)
+    idx = _indexer(tmp_path, d)
+
+    assert idx.tick() == 1
+    assert idx.index.search("alpha")
+    first_read = idx.read_bytes
+    first_stamp = idx.index.sources()[0].stamp
+
+    # Unchanged file: caught_up becomes True.
+    assert idx.tick() == 0
+    assert idx.caught_up is True
+
+    # Appending within WHOLE_REINDEX_SECONDS is deferred: no re-read, stamp unchanged, caught_up False.
+    now[0] += 10.0
+    second_msg = json.dumps(
+        {
+            "timestamp": "2026-10-26T22:34:50Z",
+            "type": "event_msg",
+            "payload": {"type": "user_message", "message": "follow-up beta prompt"},
+        }
+    )
+    with rollout.open("a") as f:
+        f.write(second_msg + "\n")
+    assert idx.tick() == 0
+    assert idx.read_bytes == first_read
+    assert idx.index.sources()[0].stamp == first_stamp
+    assert idx.caught_up is False
+    assert idx.index.search("beta") == []
+
+    # Once WHOLE_REINDEX_SECONDS has elapsed, the rebuild runs and indexes the new content.
+    now[0] = 1000.0 + whole.WHOLE_REINDEX_SECONDS
+    assert idx.tick() == 2
+    assert idx.read_bytes > first_read
+    assert idx.index.search("beta")
+    # Following tick with no new changes marks caught_up True again.
+    assert idx.tick() == 0
+    assert idx.caught_up is True
+
+    # Another append waits while busy, but idle flushes it without advancing the clock.
+    with rollout.open("a") as f:
+        f.write(second_msg.replace("beta", "gamma") + "\n")
+    assert idx.tick() == 0 and not idx.caught_up
+    d.state = AgentState.IDLE
+    assert idx.tick() == 3
+    assert idx.index.search("gamma")
+
+    # A shorter replacement cannot keep old search results even during the busy window.
+    d.state = AgentState.BUSY
+    rollout.write_text(first_msg + "\n")
+    assert idx.tick() == 1
+    assert not idx.index.search("gamma")
