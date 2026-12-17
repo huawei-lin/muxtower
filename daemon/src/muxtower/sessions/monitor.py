@@ -24,7 +24,7 @@ from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
 from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, SessionSource
 from muxtower.sessions.reconcile import Reconciler
-from muxtower.sessions.service import SessionService
+from muxtower.sessions.service import SessionService, is_activity_hook
 from muxtower.sessions.transcript_cwd import TranscriptCwds
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.terminal.ports import PaneInfo
@@ -151,14 +151,22 @@ class Monitor(Reconciler):
 
             if local:
                 live.event_offset, events = read_events(svc.hook_files / f"{record.id}.events", live.event_offset)
+                any_active = False
                 for event in events:
                     if svc.helper_transcript(record, event.transcript_path):
                         continue
                     if event.transcript_path:
                         live.hook_transcript = event.transcript_path
                     live.hook = apply_event(live.hook, event)
+                    if is_activity_hook(event):
+                        any_active = True
                 if events and live.hook:
                     svc.repo.save_hook_state(record.id, live.hook.dump())
+                    if any_active:
+                        svc.note_activity(record.id)
+                    if live.hook.state == AgentState.BUSY and record.interrupted_busy:
+                        record.interrupted_busy = False
+                        svc.repo.set_interrupted_busy(record.id, False)
             classification = runtime.classify(text) if runtime else Classification(AgentState.UNKNOWN, None)
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])
@@ -236,11 +244,18 @@ class Monitor(Reconciler):
                 live.remote_id, live.transcript, live.title, live.alt_screen, live.attached, live.in_background = seen
                 result.sessions_changed = True
 
-            entered = svc.refresh(record, live, before.state)
-            if first_sight and live.hook is None and pane and pane.activity:
-                # Without hooks, the window's last output is the best guess at when it was last active
-                # (after refresh, which stamps a first state as changed now).
-                live.updated_at = datetime.fromtimestamp(pane.activity, UTC)
+            entered = svc.refresh(record, live, before.state, initial=first_sight)
+            if (
+                first_sight
+                and live.hook is None
+                and record.last_active_at is None
+                and record.source == SessionSource.ADOPTED
+                and pane
+                and pane.activity
+            ):
+                # Without hooks or prior recorded activity (a newly adopted pane), the window's last output is
+                # the best guess at when it was last active.
+                svc.note_activity(record.id, datetime.fromtimestamp(pane.activity, UTC))
             after = live.effective
             if after != before:
                 result.sessions_changed = True

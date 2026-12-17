@@ -5,6 +5,7 @@ daemon/src/muxtower/concierge/service.py	ConciergeService.deliver	head: render (
 daemon/src/muxtower/mcp/service.py	McpTools.send_message	head: headed (mcp/sender.py: the caller's head, or none for an answer or a slash command, a head it brings taken off)
 daemon/src/muxtower/mcp/session_tools.py	SessionTools._start	head: head (start_session heads an agent's prompt with its caller before _start; a trigger's comes headed, framing.instruction)
 daemon/src/muxtower/nodes/source.py	NodeSource.send_text	none: a node forwarding what its hub's writer wrote, headed or not there
+daemon/src/muxtower/recovery/service.py	RecoveryService.deliver_continues	head: events_head (auto-continue prompt for an interrupted busy session opens with events_head)
 daemon/src/muxtower/mcp/fresh_start.py	fresh_start	head: head (the teammate prompt follows the owner handover in the same message)
 daemon/src/muxtower/sessions/fresh_start.py	FreshStarts._step	none: the owner's handover, then an optional teammate prompt already headed in mcp/fresh_start.py
 daemon/src/muxtower/sessions/fresh_start.py	FreshStarts.start	none: a slash command (the runtime's clear_command) the agent's own CLI takes, never a prompt

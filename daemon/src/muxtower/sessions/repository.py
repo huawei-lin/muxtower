@@ -32,6 +32,8 @@ def _record(row: sqlite3.Row) -> SessionRecord:
         account=AccountBinding.model_validate_json(row["account_binding"]) if row["account_binding"] else None,
         launch_home=row["launch_home"],
         interrupted_at=datetime.fromisoformat(row["interrupted_at"]) if row["interrupted_at"] else None,
+        last_active_at=datetime.fromisoformat(row["last_active_at"]) if row["last_active_at"] else None,
+        interrupted_busy=bool(row["interrupted_busy"]),
         conversed_at=datetime.fromisoformat(row["conversed_at"]) if row["conversed_at"] else None,
     )
 
@@ -56,15 +58,16 @@ class SqliteSessionRepository:
             conn.execute(
                 """INSERT INTO sessions (id, name, runtime, cwd, source, socket, tmux_session, pane_id,
                                          hook_token_hash, auto_approve, created_at, named, launch_args, agent_id,
-                                         server_id, interrupted_at, named_at, agent_name, agent_name_at,
-                                         account_binding, launch_home)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                         server_id, interrupted_at, last_active_at, interrupted_busy,
+                                         named_at, agent_name, agent_name_at, account_binding, launch_home)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET name = excluded.name, runtime = excluded.runtime,
                        cwd = excluded.cwd, source = excluded.source, socket = excluded.socket,
                        tmux_session = excluded.tmux_session, pane_id = excluded.pane_id,
                        hook_token_hash = excluded.hook_token_hash, auto_approve = excluded.auto_approve,
                        named = excluded.named, launch_args = excluded.launch_args, agent_id = excluded.agent_id,
                        server_id = excluded.server_id, interrupted_at = excluded.interrupted_at,
+                       last_active_at = excluded.last_active_at, interrupted_busy = excluded.interrupted_busy,
                        named_at = excluded.named_at, agent_name = excluded.agent_name,
                        agent_name_at = excluded.agent_name_at, account_binding = excluded.account_binding,
                        launch_home = excluded.launch_home""",
@@ -73,6 +76,7 @@ class SqliteSessionRepository:
                     r.pane.pane_id, r.hook_token_hash, int(r.auto_approve), r.created_at.isoformat(), int(r.named),
                     json.dumps(r.launch_args) if r.launch_args is not None else None, r.agent_id, r.server_id,
                     r.interrupted_at.isoformat() if r.interrupted_at else None,
+                    r.last_active_at.isoformat() if r.last_active_at else None, int(r.interrupted_busy),
                     r.named_at.isoformat() if r.named_at else None, r.agent_name,
                     r.agent_name_at.isoformat() if r.agent_name_at else None,
                     r.account.model_dump_json() if r.account else None, r.launch_home,
@@ -115,6 +119,16 @@ class SqliteSessionRepository:
                 "UPDATE sessions SET conversed_at = ? WHERE id = ? AND conversed_at IS NULL",
                 (at.isoformat(), session_id),
             )
+
+    def note_activity(self, session_id: str, at: datetime) -> None:
+        """Last real activity (`SessionRecord.last_active_at`): preserved across daemon restarts and recovery."""
+        with self.db.connect() as conn:
+            conn.execute("UPDATE sessions SET last_active_at = ? WHERE id = ?", (at.isoformat(), session_id))
+
+    def set_interrupted_busy(self, session_id: str, busy: bool) -> None:
+        """Whether this session still waits to auto-continue work interrupted by a restart."""
+        with self.db.connect() as conn:
+            conn.execute("UPDATE sessions SET interrupted_busy = ? WHERE id = ?", (int(busy), session_id))
 
     def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None:
         """The agent's own conversations this session's pane showed, over its link or in its transcripts (a /clear's;

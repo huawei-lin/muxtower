@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import secrets
@@ -40,7 +41,7 @@ from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge
-from muxtower.sessions.models import CreateSession, Session, UpdateSession
+from muxtower.sessions.models import CreateSession, Session, StateSource, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
 from muxtower.sessions.stopping import Closing, StopEscalation
@@ -67,6 +68,28 @@ class SessionConfig:
 
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _max_time(*times: datetime | None) -> datetime | None:
+    found = [t for t in times if t is not None]
+    return max(found) if found else None
+
+
+def _hook_wall(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        wall = json.loads(raw).get("wall")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return datetime.fromtimestamp(float(wall), UTC) if wall is not None else None
+
+
+def is_activity_hook(event: HookEvent) -> bool:
+    """Whether `event` is real conversation/tool activity rather than process boot, shutdown, or an idle reminder."""
+    if event.hook_event_name in ("SessionStart", "SessionEnd"):
+        return False
+    return not (event.hook_event_name == "Notification" and event.notification_type == "idle_prompt")
 
 
 def brings_mcp(args: Sequence[str]) -> bool:
@@ -160,19 +183,36 @@ class SessionService:
         return self.runtimes.get(record.runtime)
 
     def live_of(self, session_id: str) -> LiveSession:
-        """In-memory state for a session; after a restart, seeded with the last hook state on disk."""
+        """In-memory state for a session; after a restart, seeded with the last hook state and persisted activity."""
         live = self.live.get(session_id)
         if live is None:
             fresh = LiveSession()
             raw = self.repo.load_hook_state(session_id)
+            hook_time: datetime | None = None
             if raw:
                 fresh.hook = HookState.load(raw)
                 fresh.last_message = fresh.hook.last_message
+                hook_time = datetime.now(UTC) - timedelta(seconds=time.monotonic() - fresh.hook.at)
+            rec = self.repo.get(session_id)
+            if rec is not None and rec.last_active_at is not None:
+                # Prefer persisted last_active_at; a live BUSY hook written before migration can still be newer.
+                busy_wall = _hook_wall(raw) if fresh.hook is not None and fresh.hook.state == AgentState.BUSY else None
+                fresh.updated_at = _max_time(rec.last_active_at, busy_wall) or rec.last_active_at
+            elif hook_time is not None:
                 # Last active when its last hook fired, not when this daemon started.
-                fresh.updated_at = datetime.now(UTC) - timedelta(seconds=time.monotonic() - fresh.hook.at)
+                fresh.updated_at = hook_time
+            elif rec is not None:
+                fresh.updated_at = rec.created_at
             # One per session even when two threads ask at once (a hook, a link): its `writing` lock is shared.
             live = self.live.setdefault(session_id, fresh)
         return live
+
+    def note_activity(self, session_id: str, at: datetime | None = None) -> None:
+        """Records real activity (hook, owner input, state change) so timeline order survives restarts."""
+        when = at or datetime.now(UTC)
+        if (live := self.live.get(session_id)) is not None:
+            live.updated_at = when
+        self.repo.note_activity(session_id, when)
 
     def effective(self, record: SessionRecord) -> Effective:
         live = self.live_of(record.id)
@@ -331,7 +371,7 @@ class SessionService:
     def launch(
         self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
         again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
-        resume: str | None = None, concierge: bool = False,
+        resume: str | None = None, concierge: bool = False, keep_interrupted_busy: bool = False,
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
@@ -390,6 +430,12 @@ class SessionService:
         except BaseException:
             self.launch_files.remove(launch_file)
             raise
+        now = datetime.now(UTC)
+        last_active_at = (
+            (again.last_active_at or again.created_at)
+            if again is not None and again.interrupted_at is not None
+            else (now if again is not None else None)
+        )
         record = SessionRecord(
             id=session_id,
             name=again.name if again else name or os.path.basename(cwd.rstrip("/")) or cwd,
@@ -400,14 +446,16 @@ class SessionService:
             tmux_session=tmux_session,
             hook_token_hash=_hash(hook_token),
             auto_approve=again.auto_approve if again else False,
-            created_at=again.created_at if again else datetime.now(UTC),
+            created_at=again.created_at if again else now,
             named=again.named if again else False,  # a name given at launch is no rename (`naming.py`)
-            named_at=again.named_at if again else (datetime.now(UTC) if name else None),
+            named_at=again.named_at if again else (now if name else None),
             launch_args=again.launch_args if again else launch_options(list(args), runtime.config),
             agent_id=again.agent_id if again else resume,
             account=binding,
             launch_home=str(home.root) if home else None,
             server_id=self.tmux.server_id(self.config.socket),
+            last_active_at=last_active_at,
+            interrupted_busy=bool(again.interrupted_busy) if again is not None and keep_interrupted_busy else False,
         )
         self.repo.upsert(record)
         if (said := self.tmux.started(pane)) is not None:
@@ -476,8 +524,24 @@ class SessionService:
         binary = runtime.config.binary if runtime else ""
         return self.stopping.before_close(record.id, record.runtime, stop, pane_pid, binary)
 
+    def _was_busy_before_interrupt(self, record: SessionRecord, raw_hook: str | None) -> bool:
+        """Whether `record` was actively working right before it was interrupted (in memory or on disk)."""
+        if record.interrupted_busy:
+            return True
+        if (live := self.live.get(record.id)) is not None and live.effective is not None:
+            return live.effective.state == AgentState.BUSY
+        if raw_hook:
+            return HookState.load(raw_hook).state == AgentState.BUSY
+        return False
+
     def interrupt(self, record: SessionRecord) -> None:
         """Its machine restarted under it: kept, with what starts it again, until resumed or removed."""
+        raw_hook = self.repo.load_hook_state(record.id)
+        live = self.live.get(record.id)
+        record.interrupted_busy = self._was_busy_before_interrupt(record, raw_hook)
+        record.last_active_at = _max_time(
+            record.last_active_at, live.updated_at if live else None, _hook_wall(raw_hook), record.created_at
+        )
         record.interrupted_at = datetime.now(UTC)
         if not record.agent_id and self.find_agent is not None:  # never linked: its store asked, to read and resume
             try:
@@ -597,13 +661,19 @@ class SessionService:
             self.prompt_submitted(session_id)
         if event.hook_event_name == "SessionStart" and self.fresh_starts is not None:
             self.fresh_starts.session_started(session_id, event)
+        active = is_activity_hook(event)
         with live.writing:
             before = self.effective(record).state
             live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
             if live.hook is not None and live.hook.last_message:
                 live.last_message = live.hook.last_message
             self.repo.save_hook_state(session_id, live.hook.dump() if live.hook else None)
-            return self.refresh(record, live, before)
+            if active:
+                self.note_activity(session_id)
+            if live.hook is not None and live.hook.state == AgentState.BUSY and record.interrupted_busy:
+                record.interrupted_busy = False
+                self.repo.set_interrupted_busy(session_id, False)
+            return self.refresh(record, live, before, record_activity=active)
 
     def apply_linked(self, session_id: str, event: LinkedEvent | None) -> bool | None:
         """What its pane's linked server said (`hooks/linked.py`); None withdraws it (the link is down). Whether
@@ -619,12 +689,31 @@ class SessionService:
             if live.hook is not None and live.hook.last_message:
                 live.last_message = live.hook.last_message
             self.repo.save_hook_state(session_id, live.hook.dump() if live.hook else None)
-            return self.refresh(record, live, before)
+            active = (
+                event is not None
+                and live.hook is not None
+                and (live.hook.state != AgentState.IDLE or before not in (AgentState.IDLE, AgentState.UNKNOWN))
+            )
+            if active:
+                self.note_activity(session_id)
+            if live.hook is not None and live.hook.state == AgentState.BUSY and record.interrupted_busy:
+                record.interrupted_busy = False
+                self.repo.set_interrupted_busy(session_id, False)
+            return self.refresh(record, live, before, record_activity=active)
 
-    def refresh(self, record: SessionRecord, live: LiveSession, before: AgentState) -> bool:
+    def refresh(
+        self, record: SessionRecord, live: LiveSession, before: AgentState, *, initial: bool = False,
+        record_activity: bool = True,
+    ) -> bool:  # fmt: skip
         effective = self._merge(record, live)
-        if effective != live.effective:
-            live.updated_at = datetime.now(UTC)
+        if effective.source == StateSource.STALE_HOOK and (
+            live.effective is None or live.effective.source != StateSource.STALE_HOOK
+        ):
+            # Clear the stale persisted busy hook so a later machine reboot will not mistake it for active work.
+            self.repo.save_hook_state(record.id, None)
+        if record_activity and effective != live.effective:
+            if not initial or (live.hook is None and effective.state not in (AgentState.IDLE, AgentState.UNKNOWN)):
+                self.note_activity(record.id)
         live.effective = effective
         after = effective.state
         return after != before and after in ATTENTION_STATES

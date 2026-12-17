@@ -69,6 +69,10 @@ class TerminalService:
                     self.submits.expect(session_id, record.pane, runtime, body.text, len(body.images), files)
         elif body.key is not None:
             tmux.send_key(record.pane, body.key)
+        if body.text is not None or body.key is not None:
+            self.sessions.note_activity(session_id)
+            if record.interrupted_busy:
+                self.sessions.repo.set_interrupted_busy(session_id, False)
         self.monitor.wake()  # what was typed shows at once, not at the next tick
 
     def box_taken(self, session_id: str) -> bool:

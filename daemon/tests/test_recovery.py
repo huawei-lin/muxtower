@@ -341,3 +341,280 @@ def test_live_pane_replaces_an_old_helper_hook_and_id(app: FastAPI, tmux: FakeTm
     app.state.monitor.tick()
     assert live.hook_transcript is None and live.transcript == str(parent)
     assert sessions.repo.get(made.id).agent_id == THREAD
+
+
+_IDLE_PROMPTS = {
+    "claude-code": "────────────\n❯ \n────────────\n",
+    "codex": "› \n",
+    "antigravity": "> \n────────────\n? for shortcuts\n",
+}
+
+_TRUST_PROMPTS = {
+    "claude-code": "Do you trust this folder?\nEnter to confirm",
+    "codex": "Do you trust the contents of this directory?\n› 1. Yes",
+    "antigravity": "Do you trust the contents of this project?",
+}
+
+
+@pytest.mark.parametrize("runtime", ["claude-code", "codex", "antigravity"])
+def test_recovery_preserves_timeline_order_and_recovers_busy_and_recent_first(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, runtime: str
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from muxtower.hooks.events import HookEvent
+
+    app = make_app()
+    sessions = app.state.sessions
+    now = datetime.now(UTC)
+    old_t = now - timedelta(days=2)
+    busy_t = now - timedelta(minutes=30)
+    recent_t = now - timedelta(minutes=5)
+
+    old_s = sessions.create(CreateSession(runtime=runtime, cwd=str(tmp_path), name="old-idle"))
+    busy_s = sessions.create(CreateSession(runtime=runtime, cwd=str(tmp_path), name="busy-work"))
+    recent_s = sessions.create(CreateSession(runtime=runtime, cwd=str(tmp_path), name="recent-idle"))
+
+    # Give each an agent id and distinct historical created_at / last_active_at timestamps.
+    for sid, at, busy in ((old_s.id, old_t, False), (busy_s.id, busy_t, True), (recent_s.id, recent_t, False)):
+        rec = sessions.repo.get(sid)
+        assert rec is not None
+        rec.agent_id = AGENT
+        rec.last_active_at = at
+        sessions.repo.upsert(rec)
+        with sessions.repo.db.connect() as conn:  # type: ignore[attr-defined]
+            conn.execute("UPDATE sessions SET created_at = ? WHERE id = ?", (at.isoformat(), sid))
+        hook = HookState(AgentState.BUSY if busy else AgentState.IDLE, at=time.monotonic() - (now - at).total_seconds())
+        sessions.repo.save_hook_state(sid, hook.dump())
+
+    # Reboot: panes vanish and a fresh daemon starts.
+    fresh = make_app()
+    _restart(tmux)
+    fresh.state.monitor.tick()
+
+    # Even while interrupted, timeline timestamps stay at each session's real last_active_at.
+    interrupted = {s.id: s for s in fresh.state.recovery.interrupted()}
+    assert abs((interrupted[old_s.id].updated_at - old_t).total_seconds()) < 2
+    assert abs((interrupted[busy_s.id].updated_at - busy_t).total_seconds()) < 2
+    assert abs((interrupted[recent_s.id].updated_at - recent_t).total_seconds()) < 2
+
+    # Auto-recovery recovers busy sessions first, then most recently active first (not hex ID order).
+    launched: list[str] = []
+    orig_recover = fresh.state.recovery._recover
+
+    def record_order(session_id: str, *, auto_continue: bool = False):  # type: ignore[no-untyped-def]
+        launched.append(session_id)
+        return orig_recover(session_id, auto_continue=auto_continue)
+
+    fresh.state.recovery._recover = record_order  # type: ignore[method-assign]
+    fresh.state.recovery.settings = RecoverySettings(mode="auto")
+    assert fresh.state.recovery.check() == 0
+    assert launched == [busy_s.id, recent_s.id, old_s.id]
+
+    # Simulate fresh tmux pane activity (including idle TUI redraws) and passive SessionStart hooks on idle panes.
+    for sid in (old_s.id, recent_s.id):
+        rec = fresh.state.sessions.repo.get(sid)
+        assert rec is not None
+        pane = tmux.panes[(SOCKET, rec.pane.pane_id)]
+        pane.screen = _IDLE_PROMPTS[runtime]
+        pane.info = dataclasses.replace(pane.info, activity=int(time.time()) + 5)
+    fresh.state.monitor.tick()
+
+    # Passive SessionStart hook on resumed idle session must not overwrite updated_at.
+    old_rec = fresh.state.sessions.repo.get(old_s.id)
+    assert old_rec is not None
+    fresh.state.sessions.holds_token = lambda _sid, _tok: True  # type: ignore[method-assign]
+    fresh.state.sessions.apply_hook(old_s.id, "tok", HookEvent(hook_event_name="SessionStart", source="resume"))
+    fresh.state.monitor.tick()
+
+    by_id = {s.id: s for s in fresh.state.sessions.list()}
+    assert abs((by_id[old_s.id].updated_at - old_t).total_seconds()) < 2
+    assert abs((by_id[recent_s.id].updated_at - recent_t).total_seconds()) < 2
+    assert by_id[recent_s.id].updated_at > by_id[old_s.id].updated_at
+
+    # A subsequent normal daemon restart (with live panes still ticking activity) still preserves timeline order.
+    restarted = make_app()
+    restarted.state.monitor.tick()
+    after_restart = {s.id: s for s in restarted.state.sessions.list()}
+    assert abs((after_restart[old_s.id].updated_at - old_t).total_seconds()) < 2
+    assert abs((after_restart[recent_s.id].updated_at - recent_t).total_seconds()) < 2
+
+
+@pytest.mark.parametrize("runtime", ["claude-code", "codex", "antigravity"])
+def test_auto_recovery_continues_interrupted_busy_sessions_once_prompt_is_ready(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, runtime: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from muxtower.recovery.service import AUTO_CONTINUE_PROMPT
+
+    monkeypatch.setattr("muxtower.terminal.service.time.sleep", lambda _s: None)
+    app = make_app()
+    sessions = app.state.sessions
+    busy_s = sessions.create(CreateSession(runtime=runtime, cwd=str(tmp_path), name="busy"))
+    idle_s = sessions.create(CreateSession(runtime=runtime, cwd=str(tmp_path), name="idle"))
+
+    for sid, state in ((busy_s.id, AgentState.BUSY), (idle_s.id, AgentState.IDLE)):
+        rec = sessions.repo.get(sid)
+        assert rec is not None
+        rec.agent_id = AGENT
+        sessions.repo.upsert(rec)
+        sessions.repo.save_hook_state(sid, HookState(state, at=time.monotonic()).dump())
+
+    fresh = make_app()
+    _restart(tmux)
+    fresh.state.monitor.tick()
+    fresh.state.recovery.settings = RecoverySettings(mode="auto")
+    assert fresh.state.recovery.check() == 0
+
+    busy_rec = fresh.state.sessions.repo.get(busy_s.id)
+    idle_rec = fresh.state.sessions.repo.get(idle_s.id)
+    assert busy_rec is not None and idle_rec is not None
+    assert busy_rec.interrupted_busy is True and idle_rec.interrupted_busy is False
+
+    busy_pane = tmux.panes[(SOCKET, busy_rec.pane.pane_id)]
+    idle_pane = tmux.panes[(SOCKET, idle_rec.pane.pane_id)]
+
+    def set_screen(pane, text: str) -> None:  # type: ignore[no-untyped-def]
+        pane.screen = text
+        pane.info = dataclasses.replace(pane.info, activity=int(time.time()) + 5)
+
+    # While booting (empty screen) or blocked on a trust dialog, nothing is sent yet.
+    set_screen(busy_pane, "")
+    set_screen(idle_pane, _IDLE_PROMPTS[runtime])
+    fresh.state.monitor.tick()
+    assert busy_pane.sent == [] and idle_pane.sent == []
+
+    set_screen(busy_pane, _TRUST_PROMPTS[runtime])
+    fresh.state.monitor.tick()
+    assert busy_pane.sent == []
+
+    # Once the prompt box is drawn and the session is idle, the continuation prompt is sent exactly once.
+    set_screen(busy_pane, _IDLE_PROMPTS[runtime])
+    fresh.state.monitor.tick()
+    assert busy_pane.sent == [("text", AUTO_CONTINUE_PROMPT), ("key", "Enter")]
+    assert idle_pane.sent == []
+    assert fresh.state.sessions.repo.get(busy_s.id).interrupted_busy is False  # type: ignore[union-attr]
+
+    # Subsequent ticks never re-send it.
+    set_screen(busy_pane, _IDLE_PROMPTS[runtime])
+    fresh.state.monitor.tick()
+    assert busy_pane.sent == [("text", AUTO_CONTINUE_PROMPT), ("key", "Enter")]
+
+
+def test_auto_continue_guards_stale_hook_manual_recover_owner_input_and_double_reboot(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from muxtower.recovery.service import AUTO_CONTINUE_PROMPT
+    from muxtower.terminal.models import SendInput
+
+    monkeypatch.setattr("muxtower.terminal.service.time.sleep", lambda _s: None)
+
+    # 1. A cancelled/stale busy hook clears its persisted hook_state and does not auto-continue after reboot.
+    app = make_app(state_dir=tmp_path / "stale")
+    stale_s = app.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path), name="stale"))
+    rec = app.state.sessions.repo.get(stale_s.id)
+    assert rec is not None
+    rec.agent_id = AGENT
+    app.state.sessions.repo.upsert(rec)
+    live = app.state.sessions.live_of(stale_s.id)
+    live.hook = HookState(AgentState.BUSY, at=time.monotonic() - 120)
+    app.state.sessions.repo.save_hook_state(stale_s.id, live.hook.dump())
+    pane = tmux.panes[(SOCKET, rec.pane.pane_id)]
+    pane.screen = _IDLE_PROMPTS["claude-code"]
+    app.state.monitor.tick()  # first sight learns screen.since = now
+    assert live.screen is not None
+    live.screen.since -= 120
+    app.state.monitor._captured.clear()
+    app.state.monitor.tick()  # transitions to STALE_HOOK and clears persisted hook_state
+    assert app.state.sessions.repo.load_hook_state(stale_s.id) is None
+
+    fresh = make_app(state_dir=tmp_path / "stale")
+    _restart(tmux)
+    fresh.state.monitor.tick()
+    fresh.state.recovery.settings = RecoverySettings(mode="auto")
+    fresh.state.recovery.check()
+    stale_pane = tmux.panes[(SOCKET, fresh.state.sessions.repo.get(stale_s.id).pane.pane_id)]  # type: ignore[union-attr]
+    stale_pane.screen = _IDLE_PROMPTS["claude-code"]
+    fresh.state.monitor.tick()
+    assert stale_pane.sent == []
+
+    # 2. Manual recovery in ask mode does not auto-continue.
+    tmux.panes.clear()
+    tmux.servers.clear()
+    app2 = make_app(state_dir=tmp_path / "manual")
+    man_s = app2.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path), name="manual"))
+    rec2 = app2.state.sessions.repo.get(man_s.id)
+    assert rec2 is not None
+    rec2.agent_id = AGENT
+    app2.state.sessions.repo.upsert(rec2)
+    app2.state.sessions.repo.save_hook_state(man_s.id, HookState(AgentState.BUSY, at=time.monotonic()).dump())
+    fresh2 = make_app(state_dir=tmp_path / "manual")
+    _restart(tmux)
+    fresh2.state.monitor.tick()
+    fresh2.state.recovery.recover([man_s.id])
+    man_pane = tmux.panes[(SOCKET, fresh2.state.sessions.repo.get(man_s.id).pane.pane_id)]  # type: ignore[union-attr]
+    man_pane.screen = _IDLE_PROMPTS["claude-code"]
+    fresh2.state.monitor.tick()
+    assert man_pane.sent == []
+
+    # 3. Owner input before prompt-ready cancels auto-continue; double reboot before delivery preserves it.
+    tmux.panes.clear()
+    tmux.servers.clear()
+    app3 = make_app(state_dir=tmp_path / "double")
+    s_owner = app3.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path), name="owner"))
+    s_double = app3.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path), name="double"))
+    for sid in (s_owner.id, s_double.id):
+        r = app3.state.sessions.repo.get(sid)
+        assert r is not None
+        r.agent_id = AGENT
+        app3.state.sessions.repo.upsert(r)
+        app3.state.sessions.repo.save_hook_state(sid, HookState(AgentState.BUSY, at=time.monotonic()).dump())
+
+    boot1 = make_app(state_dir=tmp_path / "double")
+    _restart(tmux)
+    boot1.state.monitor.tick()
+    boot1.state.recovery.settings = RecoverySettings(mode="auto")
+    boot1.state.recovery.check()
+    # Owner manually sends input to s_owner before auto-continue fires.
+    boot1.state.terminal.send(s_owner.id, SendInput(text="manual nudge", enter=True))
+    # Machine reboots a second time before s_double's prompt box ever rendered.
+    boot2 = make_app(state_dir=tmp_path / "double")
+    _restart(tmux)
+    boot2.state.monitor.tick()
+    boot2.state.recovery.settings = RecoverySettings(mode="auto")
+    boot2.state.recovery.check()
+    owner_pane = tmux.panes[(SOCKET, boot2.state.sessions.repo.get(s_owner.id).pane.pane_id)]  # type: ignore[union-attr]
+    double_pane = tmux.panes[(SOCKET, boot2.state.sessions.repo.get(s_double.id).pane.pane_id)]  # type: ignore[union-attr]
+    owner_pane.screen = _IDLE_PROMPTS["claude-code"]
+    double_pane.screen = _IDLE_PROMPTS["claude-code"]
+    boot2.state.monitor.tick()
+    assert owner_pane.sent == []
+    assert double_pane.sent == [("text", AUTO_CONTINUE_PROMPT), ("key", "Enter")]
+
+
+def test_migration_065_backfills_last_active_at_from_session_marks(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    from muxtower.infra.db import Database
+    from muxtower.sessions.repository import SqliteSessionRepository
+
+    db = Database(tmp_path / "muxtower.db")
+    db.migrate()
+    finished = "2026-12-10T19:56:00+00:00"
+    created = "2026-12-10T05:17:57+00:00"
+    with db.connect() as conn:
+        conn.execute("DELETE FROM schema_migrations WHERE version = '065_session_recovery_state'")
+        conn.execute("ALTER TABLE sessions DROP COLUMN last_active_at")
+        conn.execute("ALTER TABLE sessions DROP COLUMN interrupted_busy")
+        conn.execute(
+            """INSERT INTO sessions (id, name, runtime, cwd, source, socket, tmux_session, pane_id,
+                                     auto_approve, created_at)
+               VALUES ('s-old', 'old', 'claude-code', '/tmp', 'launched', 'muxtower', 'mxt-old', '%1', 0, ?)""",
+            (created,),
+        )
+        conn.execute("INSERT INTO session_marks (session_id, finished_at) VALUES ('s-old', ?)", (finished,))
+
+    db.migrate()
+    rec = SqliteSessionRepository(db).get("s-old")
+    assert rec is not None
+    assert rec.last_active_at == datetime.fromisoformat(finished).astimezone(UTC)
+    assert rec.interrupted_busy is False

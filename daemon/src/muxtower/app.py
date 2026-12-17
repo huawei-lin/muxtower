@@ -320,6 +320,8 @@ def create_app(
     stored_finder.transcript = recovery.resumability.transcript
     recovery.node_online = node_sessions.online
     recovery.ask_node_resume = node_sessions.resume_archived
+    recovery.send_input = terminal.send
+    recovery.input_lock = directory.input_lock
     usage = UsageSampler(
         daemon_name, settings.usage, lambda: list(monitor.timings),
         lambda sid: session.name if (session := directory.find(sid)) else None,
@@ -377,6 +379,7 @@ def create_app(
     hub_installer = wire_hub_installer(settings, db, update_check, hub_store, audit, restarter.request)
     monitor.after_tick = [
         directory.deliver_held,  # the owner's messages held for a dialog go in after it
+        recovery.deliver_continues,  # auto-recovered busy sessions carry on once their prompt box is ready
         terminal.submits.check,  # a message typed and not sent gets one more Enter, else says so
     ]
     terminal.submits.input_lock = directory.input_lock
