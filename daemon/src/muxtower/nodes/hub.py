@@ -30,8 +30,9 @@ from muxtower.nodes.models import NodeInfo
 from muxtower.nodes.protocol import CLOSE_REVOKED, OLDEST, Hello, agree
 from muxtower.nodes.repository import NodeRecord, NodeRepository
 from muxtower.nodes.update import newer
+from muxtower.runtimes.icons import RuntimeIcons, checked_icon
 from muxtower.runtimes.models import RuntimeInfo
-from muxtower.sessions.models import ConversationItem, ConversationNews, Session
+from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.usage.models import MachineUsage
 
@@ -95,6 +96,12 @@ class Nodes:
         self.linked: list[Callable[[str], None]] = []  # told a node's name each time it connects (event loop)
         self.plans: Callable[[str, Any], None] | None = None  # a node's `plan_usage` event (event loop)
         self.removed: list[Callable[[str], None]] = []  # told a node's name when it is removed
+        # Names a new node may not take besides the nodes' own (lowercased): the hub's name and every machine's label
+        # (`nodes/labels.py`), so a name or a label always means one machine.
+        self.taken: Callable[[], set[str]] = set
+        # A node's session that it no longer lists, as it was listed here (`notify/ended.py`; event loop).
+        self.vanished: Callable[[Session], None] = lambda _: None
+        self.icons: RuntimeIcons | None = None  # where the marks its nodes' runtimes have go, to be served here
 
         # --- membership ---------------------------------------------------------------------------
         self.screen_feed = ScreenFeed()  # the monitor's, set by the app
@@ -132,7 +139,8 @@ class Nodes:
         with self._lock:
             base, n = slug(wanted), 2
             name = base
-            while name in self.nodes:
+            taken = self.taken()
+            while name in self.nodes or name.lower() in taken:
                 name, n = f"{base}-{n}", n + 1
             record = NodeRecord(name=name, token_hash=token_hash(token), joined_at=datetime.now(UTC))
             self.repo.add(record)
@@ -156,30 +164,36 @@ class Nodes:
         self.repo.delete(name)
         if node.link is not None and self.loop is not None:
             self.loop.call_soon_threadsafe(node.link.close, CLOSE_REVOKED)
+        if self.icons is not None:
+            self.icons.forget(name)
         for listener in self.removed:
             listener(name)
         self.bus.publish("sessions", None)
 
     def infos(self) -> list[NodeInfo]:
         with self._lock:
-            return [
-                NodeInfo(
-                    name=name,
-                    online=node.online,
-                    version=node.record.version,
-                    update=__version__ if newer(__version__, node.record.version) else None,
-                    joined_at=node.record.joined_at,
-                    last_seen=None if node.online else node.record.last_seen,
-                    sessions=len(node.sessions),
-                    runtimes=[RuntimeInfo.model_validate(r) for r in node.record.runtimes],
-                    reported_url=node.record.reported_url,
-                    direct_url=node.record.direct_url,
-                    default_folder=node.default_folder,
-                    home_folder=node.home_folder,
-                    accounts=node.link.accounts if node.online and node.link else None,
-                )  # fmt: skip
-                for name, node in sorted(self.nodes.items())
-            ]
+            return [self._info(name, node) for name, node in sorted(self.nodes.items())]
+
+    @staticmethod
+    def _info(name: str, node: Node) -> NodeInfo:
+        # Archived sessions are counted apart: a machine keeps them by the hundred, and they run nothing.
+        archived = sum(1 for s in node.sessions.values() if s.listing is Listing.ARCHIVED)
+        return NodeInfo(
+            name=name,
+            online=node.online,
+            version=node.record.version,
+            update=__version__ if newer(__version__, node.record.version) else None,
+            joined_at=node.record.joined_at,
+            last_seen=None if node.online else node.record.last_seen,
+            sessions=len(node.sessions) - archived,
+            archived=archived,
+            runtimes=[RuntimeInfo.model_validate(r) for r in node.record.runtimes],
+            reported_url=node.record.reported_url,
+            direct_url=node.record.direct_url,
+            default_folder=node.default_folder,
+            home_folder=node.home_folder,
+            accounts=node.link.accounts if node.online and node.link else None,
+        )  # fmt: skip
 
     def set_default_folder(self, name: str, folder: str | None) -> None:
         """What a node now says its default folder is (its settings changed from the hub)."""
@@ -244,6 +258,9 @@ class Nodes:
             node.home_folder = hello.home_folder
             link.accounts = hello.accounts
             link.protocol_version = agree(hello.protocol, hello.oldest) or OLDEST
+            if self.icons is not None:  # checked here, few and small: on the loop with the rest of the hello
+                checked = [checked_icon(frame.svg.encode(), f"from node {name}") for frame in hello.icons]
+                self.icons.replace(name, [icon for icon in checked if icon])
             node.record.last_seen = datetime.now(UTC)
             watched = {sid: list(h) for sid, h in node.screens.items()}
         if old is not None:
@@ -289,6 +306,8 @@ class Nodes:
             self._sessions(name, data)
         elif kind in ("conversation", "screen") and isinstance(data, dict):
             self._forward(name, data, kind)
+        elif kind == "fresh_start_failed" and isinstance(data, dict):
+            self._fresh_start_failed(name, data)
         elif kind == "running" and isinstance(data, list):
             self._running(name, data)
         elif kind == "usage" and isinstance(data, dict):
@@ -337,6 +356,15 @@ class Nodes:
         fresh = _parse(raw, name)
         with self._lock:
             node = self.nodes.get(name)
+            earlier = dict(node.sessions) if node is not None else {}
+        # Under the ids listed here, while they are still listed.
+        gone = [
+            s.model_copy(update={"id": listed})
+            for sid, s in earlier.items()
+            if sid not in fresh and (listed := self.listed_as(name, s)) is not None
+        ]
+        with self._lock:
+            node = self.nodes.get(name)
             if node is None:
                 return
             before, node.sessions = node.sessions, fresh
@@ -349,7 +377,21 @@ class Nodes:
             listed = self.listed_as(name, session)
             if listed and session.needs_attention and prior is not None and prior.state != session.state:
                 self.bus.publish(f"attention:{listed}", None)
+        for last in gone:
+            try:
+                self.vanished(last)
+            except Exception:
+                logger.exception("after %s let go of a session", name)
         self.bus.publish("sessions", None)
+
+    def _fresh_start_failed(self, name: str, data: dict[str, Any]) -> None:
+        """A fresh start of one of its sessions failed there: told to the owner here, under the id listed here."""
+        with self._lock:
+            node = self.nodes.get(name)
+            session = node.sessions.get(str(data.get("session_id"))) if node else None
+        listed = self.listed_as(name, session) if session else None
+        if listed is not None:
+            self.bus.publish(f"fresh_start_failed:{listed}", str(data.get("why") or "")[:300])
 
     def _forward(self, name: str, data: dict[str, Any], kind: str) -> None:
         with self._lock:

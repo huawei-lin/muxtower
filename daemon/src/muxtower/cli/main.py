@@ -4,6 +4,7 @@ muxtower                 status: daemon, live sessions (and those a restart inte
 muxtower run AGENT ...   start an agent in a managed tmux session (starts the daemon if needed)
 muxtower attach [NAME]   open a live session in this terminal (one a restart interrupted is started again first)
 muxtower pair            add a device with a one-time code (--join HUB: join a hub as a node)
+muxtower expose lan       add a LAN address alongside loopback
 muxtower expose tailscale HTTPS on your tailnet (tailscale serve), set as public_url
 muxtower trigger NAME    fire one of your triggers from a script (--data FILE|-, --key KEY; --list)
 muxtower serve           run the daemon in the foreground (for systemd, Docker)
@@ -28,6 +29,7 @@ from muxtower.cli.serve import add_serve_parser
 from muxtower.cli.trigger import add_trigger_parser
 from muxtower.config import load_settings
 from muxtower.continuing.models import RestoredContinued
+from muxtower.hooks.file_events import FILE_HOOKS
 from muxtower.infra.db import Database
 from muxtower.nodes.protocol import OLDEST, PROTOCOL
 from muxtower.sessions.models import Listing, Session
@@ -79,7 +81,9 @@ def cmd_status(_: argparse.Namespace, daemon: Daemon) -> int:
         if hub.get("update"):
             print(f"  the hub runs muxtower {hub['update']}: pipx install --force muxtower=={hub['update']}")
     for node in daemon.request("GET", "/v1/nodes"):
-        print(f"node {node['name']}: {'online' if node['online'] else 'offline'}, {node['sessions']} sessions")
+        archived = f", {node['archived']} archived" if node.get("archived") else ""  # none from an older hub
+        state = "online" if node["online"] else "offline"
+        print(f"node {node['name']}: {state}, {node['sessions']} sessions{archived}")
         if node.get("update"):
             print(f"  runs muxtower {node['version']}; this daemon runs {node['update']}")
     if not sessions:
@@ -198,6 +202,8 @@ def main(argv: list[str] | None = None) -> None:
     restore.add_argument("session_id", nargs="?", help="its Remote Control id (cse_…); none: each such one")
     restore.set_defaults(func=cmd_restore_continued)
 
+    marks = sub.add_parser("marks", help="download vendor logos")
+    marks.add_argument("action", choices=["fetch"])
     add_expose_parser(sub)
 
     add_trigger_parser(sub)
@@ -206,7 +212,27 @@ def main(argv: list[str] | None = None) -> None:
 
     add_daemon_parser(sub)
 
+    hook = sub.add_parser("local-hook", help="install or remove a local event hook")
+    hook.add_argument("plugin", choices=FILE_HOOKS)
+    hook.add_argument("action", choices=("install", "remove"))
     args = p.parse_args(argv)
+    if args.command == "marks":
+        from muxtower.runtimes.icons import RuntimeIcons
+        from muxtower.runtimes.marks_client import download
+        from muxtower.runtimes.vendor_marks import Marks
+
+        result = Marks(load_settings().config_dir / "marks", download).change(True, RuntimeIcons())
+        if result.error:
+            print(result.error, file=sys.stderr)
+            sys.exit(1)
+        print(f"Vendor logos enabled ({len(result.logos)} installed).")
+        return
+    if args.command == "local-hook":
+        try:
+            FILE_HOOKS[args.plugin](args.action == "remove", load_settings().state_dir)
+        except (OSError, ValueError):
+            p.error("cannot update local hooks safely")
+        return
     if args.command in ("serve", "daemon"):
         sys.exit(args.func(args))
     daemon = LocalDaemon(load_settings())

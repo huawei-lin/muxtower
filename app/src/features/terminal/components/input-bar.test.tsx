@@ -7,6 +7,7 @@ import type { TokenSource } from '@/components/ui/token-menu'
 import { InputBar } from './input-bar'
 import { attachChoices } from './composer-controls'
 import { draftBox } from '../draft-box'
+import { fontsLoading } from '@/test/fonts'
 
 const mutate = vi.fn((_body: unknown, options?: { onSuccess?: () => void; onError?: (error: Error) => void }) => options?.onSuccess?.())
 const acceptSuggestion = vi.fn()
@@ -252,6 +253,21 @@ describe('InputBar', () => {
     expect(composer.getAttribute('data-rows')).toBe('two')
   })
 
+  it('sizes every control and the one-row text by the pointer: 40 px for a finger, 34 px with a mouse', () => {
+    for (const [phone, size] of [
+      [true, '10'],
+      [false, '[2.125rem]'],
+    ] as const) {
+      device(phone)
+      const { unmount } = render(<InputBar daemonId="nas" sessionId="s1" images />)
+      const controls = [...document.querySelectorAll<HTMLElement>('[data-component="composer"] [data-toolbar-control]')]
+      expect(controls.map((c) => c.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Show keys/), 'Add photos', 'Send'])
+      for (const c of controls) expect(c.className.split(' '), c.getAttribute('aria-label')!).toContain(`size-${size}`)
+      expect(box().className.split(' ')).toContain(`min-h-${size}`) // one row: the text's row is the controls'
+      unmount()
+    }
+  })
+
   it('is one row while the words take a line and no chip shows; two once they need more, back to one when cleared', async () => {
     device(false)
     render(<InputBar daemonId="nas" sessionId="s1" />)
@@ -268,6 +284,27 @@ describe('InputBar', () => {
     expect(composer.getAttribute('data-rows')).toBe('two') // emptied (a send): not in the frame the message lands
     await act(() => new Promise((done) => requestAnimationFrame(() => done(undefined))))
     expect(composer.getAttribute('data-rows')).toBe('one')
+  })
+
+  it('a late web font that wraps the words onto a second line makes it two rows (no resize of the box)', () => {
+    device(false)
+    let lines = 1 // the fallback: the words on one line
+    vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(() => lines * 20)
+    const fonts = fontsLoading('loaded')
+    try {
+      render(<InputBar daemonId="nas" sessionId="s1" />)
+      const composer = document.querySelector('[data-component="composer"]')!
+      const field = box()
+      field.style.lineHeight = '20px' // jsdom lays nothing out: one line is 20 px
+      fireEvent.change(field, { target: { value: 'words that take one line in the fallback' } })
+      expect(composer.getAttribute('data-rows')).toBe('one')
+      lines = 2 // the web font in, wider: they wrap
+      fonts.loaded()
+      expect(composer.getAttribute('data-rows')).toBe('two')
+    } finally {
+      fonts.restore()
+      vi.restoreAllMocks()
+    }
   })
 
   it('takes pasted pictures where the session does, shows them over the words and sends them along', async () => {
@@ -327,6 +364,7 @@ describe('InputBar', () => {
     const photos = screen.getByRole('button', { name: 'Add photos' })
     const library = document.querySelector<HTMLInputElement>('input[data-picker="photos"]')!
     expect(library.accept).toBe('image/*')
+    expect(library.hasAttribute('capture')).toBe(false) // the library, not the camera
     const opened = vi.spyOn(library, 'click')
     fireEvent.click(photos)
     expect(opened).toHaveBeenCalledTimes(1) // no menu: the picker itself

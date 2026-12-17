@@ -16,10 +16,18 @@ GIT_SECONDS = 3.0
 CACHE_SECONDS = 120.0
 
 
+# The folder is a session's, so its repository's config is not ours to trust: nothing it names is run. Hooks
+# and the filesystem monitor (a command git may start on a read) are turned off on the command line, which
+# outranks the repository's config, and the machine's system-wide config is not read.
+SAFE_CONFIG = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+SAFE_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+
+
 def _git(cwd: str, *args: str) -> str | None:
     try:
         done = subprocess.run(  # noqa: S603 - argv list, no shell
-            ["git", "-C", cwd, *args], capture_output=True, text=True, timeout=GIT_SECONDS,  # noqa: S607
+            ["git", *SAFE_CONFIG, "-C", cwd, *args], capture_output=True, text=True, timeout=GIT_SECONDS,  # noqa: S607
+            env={**os.environ, **SAFE_ENV},
         )  # fmt: skip
     except (OSError, subprocess.TimeoutExpired):
         return None

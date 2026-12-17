@@ -13,6 +13,8 @@ from muxtower.sessions.ports import SessionSource
 from muxtower.sources.remote_control.folder import WorkingFolder
 from muxtower.sources.remote_control.lineage import Lineage
 
+RUNTIME = "claude-code"  # the runtime Remote Control sessions run (`RemoteControlSource.runtime`)
+
 KEYS = ["Escape"]  # interrupt; anything else would need a terminal
 
 
@@ -120,7 +122,7 @@ def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
     session = Session(
         id=str(raw["id"]),
         name=str(title)[:80],
-        runtime="claude-code",
+        runtime=RUNTIME,
         cwd=rc.folder.cwd,
         source=SessionSource.REMOTE_CONTROL,
         machine=machine(raw, environments),
@@ -135,6 +137,8 @@ def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
             archive=True,
             place=True,
             images=True,
+            interrupt=True,
+            remote_control=True,
         ),
         summary=summary,
         unread=bool(raw.get("unread")),

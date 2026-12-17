@@ -4,6 +4,7 @@ full with read_playbook; a node's requests answered by its hub."""
 
 import asyncio
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.nodes import asked
-from muxtower.playbook.service import INLINE
 from muxtower.sessions.models import CreateSession
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_bearer
 
 
 def _device(app: FastAPI) -> tuple[TestClient, dict[str, str]]:
@@ -70,8 +70,7 @@ def test_sessions_read_it_at_the_top_of_my_team_and_in_full(
     work.mkdir()
     made = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(work), name="worker"))
     pane = next(p for p in tmux.panes.values() if p.info.session_name == made.tmux_session)
-    config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-    token = config["headers"]["Authorization"].removeprefix("Bearer ")
+    token = mcp_bearer(pane)
 
     def tool(name: str, **arguments: Any) -> str:
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
@@ -84,18 +83,34 @@ def test_sessions_read_it_at_the_top_of_my_team_and_in_full(
     _put(client, auth, "shared", "- Report once, then go on.", 0)
     _put(client, auth, f"projects/{project}", "- Screenshots for UI changes.", 0)
     top = tool("my_team")
-    assert top.startswith("Team playbook (the owner's")
-    assert "— shared (v1) —\n- Report once, then go on." in top
-    assert f"— {project} adds (v1) —\n- Screenshots for UI changes." in top
-    assert top.index("Team playbook") < top.index("You: ")
+    pointer, rest = top.split("\n", 1)  # one line naming it, never the playbook itself
+    found = re.fullmatch(
+        r"Team playbook (\w{8}) \((\d+) chars\): if you have not read \1 in this conversation, call read_playbook "
+        r"now and follow it\.",
+        pointer,
+    )
+    assert found and rest.startswith("You: ") and "Report once" not in top
+    version = found.group(1)
+    full = tool("read_playbook")  # all of it, its version at the top
+    assert full.startswith(f"Team playbook version {version}.\nTeam playbook (the owner's")
+    assert "— shared (v1) —\n- Report once, then go on." in full
+    assert f"— {project} adds (v1) —\n- Screenshots for UI changes." in full
+    assert int(found.group(2)) == len(full.split("\n", 1)[1])  # the size of what it reads
 
-    long = "\n".join(f"- habit number {i}: always do the thing the owner asked, carefully." for i in range(60))
+    assert tool("my_team").split("\n", 1)[0] == pointer  # the same text: the same version
+    long = "\n".join(f"- habit number {i}: always do the thing the owner asked, carefully." for i in range(150))
     _put(client, auth, "shared", long, 1)
-    top = tool("my_team")
-    head = top[: top.index("You: ")]
-    assert len(head) < INLINE + 100 and "more lines: read_playbook for all of it" in head
-    full = tool("read_playbook")
-    assert "habit number 59" in full and "habit number 59" not in head
+    changed = tool("my_team").split("\n", 1)[0]
+    assert version not in changed and re.match(r"Team playbook \w{8} \(\d+\.\dk chars\)", changed)
+    assert "habit number 149" in tool("read_playbook")  # read whole, however long
+
+    def version() -> str:
+        return tool("my_team").split(" ", 3)[2]
+
+    before = version()
+    assert tool("read_playbook").startswith(f"Team playbook version {before}.")  # the same version both ways
+    _put(client, auth, f"projects/{project}", "- Screenshots and a short video for UI changes.", 1)
+    assert version() != before  # only the project's part changed
 
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
     said = client.post("/v1/mcp", json=init, headers={"Authorization": f"Bearer {token}"}).json()["result"]

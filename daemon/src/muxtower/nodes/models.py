@@ -19,13 +19,24 @@ class NodeInfo(BaseModel):
     update: str | None = Field(default=None, description="this daemon's version, when the node runs an older one")
     joined_at: datetime
     last_seen: datetime | None = Field(default=None, description="when it was last connected")
-    sessions: int = Field(description="sessions it lists")
+    sessions: int = Field(
+        description="its sessions that are not archived (listed, hidden or interrupted); a daemon that sends no "
+        "`archived` counted every session here"
+    )
+    archived: int | None = Field(
+        default=None,
+        description="its archived sessions (`listing` archived), apart from `sessions`; always sent now. Null (or "
+        "absent): an older hub, whose `sessions` is then every session, archived included; never read it as 0",
+    )
     runtimes: list[RuntimeInfo] = Field(default_factory=list, description="what can be started there")
     reported_url: str | None = Field(default=None, description="where it says the app can reach it itself")
     direct_url: str | None = Field(default=None, description="the owner's address for it, used over the reported one")
     default_folder: str | None = Field(default=None, description="where a new session starts there when given none")
     accounts: list[AccountInfo] | None = Field(default=None, description=ACCOUNTS_DESCRIPTION)
     home_folder: str | None = Field(default=None, description="the home directory on this machine")
+    label: str | None = Field(
+        default=None, description="the owner's label for it (PATCH /v1/machines/{name}); null: show `name`"
+    )
 
 
 class NodeClaim(BaseModel):

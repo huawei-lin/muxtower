@@ -8,8 +8,18 @@ from muxtower.sessions.merged import deeper
 from muxtower.sessions.models import Capabilities, GitPlace, NotifyLevel, Placement, Session, SessionRole
 from muxtower.sessions.ports import SessionSource
 
+# Sources whose sessions, archived, end in the agent's own service (`Capabilities.archive_ends_agent_history`).
+AGENT_HISTORY_SOURCES = frozenset({SessionSource.CODEX, SessionSource.CODEX_SHARED})
+
 if TYPE_CHECKING:
     from muxtower.sessions.directory import SessionDirectory
+
+
+def _caps(update: dict[str, object], session: Session) -> Capabilities:
+    """Its capabilities as decorated so far."""
+    caps = update.get("capabilities", session.capabilities)
+    assert isinstance(caps, Capabilities)
+    return caps
 
 
 def decorate(session: Session, directory: SessionDirectory) -> Session:
@@ -18,6 +28,24 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
     the concierge role. A node's session keeps where its node says it runs and as whom."""
     d = directory
     update: dict[str, object] = {}
+    # What a node sent is its own (it knows its runtimes); an older node sends none: this daemon's, if it knows it.
+    if session.runtime_label is None and (runtime := d.local.runtimes.get(session.runtime)):
+        update["runtime_label"] = runtime.config.display_label
+    # A node's session without a mark of its node's own: this daemon's for that runtime, if it has one.
+    if session.runtime_icon is None and (runtime := d.local.runtimes.get(session.runtime)) and runtime.icon:
+        update["runtime_icon"] = runtime.icon.id
+    sent = session.capabilities
+    older: dict[str, object] = {}
+    if session.node is not None and session.source in AGENT_HISTORY_SOURCES:
+        # Compat for a node from before these fields (it sends none): its Codex threads still end in Codex
+        # when archived, and its headless ones still say so. Goes when nodes/protocol.py OLDEST rises past
+        # the releases that added them.
+        if "archive_ends_agent_history" not in sent.model_fields_set:
+            older["archive_ends_agent_history"] = True
+        if "headless" not in sent.model_fields_set and session.source is SessionSource.CODEX:
+            older["headless"] = True
+    if older:
+        update["capabilities"] = sent.model_copy(update=older)
     marks = d.marks.get(session.id) if d.marks else None
     if d.marks and marks:
         # About the agent's output since the owner looked, not any event (a restart reconnects things).
@@ -41,6 +69,8 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
             update["origin"] = process.origin or session.origin  # what Claude Code says beats the tags
             if process.git and not here:  # read on its node, which runs git where the folder is
                 update["git"] = process.git
+        if d.token_context and not session.archived_at and (context := d.token_context(session.id)):
+            update["context"] = context  # a node's session: its node says
         if session.account_id is None and d.accounts and (account := d.accounts(session)):
             update["account"] = account
     if d.summaries and (summary := d.summaries.lookup(session.last_message)):
@@ -67,12 +97,11 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         update["trigger_approvals"] = asks  # kept on the hub, which lists a node's sessions too
     if d.concierge_id and session.id == d.concierge_id:
         update["role"] = SessionRole.CONCIERGE
-        update["capabilities"] = session.capabilities.model_copy(update={"archive": False})  # it is restarted
+        update["capabilities"] = _caps(update, session).model_copy(update={"archive": False})  # it is restarted
     if d.continuing and session.source == SessionSource.REMOTE_CONTROL and session.node is None:
         offered, why = d.continuing(session.model_copy(update=update))  # where it runs, as decorated
         if offered:
-            caps = update.get("capabilities", session.capabilities)
-            update["capabilities"] = caps.model_copy(update={"continue_terminal": True})  # type: ignore[attr-defined]
+            update["capabilities"] = _caps(update, session).model_copy(update={"continue_terminal": True})
             update["continue_blocked"] = why
     if d.side_chat_available and (session.node is None or session.archived_at) and not session.offline:
         caps = update.get("capabilities", session.capabilities)

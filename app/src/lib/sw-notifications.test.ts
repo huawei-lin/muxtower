@@ -200,7 +200,7 @@ it("a plan's limit is one notification per daemon, the newest replacing the last
   expect(limited).not.toBe(pushTag('d1', { kind: 'login' }))
   expect(pushTag('d2', { kind: 'plan_usage' })).not.toBe(limited)
   expect(alertsAgain('plan_usage')).toBe(true) // a new limit alerts, even replacing the last one's notification
-  expect(pushUrl('/app/', 'd1', { kind: 'plan_usage' })).toBe('/app/daemons#plan-usage')
+  expect(pushUrl('/app/', 'd1', { kind: 'plan_usage' })).toBe('/app/settings/notifications?focus=notifications.plan_usage')
 })
 
 it("each plan account's limit is its own notification, apart from the others and from an older daemon's one", () => {
@@ -210,7 +210,9 @@ it("each plan account's limit is its own notification, apart from the others and
   expect(work).not.toBe(pushTag('d1', { kind: 'plan_usage', plan_account: 'claude:k1' }))
   expect(work).not.toBe(pushTag('d1', { kind: 'plan_usage' })) // an older daemon's: every account under one tag
   expect(isSessionTag(work)).toBe(false)
-  expect(pushUrl('/', 'd1', { kind: 'plan_usage', plan_account: 'claude:k2' })).toBe('/daemons#plan-usage')
+  expect(pushUrl('/', 'd1', { kind: 'plan_usage', plan_account: 'claude:k2' })).toBe(
+    '/settings/notifications?focus=notifications.plan_usage',
+  )
 })
 
 it("tells a session's tag from the daemon's own notices, which every push kind names", () => {
@@ -225,6 +227,41 @@ it("tells a session's tag from the daemon's own notices, which every push kind n
     expect(isSessionTag(pushTag('d1', data))).toBe(false)
   expect(isSessionTag(pushTag('d1', { session_id: 'build-box~5a6b', kind: 'attention' }))).toBe(true)
   expect(isSessionTag('no-colon')).toBe(false)
+})
+
+it("a session's failed fresh start: one notification per session, apart from its own, opening that session", () => {
+  const data = { kind: 'fresh_start' as const, session_id: 'build-box~5a6b' }
+  const failed = pushTag('d1', data)
+  expect(failed).toBe('d1:fresh_start:build-box~5a6b') // the daemon's notice key, after its ref
+  expect(failed).not.toBe(pushTag('d1', { kind: 'attention', session_id: 'build-box~5a6b' }))
+  expect(isSessionTag(failed)).toBe(false)
+  expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
+})
+
+it('a session that ended on its own: a notification of its own, apart from its alerts, opening the app', () => {
+  const data = { kind: 'ended' as const, session_id: 'build-box~5a6b' }
+  const ended = pushTag('d1', data)
+  expect(ended).toBe('d1:ended:build-box~5a6b') // the daemon's notice key, after its ref
+  expect(ended).not.toBe(pushTag('d1', { kind: 'attention', session_id: 'build-box~5a6b' }))
+  expect(isSessionTag(ended)).toBe(false)
+  expect(pushUrl('/app/', 'd1', data)).toBe('/app/') // it is no longer listed: its page would say so
+})
+
+it('a folder muxtower trusted for the owner: one notification per session, apart from its own, opening that session', () => {
+  const data = { kind: 'team_trust' as const, session_id: 'build-box~5a6b' }
+  const trusted = pushTag('d1', data)
+  expect(trusted).toBe('d1:team_trust:build-box~5a6b') // the daemon's notice key, after its ref
+  expect(trusted).not.toBe(pushTag('d1', { kind: 'attention', session_id: 'build-box~5a6b' }))
+  expect(isSessionTag(trusted)).toBe(false)
+  expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
+})
+
+it('a team task not delivered: one notification per receiver, apart from its own, opening that session', () => {
+  const data = { kind: 'undelivered' as const, session_id: 'build-box~5a6b' }
+  const tag = pushTag('d1', data)
+  expect(tag).toBe('d1:undelivered:build-box~5a6b') // the daemon's notice key, after its ref
+  expect(isSessionTag(tag)).toBe(false)
+  expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
 })
 
 it("an agent's trigger waiting for approval: one notification per trigger, apart from its news and its session's, opening that session", () => {

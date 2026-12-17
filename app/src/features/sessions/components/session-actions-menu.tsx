@@ -15,7 +15,7 @@ import { withKeys, type ShortcutId } from '@/lib/shortcuts'
 import { useShortcut } from '@/lib/use-shortcut'
 import { useUpdateSession } from '../api/use-session-mutations'
 import { NotifyItems } from './notify-items'
-import { deviceOf, roleShown } from '../model/facets'
+import { machineShown, roleShown } from '../model/facets'
 import { ACTION_KEYS, SessionActions, type SessionAction } from './session-actions'
 
 const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
@@ -25,10 +25,12 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
   rename: () => 'Rename',
   place: () => 'Move…',
   team: () => 'Team…',
+  usage: () => 'Context & usage…',
+  fresh: () => 'Fresh start…',
   continue: () => 'Continue in terminal…',
   hide: (s) => (s.hidden ? 'Show in the list' : 'Hide from the list'),
   archive: () => 'Archive',
-  interrupt: () => 'Interrupt (Esc)',
+  interrupt: () => 'Interrupt',
   delete: (s) => (s.interrupted_at ? 'Delete' : 'Delete from the archive'),
   resume: (s) => (s.archived_at ? 'Resume' : 'Start again'),
 }
@@ -37,14 +39,15 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
 const DETAIL: Partial<Record<SessionAction['id'], (session: Session) => string>> = {
   team: (s) => roleShown(s) ?? 'No role yet',
   archive: () => 'Ends the agent, keeps the history',
-  continue: (s) => `Closes it in the Claude app, goes on in a terminal on ${deviceOf(s) ?? 'its machine'}`,
+  fresh: () => 'Clears its conversation, then tells it its role',
+  continue: (s) => `Closes it in the Claude app, goes on in a terminal on ${machineShown(s) ?? 'its machine'}`,
   resume: (s) => (s.archived_at ? 'Starts it again, its conversation where it left off' : ''),
 }
 
 /** The actions with a shortcut outside the menu too (on the session page): said in their item's tooltip. */
 const PAGE_KEYS: Partial<Record<SessionAction['id'], { id: ShortcutId; title: (s: Session) => string }>> = {
   read: { id: 'read', title: MENU_LABEL.read },
-  interrupt: { id: 'interrupt', title: () => 'Interrupt: sends Esc' },
+  interrupt: { id: 'interrupt', title: () => 'Interrupt: stops its turn' },
 }
 
 const pageTitle = (id: SessionAction['id'], session: Session) => {

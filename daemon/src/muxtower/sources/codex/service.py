@@ -22,7 +22,7 @@ from muxtower.sessions.models import Conversation, ConversationNews, Session
 from muxtower.sources.codex.ports import AppServerPort, Message
 from muxtower.sources.codex.requests import QUESTIONS, answer, refusal
 from muxtower.sources.codex.store import FileThreadStore
-from muxtower.sources.codex.thread import KEYS, Applied, CodexThread, apply, to_session, waiting_flag
+from muxtower.sources.codex.thread import KEYS, RUNTIME, Applied, CodexThread, apply, to_session, waiting_flag
 from muxtower.terminal.models import ImageInput
 
 logger = logging.getLogger("muxtower.codex")
@@ -32,8 +32,10 @@ RETRY_SECONDS = 15.0
 
 
 class CodexSource:
-    runtime = "codex"  # the runtime it starts headless (`HeadlessStarter`)
+    runtime = RUNTIME  # the runtime it starts headless (`HeadlessStarter`)
     shared = False  # its threads are muxtower's own (`SharedCodexSource`: those of Codex's own app-server)
+    headless = True  # it starts sessions without a terminal (`HeadlessStarter`); they say so (`Capabilities.headless`)
+    loop_name = "codex-headless"  # its loop's task, as the logs name it
 
     def __init__(self, port: AppServerPort, store: FileThreadStore, options: dict[str, Any] | None = None) -> None:
         self.port = port
@@ -42,6 +44,9 @@ class CodexSource:
         self.threads: dict[str, CodexThread] = {}
         self._lock = threading.Lock()
         self._connected = False
+
+    def close(self) -> None:
+        self.port.close()
 
     # --- reading ------------------------------------------------------------------------------
 
@@ -191,13 +196,13 @@ class CodexSource:
         return (pending.state if pending else AgentState.IDLE), picked or refusal(request)
 
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
     ) -> tuple[AgentState, str]:
         if answers is not None:
             raise Invalid("pick an option: a Codex question is answered one at a time")
         return self._request(session_id, option)
 
-    def deny(self, session_id: str) -> AgentState:
+    def deny(self, session_id: str, expected: str | None = None) -> AgentState:
         with self._lock:
             request = list(self._thread(session_id).requests.values())[-1:] or None
         if request is None:
@@ -222,6 +227,15 @@ class CodexSource:
         if turn_id is None:
             raise Conflict("nothing is running")
         self.port.request("turn/interrupt", {"threadId": session_id, "turnId": turn_id})
+
+    def interrupt(self, session_id: str) -> AgentState:
+        """Its turn interrupted (`turn/interrupt`), if one runs."""
+        session = self.get(session_id)
+        with self._lock:
+            turn_id = self._thread(session_id).turn_id
+        if turn_id is not None:
+            self.port.request("turn/interrupt", {"threadId": session_id, "turnId": turn_id})
+        return session.state
 
     def mark_read(self, session_id: str) -> None:
         self.get(session_id)  # read state is muxtower's own (marks)

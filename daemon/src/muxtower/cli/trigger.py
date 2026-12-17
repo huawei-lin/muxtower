@@ -86,7 +86,7 @@ def cmd_trigger(args: argparse.Namespace, daemon: LocalDaemon) -> int:
             print(f"muxtower trigger: an event carries at most {MAX_BODY // 1024} KB; not sent", file=sys.stderr)
             return REFUSED
         body = {"name": args.name, "payload": payload, "key": args.key}
-        firing = daemon.request("POST", "/v1/triggers/fire-by-name", body, timeout=WAIT_SECONDS)
+        firing = daemon.request("POST", "/v1/triggers/fire-by-name", body, timeout=WAIT_SECONDS, as_session=True)
     except DaemonError as exc:
         if exc.timed_out and not args.list:
             exc = DaemonError(f"{exc}; it may have been taken: resend only with --key")

@@ -71,6 +71,24 @@ def test_its_sessions_are_listed_under_hub_ids_and_offline_from_its_last_report(
     assert restarted.owns("mac~a1") and not restarted.owns("a1")  # a plain id is this daemon's own
 
 
+def test_a_node_counts_its_archived_sessions_apart(tmp_path: Path) -> None:
+    hub, _, _ = nodes(tmp_path)
+    name, _ = hub.claim("build-box")
+    ended = "2026-01-02T03:04:05+00:00"
+    hub.on_event(name, "sessions", [
+        report(id="live"),
+        report(id="hid", hidden=True),  # hidden: still on the machine, counted with the others
+        report(id="cut", interrupted_at=ended),  # interrupted: waits to be started again, not archived
+        report(id="old1", archived_at=ended),
+        report(id="old2", archived_at=ended, hidden=True),  # archived wins over hidden
+    ])  # fmt: skip
+    (info,) = hub.infos()
+    assert (info.sessions, info.archived) == (3, 2)
+
+    hub.on_event(name, "sessions", [report(id="live")])
+    assert (hub.infos()[0].sessions, hub.infos()[0].archived) == (1, 0)
+
+
 def test_the_hub_only_reads_git_for_its_own_folders(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:
     app = make_app()
     cwd = str(tmp_path)
@@ -374,3 +392,17 @@ def test_a_nodes_conversation_news_reach_the_hub_with_their_thread(tmp_path: Pat
     topic, news = heard.get_nowait()
     assert topic == f"conversation:{view.id}" and news.thread == "t2" and news.items[0].text == "/clear"
     assert heard.get_nowait()[1].thread is None
+
+
+def test_a_session_resumed_on_its_node_is_listed_live_before_the_node_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    hub, source, _ = nodes(tmp_path)
+    name, _ = hub.claim("mac")
+    hub.on_event(name, "sessions", [report(id="a1", machine="mac", archived_at=datetime.now(UTC).isoformat())])
+    assert source.get("mac~a1").archived_at is not None
+    monkeypatch.setattr(source, "call", lambda *_: report(id="a1", machine="mac"))
+    source.resume_archived(name, "a1", None)
+    assert source.get("mac~a1").archived_at is None  # a task to it now goes, not undeliverable

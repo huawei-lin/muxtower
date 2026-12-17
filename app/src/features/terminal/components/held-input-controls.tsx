@@ -27,7 +27,8 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
   const notice = `login-input:${daemonId}/${session.id}/${session.login_input_notice_id ?? ''}`
   const dismissed = useDismissedAlerts((s) => s.keys.includes(notice))
   const showNotice = session.login_input_notice_id && !dismissed
-  if (!showNotice && !held.length && !resolve.error) return null
+  const notSent = session.held_not_sent ?? 0
+  if (!showNotice && !held.length && !notSent && !resolve.error) return null
   return (
     <div className={`${look.bar.bottom} flex shrink-0 flex-col gap-2 px-3 py-2`}>
       {showNotice ? (
@@ -45,6 +46,13 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
           }
         >
           A message held during a login was not sent
+        </Banner>
+      ) : null}
+      {notSent ? (
+        <Banner tone="info">
+          {notSent === 1
+            ? 'A held message was not sent: the session was archived first'
+            : `${notSent} held messages were not sent: the session was archived first`}
         </Banner>
       ) : null}
       {held.map(({ id, delivery }, index) => (

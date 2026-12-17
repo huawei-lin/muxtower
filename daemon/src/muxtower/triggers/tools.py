@@ -26,6 +26,7 @@ from muxtower.triggers.models import (
     Dedupe,
     DeliverAction,
     Origin,
+    StartAction,
     Trigger,
     TriggerPatch,
     TriggerSpec,
@@ -44,6 +45,42 @@ def _project(m: Member) -> str | None:
     """Its project, or None for a session in no project (its "project" is only its folder's name, which two
     unrelated sessions on two machines may share)."""
     return m.project if m.project and m.project_source != "folder" else None
+
+
+def may_fire(trigger: Trigger, session_id: str, find: Callable[[str], Member]) -> bool:
+    """Whether a session fires it by name with its own token (`muxtower trigger` in it): one it made or that
+    delivers to it, or one of its project's (delivered to a session or a role of the project, started in it, or made
+    by a session of it). A session in no project fires only those. Whether it fires at all is the trigger's
+    (approved, enabled)."""
+    to_it = isinstance(trigger.action, DeliverAction) and trigger.action.to == session_id
+    if trigger.origin.session_id == session_id or to_it:
+        return True
+    try:
+        mine = _project(find(session_id))
+    except NotFound:
+        return False
+    return mine is not None and mine in _projects_of(trigger, find)
+
+
+def _projects_of(trigger: Trigger, find: Callable[[str], Member]) -> set[str]:
+    found: set[str | None] = set()
+    action = trigger.action
+    sessions = [trigger.origin.session_id]
+    if isinstance(action, DeliverAction):
+        _, at, project = action.to.rpartition("@")
+        if at:
+            found.add(project)
+        else:
+            sessions.append(action.to)
+    elif isinstance(action, StartAction):
+        found.add(action.project)
+    for session_id in sessions:
+        if session_id:
+            try:
+                found.add(_project(find(session_id)))
+            except NotFound:
+                pass
+    return {p for p in found if p}
 
 
 def _aimed(me: Member, target: Member) -> None:

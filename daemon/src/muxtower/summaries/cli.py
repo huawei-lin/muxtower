@@ -7,9 +7,11 @@ off: a reply is untrusted text, and the summarizer must not be able to act on it
 import os
 import subprocess
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from muxtower.errors import Unavailable
+from muxtower.summaries.ports import Summarizer
 
 MAX_OUTPUT = 1200
 
@@ -62,3 +64,14 @@ class CodexSummarizer:
             ]  # fmt: skip
             _run(argv, text, Path(tmp), self.timeout)
             return out.read_text().strip()[:MAX_OUTPUT] if out.exists() else ""
+
+
+# A runtime TOML's `summarizer` names one of these adapters: how its CLI is run to summarize. Each is made
+# from (working directory, binary, model or None: the adapter's default, timeout in seconds).
+SummarizerFactory = Callable[[Path, str, str | None, float], Summarizer]
+SUMMARIZERS: dict[str, SummarizerFactory] = {
+    "claude-print": lambda workdir, binary, model, timeout: ClaudeCodeSummarizer(
+        workdir, binary, model or "haiku", timeout
+    ),
+    "codex-exec": CodexSummarizer,
+}

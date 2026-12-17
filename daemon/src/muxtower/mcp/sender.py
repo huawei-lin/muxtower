@@ -4,12 +4,16 @@ added here, from the caller's identity: what the text says of its sender is not 
 
 Left without a head, as the receiver must get it exactly (and still audited, with the sender): a slash
 command on one line (`/compact`), and an answer to what the session asks right now (it waits on a prompt,
-or the text is exactly one of the replies its next step offers)."""
+or the text is exactly one of the replies its next step offers); still without a head the text brings."""
 
 import re
 from collections.abc import Iterable
 
+from muxtower.errors import Invalid
+from muxtower.mcp.caller import Caller
+from muxtower.sessions.directory import SessionDirectory
 from muxtower.teams.heads import MESSAGE, device_label, head_label, session_label, strip_brought
+from muxtower.teams.service import TeamService
 
 HEAD = MESSAGE
 SLASH = re.compile(r"^/[A-Za-z][\w:-]*(?: [^\n]*)?$")
@@ -21,9 +25,33 @@ def sender_label(name: str | None, role: str | None, session_id: str | None, dev
     return session_label(name, role, session_id)
 
 
+def caller_label(caller: Caller, directory: SessionDirectory, teams: TeamService | None) -> str:
+    """Who an MCP caller is, as a head says it: its session's name and role, or the device it wrote with."""
+    name = role = None
+    if caller.session_id:
+        found = directory.find(caller.session_id)
+        kept = teams.kept(caller.session_id) if teams else None
+        name = found.name if found else None
+        role = kept.role if kept and kept.role else ("concierge" if found and found.role else None)
+    return sender_label(name, role, caller.session_id, caller.actor)
+
+
+def without_brought(text: str) -> str:
+    """The text without the heads it brings (a head it brings would say it is someone else's); nothing left
+    of a text that had something is refused, as an empty Enter would pick what a prompt offers first."""
+    body = strip_brought(text)
+    if text.strip() and not body.strip():
+        raise Invalid("nothing to send once the heads it brings are taken off")
+    return body
+
+
+def head(text: str, label: str) -> str:
+    """A text headed with who sent it (`send_message`'s head), the heads it brought taken off."""
+    return f"{HEAD} {head_label(label)}]\n{without_brought(text)}"
+
+
 def headed(text: str, label: str, waiting: bool, replies: Iterable[str]) -> str:
     """The text as typed into the session: headed with who sent it, unless it must arrive as it is."""
-    body = strip_brought(text) or text
     if SLASH.match(text.strip()) or waiting or text.strip() in {r.strip() for r in replies}:
-        return text
-    return f"{HEAD} {head_label(label)}]\n{body}"
+        return without_brought(text)  # unheaded too: without a head it brings
+    return head(text, label)

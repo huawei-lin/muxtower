@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from muxtower.agents.account_models import AccountConfig
-from muxtower.agents.home import default_root
+from muxtower.agents.home import runtime_home
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.runtimes.spec import Runtime
 
@@ -39,7 +39,7 @@ def valid_accounts(
             logger.warning("ignoring account %s: duplicate account ID", account.id)
             continue
         try:
-            default = default_root(spec, home, env)
+            default = runtime_home(spec, home, env)
             shares_default = default is not None and account.config_dir == default.resolve()
             is_file = account.config_dir.exists() and not account.config_dir.is_dir()
         except (OSError, RuntimeError):

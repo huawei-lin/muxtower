@@ -9,10 +9,12 @@ from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from muxtower.agents.account_models import AccountConfig
 from muxtower.attachments.models import DEFAULT_MAX_MB
+from muxtower.lan import ALL_IPV4, private_ip
+from muxtower.sessions.name_rules import SessionName, plain_name
 
 
 def _xdg(var: str, fallback: str) -> Path:
@@ -78,9 +80,11 @@ class CodexSettings(BaseModel):
 
 class SummarySettings(BaseModel):
     """Short versions of long replies (for the glasses), made by a coding agent CLI already logged in on
-    this machine: "claude-code" (`claude -p`, default model haiku) or "codex" (`codex exec`)."""
+    this machine. `provider`: "off", or the name of a runtime whose TOML declares a `summarizer` (Claude
+    Code's `claude -p`, default model haiku; Codex's `codex exec`); another is off, logged (`builders.py`).
+    `binary`: empty, the runtime's own."""
 
-    provider: Literal["off", "claude-code", "codex"] = "off"
+    provider: str = "off"
     model: str | None = None
     binary: str | None = None
     min_chars: int = 400  # replies up to this long are shown as they are
@@ -126,15 +130,21 @@ class TtsSettings(BaseModel):
 
 
 class ConciergeSettings(BaseModel):
-    """An assistant: a Claude Code session muxtower keeps running, which the owner talks to instead of
-    each session. It reaches the other sessions through muxtower's MCP tools (/v1/mcp)."""
+    """An assistant: a session muxtower keeps running, which the owner talks to instead of each session, on a
+    runtime that can host it (its TOML's `[concierge]`). It reaches the other sessions through muxtower's MCP
+    tools (/v1/mcp), and has no other tool."""
 
     enabled: bool = False
-    name: str = "Assistant"
-    model: str = "sonnet"
+    runtime: str = ""  # which runtime it runs on; empty: the first here that can host it
+    # Also its Remote Control title. "Assistant" until 0.1.331 (it collided with other voice assistants): one
+    # running under the old default is started again under this one, once (`concierge/lifecycle.py`).
+    name: SessionName = "Concierge"  # no control character: a session's name (`sessions/name_rules.py`)
+    model: str = ""  # empty: its runtime's `default_model` (none: the agent's own)
     cwd: Path = Path("~")
-    remote_control: bool = True  # also reachable from the Claude apps
-    args: list[str] = Field(default_factory=list)  # extra `claude` arguments, e.g. a permission mode
+    remote_control: bool = True  # also reachable from the agent's own apps, where its runtime offers that
+    # Extra arguments for its agent (e.g. `--effort=low`). Holding an option its runtime reserves (what confines
+    # it to muxtower's tools, or how they are allowed: `reserved_args`), they are left out whole, logged.
+    args: list[str] = Field(default_factory=list)
 
 
 class HubSettings(BaseModel):
@@ -188,36 +198,71 @@ class ListenSettings(BaseModel):
     max_per_day: int = Field(default=500, ge=0)  # summaries a day, at most
 
 
-class LaunchSettings(BaseModel):
-    """`[launch]`: how new sessions start, per runtime (`sessions/launch.py`). A mode is one of the runtime's
-    `permission_modes` ids, or "agent": nothing added, the agent's own settings decide."""
+# Compatibility (C6): the keys `[launch]` had per runtime before `mode` and `args`, read as aliases and kept in
+# step when the app saves (a downgrade, or an older hub writing to a newer node, still finds them). They go
+# with this table when nodes/protocol.py OLDEST rises past the release that brought `launch.mode`.
+OLD_LAUNCH_KEYS = {"claude-code": ("claude_code_mode", "claude_code_args"), "codex": ("codex_mode", "codex_args")}
 
-    claude_code_mode: str = "agent"
-    claude_code_args: list[str] = Field(default_factory=list)
-    codex_mode: str = "agent"
-    codex_args: list[str] = Field(default_factory=list)
-    antigravity_mode: str = "agent"
-    antigravity_args: list[str] = Field(default_factory=list)
+
+def _words(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(word, str) for word in value)
+
+
+class LaunchSettings(BaseModel):
+    """`[launch]`: how new sessions start, per runtime (`sessions/launch.py`). `mode`: by runtime name, one of
+    its `permission_modes` ids, or "agent" (the default): nothing added, the agent's own settings decide.
+    `args`: by runtime name, extra arguments. An entry that is no text (mode) or list of words (args) is
+    dropped, logged; one for a runtime this daemon lacks, or a mode it does not have, is dropped when the
+    daemon starts (`settings/service.py`). Neither ever stops the daemon."""
+
+    mode: dict[str, str] = Field(default_factory=dict)
+    args: dict[str, list[str]] = Field(default_factory=dict)
     agents_may_escalate: bool = False  # an agent's start_session may ask for more than the default mode
 
+    @model_validator(mode="before")
+    @classmethod
+    def _old_keys_and_bad_entries(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        mode = data.get("mode") if isinstance(data.get("mode"), dict) else {}
+        args = data.get("args") if isinstance(data.get("args"), dict) else {}
+        mode, args = dict(mode), dict(args)
+        for runtime, (mode_key, args_key) in OLD_LAUNCH_KEYS.items():
+            if mode_key in data:
+                mode.setdefault(runtime, data.pop(mode_key))  # the new key wins where both are given
+            if args_key in data:
+                args.setdefault(runtime, data.pop(args_key))
+        for runtime in [r for r, v in mode.items() if not isinstance(v, str)]:
+            logger.error("ignoring launch.mode for %s: not a mode name", runtime)
+            del mode[runtime]
+        for runtime in [r for r, v in args.items() if not _words(v)]:
+            logger.error("ignoring launch.args for %s: not a list of words", runtime)
+            del args[runtime]
+        data["mode"], data["args"] = mode, args
+        return data
+
     def of(self, runtime: str) -> tuple[str, list[str]]:
-        """(default mode, default arguments) for a runtime (none for one this table does not name)."""
-        key = runtime.replace("-", "_")
-        return str(getattr(self, f"{key}_mode", "agent")), list(getattr(self, f"{key}_args", []))
+        """(default mode, default arguments) for a runtime: "agent" and none where this table names none."""
+        return self.mode.get(runtime, "agent"), list(self.args.get(runtime, []))
 
-
-def _trigger_start_modes() -> dict[str, str]:
-    # Claude Code's auto: it acts, a classifier holding back what is risky. Codex has no such mode; its
-    # on-request is the nearest: sandboxed to the folder, asking when it wants out, never fully unguarded.
-    return {"claude-code": "auto", "codex": "on-request", "antigravity": "auto"}
+    def without(self, modes: dict[str, list[str]]) -> list[str]:
+        """Drops each entry for a runtime not in `modes` (each one's permission mode ids), or a mode it does
+        not have; what was dropped, named (never a value: arguments may hold anything)."""
+        dropped = [f"launch.mode.{r}" for r, m in self.mode.items() if r not in modes or m not in ("agent", *modes[r])]
+        dropped += [f"launch.args.{r}" for r in self.args if r not in modes]
+        self.mode = {r: m for r, m in self.mode.items() if f"launch.mode.{r}" not in dropped}
+        self.args = {r: a for r, a in self.args.items() if f"launch.args.{r}" not in dropped}
+        return dropped
 
 
 class TriggerSettings(BaseModel):
     """`[triggers]`: how a trigger's start action starts a session (`triggers/modes.py`). `start_mode`: per
     runtime, one of its `permission_modes` ids (checked when changed from the app); a runtime not named
-    starts in the launch's default. Never above that default unless `launch.agents_may_escalate`."""
+    starts in the launch's default. Never above that default unless `launch.agents_may_escalate`. None (not
+    set): each runtime TOML's `trigger_start_mode`."""
 
-    start_mode: dict[str, str] = Field(default_factory=_trigger_start_modes)
+    start_mode: dict[str, str] | None = None
 
 
 class InboxSettings(BaseModel):
@@ -263,6 +308,21 @@ class SessionSettings(BaseModel):
         home = os.path.expanduser("~")
         wanted = os.path.expanduser(self.default_cwd.strip()) if self.default_cwd and self.default_cwd.strip() else home
         return wanted if os.path.isdir(wanted) else home
+
+
+DEFAULT_FRESH_START_MESSAGE = """Your conversation was cleared to save cost.
+Your role: {role}.
+Call read_playbook and follow your team's playbook before carrying on.
+Your previous conversation is in {previous} (search it, don't read it whole), if you need detail."""
+
+
+class FreshStartSettings(BaseModel):
+    """`[fresh_start]`: what a session is told after Fresh start (`sessions/fresh_start.py`), one sentence a line:
+    `{role}` its role (a line holding it is left out when it has none), `{previous}` where its earlier conversation
+    is; a line naming read_playbook (or my_team) is left out for a session that cannot call muxtower's tools, and
+    one naming read_playbook where the hub knows its project has no playbook."""
+
+    message: str = Field(default=DEFAULT_FRESH_START_MESSAGE, min_length=1, max_length=4000)
 
 
 class WritesSettings(BaseModel):
@@ -333,6 +393,23 @@ class Settings(BaseModel):
 
     name: str | None = None  # display name in the app; defaults to the hostname
     host: str = "127.0.0.1"
+    extra_hosts: list[str] = Field(default_factory=list)
+
+    @field_validator("extra_hosts", mode="before")
+    @classmethod
+    def valid_listeners(cls, value: object) -> list[str]:
+        if not isinstance(value, list):
+            logger.error("Ignoring extra_hosts: expected an array")
+            return []
+        hosts: list[str] = []
+        for item in value:
+            ip = ALL_IPV4 if item == ALL_IPV4 else private_ip(item)
+            if not ip:
+                logger.error("Ignoring invalid extra_hosts entry")
+            elif ip not in hosts:
+                hosts.append(ip)
+        return hosts
+
     port: int = 8731
     # What pairing links and the bundled /config.json advertise. Required behind a reverse proxy.
     public_url: str | None = None
@@ -372,6 +449,7 @@ class Settings(BaseModel):
     triggers: TriggerSettings = Field(default_factory=TriggerSettings)
     inbox: InboxSettings = Field(default_factory=InboxSettings)
     sessions: SessionSettings = Field(default_factory=SessionSettings)
+    fresh_start: FreshStartSettings = Field(default_factory=FreshStartSettings)
     hub: HubSettings = Field(default_factory=HubSettings)
     # What the config file, the environment or an override set (dotted keys): the settings page shows
     # those as set there, and does not change them.
@@ -453,9 +531,23 @@ def load_settings(
         if value is not None:
             _set_nested(data, tuple(dotted.split(".")), value)
 
+    _drop_bad_concierge_name(data)
     settings = Settings.model_validate(data)
     settings.set_by_file = set(_dotted(data))
     return settings
+
+
+def _drop_bad_concierge_name(data: dict[str, Any]) -> None:
+    """A `concierge.name` that is no session name (a control character) is left out, logged: its default applies,
+    and nothing else stops. The app refuses one (400); the config file and the environment are read here."""
+    concierge = data.get("concierge")
+    if not isinstance(concierge, dict) or "name" not in concierge:
+        return
+    try:
+        plain_name(str(concierge["name"]))
+    except ValueError as exc:
+        logger.warning("ignoring concierge.name: %s; the default applies", exc)
+        del concierge["name"]
 
 
 def _dotted(data: dict[str, Any], prefix: str = "") -> list[str]:

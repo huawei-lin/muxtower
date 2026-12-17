@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from muxtower.agents.account_models import AccountBinding, AccountConfig, AccountInfo
-from muxtower.agents.home import AgentHome, default_root
+from muxtower.agents.home import AgentHome, runtime_home
 from muxtower.agents.logins.ports import LoginStatus
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.errors import Conflict, ConflictCode, LoginConflict
@@ -90,7 +90,7 @@ class AccountLaunch:
             return AgentHome(binding.runtime, binding.root)
         if not runtime.login_check or not runtime.account_home_env:
             return None
-        root = default_root(runtime, self.home, self.env)
+        root = runtime_home(runtime, self.home, self.env)
         return AgentHome(runtime.name, root) if root is not None else None
 
     def default_check_env(self, runtime: RuntimeConfig) -> dict[str, str | None] | None:

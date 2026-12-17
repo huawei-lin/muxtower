@@ -4,7 +4,7 @@ import { StateDot } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
 import type { AgentState, Session } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
-import { deviceOf, roleNameOf } from '../model/facets'
+import { machineShown, roleNameOf } from '../model/facets'
 
 /** A state in a word, as a teammate would ask "what is it doing?". */
 const STATE_WORD: Record<AgentState, string> = {
@@ -54,7 +54,9 @@ export function TeamMembers({
                   {role ? <span className={`${look.tag} shrink-0`}>{role}</span> : null}
                   {s.id === current ? <span className={`${ink.meta} shrink-0`}>this session</span> : null}
                 </span>
-                <span className={`${ink.meta} shrink-0 sm:ml-auto`}>{[deviceOf(s), STATE_WORD[s.state]].filter(Boolean).join(' · ')}</span>
+                <span className={`${ink.meta} shrink-0 sm:ml-auto`}>
+                  {[machineShown(s), STATE_WORD[s.state]].filter(Boolean).join(' · ')}
+                </span>
               </span>
             </Button>
           </li>

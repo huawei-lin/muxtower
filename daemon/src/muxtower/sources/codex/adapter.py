@@ -21,7 +21,6 @@ from typing import Any
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, unix_connect
 
-from muxtower.agents.home import codex_home
 from muxtower.errors import Conflict, Unavailable
 from muxtower.sources.codex.ports import Message
 
@@ -190,8 +189,8 @@ class SharedAppServer(CodexAppServer):
     reached on its control socket as one more client. Never started here (that is Codex's own business:
     a TUI starts it when it needs one), only joined while it runs."""
 
-    def __init__(self, socket_path: Path) -> None:
-        super().__init__("codex", socket_path, socket_path)
+    def __init__(self, socket_path: Path, binary: str) -> None:
+        super().__init__(binary, socket_path, socket_path)  # never started here: the binary is only its name
         self._noisy = False  # Codex may simply not be running one
 
     def _alive(self) -> bool:
@@ -204,7 +203,6 @@ class SharedAppServer(CodexAppServer):
         threading.Thread(target=self._read, args=(self._ws,), name="codex-shared", daemon=True).start()
 
 
-def shared_socket() -> Path:
-    """Where Codex keeps the control socket of its shared app-server."""
-    home = codex_home()
+def shared_socket(home: Path) -> Path:
+    """Where Codex keeps the control socket of its shared app-server, in its home (`runtime_home`)."""
     return home / "app-server-control" / "app-server-control.sock"

@@ -179,6 +179,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Confirmations
+         * @description What the muxtower command asks that waits for a device's confirmation, oldest first (`code`: a device's).
+         */
+        get: operations["list_confirmations_v1_confirmations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/confirmations/{confirmation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Confirmation
+         * @description How one went: the command reads it while it waits (its `state`; `code` only for a device).
+         */
+        get: operations["get_confirmation_v1_confirmations__confirmation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/confirmations/{confirmation_id}/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Allow Confirmation
+         * @description The owner allows it, from a device: done now (`state` allowed, or failed with `error`).
+         */
+        post: operations["allow_confirmation_v1_confirmations__confirmation_id__allow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/confirmations/{confirmation_id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny Confirmation */
+        post: operations["deny_confirmation_v1_confirmations__confirmation_id__deny_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/continued/restore": {
         parameters: {
             query?: never;
@@ -228,7 +305,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke Device */
+        /**
+         * Revoke Device
+         * @description Revokes a device here and on the nodes. The command's waits for a device's confirmation (202).
+         */
         delete: operations["revoke_device_v1_devices__name__delete"];
         options?: never;
         head?: never;
@@ -307,12 +387,14 @@ export interface paths {
         put?: never;
         /**
          * Join Hub
-         * @description Joins this daemon to a hub as a node, with a pairing code made on the hub.
+         * @description Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's waits for a
+         *     device's confirmation (202).
          */
         post: operations["join_hub_v1_hub_post"];
         /**
          * Leave Hub
-         * @description Stops reporting to the hub; the hub still lists this node (offline) until it is removed there.
+         * @description Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower
+         *     command's waits for a device's confirmation (202).
          */
         delete: operations["leave_hub_v1_hub_delete"];
         options?: never;
@@ -407,6 +489,27 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Label Machine
+         * @description Labels a machine, the hub's own or a node's: shown in place of its name everywhere, which stays its key. A
+         *     node's own labels are its hub's (409 on a node).
+         */
+        patch: operations["label_machine_v1_machines__name__patch"];
         trace?: never;
     };
     "/v1/me": {
@@ -543,7 +646,8 @@ export interface paths {
         put?: never;
         /**
          * Create Pair Code
-         * @description A paired device (or the CLI) asks for a one-time code to hand to a new device.
+         * @description A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a
+         *     device's confirmation (202): the code it shows works once allowed.
          */
         post: operations["create_pair_code_v1_pair_codes_post"];
         delete?: never;
@@ -770,6 +874,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/team-trust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Team Trust
+         * @description Whether muxtower trusts the project's own folders for the owner (`teamtrust/`).
+         */
+        get: operations["get_team_trust_v1_projects__project__team_trust_get"];
+        /**
+         * Put Team Trust
+         * @description Turns team trust on or off for a project.
+         */
+        put: operations["put_team_trust_v1_projects__project__team_trust_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/push/key": {
         parameters: {
             query?: never;
@@ -859,6 +987,51 @@ export interface paths {
          */
         get: operations["list_runtimes_v1_runtimes_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/runtimes/icons/{icon_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Runtime Icon
+         * @description A runtime's mark: a single-colour SVG (`RuntimeInfo.icon`, `Session.runtime_icon`), as `image/svg+xml`
+         *     with `Content-Security-Policy: sandbox; default-src 'none'` and `nosniff`; immutable.
+         */
+        get: operations["get_runtime_icon_v1_runtimes_icons__icon_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/runtimes/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vendor Marks
+         * @description Display overrides for shipped shapes, including those sent by nodes.
+         */
+        get: operations["vendor_marks_v1_runtimes_marks_get"];
+        /**
+         * Set Vendor Marks
+         * @description Fetch vendor logos on this hub or remove its unchanged downloads.
+         */
+        put: operations["set_vendor_marks_v1_runtimes_marks_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1124,6 +1297,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/fresh-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fresh Start Preview
+         * @description What a fresh start would tell it once its conversation is empty, exactly as it would be sent; 409 (why) when
+         *     it cannot start fresh now (at work, a prompt up, text in its input box, one under way).
+         */
+        get: operations["fresh_start_preview_v1_sessions__session_id__fresh_start_get"];
+        put?: never;
+        /**
+         * Fresh Start
+         * @description Starts its agent on an empty conversation in place: its runtime's clear command typed now, then (once that
+         *     took effect and it is idle) the handover returned here. `Session.fresh_start` says how far it got; a push says
+         *     if it failed. The owner's action only: no MCP tool does it.
+         */
+        post: operations["fresh_start_v1_sessions__session_id__fresh_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/held-inputs/{input_id}": {
         parameters: {
             query?: never;
@@ -1214,6 +1414,27 @@ export interface paths {
          *     session's runtime, on the hub (`slash/`), once this has answered; agents' and teams' sends never come here.
          */
         post: operations["send_input_v1_sessions__session_id__input_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{session_id}/interrupt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Interrupt
+         * @description Stops what it is doing: its source's own way, else the steps its runtime's TOML says (Escape). Idempotent:
+         *     a session with nothing running answers its state and is sent nothing. 409 when it cannot be interrupted.
+         */
+        post: operations["interrupt_v1_sessions__session_id__interrupt_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1678,6 +1899,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Usage
+         * @description Its context now, the last 7 days by kind, lifetime and current-conversation totals with an API-price
+         *     estimate, its large cache rewrites and what was read. 404: none is read for it (its runtime reads no usage,
+         *     or its machine's muxtower is older). 409: its node is offline. Token counts only, never plan usage.
+         */
+        get: operations["session_usage_v1_sessions__session_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/settings": {
         parameters: {
             query?: never;
@@ -1837,8 +2080,9 @@ export interface paths {
         put?: never;
         /**
          * Fire By Name
-         * @description `muxtower trigger <name>`: the owner's own script (a device's token: this machine's CLI). On a node,
-         *     fired by its hub, which keeps the triggers.
+         * @description `muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this
+         *     machine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires
+         *     nothing until the owner approved it. On a node, fired by its hub, which keeps the triggers.
          */
         post: operations["fire_by_name_v1_triggers_fire_by_name_post"];
         delete?: never;
@@ -2068,11 +2312,36 @@ export interface paths {
         /**
          * Update
          * @description Whether a newer muxtower is worth mentioning: the hub looks on PyPI at most once a day (`updates.check`).
-         *     Null unless this one is at least 7 days old or a newer release is important, and not dismissed.
+         *     `notice`: null unless this one is at least 7 days old or a newer release is important, and not dismissed.
+         *     `available`: whenever a newer release is known, with whether the hub can install it itself. `run`: the update
+         *     running, or the last one (a done one for 10 minutes, a failed one for a day).
          */
         get: operations["update_v1_update_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Now
+         * @description Looks on PyPI now ("Check for updates", or the hub's page opened with `stale`), then says what it found, as
+         *     `GET /v1/update`: a newer release is in `available` at once. At most once a minute: inside it, the last answer.
+         *     Any paired device but the local CLI's token (409, as for anything it may not write). Off (`updates.check`, a
+         *     node, a source checkout): nothing asked, `enabled` false. The day's own look goes on as before.
+         */
+        post: operations["check_now_v1_update_check_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2093,6 +2362,31 @@ export interface paths {
          * @description Hides the notice on every device for 7 days, or until a newer release is marked important.
          */
         post: operations["dismiss_v1_update_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/update/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install
+         * @description Installs `available.latest` on the hub and starts it again on it, sessions kept: fetched first (nothing
+         *     changes when the network fails), installed in place with the tool that made the install, checked, put back as
+         *     it was on any failure. Follow it on `GET /v1/update` (`run`), then `GET /v1/health` while the hub restarts.
+         *     Any paired device but the local CLI's token (409, as for anything it may not write); 409 too on a node, a
+         *     source checkout, an install it cannot update itself (the reason), another run, or a `version` that is not the
+         *     newest release (no downgrade).
+         */
+        post: operations["install_v1_update_install_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2209,6 +2503,11 @@ export interface components {
              */
             answers?: string[][] | null;
             /**
+             * Expected
+             * @description the request the owner saw (`PendingAction.request_id`): 409 when another waits now
+             */
+            expected?: string | null;
+            /**
              * Option
              * @description option key to pick; default per runtime rules
              */
@@ -2265,6 +2564,114 @@ export interface components {
              */
             auto_read: boolean;
         };
+        /** Available */
+        Available: {
+            /**
+             * Can Install
+             * @description the hub can install it itself (`POST /v1/update/install`)
+             */
+            can_install: boolean;
+            /**
+             * Cannot Install
+             * @description why not, when it cannot: the commands then do it by hand
+             */
+            cannot_install: string | null;
+            /**
+             * Changes Url
+             * @description where to see the releases
+             */
+            changes_url: string;
+            /**
+             * Commands
+             * @description the command that updates it by hand; unknown: one per usual way
+             */
+            commands: string[];
+            /**
+             * Latest
+             * @description the newest final release on PyPI, newer than the installed one
+             */
+            latest: string;
+        };
+        /** CacheRewrite */
+        CacheRewrite: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Cache Read
+             * @default 0
+             */
+            cache_read: number;
+            /**
+             * Cache Write
+             * @default 0
+             */
+            cache_write: number;
+            /**
+             * Input
+             * @description uncached input
+             * @default 0
+             */
+            input: number;
+            /** Model */
+            model?: string | null;
+            /**
+             * Output
+             * @default 0
+             */
+            output: number;
+            /**
+             * Share
+             * @description cache_write over that request's whole input
+             */
+            share: number;
+        };
+        /** CacheRewrites */
+        CacheRewrites: {
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /** Last At */
+            last_at?: string | null;
+            /**
+             * Recent
+             * @description newest first
+             */
+            recent?: components["schemas"]["CacheRewrite"][];
+            rule?: components["schemas"]["RewriteRule"];
+            /**
+             * Tokens
+             * @description cache_write of them all
+             * @default 0
+             */
+            tokens: number;
+        };
+        /**
+         * CacheState
+         * @description Its agent's prompt cache, as its log says: how long a request keeps it, and when it goes if nothing is sent.
+         */
+        CacheState: {
+            /**
+             * Expires At
+             * Format: date-time
+             * @description its last response's time plus the TTL: a device counts down to it by its own clock (the response's time is after the request that refreshed it, so this can be late by that response's length)
+             */
+            expires_at: string;
+            /**
+             * Premium
+             * @description writing the cache costs more than plain input (the runtime's `cache_write_premium`): only then is advice given
+             */
+            premium: boolean;
+            /**
+             * Ttl Seconds
+             * @description how long the cache lives after a request (300 or 3600 for Claude)
+             */
+            ttl_seconds: number;
+        };
         /**
          * Capabilities
          * @description What a client may offer for this session (sources differ).
@@ -2283,6 +2690,12 @@ export interface components {
              */
             archive_ends: boolean;
             /**
+             * Archive Ends Agent History
+             * @description archiving archives the thread in the agent's own service (`runtime_label`), which ends it
+             * @default false
+             */
+            archive_ends_agent_history: boolean;
+            /**
              * Bang Commands
              * @description its prompt runs a line starting with ! as a shell command
              * @default false
@@ -2300,8 +2713,20 @@ export interface components {
              */
             conversation: boolean;
             /**
+             * Fresh Start
+             * @description it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime has a clear command, it runs in a pane with hooks; false from a daemon before this field
+             * @default false
+             */
+            fresh_start: boolean;
+            /**
+             * Headless
+             * @description it runs without a terminal, started by muxtower in the agent's own app-server (its source says)
+             * @default false
+             */
+            headless: boolean;
+            /**
              * Holds Dialog Input
-             * @description a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`)
+             * @description a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`); for a runtime that sends text into its dialogs, true only while one that holds it shows
              * @default false
              */
             holds_dialog_input: boolean;
@@ -2311,6 +2736,12 @@ export interface components {
              * @default false
              */
             images: boolean;
+            /**
+             * Interrupt
+             * @description what it is doing can be stopped (POST /interrupt): its source can, or its runtime says how
+             * @default false
+             */
+            interrupt: boolean;
             /**
              * Keys
              * @description tmux key names input accepts; empty = any
@@ -2334,6 +2765,11 @@ export interface components {
              * @default false
              */
             place: boolean;
+            /**
+             * Remote Control
+             * @description it is (or its pane is also) a Claude Remote Control session: archiving ends it there too. null: not said (a daemon before this field: then `remote_id` without `linked_thread` meant it)
+             */
+            remote_control?: boolean | null;
             /** Rename */
             rename: boolean;
             /** Resize */
@@ -2350,6 +2786,11 @@ export interface components {
              */
             screen: boolean;
             /**
+             * Shell Prefixes
+             * @description what its prompt runs as a shell command when input starts with it (`!`): muxtower refuses such text from anyone but the owner
+             */
+            shell_prefixes?: string[];
+            /**
              * Side Chat
              * @description out-of-band side chat is available alongside this session (/side-chat)
              * @default false
@@ -2360,6 +2801,15 @@ export interface components {
              * @description it can be stopped (DELETE); for an archived one: deleted from the archive
              */
             terminate: boolean;
+        };
+        /** CategoryView */
+        CategoryView: {
+            /** Help */
+            help: string;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** ChangeSettings */
         ChangeSettings: {
@@ -2401,6 +2851,11 @@ export interface components {
              */
             groups: components["schemas"]["ChipGroup"][];
         };
+        /** Choice */
+        Choice: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /** ClaimRequest */
         ClaimRequest: {
             /** Code */
@@ -2416,6 +2871,43 @@ export interface components {
             device_name: string;
             /** Token */
             token: string;
+        };
+        /**
+         * CliAction
+         * @enum {string}
+         */
+        CliAction: "pair_code" | "join_hub" | "leave_hub" | "revoke_device";
+        /** CliConfirmation */
+        CliConfirmation: {
+            action: components["schemas"]["CliAction"];
+            /**
+             * Code
+             * @description a pairing code's: in the 202 to the command that asked, and to a device (to match the terminal's); never to the command's token after, nor in the Inbox or a push
+             */
+            code?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Error
+             * @description why doing it failed, once allowed
+             */
+            error?: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Id */
+            id: string;
+            state: components["schemas"]["ConfirmationState"];
+            /**
+             * What
+             * @description what it does, said for the owner
+             */
+            what: string;
         };
         /**
          * Condition
@@ -2435,6 +2927,11 @@ export interface components {
             /** Value */
             value: string;
         };
+        /**
+         * ConfirmationState
+         * @enum {string}
+         */
+        ConfirmationState: "pending" | "allowed" | "failed" | "denied" | "expired";
         /**
          * ConflictCode
          * @enum {string}
@@ -2578,7 +3075,7 @@ export interface components {
             /** @description shared: the file, for GET /v1/sessions/{id}/shared/{file_id} */
             shared?: components["schemas"]["SharedFile"] | null;
             status?: components["schemas"]["ItemStatus"] | null;
-            /** @description prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the owner's own. The agent's items after it, until the next prompt, are that teammate's turn */
+            /** @description prompt: not the owner's own words (a teammate's task or message, muxtower's event, a trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn */
             team?: components["schemas"]["TeamSender"] | null;
             /** Text */
             text?: string | null;
@@ -2690,6 +3187,14 @@ export interface components {
              * @description a session id, or "role@project"
              */
             to: string;
+        };
+        /** Deny */
+        Deny: {
+            /**
+             * Expected
+             * @description the request the owner saw (`PendingAction.request_id`): 409 when another waits now
+             */
+            expected?: string | null;
         };
         /** DetectedFolder */
         DetectedFolder: {
@@ -2876,6 +3381,21 @@ export interface components {
             folders: string[];
         };
         /**
+         * FreshStartMessage
+         * @description What a fresh start tells the session once its conversation is empty, as it will be sent.
+         */
+        FreshStartMessage: {
+            /** Message */
+            message: string;
+            /** Session Id */
+            session_id: string;
+        };
+        /**
+         * FreshStartPhase
+         * @enum {string}
+         */
+        FreshStartPhase: "clearing" | "handing_over";
+        /**
          * GitPlace
          * @description Where a session's folder sits in git, read on the machine it runs on.
          */
@@ -2900,6 +3420,30 @@ export interface components {
              * @description the top folder of the worktree the session is in (`repo` for the main one)
              */
             worktree: string;
+        };
+        /** GroupView */
+        GroupView: {
+            /**
+             * Category
+             * @description the id of its category
+             */
+            category: string;
+            /** Help */
+            help: string;
+            /** Id */
+            id: string;
+            /**
+             * Mixed
+             * @description holds rows that act only on the hub and rows set per machine
+             */
+            mixed: boolean;
+            /**
+             * Panels
+             * @description blocks the app draws itself, by id, after the group's rows
+             */
+            panels: string[];
+            /** Title */
+            title: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3043,7 +3587,7 @@ export interface components {
          * @description Why a held task waits.
          * @enum {string}
          */
-        HeldReason: "prompt" | "input_box";
+        HeldReason: "prompt" | "input_box" | "fresh_start";
         /** HideSession */
         HideSession: {
             /**
@@ -3253,7 +3797,22 @@ export interface components {
          * InstallKind
          * @enum {string}
          */
-        InstallKind: "pipx" | "uv_tool" | "pip" | "uv_pip" | "unknown";
+        InstallKind: "pipx" | "uv_tool" | "pip" | "uv_pip" | "brew" | "unknown";
+        /** InstallRequest */
+        InstallRequest: {
+            /**
+             * Version
+             * @description the release `available.latest` names
+             */
+            version: string;
+        };
+        /** InterruptResult */
+        InterruptResult: {
+            /** Session Id */
+            session_id: string;
+            /** @description its state when asked: idle (nothing ran) is no error, nothing was sent */
+            state: components["schemas"]["AgentState"];
+        };
         /**
          * ItemStatus
          * @enum {string}
@@ -3332,6 +3891,31 @@ export interface components {
          * @enum {string}
          */
         LoginStatus: "present" | "missing" | "expired" | "unreadable";
+        /** Logo */
+        Logo: {
+            /** Icon */
+            icon: string;
+            /** Shape */
+            shape: string;
+        };
+        /** MachineLabel */
+        MachineLabel: {
+            /**
+             * Label
+             * @description 1 to 40 characters, no control characters; unique, and not another machine's name. Null (or the machine's own name): its name is shown again
+             */
+            label: string | null;
+        };
+        /** MachineLabelled */
+        MachineLabelled: {
+            /** Label */
+            label: string | null;
+            /**
+             * Name
+             * @description the machine's name: its key, unchanged (session ids, routing, config)
+             */
+            name: string;
+        };
         /**
          * MachineLogin
          * @description A configured account of one machine that is not read now (`PlanLogin`).
@@ -3344,12 +3928,20 @@ export interface components {
             /** Machine */
             machine: string;
             provider: components["schemas"]["Provider"];
+            /**
+             * Provider Label
+             * @description its provider's name as people read it (`provider`'s)
+             * @default
+             */
+            provider_label: string;
             /** Runtime */
             runtime: string;
             state: components["schemas"]["LoginState"];
         };
         /** MachineSettings */
         MachineSettings: {
+            /** @description where the app shows them: categories, groups */
+            layout?: components["schemas"]["SettingsLayout"];
             /** Machine */
             machine: string;
             /** Settings */
@@ -3433,6 +4025,16 @@ export interface components {
              * @description the home directory on this machine
              */
             home_folder?: string | null;
+            /**
+             * Lan Warnings
+             * @description LAN listeners skipped at last startup
+             */
+            lan_warnings?: string[] | null;
+            /**
+             * Machine Label
+             * @description this machine's label (PATCH /v1/machines/{name}); null: show `daemon_name`
+             */
+            machine_label?: string | null;
             /** Token Name */
             token_name: string;
             /**
@@ -3564,6 +4166,11 @@ export interface components {
              */
             accounts?: components["schemas"]["AccountInfo"][] | null;
             /**
+             * Archived
+             * @description its archived sessions (`listing` archived), apart from `sessions`; always sent now. Null (or absent): an older hub, whose `sessions` is then every session, archived included; never read it as 0
+             */
+            archived?: number | null;
+            /**
              * Default Folder
              * @description where a new session starts there when given none
              */
@@ -3583,6 +4190,11 @@ export interface components {
              * Format: date-time
              */
             joined_at: string;
+            /**
+             * Label
+             * @description the owner's label for it (PATCH /v1/machines/{name}); null: show `name`
+             */
+            label?: string | null;
             /**
              * Last Seen
              * @description when it was last connected
@@ -3604,7 +4216,7 @@ export interface components {
             runtimes?: components["schemas"]["RuntimeInfo"][];
             /**
              * Sessions
-             * @description sessions it lists
+             * @description its sessions that are not archived (listed, hidden or interrupted); a daemon that sends no `archived` counted every session here
              */
             sessions: number;
             /**
@@ -3687,7 +4299,7 @@ export interface components {
             detail?: string | null;
             /**
              * Kind
-             * @description peer_message: a message from another agent session, held for the owner (`detail` is the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default
+             * @description peer_message: a message from another agent session, held for the owner (`detail` is the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default. dialog: a dialog of the agent's known only as one (`detail` its title). panel: the agent's own panel the owner opened (its settings, status, usage), asking nothing: the state is the agent's, nothing needs the owner, no options; deny closes it (Esc), and what is typed waits until it closes
              */
             kind?: string | null;
             /**
@@ -3695,6 +4307,11 @@ export interface components {
              * @description the dialog belongs to an authentication flow
              */
             login?: boolean | null;
+            /**
+             * Note
+             * @description why muxtower did not answer it for the owner, where it could have (team trust: a folder of the team's own repository, `teamtrust/`)
+             */
+            note?: string | null;
             /** Options */
             options?: components["schemas"]["Option"][];
             /**
@@ -3707,6 +4324,11 @@ export interface components {
              * @description option key approve picks when none is given
              */
             recommended?: string | null;
+            /**
+             * Request Id
+             * @description the agent's own id for this request, where it gives one (a linked server's): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)
+             */
+            request_id?: string | null;
             /**
              * Sender
              * @description peer_message: who sent it, as the dialog says
@@ -3798,6 +4420,12 @@ export interface components {
             /** Plan */
             plan?: string | null;
             provider: components["schemas"]["Provider"];
+            /**
+             * Provider Label
+             * @description its provider's name as people read it (`provider`'s)
+             * @default
+             */
+            provider_label: string;
             /** Windows */
             windows?: components["schemas"]["UsageWindow"][];
         };
@@ -3958,6 +4586,7 @@ export interface components {
         };
         /**
          * Provider
+         * @description A plan family, as a runtime's TOML names it (`plan`).
          * @enum {string}
          */
         Provider: "claude" | "codex" | "antigravity";
@@ -4084,6 +4713,29 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** RewriteRule */
+        RewriteRule: {
+            /**
+             * Min Share
+             * @default 0.5
+             */
+            min_share: number;
+            /**
+             * Min Tokens
+             * @default 50000
+             */
+            min_tokens: number;
+            /**
+             * Provisional
+             * @default true
+             */
+            provisional: boolean;
+        };
+        /**
+         * RunState
+         * @enum {string}
+         */
+        RunState: "fetching" | "installing" | "verifying" | "restarting" | "done" | "failed";
         /** RuntimeInfo */
         RuntimeInfo: {
             /** Available */
@@ -4103,6 +4755,17 @@ export interface components {
              * @default false
              */
             headless: boolean;
+            /**
+             * Icon
+             * @description its mark, a single-colour SVG: GET /v1/runtimes/icons/{icon} (named by its content, so it never changes); none: a generic mark
+             */
+            icon?: string | null;
+            /**
+             * Label
+             * @description its name as people read it ("Claude Code"); the source of truth for it
+             * @default
+             */
+            label: string;
             /** Name */
             name: string;
             /**
@@ -4319,11 +4982,18 @@ export interface components {
             /** Can Auto Approve */
             can_auto_approve: boolean;
             capabilities: components["schemas"]["Capabilities"];
+            /** @description how full its agent's context is (`GET …/usage` for the rest); null: unknown, or its runtime reads no usage, or its machine's muxtower is older */
+            context?: components["schemas"]["SessionContext"] | null;
             /**
              * Continue Blocked
              * @description why it cannot be continued in a terminal now (`capabilities.continue_terminal`); its transcript is checked only when asked (GET /continue)
              */
             continue_blocked?: string | null;
+            /**
+             * Conversed At
+             * @description when its own transcript first held a message to its agent, after it started: its agent got past its trust dialog (set only for a runtime with one; null: not seen, or a daemon from before)
+             */
+            conversed_at?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -4349,6 +5019,8 @@ export interface components {
              * @description the session it was forked from, as listed here (a side chat's too)
              */
             fork_of?: string | null;
+            /** @description a fresh start under way: its clear command typed, waiting for the new conversation (`clearing`), then for it to be ready for the handover (`handing_over`). Meanwhile nothing else is typed into it */
+            fresh_start?: components["schemas"]["FreshStartPhase"] | null;
             /** @description its folder's repository; null outside one, or elsewhere */
             git?: components["schemas"]["GitPlace"] | null;
             /**
@@ -4356,6 +5028,12 @@ export interface components {
              * @description the owner's messages held for a dialog
              */
             held_inputs?: components["schemas"]["HeldInputView"][];
+            /**
+             * Held Not Sent
+             * @description an archived session's: how many of the owner's held messages (`held_inputs`) were waiting when it was archived, never sent (an archived session takes no input); 0 for one archived with none
+             * @default 0
+             */
+            held_not_sent: number;
             /**
              * Hidden
              * @description the owner hid it: kept out of the lists and done notifications
@@ -4389,6 +5067,11 @@ export interface components {
              * @description where it runs, as the owner named it
              */
             machine?: string | null;
+            /**
+             * Machine Label
+             * @description its machine's label (PATCH /v1/machines/{name}), shown in place of `machine`, which stays the key: filters, routing, ids. Null: show `machine`
+             */
+            machine_label?: string | null;
             /** Matched Rule */
             matched_rule: string | null;
             /** Name */
@@ -4488,6 +5171,16 @@ export interface components {
             /** Runtime */
             runtime: string;
             /**
+             * Runtime Icon
+             * @description its runtime's mark (RuntimeInfo.icon), copied like runtime_label: GET /v1/runtimes/icons/{id} on the daemon that listed it; none: a generic mark
+             */
+            runtime_icon?: string | null;
+            /**
+             * Runtime Label
+             * @description a display convenience: its runtime's label (RuntimeInfo.label, the source of truth), copied so a client needs no runtimes call; absent from an older daemon: show `runtime`
+             */
+            runtime_label?: string | null;
+            /**
              * Side Chat
              * @description something asked on the side of `fork_of` (Claude desktop's side chat)
              * @default false
@@ -4556,6 +5249,64 @@ export interface components {
              */
             working_dir?: string | null;
         };
+        /**
+         * SessionContext
+         * @description How full its agent's context is, for the card. Shown as pressure only with a `threshold`, while not
+         *     `stale`.
+         */
+        SessionContext: {
+            /** @description null: its log does not say how long its cache lives */
+            cache?: components["schemas"]["CacheState"] | null;
+            /**
+             * Fresh Start Tokens
+             * @description about what its context would be after a fresh start: its latest conversation's first response, or its first after a compaction, whichever came last; null: none seen
+             */
+            fresh_start_tokens?: number | null;
+            /**
+             * Model
+             * @description the model of that response
+             */
+            model?: string | null;
+            /**
+             * Over
+             * @description the context is past the threshold (one the owner set, kept)
+             * @default false
+             */
+            over: boolean;
+            /**
+             * Read At
+             * Format: date-time
+             * @description when that response was written: the reading holds until the next one
+             */
+            read_at: string;
+            /**
+             * Share
+             * @description tokens over threshold, 0 to 1: never past 1 (`over` says the context passed it)
+             */
+            share?: number | null;
+            /**
+             * Stale
+             * @description its agent went on in a log not read yet, or its log cannot be read: the reading may be past
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Threshold
+             * @description where its agent compacts, as muxtower knows it (`threshold_source`); null: unknown
+             */
+            threshold?: number | null;
+            threshold_source?: components["schemas"]["ThresholdSource"] | null;
+            /**
+             * Tokens
+             * @description the context after its agent's last response: that request's whole input
+             */
+            tokens: number;
+            /**
+             * Window
+             * @description the model's whole context window, where known
+             */
+            window?: number | null;
+        };
         /** SessionName */
         SessionName: {
             /**
@@ -4567,9 +5318,15 @@ export interface components {
             name: string;
             /**
              * Source
-             * @description muxtower | claude (its own title) | set in claude | remote control | codex
+             * @description where it came from: muxtower | agent (its agent's own title) | set in agent (the owner, in the agent) | remote control; an older node's may say claude, set in claude or codex
              */
             source: string;
+            /**
+             * Source Label
+             * @description what to show for `source`, its agent named by its runtime label
+             * @default
+             */
+            source_label: string;
         };
         /** SessionNotify */
         SessionNotify: {
@@ -4585,6 +5342,53 @@ export interface components {
          * @enum {string}
          */
         SessionSource: "launched" | "adopted" | "remote_control" | "codex" | "codex_shared";
+        /** SessionUsage */
+        SessionUsage: {
+            context?: components["schemas"]["SessionContext"] | null;
+            coverage: components["schemas"]["UsageCoverage"];
+            /**
+             * Days
+             * @description the last 7 days, oldest first
+             */
+            days?: components["schemas"]["UsageDay"][];
+            /**
+             * Headroom
+             * @description threshold minus tokens, when both are known: never below 0 (`context.over`)
+             */
+            headroom?: number | null;
+            /**
+             * History Read
+             * @description its current log's history is still being read: how much of it, in percent. Meanwhile there is no current `context` (what was read is weeks old); null once read to its end
+             */
+            history_read?: number | null;
+            /** @description everything counted for this muxtower session, each response once */
+            lifetime: components["schemas"]["UsageTotals"];
+            /**
+             * Model
+             * @description the model of its last response
+             */
+            model?: string | null;
+            /**
+             * Plan Note
+             * @default Plan usage is per account: it cannot be split per session.
+             */
+            plan_note: string;
+            /**
+             * Recorded By
+             * @description the agent whose own recorded cost the totals' `recorded_cost_usd` is (its runtime's label), where its usage reader records one; null: an estimate only
+             */
+            recorded_by?: string | null;
+            rewrites: components["schemas"]["CacheRewrites"];
+            /** Session Id */
+            session_id: string;
+            /** @description the agent's current conversation (since its last /clear or new log) */
+            thread: components["schemas"]["UsageTotals"];
+            /**
+             * Zone
+             * @description the time zone the days are in
+             */
+            zone: string;
+        };
         /** SessionsFrame */
         SessionsFrame: {
             /** Sessions */
@@ -4611,8 +5415,20 @@ export interface components {
             choices: string[];
             /** Default */
             default: unknown;
+            /**
+             * Group
+             * @description the id of its group in `layout`; empty: an older node's, unplaced
+             * @default
+             */
+            group: string;
             /** Help */
             help: string;
+            /**
+             * Hidden
+             * @description nothing to choose here now: not shown
+             * @default false
+             */
+            hidden: boolean;
             /**
              * Hub Only
              * @description acts only on the hub: a node's settings leave it out
@@ -4632,6 +5448,18 @@ export interface components {
             /** Label */
             label: string;
             /**
+             * More
+             * @description shown under its group's More
+             * @default false
+             */
+            more: boolean;
+            /**
+             * Offer
+             * @description offered once, apart from the page: '{label}: {help}' with Turn on (true) and Not now (false)
+             * @default false
+             */
+            offer: boolean;
+            /**
              * Pending
              * @description changed since the daemon started: applies when it restarts
              */
@@ -4643,6 +5471,13 @@ export interface components {
             runtime_choices?: {
                 [key: string]: string[];
             };
+            /**
+             * Runtime Labels
+             * @description per_runtime: each runtime's label (RuntimeInfo.label), to show for its name
+             */
+            runtime_labels?: {
+                [key: string]: string;
+            };
             /** Section */
             section: string;
             /**
@@ -4652,10 +5487,36 @@ export interface components {
              */
             source: "default" | "app" | "config_file";
             /**
+             * Switch None
+             * @description with switch_off: what the switch says while nothing here can turn it on (no switch_on)
+             * @default
+             */
+            switch_none: string;
+            /**
+             * Switch Off
+             * @description the choice that means off: shown as a switch, the choice itself only while on
+             */
+            switch_off?: string | null;
+            /**
+             * Switch On
+             * @description with switch_off: the choice turning it on picks (what this machine can use); none: none can
+             */
+            switch_on?: string | null;
+            /**
              * Value
              * @description what applies: once the daemon restarts, where `pending`
              */
             value: unknown;
+        };
+        /**
+         * SettingsLayout
+         * @description The page: categories in order, and the groups in page order (each names its category).
+         */
+        SettingsLayout: {
+            /** Categories */
+            categories: components["schemas"]["CategoryView"][];
+            /** Groups */
+            groups: components["schemas"]["GroupView"][];
         };
         /**
          * SharedFile
@@ -5086,8 +5947,9 @@ export interface components {
         };
         /**
          * TeamSender
-         * @description Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from
-         *     the sender's identity, never what the text says of itself.
+         * @description Who a prompt that is not the owner's own words is from: muxtower's own head on it (`teams/heads.py`),
+         *     written by the daemon (from the sender's identity, the event, the trigger), never what the text says of
+         *     itself.
          */
         TeamSender: {
             /**
@@ -5096,24 +5958,34 @@ export interface components {
              */
             body_at: number;
             /**
+             * @description who it is: a teammate (session or device), muxtower's event, a trigger. Absent from a daemon before it: a teammate
+             * @default teammate
+             */
+            kind: components["schemas"]["TeamSenderKind"];
+            /**
              * Name
-             * @description the sending session's name, or the device an agent wrote with
+             * @description the sending session's name, or the device an agent wrote with; an event: muxtower; a trigger: its name
              */
             name: string;
             /** Role */
             role?: string | null;
             /**
              * Session Id
-             * @description None: an agent on a device's token, not a session
+             * @description None: an agent on a device's token, an event or a trigger: not a session
              */
             session_id?: string | null;
             /**
              * Via
-             * @description send_task or send_message
+             * @description send_task (a trigger's delivery too) or send_message (typed in at once: an event too)
              * @enum {string}
              */
             via: "task" | "message";
         };
+        /**
+         * TeamSenderKind
+         * @enum {string}
+         */
+        TeamSenderKind: "teammate" | "event" | "trigger";
         /** TeamTask */
         TeamTask: {
             /**
@@ -5152,6 +6024,14 @@ export interface components {
             /** To Id */
             to_id: string;
         };
+        /** TeamTrustSwitch */
+        TeamTrustSwitch: {
+            /**
+             * Enabled
+             * @description muxtower answers a session's workspace trust dialog for the owner when the folder is in the project's own repository and runs nothing the team's folder does not (on unless turned off)
+             */
+            enabled: boolean;
+        };
         /** TestFire */
         TestFire: {
             /** Key */
@@ -5159,6 +6039,12 @@ export interface components {
             /** Payload */
             payload?: unknown;
         };
+        /**
+         * ThresholdSource
+         * @description Where `threshold` comes from, most trusted first.
+         * @enum {string}
+         */
+        ThresholdSource: "setting" | "observed" | "model_default" | "model";
         /**
          * TickUsage
          * @description The capture loop: each tick reads and classifies every pane.
@@ -5477,6 +6363,48 @@ export interface components {
              */
             latest_released_at: string;
         };
+        /**
+         * UpdateRun
+         * @description One update the hub ran on itself, asked from the app: kept until the next one (one row).
+         */
+        UpdateRun: {
+            /**
+             * By
+             * @description the device that asked
+             */
+            by: string;
+            /**
+             * Error
+             * @description why it failed (every URL cut to scheme://host)
+             */
+            error?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * From Version
+             * @description the release it ran when asked
+             */
+            from_version: string;
+            /** Id */
+            id: string;
+            /**
+             * Rolled Back
+             * @description the installed files were put back as they were
+             * @default false
+             */
+            rolled_back: boolean;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            state: components["schemas"]["RunState"];
+            /**
+             * Version
+             * @description the release being installed
+             */
+            version: string;
+        };
         /** UpdateSession */
         UpdateSession: {
             /** Auto Approve */
@@ -5487,12 +6415,32 @@ export interface components {
         /** UpdateState */
         UpdateState: {
             /**
+             * Answered At
+             * @description when PyPI last answered: `asked_at` later than this means the last look failed
+             */
+            answered_at?: string | null;
+            /**
+             * Asked At
+             * @description when the hub last looked on PyPI, answered or not (null: never, or off)
+             */
+            asked_at?: string | null;
+            /** @description a newer release exists (whatever its age or a dismissal): the hub page's button */
+            available?: components["schemas"]["Available"] | null;
+            /**
              * Enabled
              * @description this daemon looks for newer releases (`updates.check`, and not a node)
              */
             enabled: boolean;
             /** @description null: nothing to say (current, too recent, or dismissed) */
             notice: components["schemas"]["UpdateNotice"] | null;
+            /** @description the update running, or the last one (for a while) */
+            run?: components["schemas"]["UpdateRun"] | null;
+            /**
+             * Stale
+             * @description the last look is over an hour old: the hub's page asks again (`POST /v1/update/check`)
+             * @default false
+             */
+            stale: boolean;
         };
         /**
          * UpdateTeam
@@ -5530,6 +6478,138 @@ export interface components {
             threshold: number;
             /** Value */
             value: number;
+        };
+        /** UsageCoverage */
+        UsageCoverage: {
+            /**
+             * Logs
+             * @description logs (transcripts) read for it
+             * @default 0
+             */
+            logs: number;
+            /**
+             * Missing
+             * @description logs read before that are gone now: what was counted stays
+             * @default 0
+             */
+            missing: number;
+            /**
+             * Source
+             * @description what was read, as people read it: the runtime's label and its log format
+             */
+            source: string;
+            /**
+             * Subagents Counted
+             * @default false
+             */
+            subagents_counted: boolean;
+        };
+        /** UsageDay */
+        UsageDay: {
+            /**
+             * Cache Read
+             * @default 0
+             */
+            cache_read: number;
+            /**
+             * Cache Write
+             * @default 0
+             */
+            cache_write: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Input
+             * @description uncached input
+             * @default 0
+             */
+            input: number;
+            /**
+             * Output
+             * @default 0
+             */
+            output: number;
+            /**
+             * Responses
+             * @default 0
+             */
+            responses: number;
+            /**
+             * Rewrites
+             * @description large cache rewrites that day
+             * @default 0
+             */
+            rewrites: number;
+        };
+        /** UsageTotals */
+        UsageTotals: {
+            /**
+             * Cache Read
+             * @default 0
+             */
+            cache_read: number;
+            /**
+             * Cache Write
+             * @default 0
+             */
+            cache_write: number;
+            /**
+             * Cost Usd
+             * @description an estimate at the runtime's listed API prices, never a bill; null: none priced
+             */
+            cost_usd?: number | null;
+            /**
+             * Estimated Cost Usd
+             * @description the estimate at listed API prices for the responses with no recorded cost, beside `recorded_cost_usd`; null: none of them priced
+             */
+            estimated_cost_usd?: number | null;
+            /**
+             * Input
+             * @description uncached input
+             * @default 0
+             */
+            input: number;
+            /**
+             * Output
+             * @default 0
+             */
+            output: number;
+            /**
+             * Recorded
+             * @description responses whose cost the agent recorded
+             * @default 0
+             */
+            recorded: number;
+            /**
+             * Recorded Cost Usd
+             * @description what the agent itself recorded these responses cost (`SessionUsage.recorded_by`), summed over the `recorded` ones; null: none recorded (then `cost_usd` alone)
+             */
+            recorded_cost_usd?: number | null;
+            /**
+             * Responses
+             * @default 0
+             */
+            responses: number;
+            /**
+             * Since
+             * @description its first response counted
+             */
+            since?: string | null;
+            /**
+             * Unestimated
+             * @description responses with neither a recorded cost nor a listed price: in neither figure
+             * @default 0
+             */
+            unestimated: number;
+            /**
+             * Unpriced
+             * @description responses of a model with no price listed: not in cost_usd
+             * @default 0
+             */
+            unpriced: number;
         };
         /** UsageWindow */
         UsageWindow: {
@@ -5582,6 +6662,19 @@ export interface components {
         VapidKey: {
             /** Public Key */
             public_key: string;
+        };
+        /** VendorMarks */
+        VendorMarks: {
+            /** Enabled */
+            enabled: boolean;
+            /** Error */
+            error: string | null;
+            /** Logos */
+            logos: {
+                [key: string]: components["schemas"]["Logo"];
+            };
+            /** Unavailable */
+            unavailable: string[];
         };
         /**
          * WindowKind
@@ -5904,6 +6997,119 @@ export interface operations {
             };
         };
     };
+    list_confirmations_v1_confirmations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"][];
+                };
+            };
+        };
+    };
+    get_confirmation_v1_confirmations__confirmation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                confirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    allow_confirmation_v1_confirmations__confirmation_id__allow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                confirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deny_confirmation_v1_confirmations__confirmation_id__deny_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                confirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     restore_continued_v1_continued_restore_post: {
         parameters: {
             query?: never;
@@ -5968,8 +7174,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description the muxtower command's: it waits for a device's confirmation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the muxtower command's, and no paired device is left to confirm it */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6112,6 +7334,22 @@ export interface operations {
                     "application/json": components["schemas"]["HubStatus"];
                 };
             };
+            /** @description the muxtower command's: it waits for a device's confirmation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description the muxtower command's, and no paired device is left to confirm it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6132,8 +7370,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description the muxtower command's: it waits for a device's confirmation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the muxtower command's, and no paired device is left to confirm it */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6353,6 +7607,41 @@ export interface operations {
             };
         };
     };
+    label_machine_v1_machines__name__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineLabel"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineLabelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     me_v1_me_get: {
         parameters: {
             query?: never;
@@ -6558,6 +7847,22 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PairCode"];
                 };
+            };
+            /** @description the muxtower command's: it waits for a device's confirmation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description the muxtower command's, and no paired device is left to confirm it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -6949,6 +8254,72 @@ export interface operations {
             };
         };
     };
+    get_team_trust_v1_projects__project__team_trust_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamTrustSwitch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_team_trust_v1_projects__project__team_trust_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamTrustSwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamTrustSwitch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     vapid_key_v1_push_key_get: {
         parameters: {
             query?: never;
@@ -7109,6 +8480,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuntimeInfo"][];
+                };
+            };
+        };
+    };
+    get_runtime_icon_v1_runtimes_icons__icon_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                icon_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the mark */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": unknown;
+                };
+            };
+            /** @description no such mark here */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vendor_marks_v1_runtimes_marks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorMarks"];
+                };
+            };
+        };
+    };
+    set_vendor_marks_v1_runtimes_marks_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Choice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorMarks"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -7592,7 +9054,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Deny"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7670,6 +9136,86 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fresh_start_preview_v1_sessions__session_id__fresh_start_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreshStartMessage"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fresh_start_v1_sessions__session_id__fresh_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreshStartMessage"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -7836,6 +9382,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    interrupt_v1_sessions__session_id__interrupt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterruptResult"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -8833,6 +10410,40 @@ export interface operations {
             };
         };
     };
+    session_usage_v1_sessions__session_id__usage_get: {
+        parameters: {
+            query?: {
+                /** @description the days' time zone (IANA); none: the owner's */
+                tz?: string | null;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionUsage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_settings_v1_settings_get: {
         parameters: {
             query?: {
@@ -9573,6 +11184,35 @@ export interface operations {
             };
         };
     };
+    check_now_v1_update_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+        };
+    };
     dismiss_v1_update_dismiss_post: {
         parameters: {
             query?: never;
@@ -9589,6 +11229,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+        };
+    };
+    install_v1_update_install_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateRun"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

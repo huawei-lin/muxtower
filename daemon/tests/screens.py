@@ -536,7 +536,7 @@ DIALOG_RESUME = """\
   Enter to confirm · Esc to resume
 """
 
-DIALOG_CONFIG = f"""\
+PANEL_CONFIG_BOXED_SEARCH = f"""\
 ❯ Run the linter on the billing module
 ● Lint is clean.
 
@@ -588,7 +588,7 @@ DIALOG_TRUST_FILES = """\
  Enter to confirm · Esc to exit
 """
 
-DIALOG_PERMISSIONS = f"""\
+PANEL_PERMISSIONS = f"""\
 {TOP}
   Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
 
@@ -959,3 +959,278 @@ ANTIGRAVITY_BACKGROUND_WAIT = f"""\
 {RULE}
 ? for shortcuts                                             Gemini · low · 1 task(s) · /tasks
 """
+
+# Claude Code's own tabbed panels (2.1.346, 120x40, captured with `tmux capture-pane -p`, then scrubbed): /config,
+# /status, /usage. The owner opened them; the agent asks nothing. Each has its own footer (/usage scrolls and shows
+# none); all have the tab row under the top rule. Which tab is selected shows only in colour.
+PANEL_CONFIG = """\
+⚠ 1 MCP server needs authentication · run /mcp
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage   Stats
+
+  ⌕ Search settings…
+
+  ❯ Auto-compact                                on
+    Auto-compact window                         auto (400k tokens) ›
+    Idle compaction                             on
+    Continue automatically at usage limit       on
+    Switch models when a message is flagged     Switch automatically ›
+    Show tips                                   on
+    Reduce motion                               off
+    Show Clawd carrying files                   off
+    Thinking mode                               on
+    Thinking can't be turned off for Opus 5.5
+    Fast mode (Opus 5.5)                        off
+    Prompt suggestions                          on
+    Session recap                               on
+    Rewind code (checkpoints)                   on
+    Dynamic workflows                           on
+    Ultracode keyword trigger                   on
+    Dynamic workflow size                       medium (default)
+    Artifacts                                   on
+    Verbose output                              off
+    Terminal progress bar                       on
+    Show turn duration                          on
+    Precompute compaction                       on
+    Time format                                 auto ›
+    Default permission mode                     Bypass Permissions
+    Worktree base ref                           fresh
+    Use auto mode during plan                   on
+    Respect .gitignore in file picker           on
+    Skip the /copy picker                       off
+    Copy on select                              on
+    Auto-scroll                                 on
+    ↓ 20 more
+
+  ↓ to navigate · ↑ to switch tabs · esc to go back
+"""
+PANEL_STATUS = """\
+ ▝▝   ▝▝   /…/projects/demo · /rc
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage   Stats
+
+  Version:           2.1.346
+  Session name:      /rename to add a name
+  Session ID:        00000000-0000-4000-8000-000000000000
+  Session kind:      interactive
+  Peer address:      uds:/tmp/cc-socks/12345.sock
+  cwd:               /home/user/projects/demo
+
+  Login method:      Claude Max account
+  Organization:      user@example.com's Organization
+  Email:             user@example.com
+  Cloud sessions:    GitHub connected
+
+  Model:             opus (claude-opus-5-5)
+  MCP servers:       11 connected, 6 need auth · /mcp
+  Setting sources:   User settings
+  Auto mode server:  Disabled
+
+  ←/→ to switch · esc to close
+"""
+PANEL_USAGE = """\
+ ▝▝   ▝▝   /…/projects/demo · /rc
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage   Stats
+
+  Current session
+  █████▌       ┃                                     11% used
+  Resets 2:40pm (UTC) · 1h 19m of 5h
+
+  Current week (all models)
+  ██┃                                                4% used
+  Resets Dec 19, 1am (UTC) · day 1 of 7
+
+  Current week (Fable)
+    ┃                                                0% used
+  Resets Dec 19, 1am (UTC)
+
+  What's contributing to your usage?
+  Approximate · sessions on this computer only
+
+  Last 24h · shares overlap
+
+  99%  Check which models your subagents use · share covers whole sessions, not
+       only subagents
+  89%  Start fresh when you switch tasks · run /clear
+  31%  Compact before you step away · run /compact
+  18%  See what fills your context · run /context
+  14%  Ask Read for less · up to 21k tokens, 30 times
+
+  Subagents               % of usage
+  Explore                         9%
+
+  MCP servers             % of usage
+  muxtower                       11%
+
+  Usage credits
+  You're out of usage credits · /usage-credits to buy more
+
+  Fast mode draws from usage credits, even if your plan has usage left.
+                                                                                                                       ↓
+"""
+
+# OpenCode's TUI (1.18, 34 rows), hand-written after real screens' layout, never a capture: the fallback
+# rules' samples.
+# Its start screen: the logo, its input box mid-screen, a tip, the folder.
+OPENCODE_START = """\
+
+
+
+
+
+
+
+
+
+
+                                                       ▄
+                          █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█
+                          █  █ █  █ █▀▀▀ █  █ █    █  █
+                          ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+
+
+                  ┃
+                  ┃  Ask anything… "How is the launch planned?"
+                  ┃
+                  ┃  Build · some-model         Some Provider
+                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                                                            tab agents  ctrl+p commands
+
+
+
+                         ● Tip Press f2 to switch between recent models
+
+
+
+
+
+
+  ~/projects/launch:main                                                           1.18.30
+
+"""
+
+# Idle after a turn: an empty box at the bottom (no placeholder), the status line.
+OPENCODE_IDLE = """\
+
+  ┃
+  ┃  Say hello in one word.
+  ┃
+
+     Hello
+
+     ▣  Build · some-model         · 1.9s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · some-model         Some Provider
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ~/projects/launch                                         12.0K (1%) · $0.02  ctrl+p commands
+
+"""
+
+# At work: "esc interrupt" and "ctrl+p commands" both in the status line.
+OPENCODE_WORKING = """\
+  ┃
+
+     Hello
+
+     ▣  Build · some-model         · 1.9s
+
+  ┃
+  ┃  Plan the launch in five steps.
+  ┃
+
+     Thought · 4ms
+
+     Launch plan
+
+     1. Freeze the release branch and tag a candidate build.
+     2. Run the full check and the smoke tests on the candidate.
+     3. Write the release notes from the merged changes, grouped by
+     the part of the product they touch, with the fixes first.
+
+     4. Publish the build to the stable channel during the morning
+     window, when the team is around to watch the error rates.
+
+     5. Announce it, then watch the support queue and the dashboards
+     for a da
+
+     ▣  Build · some-model
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · some-model         Some Provider
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝  esc interrupt                                     12.0K (1%) · $0.02  ctrl+p commands
+
+"""
+
+# Its permission box at the bottom, with no status line under it.
+OPENCODE_PERMISSION = """\
+     1. Freeze the release branch and tag a candidate build.
+     2. Run the full check and the smoke tests on the candidate.
+     3. Write the release notes from the merged changes.
+
+     4. Publish the build to the stable channel during the morning
+     window, when the team is around to watch the error rates.
+
+     5. Announce it and keep an eye on the support queue for a da
+
+     ▣  Build · some-model         · interrupted
+
+  ┃
+  ┃  List the files here.
+  ┃
+
+     $ ls -la
+
+     ▣  Build · some-model
+
+
+
+
+
+
+  ┃
+  ┃  △ Permission required
+  ┃    # Shell command
+  ┃
+  ┃  $ ls -la
+  ┃
+  ┃
+  ┃   Allow once   Allow always   Reject                       ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃
+
+"""
+
+AGY_READY = ">\n─────────────────────────────\n? for shortcuts"
+AGY_BUSY = "⣷  Generating...\n>\n─────────────────────────────\nesc to cancel"
+AGY_TRUST = """Do you trust the contents of this project?
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ Navigate · enter Confirm"""

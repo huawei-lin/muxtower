@@ -16,8 +16,6 @@ function useKeeper() {
 export const inboxKey = (daemonId: string) => daemonKey(daemonId, 'inbox')
 export const doneKey = (daemonId: string) => daemonKey(daemonId, 'inbox', 'done')
 
-const NONE: InboxItem[] = []
-
 /** The open and handed items, in the owner's order. */
 export function useInbox() {
   const keeper = useKeeper()
@@ -29,9 +27,6 @@ export function useInbox() {
     queryFn: async (): Promise<InboxItem[]> => unwrap(await createDaemonClient(keeper!).GET('/v1/inbox')).items,
   })
 }
-
-/** The open and handed items, or none yet (the sidebar's count, the quick-add box). */
-export const useInboxItems = (): InboxItem[] => useInbox().data ?? NONE
 
 /** Done items of the last 30 days, newest first: asked for only while `shown`. */
 export function useDoneItems(shown: boolean) {

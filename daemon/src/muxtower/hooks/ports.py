@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -14,16 +15,15 @@ class HookLaunch:
     url: str  # where its events are received: <daemon>/v1/hooks/<harness>
     files: Path  # where a harness keeps the files it writes for the session (named after its id)
     mcp_url: str | None = None  # this daemon's MCP endpoint, for the session to reach as itself
-
-    @property
-    def mcp_token(self) -> str:
-        """What the session presents to the MCP endpoint: its id and hook token (`mcp/caller.py`)."""
-        return session_token(self.session_id, self.token)
+    # The only tools it may use (names, or prefixes ending in "*"), enforced by the harness's guard (`guards`):
+    # the concierge's. None: no guard.
+    allowed_tools: tuple[str, ...] | None = None
 
 
 SESSION_TOKEN_PREFIX = "session."  # noqa: S105 - a prefix, not a secret
 MCP_SERVER = "muxtower"
 MCP_TOKEN_ENV = "MUXTOWER_MCP_TOKEN"  # noqa: S105 - the variable's name
+HOOK_TOKEN_ENV = "MUXTOWER_HOOK_TOKEN"  # noqa: S105 - the variable's name
 
 
 def session_token(session_id: str, hook_token: str) -> str:
@@ -39,10 +39,17 @@ class HookHarness(Protocol):
 
     name: str
     asking: AskingTools
+    # The guards it can wire (`HookLaunch.allowed_tools`): "pre_tool_use", a hook that blocks a call before it
+    # runs, whatever the agent's permission mode. A runtime whose harness has none cannot host the concierge.
+    guards: frozenset[str]
+    # What its agent's own settings add for a guarded session (the concierge), beside the guard: what else would
+    # run a shell outside the tools the guard sees. Part of the concierge's launch stamp (`concierge/stamp.py`).
+    guarded_settings: Mapping[str, object]
 
     def launch_args(self, launch: HookLaunch) -> list[str]:
         """Arguments for the agent's command line; may write files into `launch.files`. With
-        `launch.mcp_url`, they also give it muxtower's MCP server, reached with `launch.mcp_token`."""
+        `launch.mcp_url`, they also give it muxtower's MCP server, reached with the token in its environment
+        (`MCP_TOKEN_ENV`: never in a file or an argv)."""
         ...
 
     def launch_env(self, launch: HookLaunch) -> dict[str, str]:

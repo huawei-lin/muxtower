@@ -67,30 +67,20 @@ export function StateDot({ state, className }: { state: AgentState; className?: 
   return <Dot tone={stateTone[state]} className={cn('size-2', className)} />
 }
 
-/** A mark on an icon button's top-right corner: a count (`count`, "99+" past 99) or, with none, a dot
- *  (`alert`); ringed in the header's ground so it reads as the button's, not as the state of what is beside
- *  it. Nothing when there is neither. The button is `relative`. Its meaning is in the button's name.
- *  `tone`: `attention` for what waits on the owner (sessions that need them, a daemon wanting a look),
- *  `neutral` for a plain tally (open Inbox items, a quiet number in the sidebar too). */
-export function CornerMark({
-  count = 0,
-  alert = false,
-  tone = 'attention',
-}: {
-  count?: number
-  alert?: boolean
-  tone?: keyof typeof CORNER
-}) {
+/** A mark on an icon button's top-right corner, for what waits on the owner: a count (`count`, "99+" past 99:
+ *  sessions that need them) or, with none, a dot (`alert`: a daemon wanting a look); ringed in the header's
+ *  ground so it reads as the button's, not as the state of what is beside it. Nothing when there is neither.
+ *  The button is `relative` and square, its glyph half its size (`HeaderButton`), so one rule places either
+ *  mark at every size: centred on the glyph's top-right corner, a quarter of the button in from its own. A
+ *  count badge is centred there only as wide as one digit: a wider one ("12", "99+") keeps its right edge
+ *  and grows leftward from the corner, over the glyph. Its meaning is in the button's name. */
+export function CornerMark({ count = 0, alert = false }: { count?: number; alert?: boolean }) {
   if (count > 0)
     return (
       <span
         aria-hidden
         data-component="corner mark"
-        data-tone={tone}
-        className={cn(
-          'absolute top-0 right-0 min-w-4.5 rounded-full px-1 text-center text-xs leading-4.5 font-semibold text-bg tabular-nums ring-2 ring-bg',
-          CORNER[tone],
-        )}
+        className="absolute top-[calc(25%-9px)] right-[calc(25%-9px)] min-w-4.5 rounded-full bg-state-permission px-1 text-center text-xs leading-4.5 font-semibold text-bg tabular-nums ring-2 ring-bg"
       >
         {count > 99 ? '99+' : count}
       </span>
@@ -100,11 +90,8 @@ export function CornerMark({
       <span
         aria-hidden
         data-component="corner mark"
-        data-tone={tone}
-        className={cn('absolute top-1 right-1 size-2.5 rounded-full ring-2 ring-bg', CORNER[tone])}
+        className="absolute top-[calc(25%-5px)] right-[calc(25%-5px)] size-2.5 rounded-full bg-state-permission ring-2 ring-bg"
       />
     )
   return null
 }
-
-const CORNER = { attention: 'bg-state-permission', neutral: 'bg-fg-muted' } as const

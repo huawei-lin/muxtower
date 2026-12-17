@@ -49,3 +49,19 @@ export function useSaveHandoff() {
     },
   })
 }
+
+/** Hands a note to whoever holds `role` in `project`, the way the Inbox hands an item: kept in the Inbox as an
+ *  item, then sent as one team task (`/v1/inbox/{id}/hand`). Only ever on the owner's confirmed ask. */
+export function useHandNote() {
+  const keeper = useKeeper()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ project, role, text }: { project: string; role: string; text: string }) => {
+      if (!keeper) throw new Error('No daemon to keep it')
+      const api = createDaemonClient(keeper)
+      const item = unwrap(await api.POST('/v1/inbox', { body: { text, project } }))
+      return unwrap(await api.POST('/v1/inbox/{item_id}/hand', { params: { path: { item_id: item.id } }, body: { project, role } }))
+    },
+    onSettled: () => keeper && void client.invalidateQueries({ queryKey: daemonKey(keeper.id, 'inbox') }),
+  })
+}

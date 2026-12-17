@@ -26,7 +26,9 @@ class AccountReaders:
 
     def _scoped(self, runtime: str, root: Path) -> ScopedProcesses | None:
         spec = self.runtimes.get(runtime)
-        return LOGIN_ADAPTERS[spec.login_check].processes(root, self.proc) if spec and spec.login_check else None
+        if spec is None or not spec.login_check:
+            return None
+        return LOGIN_ADAPTERS[spec.login_check].processes(root, self.proc, spec.binary)
 
     def processes(self, home: AgentHome) -> ClaudeProcessPort | None:
         reader = self.scoped(home.runtime, home.root)

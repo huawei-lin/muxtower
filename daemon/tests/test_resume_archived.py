@@ -4,7 +4,7 @@ cannot be, why not, said before it is tried."""
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -195,8 +195,11 @@ def test_a_node_s_session_is_started_again_on_its_node_unless_it_is_offline(tmp_
         def list(self) -> list[ArchiveRecord]:
             return list(self.rows.values())
 
-        def add(self, record: ArchiveRecord) -> None:
+        def add(self, record: ArchiveRecord, replace: bool = True) -> bool:
+            if not replace and record.session_id in self.rows:
+                return False
             self.rows[record.session_id] = record
+            return True
 
         def delete(self, session_id: str) -> None:
             self.rows.pop(session_id, None)
@@ -244,3 +247,196 @@ def test_start_session_resumes_an_archived_session_by_its_muxtower_id(
     argv = _argv(tmux)
     assert argv[argv.index("--resume") + 1] == AGENT
     assert app.state.directory.get(sid).archived_at is None
+
+
+def _pane_ends(app: FastAPI, tmux: FakeTmux, sid: str) -> None:
+    """Its agent exits (the same tmux server runs on): the next tick finds its pane gone."""
+    record = app.state.sessions.repo.get(sid)
+    del tmux.panes[(record.pane.socket, record.pane.pane_id)]
+    app.state.monitor.tick()
+
+
+def test_a_resume_whose_agent_exits_at_once_is_archived_again_as_it_was(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    """Nothing ends without its history: a conversation its agent no longer has (exit 1 at once) loses nothing."""
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    archive = app.state.archiver.archive_store
+    kept = archive.record(sid)
+    app.state.monitor.tick()
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    assert archive.record(sid) is None  # out of Archived while it runs
+    app.state.monitor.tick()
+    _pane_ends(app, tmux, sid)
+    assert app.state.sessions.repo.get(sid) is None  # not live
+    assert archive.record(sid) == kept  # Archived again: its view, transcript and items as they were
+    listed = _listed(client, auth, sid)
+    assert listed["archived_at"] and listed["capabilities"]["resume"]
+
+
+def test_a_resume_that_lasts_is_a_session_again_and_ends_as_one(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    from muxtower.recovery.service import PROVEN_SECONDS
+
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    recovery = app.state.sessions.ended_early.__self__
+    now = [datetime(2026, 12, 1, 9, 0, tzinfo=UTC)]
+    recovery.now = lambda: now[0]
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    app.state.monitor.tick()
+    archive = app.state.archiver.archive_store
+    recovery.check()
+    assert sid in archive.repo.holds()  # not a minute yet: still held
+    now[0] += timedelta(seconds=PROVEN_SECONDS)  # it started: a minute on, seen running
+    recovery.check()
+    assert archive.repo.holds() == {}  # proven
+    _pane_ends(app, tmux, sid)
+    assert app.state.sessions.repo.get(sid) is None and archive.record(sid) is None
+
+
+def test_archived_again_soon_after_a_resume_keeps_the_newer_archive(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    """A reconcile that looked before the owner archived it again must not put the older copy back over it."""
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    archive = app.state.archiver.archive_store
+    older = archive.record(sid)
+    recovery = app.state.sessions.ended_early.__self__
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    seen = app.state.sessions.repo.get(sid)  # reconcile's look, before the owner archives it again
+    app.state.archiver.archive(sid)
+    newer = archive.record(sid)
+    assert newer is not None and newer != older
+    assert recovery.ended_early(seen) is False  # nothing put back, nothing interrupted
+    assert archive.record(sid) == newer and app.state.sessions.repo.get(sid) is None
+    assert archive.repo.holds() == {}  # archiving dropped the hold
+    assert archive.put_back(older) is False and archive.record(sid) == newer  # never replaces
+    assert archive.repo.add(older, replace=False) is False
+    assert {r.session_id: r for r in archive.repo.list()}[sid] == newer
+
+
+def test_a_failed_start_is_put_back_after_the_daemon_restarted_meanwhile(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    """The hold is in the database: a daemon restart (however long) within the minute loses nothing."""
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    kept = app.state.archiver.archive_store.record(sid)
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    app.state.monitor.tick()
+    fresh = make_app()  # the daemon restarted; the agent exited meanwhile
+    later = fresh.state.sessions.ended_early.__self__
+    later.now = lambda: datetime.now(UTC) + timedelta(hours=1)  # away a long while: still not proven
+    record = fresh.state.sessions.repo.get(sid)
+    del tmux.panes[(record.pane.socket, record.pane.pane_id)]  # it exited while the daemon was away
+    later.check()  # an hour on, but its pane is not there: not proven
+    fresh.state.monitor.tick()
+    assert fresh.state.sessions.repo.get(sid) is None
+    assert fresh.state.archiver.archive_store.record(sid) == kept
+
+
+def test_a_held_start_whose_record_went_unasked_is_put_back(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    kept = app.state.archiver.archive_store.record(sid)
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    app.state.sessions.repo.delete(sid)  # its live record gone without reconcile asking
+    fresh = make_app()
+    fresh.state.sessions.ended_early.__self__.check()
+    assert fresh.state.archiver.archive_store.record(sid) == kept
+    assert fresh.state.archiver.archive_store.repo.holds() == {}
+
+
+def test_a_session_held_while_it_starts_keeps_what_was_counted(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    """The token sweep keeps what muxtower keeps: one only in `resuming` (its live record gone) is kept too."""
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _archived(app, tmp_path)
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    app.state.sessions.repo.delete(sid)  # its live record gone, its row still in `resuming`
+    assert app.state.archiver.archive_store.record(sid) is None
+    assert sid in app.state.token_usage.kept()
+
+
+def _interrupted(app: FastAPI, tmux: FakeTmux, tmp_path: Path, agent: str | None) -> str:
+    """A Claude Code session muxtower started, its machine restarted under it."""
+    sessions = app.state.sessions
+    made = sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
+    record = sessions.repo.get(made.id)
+    record.agent_id = agent
+    sessions.repo.upsert(record)
+    sessions.interrupt(record)
+    return str(made.id)
+
+
+def test_an_interrupted_session_reads_its_conversation_from_its_transcript(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    _transcript(claude, AGENT)
+    app = make_app()
+    client, auth = _client(app)
+    sid = _interrupted(app, tmux, tmp_path, AGENT)
+    listed = _listed(client, auth, sid)
+    assert listed["interrupted_at"] and listed["capabilities"]["conversation"]
+    assert not listed["capabilities"]["screen"]  # nothing else changes: read-only
+    said = client.get(f"/v1/sessions/{sid}/conversation", headers=auth)
+    assert said.status_code == 200
+    assert [i["text"] for i in said.json()["items"]] == ["hi"]
+    window = client.get(f"/v1/sessions/{sid}/conversation", params={"around": 1}, headers=auth)
+    assert window.status_code == 200 and window.json()["items"]
+
+
+def test_an_interrupted_session_whose_transcript_is_gone_says_so(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, claude: Path
+) -> None:
+    app = make_app()
+    client, auth = _client(app)
+    sid = _interrupted(app, tmux, tmp_path, AGENT)  # no transcript of it on this machine
+    said = client.get(f"/v1/sessions/{sid}/conversation", headers=auth)
+    assert said.status_code == 503 and "cannot be found here" in said.text
+    unknown = _interrupted(app, tmux, tmp_path, None)  # its conversation's id never known: nothing to read
+    assert not _listed(client, auth, unknown)["capabilities"]["conversation"]
+
+
+def test_an_archive_that_followed_a_helper_reads_and_resumes_the_parent(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_codex import rec
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    day = tmp_path / "sessions"
+    day.mkdir()
+    parent = day / f"rollout-main-{THREAD}.jsonl"
+    parent.write_text(rec("session_meta", id=THREAD) + rec("event_msg", type="agent_message", message="Ready"))
+    child = day / f"rollout-child-{AGENT}.jsonl"
+    child.write_text(rec("session_meta", source={"subagent": "review"}, parent_thread_id=THREAD))
+    app = make_app()
+    sid = _archived(app, tmp_path, "codex", AGENT)
+    store = app.state.archiver.archive_store
+    record = store.record(sid)
+    assert store.found(record, str(child), record.relaunch)
+    app.state.directory.stored_finder.backfill()
+    assert store.record(sid).transcript == str(parent)
+    assert store.conversation(sid, 0, 10).items[0].text == "Ready"
+    client, auth = _client(app)
+    assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 200
+    assert THREAD in _argv(tmux) and AGENT not in _argv(tmux)

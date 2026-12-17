@@ -1,0 +1,291 @@
+name: release-candidate
+# Every check a release needs, run once, on GitHub: the land script (AGENTS.md › Release) pushes the commit to land
+# to rc/vX.Y.Z, waits for the `gate` job here, and only on its success moves main to that commit and tags it; the
+# release workflow then publishes the tag only when this workflow passed for the tag's exact commit
+# (scripts/ci/rc-green.sh). Nothing heavy runs on the machine that lands.
+# Jobs: the private-term check first (the branch is public: it fails fast, though land checks it before pushing);
+# then, side by side, the full `make check` and the e2e suite: the app run sharded over E2E_SHARDS jobs, the speed
+# run on a job of its own (its timing guards want a quiet runner), and a report job that merges the shards' reports
+# for scripts/e2e-flaky.mjs. Where DEPLOY_HOMEBREW is "true", the Homebrew formula too: its resources resolved once
+# (homebrew-resolve), then built and tested on macOS and Linux (homebrew-rc). `gate` passes only when all of them did.
+on:
+  push:
+    branches: ["rc/**"]
+
+permissions:
+  contents: read
+
+# A newer push to the same rc branch replaces the run of the one before.
+concurrency:
+  group: release-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # One job is enough for the thin e2e layer (about 3 min serial on the dev machine, 2 workers on a runner); the
+  # shard plumbing stays, so a suite that grows can raise it again.
+  E2E_SHARDS: 1
+
+jobs:
+  private:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # origin/main, and the messages of the commits it does not have
+      # Private terms (the owner's names, projects, hosts) must not enter this public repository: ci.yml says more.
+      - name: No private terms
+        env:
+          PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+        run: python3 scripts/check-private.py origin/main..HEAD
+
+  check:
+    needs: private
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          daemon: "true"
+          test-pip: "true" # the hub update's pipx test, on any pipx
+          test-uv: "true" # its uv and uv-backed pipx cases
+          packages: app glasses site # make check lints the site too
+      - run: make check
+
+  e2e-app:
+    name: e2e-app (${{ matrix.shard }})
+    needs: private
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # setup's own hang; the run itself has its step's limit
+    strategy:
+      fail-fast: false # every shard's results, for the report
+      matrix:
+        shard: [1] # 1..E2E_SHARDS: change both together
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          packages: app
+          playwright: "true"
+      # CI retries a failed test once (app/playwright.config.ts). A hang fails here, not after GitHub's 6 hours:
+      # Playwright's globalTimeout (18 min a run on CI) stops it first and writes its report, which the report job reads.
+      - name: The app e2e run, shard ${{ matrix.shard }}
+        working-directory: app
+        timeout-minutes: 30
+        env:
+          PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report
+        run: npx playwright test --project=app --shard=${{ matrix.shard }}/${{ env.E2E_SHARDS }}
+      - name: Keep the shard's report for the report job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-blob-${{ matrix.shard }}
+          path: app/blob-report/
+          retention-days: 1
+          overwrite: true # "Re-run failed jobs" keeps the passed shards' reports and replaces the rerun one's
+          if-no-files-found: ignore
+      # A shard that died before writing its report (the step's limit hit) leaves only its folder: upload it.
+      - name: Upload the shard's results (traces, error contexts)
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: app/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e-speed:
+    # Not sharded, and one test at a time (its project says so): it measures CPU time, so it gets a runner to itself.
+    needs: private
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          packages: app
+          playwright: "true"
+      - name: The speed e2e run
+        working-directory: app
+        timeout-minutes: 30
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/speed/speed.json
+        run: npx playwright test --project=speed
+      - name: Keep the speed run's results for the report job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-speed
+          path: app/test-results/speed/
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
+
+  e2e-report:
+    # The shards' blob reports merged into one JSON report (and an HTML one with the retries' traces), read with the
+    # speed run's by e2e-flaky.mjs: one flaky test over the whole suite is tolerated, more fail, and so does a run error.
+    needs: [e2e-app, e2e-speed]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          packages: app
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-blob-*
+          path: app/all-blob-reports
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-speed
+          path: app/test-results/speed
+        continue-on-error: true # the speed job failed before writing it: that job's failure fails the gate
+      - name: Merge the shards' reports
+        id: merge
+        working-directory: app
+        run: |
+          found=$(find all-blob-reports -name '*.zip' 2>/dev/null | wc -l)
+          echo "e2e-report: $found of $E2E_SHARDS shard reports"
+          if [ "$found" -gt 0 ]; then
+            PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/app.json npx playwright merge-reports --reporter json all-blob-reports
+            PLAYWRIGHT_HTML_OPEN=never PLAYWRIGHT_HTML_OUTPUT_DIR=test-results/html npx playwright merge-reports --reporter html all-blob-reports
+          fi
+          # A shard missing its report has its own job failure (and its folder uploaded); fail here too, as the
+          # flaky count below cannot be trusted without it.
+          [ "$found" -eq "$E2E_SHARDS" ]
+      - name: Flaky e2e tests
+        id: flaky
+        if: ${{ !cancelled() }}
+        run: node app/scripts/e2e-flaky.mjs app/test-results/app.json app/test-results/speed/speed.json
+      - name: Upload the e2e results (merged reports with traces, the speed run's results)
+        if: ${{ !cancelled() && (failure() || needs.e2e-app.result != 'success' || needs.e2e-speed.result != 'success' || steps.flaky.outputs.flaky != '0' && steps.flaky.outputs.flaky != '') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ github.run_attempt }}
+          path: app/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  homebrew-resolve:
+    # The Homebrew formula's resources, resolved once, here (docs/release.md › Homebrew): what the tag's formula will
+    # hold, so both OSes below build what the tap gets. Only data leaves this job (resources.json, checked by
+    # render.py wherever it is read): resolving may run third-party build hooks. No secrets.
+    needs: private
+    if: vars.DEPLOY_HOMEBREW == 'true'
+    # The escape (see gate): a failure here then leaves the run green, so the tag can publish to PyPI.
+    continue-on-error: ${{ vars.HOMEBREW_RC_REQUIRED == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup
+        with:
+          daemon: "true"
+          node: "true" # make wheel runs npm ci itself
+      - run: make wheel
+      - uses: Homebrew/actions/setup-homebrew@9938643fc0d849caeb9950072e7d54294e160eb2 # main, 2026-12-15
+      - name: Resolve the formula's resources
+        run: |
+          dist="$PWD/daemon/dist"
+          sdist=$(ls "$dist"/muxtower-*.tar.gz)
+          sha=$(sha256sum "$sdist" | cut -d' ' -f1)
+          brew tap-new --no-git local/test
+          brew trust local/test
+          formula="$(brew --repository local/test)/Formula/muxtower.rb"
+          echo '[]' > "$RUNNER_TEMP/none.json"
+          python3 -I scripts/homebrew/render.py compose --resources "$RUNNER_TEMP/none.json" \
+            --url "file://$sdist" --sha256 "$sha" --local-sdist "$dist" -o "$formula"
+          # muxtower is not on PyPI yet: its own dependencies are named instead
+          brew update-python-resources --ignore-non-pypi-packages \
+            --extra-packages "$(python3 -I scripts/homebrew/render.py deps daemon/pyproject.toml)" local/test/muxtower
+          python3 -I scripts/homebrew/render.py extract "$formula" -o resources.json
+          echo "Resolved $(jq length resources.json) resources" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homebrew-resources # read by release.yml's homebrew jobs, from this run of the tag's commit
+          path: resources.json
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homebrew-sdist
+          path: daemon/dist/muxtower-*.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  homebrew-rc:
+    # The formula the tag will push, composed from the template and resources.json, audited, built from source and
+    # tested on macOS and Linux, from this commit's sdist. No secrets.
+    name: homebrew-rc (${{ matrix.os }})
+    needs: homebrew-resolve
+    if: vars.DEPLOY_HOMEBREW == 'true'
+    continue-on-error: ${{ vars.HOMEBREW_RC_REQUIRED == 'false' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: homebrew-resources
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: homebrew-sdist
+          path: dist
+      - uses: Homebrew/actions/setup-homebrew@9938643fc0d849caeb9950072e7d54294e160eb2 # main, 2026-12-15
+      - name: Compose the formula
+        run: |
+          sdist=$(ls "$PWD"/dist/muxtower-*.tar.gz)
+          sha=$( (sha256sum "$sdist" 2>/dev/null || shasum -a 256 "$sdist") | cut -d' ' -f1)
+          brew tap-new --no-git local/test
+          brew trust local/test
+          python3 -I scripts/homebrew/render.py compose --resources resources.json --url "file://$sdist" \
+            --sha256 "$sha" --local-sdist "$PWD/dist" -o "$(brew --repository local/test)/Formula/muxtower.rb"
+      - run: brew audit --strict --formula local/test/muxtower
+      - run: brew install --build-from-source local/test/muxtower
+      - run: brew test local/test/muxtower
+      # Its last step, so it exists only when every step above passed: rc-resources.sh at the tag requires one per OS,
+      # whatever GitHub says of a job that failed under continue-on-error (the escape).
+      - name: Mark the formula as passed on ${{ matrix.os }}
+        run: echo "${{ matrix.os }}" > passed.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homebrew-rc-passed-${{ matrix.os }}
+          path: passed.txt
+          if-no-files-found: error
+          overwrite: true
+
+  gate:
+    # The one job the land script waits on, and the one check a ruleset could require: success only when every job
+    # above succeeded (a skipped or cancelled one fails it too). The homebrew jobs count only where DEPLOY_HOMEBREW is
+    # "true", and not when HOMEBREW_RC_REQUIRED is "false": the escape for a release that cannot wait on the formula
+    # (a security fix), after which the tap skips that version (docs/release.md › Homebrew).
+    needs: [private, check, e2e-app, e2e-speed, e2e-report, homebrew-resolve, homebrew-rc]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every check passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          DEPLOY_HOMEBREW: ${{ vars.DEPLOY_HOMEBREW }}
+          HOMEBREW_RC_REQUIRED: ${{ vars.HOMEBREW_RC_REQUIRED }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e --arg deploy "$DEPLOY_HOMEBREW" --arg required "$HOMEBREW_RC_REQUIRED" '
+            all(to_entries[]; .value.result == "success"
+              or ((.key | startswith("homebrew")) and ($deploy != "true" or $required == "false")))' >/dev/null

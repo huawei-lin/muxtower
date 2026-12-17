@@ -31,19 +31,20 @@ def test_the_trust_hash_is_the_one_codex_computes() -> None:
 
 
 def test_launch_adds_trusted_command_hooks_and_a_private_target(tmp_path: Path) -> None:
-    launch = HookLaunch("s1", "secret", "http://127.0.0.1:8731/v1/hooks/codex", tmp_path / "hooks")
+    token = "tok-7f3a9c"  # nothing a checkout's path would contain ("secret" can be in a folder's name)
+    launch = HookLaunch("s1", token, "http://127.0.0.1:8731/v1/hooks/codex", tmp_path / "hooks")
     flag, value = CodexHooks().launch_args(launch)
     assert flag == "-c"
     hooks = tomllib.loads(value)["hooks"]  # what Codex parses
     assert set(EVENTS) <= set(hooks)
     command = hooks["Stop"][0]["hooks"][0]["command"]
-    assert "relay.py" in command and "secret" not in command  # the token stays in the file
+    assert "relay.py" in command and token not in command  # the token stays in the file
     for event, label in EVENTS.items():
         hook = hooks[event][0]["hooks"][0]
         assert hooks["state"][f"{SESSION_FLAGS}:{label}:0:0"]["trusted_hash"] == trusted_hash(label, hook)
     target = tmp_path / "hooks" / "s1.codex.json"
     log = str(tmp_path / "hooks" / "relay.log")
-    assert json.loads(target.read_text()) == {"url": launch.url, "session": "s1", "token": "secret", "log": log}
+    assert json.loads(target.read_text()) == {"url": launch.url, "session": "s1", "token": token, "log": log}
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
 
@@ -102,6 +103,14 @@ def test_a_launched_codex_reports_through_its_hooks(app: FastAPI, client: TestCl
     assert session["pending"]["detail"] == "What should the README focus on?"
     answered = {"hook_event_name": "PostToolUse", "tool_name": "request_user_input", "session_id": "thread-1"}
     client.post("/v1/hooks/codex", json=answered, headers=headers)
+    assert client.get(f"/v1/sessions/{session_id}", headers=auth).json()["state"] == "busy"
+
+    child = tmp_path / "helper.jsonl"
+    child.write_text(json.dumps({"type": "session_meta", "payload": {"source": {"subagent": "review"}}}))
+    stop = {"hook_event_name": "Stop", "transcript_path": str(child), "last_assistant_message": "internal"}
+    assert client.post("/v1/hooks/codex", json=stop, headers=headers).status_code == 200
+    live = app.state.sessions.live_of(session_id)
+    assert live.hook_transcript is None and live.last_message != "internal"
     assert client.get(f"/v1/sessions/{session_id}", headers=auth).json()["state"] == "busy"
 
     assert client.post("/v1/hooks/nope", json=body, headers=headers).status_code == 404

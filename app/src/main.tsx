@@ -35,7 +35,7 @@ listenForInstall()
 watchForUpdates()
 startWebAnalytics(import.meta.env.VITE_WEB_ANALYTICS_TOKEN) // the public hosted app's build only
 
-watchPage() // input latency, long frames, the page's growth: Daemons › Diagnostics
+watchPage() // input latency, long frames, the page's growth: Settings › Advanced › Diagnostics
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

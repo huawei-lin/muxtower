@@ -10,6 +10,15 @@ class Approve(BaseModel):
     answers: Answers | None = Field(
         default=None, description="for a prompt with `questions`: the labels picked for each question, in order"
     )
+    expected: str | None = Field(
+        default=None, description="the request the owner saw (`PendingAction.request_id`): 409 when another waits now"
+    )
+
+
+class Deny(BaseModel):
+    expected: str | None = Field(
+        default=None, description="the request the owner saw (`PendingAction.request_id`): 409 when another waits now"
+    )
 
 
 class ApprovalResult(BaseModel):

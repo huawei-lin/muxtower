@@ -210,6 +210,17 @@ export interface Panes {
   listInDrawer: boolean
   /** The drawer holds the sidebar alone (the list, if any, stays where it is). */
   sidebarAlone: boolean
+  /** Where the page's one live reading (the plan-usage chip) is, so exactly one shows: the docked sidebar's head,
+   *  else the list's header while the list shows, else the session's header where the layout shows the session
+   *  alone; none on a phone with a session open (one pane, no room). */
+  readingIn: 'sidebar' | 'list' | 'session' | null
+}
+
+/** `Panes.readingIn`, from what the screen shows. */
+export function readingIn(p: Pick<Panes, 'sidebarDocked' | 'listInDrawer' | 'shown'>): Panes['readingIn'] {
+  if (p.sidebarDocked) return 'sidebar'
+  if (!p.listInDrawer) return 'list'
+  return p.shown === 'session' ? 'session' : null
 }
 
 /** Where each pane is on this screen, with a session open or not. Both media queries on every render:
@@ -221,7 +232,15 @@ export function usePanes(sessionOpen: boolean): Panes {
   const shown = shownLayout(saved, { dock, split })
   const sidebarDocked = shown === 'full'
   const listInDrawer = sessionOpen && (!split || shown === 'session')
-  return { split, dock, shown, sidebarDocked, listInDrawer, sidebarAlone: !sidebarDocked && !listInDrawer }
+  return {
+    split,
+    dock,
+    shown,
+    sidebarDocked,
+    listInDrawer,
+    sidebarAlone: !sidebarDocked && !listInDrawer,
+    readingIn: readingIn({ sidebarDocked, listInDrawer, shown }),
+  }
 }
 
 /** Alt+F (Option+F), from anywhere on the page, like Live's Alt+L: the session only, or back. By the

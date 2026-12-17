@@ -11,7 +11,9 @@ import json
 import logging
 import os
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from muxtower.agents.antigravity import last_reply_in
@@ -155,6 +157,8 @@ def ensure_global_hooks(command: str, hooks_file: Path | None = None) -> Path | 
 class AntigravityHooks:
     name = "antigravity"
     asking = AskingTools(questions=frozenset({"ask_question"}))
+    guards: frozenset[str] = frozenset()
+    guarded_settings: Mapping[str, object] = MappingProxyType({})
 
     def __init__(self, hooks_file: Path | None = None, mcp_file: Path | None = None) -> None:
         self._hooks_file = hooks_file

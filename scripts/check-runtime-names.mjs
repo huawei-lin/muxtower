@@ -6,7 +6,14 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(new URL("../app/package.json", import.meta.url));
 const ts = require("typescript");
-const { names, fixture } = JSON.parse(readFileSync(0, "utf8"));
+// `labels` key an object literal too (a map by label, as the app's agent icons once were); brand text in
+// other strings is not checked yet (its backlog).
+const { names, labels, fixture } = JSON.parse(readFileSync(0, "utf8"));
+const keys = new Set([...names, ...labels]);
+// Test data says the runtimes' names and labels as a daemon sends them (fixtures, the demo, tests): an object
+// keyed by one there stands for that data, not for behaviour.
+const TEST_DATA =
+  /(\.test\.[cm]?[jt]sx?$|\/src\/(test|fixtures|demo)\/|\/test\/)/;
 const comparisons = new Set([
   ts.SyntaxKind.EqualsEqualsToken,
   ts.SyntaxKind.EqualsEqualsEqualsToken,
@@ -25,9 +32,21 @@ function unwrap(node) {
   return node;
 }
 
+/** The text of a property's name when it is written out: `codex`, `'claude-code'`, `['codex']`. */
+function keyText(name) {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
+  if (ts.isComputedPropertyName(name)) {
+    const inner = unwrap(name.expression);
+    if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner))
+      return inner.text;
+  }
+  return null;
+}
+
 function findings(path, source) {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   const lines = new Set();
+  const testData = TEST_DATA.test(path);
   function check(expression) {
     const node = unwrap(expression);
     if (
@@ -49,6 +68,17 @@ function findings(path, source) {
   function visit(node) {
     if (ts.isPropertyDeclaration(node) && node.initializer)
       check(node.initializer);
+    // A map keyed by a runtime's name or label (`{ codex: Hexagon }`): its behaviour belongs in the TOML.
+    if (
+      !testData &&
+      ts.isPropertyAssignment(node) &&
+      ts.isObjectLiteralExpression(node.parent) &&
+      keys.has(keyText(node.name))
+    ) {
+      lines.add(
+        file.getLineAndCharacterOfPosition(node.name.getStart(file)).line + 1,
+      );
+    }
     if (
       ts.isBinaryExpression(node) &&
       comparisons.has(node.operatorToken.kind)

@@ -115,7 +115,10 @@ def test_codex_tui_queues_with_tab_and_steers_with_enter(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(terminal_service.time, "sleep", lambda _: None)
-    faint = lambda s: s.replace("› Ask Codex to do anything", "› \x1b[2mAsk Codex to do anything\x1b[0m")
+
+    def faint(s: str) -> str:
+        return s.replace("› Ask Codex to do anything", "› \x1b[2mAsk Codex to do anything\x1b[0m")
+
     pane, sid = _pane(app, tmux, "codex", screens.CODEX_WORKING)
     pane.ansi = faint(screens.CODEX_WORKING)
 

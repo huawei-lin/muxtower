@@ -11,17 +11,21 @@ import { Segmented } from '@/components/ui/segmented'
 import { CodeActionContext, type CodeAction } from '@/components/ui/code-block'
 import { SelectionAction } from '@/components/ui/selection-action'
 import { PendingActionCard } from '@/features/approval/components/pending-action-card'
+import { PanelStrip } from '@/features/approval/components/panel-strip'
+import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
 import { FilePreviewDialog } from '@/features/conversation/components/file-preview-dialog'
 import { useFilePreviewStore } from '@/features/conversation/file-preview-store'
+import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
 import { useSlashSource } from '@/features/slash-commands/hooks/use-slash-source'
 import { SessionActionsMenu } from '@/features/sessions/components/session-actions-menu'
 import { SessionSkeleton } from '@/features/sessions/components/session-skeleton'
 import { ContinueLink } from '@/features/sessions/components/continue-dialog'
+import { StartingFresh } from '@/features/sessions/components/starting-fresh'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
 import { PinTabButton } from '@/features/sessions/components/pin-tab-button'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
@@ -29,11 +33,11 @@ import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
 import { SessionHeader } from '@/features/sessions/components/session-header'
-import { AGENTS } from '@/features/sessions/model/facets'
 import { UnansweredNotice } from '@/features/sessions/components/unanswered'
 import { InterruptedState } from '@/features/sessions/components/interrupted'
+import { ApiError } from '@/lib/api/client'
 import { useSeenWhileOpen } from '@/features/sessions/hooks/use-seen-while-open'
-import { useSessionViews, type SessionView as View } from '@/features/sessions/store'
+import { shownView, useSessionViews, type SessionView as View } from '@/features/sessions/store'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
 import { HeldInputControls } from '@/features/terminal/components/held-input-controls'
 import { UnsentNotice } from '@/features/terminal/components/unsent-notice'
@@ -128,7 +132,8 @@ function SessionPage() {
 }
 
 /** Header; what the agent is waiting for, if anything; the terminal or the conversation (a session with
- *  both offers a switch, and a swipe between them, and opens on the one it was left on); the input bar.
+ *  both offers a switch, conversation first, and a swipe between them, and opens on the one it was left on); the
+ *  input bar.
  *  Swiping right past the first view pulls the list open (a drawer on phones). An archived session is its
  *  conversation only; one whose node is offline says so, read only. */
 function SessionView({ daemonId, session }: { daemonId: string; session: Session }) {
@@ -144,15 +149,19 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   useStreamSubscription(daemonId, liveOn && readAloud ? { type: 'subscribe', topic: 'spoken', session_id: session.id, history: 0 } : null)
   const [dictionaryWord, setDictionaryWord] = useState<string | null>(null)
   const key = entryKey(daemonId, session.id)
-  const chosen = useSessionViews((s) => s.views[key] ?? s.last)
+  const chosen = useSessionViews((s) => s.views[key])
   const choose = useSessionViews((s) => s.setView)
   const setView = (to: View) => choose(key, to)
   // The one chosen, where the session has it (a conversation can turn up after it opened).
-  const view: View = !screen || (chosen === 'conversation' && hasConversation) ? 'conversation' : 'terminal'
+  const view: View = shownView(chosen, { screen, conversation: hasConversation })
   // Both stay live while the session is open, so a swipe between them shows each as it is now (and the
   // pane keeps its fit, instead of being given back and fitted again).
   const terminal = useSessionTerminal(daemonId, session, screen)
   const conversation = useConversation(daemonId, session.id, hasConversation, session.state === 'idle') // a turn's end: checked at once
+  // An interrupted session shows its conversation read-only when its daemon can read it from where it is kept;
+  // one whose transcript or store is gone from there (503) says so in its panel, calmly: nothing to show.
+  const keptGone = Boolean(session.interrupted_at) && conversation.error instanceof ApiError && conversation.error.status === 503
+  const hidden = Boolean(session.offline || (session.interrupted_at && (!hasConversation || keptGone)))
   // A search led here: its item, from the latest items if they reach it, else read where it is.
   const jump = useJump((s) => (s.to?.key === key ? s.to.seq : null))
   const clearJump = useJump((s) => s.clear)
@@ -180,7 +189,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const nowChip = !queuedShown && (session.queue === 'ready' || session.queue === 'draft')
   const setFit = useTerminalPrefs((s) => s.setFit)
   const pullDrawer = useLayoutDrawer((s) => s.pull) // a swipe right on the first page: the panes the layout hides
-  const { listInDrawer, split } = usePanes(true)
+  const { listInDrawer, split, readingIn } = usePanes(true)
   const canPinTab = useSessionTabs((s) => s.enabled) && split
   const both = screen && hasConversation
   // Alt+V: the other view (as the header's switch).
@@ -209,9 +218,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     return () => setLiveTarget(null)
   }, [daemonId, session.id, writable])
   const fill = useDrafts((s) => s.fill)
-  // Claude Code in a terminal runs a message that starts with "!" in its shell: a code block can be put in
-  // the message box as one, to read and send (or not). Not where nothing types into a terminal (Remote
-  // Control, headless) nor for Codex, which has no such shell.
+  // An agent whose prompt runs a message starting with "!" in its shell (`capabilities.bang_commands`): a code
+  // block can be put in the message box as one, to read and send (or not). Not where nothing types into a
+  // terminal (Remote Control, headless), nor for an agent without such a shell.
   const runAsCommand = useMemo<CodeAction | null>(
     () =>
       writable && screen && session.capabilities.bang_commands
@@ -241,7 +250,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // empty; the screen cannot tell reliably).
   const guardKey = (key: string) =>
     key === 'Left' && session.capabilities.left_backgrounds && !dialogShown
-      ? `On an empty prompt, ← moves this conversation to the background in ${AGENTS[session.runtime] ?? 'its agent'}. Tap again to send.`
+      ? `On an empty prompt, ← moves this conversation to the background in ${session.runtime_label || 'its agent'}. Tap again to send.`
       : null
   const termItems = view === 'terminal' && !!screen
   // The header (and the message box) show at once; the views, the costly part (a terminal's lines, a
@@ -276,6 +285,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           zone={listInDrawer ? <ShowPanes list variant={phone ? 'back' : 'panel'} size="md" /> : null}
           actions={
             <>
+              {/* The session alone on screen (no sidebar, no list): the page's one plan-usage chip is here. */}
+              {readingIn === 'session' ? <PlanUsageChip density="compact" /> : null}
               {canPinTab ? <PinTabButton daemonId={daemonId} sessionId={session.id} name={session.name} size={controlSize} /> : null}
               {phone ? null : <PlayButton {...play} size={controlSize} />}
               {canSideChat ? <SideChatButton daemonId={daemonId} sessionId={session.id} sessionKey={key} size={controlSize} /> : null}
@@ -287,14 +298,14 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                   onChange={setView}
                   options={[
                     {
-                      value: 'terminal',
-                      label: <SquareTerminal aria-label="Terminal" className="size-4" />,
-                      title: withKeys('Terminal', 'view'),
-                    },
-                    {
                       value: 'conversation',
                       label: <MessagesSquare aria-label="Conversation" className="size-4" />,
                       title: withKeys('Conversation', 'view'),
+                    },
+                    {
+                      value: 'terminal',
+                      label: <SquareTerminal aria-label="Terminal" className="size-4" />,
+                      title: withKeys('Terminal', 'view'),
                     },
                   ]}
                 />
@@ -321,22 +332,40 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           // What it waits on the owner for, over both its views: its agent's prompt, and triggers its agent made.
           <div className={`${look.bar.bottom} flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3 sm:px-4`}>
             {session.needs_attention && session.pending ? (
-              <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} />
+              <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} agent={runtimeLabel(session)} />
             ) : null}
             {session.trigger_approvals?.length ? <SessionTriggerApprovals daemonId={daemonId} session={session} /> : null}
           </div>
         ) : null}
 
-        {session.held_inputs?.length || session.login_input_notice_id ? <HeldInputControls daemonId={daemonId} session={session} /> : null}
+        {session.held_inputs?.length || session.login_input_notice_id || session.held_not_sent ? (
+          <HeldInputControls daemonId={daemonId} session={session} />
+        ) : null}
+
+        {!session.needs_attention && session.pending?.kind === PANEL_KIND ? (
+          // The agent's own panel the owner opened (/config…): nothing asked, only a way to close it.
+          <PanelStrip daemonId={daemonId} sessionId={session.id} pending={session.pending} />
+        ) : null}
 
         {session.in_background ? (
-          // Claude Code moved the conversation to a process of its own: it runs on there, listed here as before.
+          // The agent moved the conversation to a process of its own (`left_backgrounds`): it runs on there, listed here.
           <HeaderStrip icon={<Info />} wrap>
-            Claude Code moved this conversation to the background. It goes on there; Enter in the terminal shows it again.
+            {runtimeLabel(session)} moved this conversation to the background. It goes on there; Enter in the terminal shows it again.
           </HeaderStrip>
         ) : null}
 
-        {session.interrupted_at ? <InterruptedState daemonId={daemonId} session={session} /> : null}
+        {session.interrupted_at ? (
+          <InterruptedState daemonId={daemonId} session={session} compact={hasConversation && !keptGone} gone={keptGone} />
+        ) : null}
+
+        {session.archived_at && !screen && !hasConversation && !session.offline ? (
+          // Archived with no conversation kept: it never had one. Said, not left blank.
+          <div className="flex-1 p-4">
+            <EmptyState icon={<MessagesSquare />} title="No conversation yet">
+              Nothing was said in this session.
+            </EmptyState>
+          </div>
+        ) : null}
 
         {session.offline ? (
           <div className="flex-1 p-4">
@@ -350,12 +379,37 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           <CodeActionContext.Provider value={runAsCommand}>
             {viewsReady ? (
               <Pager
-                className={session.offline || session.interrupted_at ? 'hidden' : 'flex-1'}
+                className={hidden ? 'hidden' : 'flex-1'}
                 label="Session views"
-                index={both && view === 'conversation' ? 1 : 0}
-                onIndexChange={(page) => both && setView(page === 1 ? 'conversation' : 'terminal')}
+                index={both && view === 'terminal' ? 1 : 0}
+                onIndexChange={(page) => both && setView(page === 1 ? 'terminal' : 'conversation')}
                 pastStart={pullDrawer ?? undefined}
               >
+                {hasConversation ? (
+                  <>
+                    {conversation.error && !keptGone ? <Banner tone="error">{conversation.error.message}</Banner> : null}
+                    <ConversationView
+                      sessionName={session.name}
+                      items={earlier.data && jump !== null && !inLatest ? earlier.data : (conversation.data ?? [])}
+                      focus={jump ?? undefined}
+                      earlier={earlier.data && jump !== null && !inLatest ? clearJump : undefined}
+                      pending={outgoing.pending}
+                      onDismiss={outgoing.dismiss}
+                      onResend={resend}
+                      onReply={writable ? reply : undefined}
+                      waiting={waitingNote(session)}
+                      onSendAgain={writable ? reply : undefined}
+                      queued={{ note: now.note, action: nowAction, detail: nowLine }}
+                      source={{ daemonId, sessionId: session.id }}
+                      working={session.state === 'busy'}
+                      backgroundTasks={session.background_tasks}
+                      scrollKey={canPinTab ? key : undefined}
+                      onOpenFile={(target) => openPreviewFile(key, target)}
+                      loaded={conversation.data !== undefined && conversation.error === null} // an error: its banner alone
+                      onShowTerminal={screen ? () => setView('terminal') : undefined} // remembered, as the switch's
+                    />
+                  </>
+                ) : null}
                 {screen ? (
                   <>
                     {terminal.error ? <Banner tone="error">{terminal.error.message}</Banner> : null}
@@ -377,32 +431,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     />
                   </>
                 ) : null}
-                {hasConversation ? (
-                  <>
-                    {conversation.error ? <Banner tone="error">{conversation.error.message}</Banner> : null}
-                    <ConversationView
-                      sessionName={session.name}
-                      items={earlier.data && jump !== null && !inLatest ? earlier.data : (conversation.data ?? [])}
-                      focus={jump ?? undefined}
-                      earlier={earlier.data && jump !== null && !inLatest ? clearJump : undefined}
-                      pending={outgoing.pending}
-                      onDismiss={outgoing.dismiss}
-                      onResend={resend}
-                      onReply={writable ? reply : undefined}
-                      waiting={waitingNote(session)}
-                      onSendAgain={writable ? reply : undefined}
-                      queued={{ note: now.note, action: nowAction, detail: nowLine }}
-                      source={{ daemonId, sessionId: session.id }}
-                      working={session.state === 'busy'}
-                      backgroundTasks={session.background_tasks}
-                      scrollKey={canPinTab ? key : undefined}
-                      onOpenFile={(target) => openPreviewFile(key, target)}
-                    />
-                  </>
-                ) : null}
               </Pager>
             ) : (
-              <div className={session.offline || session.interrupted_at ? 'hidden' : 'flex-1'} />
+              <div className={hidden ? 'hidden' : 'flex-1'} />
             )}
           </CodeActionContext.Provider>
         </div>
@@ -411,6 +442,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         <ReadAloudDock />
 
         {writable || canSideChat ? (
+          /* Select what the agent wrote, then Reply: it waits above the message box as a quote. */
           <SelectionAction
             within={views}
             label={writable ? 'Reply' : undefined}
@@ -482,7 +514,13 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                   </>
                 ) : null
               }
-              cover={!textDialog && dictation.active ? <VoiceBar dictation={dictation} /> : null}
+              cover={
+                session.fresh_start ? (
+                  <StartingFresh session={session} />
+                ) : !textDialog && dictation.active ? (
+                  <VoiceBar dictation={dictation} />
+                ) : null
+              }
               mention={textDialog ? undefined : mention}
               commands={commands}
               guard={guardKey}

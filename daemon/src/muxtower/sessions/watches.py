@@ -149,6 +149,20 @@ class SessionWatches:
                 continue
             if not waiting or watcher.needs_attention or watcher.state == AgentState.BUSY:
                 continue
+            # Never so (its lines quote a session's words on one line), but each is checked as any relay's text
+            # is: one refused is dropped with those before it, logged; the ones after it go next time.
+            refused = None
+            for i, t in enumerate(waiting):
+                try:
+                    self.directory.refuse_unowned_text(watcher, t.line)
+                except Conflict as exc:
+                    refused = i
+                    logger.warning("events not typed into %s: %s", watcher_id, exc)
+                    break
+            if refused is not None:
+                for t in waiting[: refused + 1]:
+                    t.delivered = True
+                continue
             text = ("\n" if watcher.remote_id else " | ").join(t.line for t in waiting)
             try:
                 self.directory.send_input(watcher_id, SendInput(text=text, enter=True))

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Activity, createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
 import { escapeForPopup } from './dialog'
 import { afterFrame, axisOf, holdScroll, LAND_EASE, landCurve, landing, sideways, Speed, type Pull } from './gesture'
@@ -20,7 +20,13 @@ export interface DrawerResize {
  * inside, and a swipe left that follows the finger). Shut, it can be pulled open with the finger by a swipe
  * that something else hands on (`onPull` gives the drawer's `Pull`: e.g. a pager's, past its first page).
  * Otherwise `children` lay out where they are, as if there were no drawer. Either way they stay mounted,
- * so what they hold (a scroll position, folded groups) is there when the drawer opens.
+ * so what they hold (a scroll position, folded groups) is there when the drawer opens. What they hold in a
+ * `DrawerContent` is shown only once the drawer first opens or is pulled: until then it is drawn hidden, at
+ * React's lowest priority, after everything shown (`Activity`), so a page opened with its drawer shut (a
+ * phone, a session open) draws what shows first, and never waits on it. Its contract: what a `DrawerContent`
+ * holds only shows things. Hidden, its effects do not run (they start when it is first shown), so nothing that
+ * must happen while the drawer is shut lives there: closing notifications, marks, timers, a fetch something
+ * else waits for. Such work belongs outside it (the shell, the layout around the drawer).
  */
 export function Drawer({
   drawer,
@@ -51,8 +57,11 @@ export function Drawer({
   const shown = drawer && open
   const panel = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLDivElement>(null)
+  // Once wanted (outside a drawer at once), what a `DrawerContent` holds is shown for good.
+  const [revealed, setRevealed] = useState(!drawer || open)
+  if (!revealed && (!drawer || open)) setRevealed(true)
   useSwipeClose(panel, scrim, shown, () => onOpenChange(false), push)
-  usePullOpen(panel, scrim, drawer && !open, () => onOpenChange(true), onPull, push)
+  usePullOpen(panel, scrim, drawer && !open, () => onOpenChange(true), onPull, push, revealed ? undefined : () => setRevealed(true))
 
   useEffect(() => {
     const el = push?.current
@@ -152,7 +161,7 @@ export function Drawer({
           drawer && !open && settled && 'invisible',
         )}
       >
-        {children}
+        <Revealed.Provider value={revealed}>{children}</Revealed.Provider>
         {shown && resize ? (
           <ResizeHandle
             target={panel}
@@ -173,6 +182,14 @@ export function Drawer({
       </div>
     </>
   )
+}
+
+const Revealed = createContext(true)
+
+/** What a drawer holds that is shown only once the drawer is first wanted (`Drawer`), drawn hidden at the
+ *  lowest priority until then; outside a drawer, at once. */
+export function DrawerContent({ children }: { children: ReactNode }) {
+  return <Activity mode={useContext(Revealed) ? 'visible' : 'hidden'}>{children}</Activity>
 }
 
 /** Whether the viewer asked for less motion: then the drawer shows and hides, without sliding. */
@@ -206,9 +223,13 @@ function usePullOpen(
   open: () => void,
   onPull?: (pull: Pull | null) => void,
   push?: RefObject<HTMLElement | null>,
+  /** A pull began: what the drawer holds is wanted now. */
+  onStart?: () => void,
 ) {
   const opening = useRef(open)
   opening.current = open
+  const starting = useRef(onStart)
+  starting.current = onStart
   useEffect(() => {
     const el = panel.current
     const behind = scrim.current
@@ -229,6 +250,7 @@ function usePullOpen(
     onPull({
       move: (px) => {
         clearTimeout(timer)
+        starting.current?.()
         place(Math.min(px, el.offsetWidth), 0)
       },
       end: (px, speed) => {

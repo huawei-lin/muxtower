@@ -1,8 +1,8 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { CheckCheck, MoreHorizontal, Rows3, Search, X } from 'lucide-react'
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
-import { Button } from '@/components/ui/button'
-import { CornerMark } from '@/components/ui/indicators'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { ControlSize } from '@/components/ui/button'
+import { HeaderButton } from '@/components/ui/header-link'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,19 +52,19 @@ export function SearchField({ search }: { search: ListSearch }) {
 export interface ListMenuMark {
   count?: number
   alert?: boolean
-  tone?: ComponentProps<typeof CornerMark>['tone']
   /** Plain-language summary appended to the trigger's accessible name and tooltip. */
   label?: string
 }
 
 /** The list's view menu: how rows are grouped (remembered as the default), and marking what it shows
- *  read. When narrow, folded header controls (Inbox, Daemons, Layout) can be passed via `extra` and
+ *  read. When narrow, folded header controls (Inbox, Settings, Layout) can be passed via `extra` and
  *  their unread/alert signal surfaced on the trigger via `mark`. */
 export function ListMenu({
   query,
   unread,
   agents,
   accounts,
+  size = 'sm',
   extra,
   mark,
 }: {
@@ -73,6 +73,8 @@ export function ListMenu({
   /** There is more than one agent, or account, to group by. */
   agents: boolean
   accounts: boolean
+  /** The header's control size (`useControlSize`), as its other icon buttons. */
+  size?: ControlSize
   /** Overflow items folded in from the header when the pane is narrow. */
   extra?: ReactNode
   /** Aggregated badge/dot for folded items shown on the trigger button. */
@@ -88,17 +90,7 @@ export function ListMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={label}
-          title={title}
-          data-badge={count > 0 ? 'count' : alert ? 'dot' : undefined}
-          className="relative"
-        >
-          {extra ? <MoreHorizontal /> : <Rows3 />}
-          <CornerMark count={count} alert={alert} tone={mark?.tone} />
-        </Button>
+        <HeaderButton icon={extra ? <MoreHorizontal /> : <Rows3 />} label={label} title={title} size={size} count={count} alert={alert} />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         {extra ? (

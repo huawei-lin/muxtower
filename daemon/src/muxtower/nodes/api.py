@@ -10,7 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.auth.service import TokenService
-from muxtower.continuing.place import RUNTIME, look
+from muxtower.continuing.place import continuing_runtime, look
 from muxtower.errors import Invalid
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.attachments import NodeUploads
@@ -25,7 +25,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.folders import complete_folders
 from muxtower.sessions.former_bridges import carrying
 from muxtower.sessions.launcher import Launcher
-from muxtower.sessions.models import Session, UpdateSession
+from muxtower.sessions.models import InterruptResult, Session, UpdateSession
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
 from muxtower.settings.service import SettingsService
@@ -43,6 +43,7 @@ def _json(value: Any) -> Any:
 MUTATING = frozenset({
     "input", "approve", "deny", "update", "terminate", "archive", "create", "recover", "resume_archived",
     "accept_suggestion", "send_now", "resolve_unsent", "owner_input", "resolve_held_input", "send_if_no_dialog",
+    "interrupt", "fresh_start",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
 CHANGES_LIST = MUTATING | {"mark_read"}
@@ -125,9 +126,16 @@ class NodeApi:
             case "resolve_held_input":
                 d.resolve_held(sid, str(params.get("input_id", "")), type_now=params.get("type_now") is True)
             case "approve":
-                return _json(d.approve(sid, params.get("option"), params.get("answers")))
+                return _json(d.approve(sid, params.get("option"), params.get("answers"), params.get("expected")))
             case "deny":
-                return _json(d.deny(sid))
+                return _json(d.deny(sid, params.get("expected")))
+            case "interrupt":  # protocol 6
+                return _json(InterruptResult(session_id=sid, state=d.interrupt(sid)))
+            case "fresh_start":  # protocol 8: the hub filled in its role
+                message = params.get("message")
+                if not isinstance(message, str):
+                    raise Invalid("a fresh start needs its message")
+                return _json(d.fresh_start(sid, params.get("check_only") is True, message))
             case "attachment":
                 result = self.uploads.handle(sid, params)
                 if params.get("step") == "finish":  # its name and size; never what is in it
@@ -193,17 +201,25 @@ class NodeApi:
                 return [_json(s) for s in self.settings.change(changes, f"hub ({params.get('actor') or 'owner'})")]
             case "default_folder":
                 return self.settings.settings.sessions.folder() if self.settings else None
+            case "session_usage":  # protocol 7
+                zone = params.get("zone")
+                return _json(d.token_usage(sid, zone if isinstance(zone, str) else None))
             case "names":
                 return [
                     {"name": n.name, "source": n.source, "last_seen": n.last_seen.isoformat()} for n in d.names(sid)
                 ]
             case "claude_conversation":  # a Remote Control session's conversation here (`continuing/place.py`)
                 remote_id, agent_id, cwd = params.get("remote_id"), params.get("agent_id"), params.get("cwd")
+                runtime = continuing_runtime(d.local.runtimes)
+                if runtime is None:
+                    raise Invalid("Continue in terminal is off on this machine: no one runtime continues it")
+                resumes_with: str = runtime
                 return look(
                     self.processes, remote_id if isinstance(remote_id, str) else None,
                     agent_id if isinstance(agent_id, str) else None,
-                    accounts=d.local.continuation_accounts(), cwd=cwd if isinstance(cwd, str) else None,
-                    preflight=lambda folder, agent: d.local.preflight_resume(RUNTIME, folder, agent),
+                    accounts=d.local.continuation_accounts(runtime), cwd=cwd if isinstance(cwd, str) else None,
+                    preflight=lambda folder, agent: d.local.preflight_resume(resumes_with, folder, agent),
+                    transcript_key=d.local.transcript_key(runtime), runtime=runtime,
                 ).as_json()  # fmt: skip
             case "place":  # where a folder here sits in git, for a session the hub lists itself
                 return self.place(str(params.get("cwd") or ""))

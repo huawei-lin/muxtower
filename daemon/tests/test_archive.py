@@ -139,11 +139,15 @@ def test_a_node_session_on_remote_control_is_archived_there_too() -> None:
 
     node, remote = Source("node"), Source("remote control")
     on_mac = SimpleNamespace(
-        id="mac~ab12", remote_id="cse_9", source="launched", capabilities=SimpleNamespace(conversation=True)
+        id="mac~ab12",
+        remote_id="cse_9",
+        source="launched",
+        archived_at=None,
+        capabilities=SimpleNamespace(conversation=True, archive=True),
     )
     sources = {"mac~ab12": node, "cse_9": remote}
     directory: Any = SimpleNamespace(
-        require=lambda sid, _: on_mac, source_of=sources.get,
+        get=lambda sid: on_mac, source_of=sources.get,
         conversation=lambda sid, after, limit: Conversation(session_id=sid, items=[], latest_seq=0),
     )  # fmt: skip
     kept: list[Any] = []

@@ -2,24 +2,39 @@
 (two Claude accounts, Claude Code with an API key, Codex). Read from the agents' own login files, for
 who is logged in only: no token is kept, logged or sent anywhere. Re-read when a file changes.
 
-Claude Code (and its Remote Control sessions): `~/.claude.json` names the claude.ai account it signed in
-with; without one, an API key (`ANTHROPIC_API_KEY`) is "API key". Codex: `~/.codex/auth.json` holds a
-ChatGPT sign-in, whose ID token names its email, or an API key."""
+Every runtime alike: its spec's `login_check` names its login adapter (`agents/logins/registry.py`), whose
+`label` reads the account from the runtime's home (`agents/home.py`), or from where `label_root` says for
+the daemon's own environment; with no sign-in, an `api_key_vars` variable set makes it "API key". A
+session's runtime is the one its source runs (Remote Control: Claude Code; headless Codex: Codex)."""
 
 import os
+import sys
+import time
 from collections.abc import Callable, Mapping
-from functools import lru_cache
 from pathlib import Path
 
-from muxtower.agents.home import claude_metadata, codex_home, default_root
-from muxtower.agents.logins import claude, codex
-from muxtower.agents.logins.files import CachedLabel
+from muxtower.agents.home import account_spec, agent_home, home_moved, shipped_spec
+from muxtower.agents.logins.ports import LoginAdapter, LoginStatus
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
-from muxtower.runtimes.spec import RuntimeConfig, builtin_spec
+from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.models import Session
-from muxtower.sessions.ports import SessionSource
 
 API_KEY = "API key"
+
+
+def signed_in(spec: RuntimeConfig, home: Path | None = None, env: Mapping[str, str] | None = None) -> bool:
+    """Whether a session of this runtime started in the daemon's own environment would find a login: its login
+    check says present, or an API key (or another override the file reader cannot see) is set, or it has no
+    login check to ask (only installed, then). Reads whether the login is there, never what it holds."""
+    env = os.environ if env is None else env
+    spec = account_spec(spec)
+    adapter = LOGIN_ADAPTERS.get(spec.login_check or "")
+    if adapter is None or sys.platform in adapter.unsupported_platforms:
+        return True
+    if any(env.get(name) for name in (*adapter.api_key_vars, *spec.auth_overrides)):
+        return True
+    root = agent_home(spec, home or Path.home(), env)
+    return root is not None and adapter.check(root, time.time()) is LoginStatus.PRESENT
 
 
 class Accounts:
@@ -27,61 +42,58 @@ class Accounts:
         self,
         home: Path | None = None,
         env: Mapping[str, str] | None = None,
-        claude_config: Path | None = None,
         runtimes: Mapping[str, RuntimeConfig] | None = None,
     ) -> None:
-        home = self.home = home or Path.home()
+        self.home = home or Path.home()
         self.env = os.environ if env is None else env
-        specs = self.specs = runtimes or {}
-        self._readers = lru_cache(maxsize=64)(self._runtime_label)
-        claude_spec = specs.get("claude-code") or builtin_spec("claude-code")
-        self._claude_spec = claude_spec if claude_spec.account_home_env else builtin_spec("claude-code")
-        self._claude = CachedLabel(claude_config or claude_metadata(home, self.env, claude_spec), claude.read_label)
-        self._codex = codex.label(codex_home(home, self.env, specs.get("codex")))
+        self.specs = runtimes or {}
+        self._readers: dict[str, Callable[[], str | None]] = {}
 
-    def claude_launch_env(self) -> dict[str, str | None]:
-        variable = self._claude_spec.account_home_env
-        assert variable is not None
-        return {name: self.env.get(name) for name in ("HOME", variable, *self._claude_spec.auth_overrides)}
+    def spec(self, runtime: str) -> RuntimeConfig | None:
+        """The spec whose account fields say where the runtime's login is (`agents/home.py` account_spec:
+        an owner's copy that turned accounts off still runs as the login in the shipped home)."""
+        spec = self.specs.get(runtime) or shipped_spec(runtime)
+        return account_spec(spec) if spec else None
 
-    @staticmethod
-    def _runtime_label(adapter: str, root: Path) -> Callable[[], str | None]:
-        return LOGIN_ADAPTERS[adapter].label(root)
+    def _adapter(self, runtime: str) -> LoginAdapter | None:
+        spec = self.spec(runtime)
+        return LOGIN_ADAPTERS.get(spec.login_check or "") if spec else None
 
-    def claude_email(self) -> str | None:
-        if any(self.env.get(name) for name in self._claude_spec.auth_overrides):
+    def _signed_in(self, runtime: str) -> str | None:
+        """The account its login file names, in the daemon's own environment; None: no login to read."""
+        if runtime not in self._readers:
+            spec, adapter = self.spec(runtime), self._adapter(runtime)
+            root = agent_home(spec, self.home, self.env) if spec else None
+            if spec is None or adapter is None or root is None:
+                self._readers[runtime] = lambda: None
+            else:
+                where = adapter.label_root(self.home, root, home_moved(spec, self.env)) if adapter.label_root else root
+                self._readers[runtime] = adapter.label(where)
+        return self._readers[runtime]()
+
+    def _api_key(self, runtime: str) -> str | None:
+        adapter = self._adapter(runtime)
+        return API_KEY if adapter and any(self.env.get(name) for name in adapter.api_key_vars) else None
+
+    def own(self, runtime: str) -> str | None:
+        """The account a session of this runtime runs as, started in the daemon's own environment."""
+        return self._signed_in(runtime) or self._api_key(runtime)
+
+    def email(self, runtime: str) -> str | None:
+        """The signed-in account, unless the environment overrides it (`auth_overrides`: an API key, …)."""
+        spec = self.spec(runtime)
+        if spec is None or any(self.env.get(name) for name in spec.auth_overrides):
             return None
-        return self._claude()
+        return self._signed_in(runtime)
 
-    def claude_login_label(self) -> str | None:
-        return self.claude_email() or (API_KEY if self.env.get("ANTHROPIC_API_KEY") else None)
+    def login_label(self, runtime: str) -> str | None:
+        return self.email(runtime) or self._api_key(runtime)
 
-    def claude(self) -> str | None:
-        return self._claude() or (API_KEY if self.env.get("ANTHROPIC_API_KEY") else None)
-
-    def codex(self) -> str | None:
-        return self._codex()
+    def launch_env(self, runtime: str) -> dict[str, str | None]:
+        """The variables that decide which login a launch of this runtime uses."""
+        spec = self.spec(runtime)
+        names = ("HOME", *([spec.account_home_env] if spec and spec.account_home_env else []))
+        return {name: self.env.get(name) for name in (*names, *(spec.auth_overrides if spec else []))}
 
     def __call__(self, session: Session) -> str | None:
-        if session.source in (SessionSource.CODEX, SessionSource.CODEX_SHARED):
-            return self.codex()
-        if session.source == SessionSource.REMOTE_CONTROL:
-            return self.claude()
-        spec = self.specs.get(session.runtime) or _shipped(session.runtime)
-        adapter = LOGIN_ADAPTERS.get(spec.login_check or "") if spec else None
-        if adapter and adapter.own_label:
-            return adapter.own_label(self)
-        if spec and spec.login_check and (root := default_root(spec, self.home, self.env)) is not None:
-            return self._readers(spec.login_check, root)()
-        return None
-
-
-@lru_cache(maxsize=16)
-def _shipped(name: str) -> RuntimeConfig | None:
-    """A shipped runtime's spec, when none was given (Remote Control's accounts, tests)."""
-    if not name.replace("-", "").isalnum():
-        return None
-    try:
-        return builtin_spec(name)
-    except (OSError, ValueError):
-        return None
+        return self.own(session.runtime)

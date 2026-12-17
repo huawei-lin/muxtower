@@ -9,7 +9,7 @@ beforeEach(() => {
   useDismissedAlerts.setState({ keys: [] })
 })
 
-it('says nothing by the app’s name for slow keys: those are for Daemons › Diagnostics', () => {
+it('says nothing by the app’s name for slow keys: those are for Settings › Advanced › Diagnostics', () => {
   for (let i = 0; i < 6; i++) countInput(450, Date.now(), { type: 'keydown', target: 'the message box', id: i + 1, work: 400 })
   render(<WebUsageMark />)
   expect(screen.queryByRole('button')).toBeNull()

@@ -1,11 +1,14 @@
 import { cva } from 'class-variance-authority'
 
-/** A list's row (a session): its link, padded, grounded on hover and focus; quieter when out of reach. */
-export const listRow = cva('flex gap-3 px-3 py-2.5 outline-none hover:bg-surface-muted focus-visible:bg-surface-muted sm:px-4')
+/** A list's row (a session): its link, padded, its avatar beside its lines, grounded on hover and focus (what
+ *  stands on the same muted ground inside it turns a step darker: `group/row`) (`--row-ground` says which ground, for a mark ringed in it: `StatusSquare`). */
+export const listRow = cva(
+  'group/row flex items-center gap-3 px-3 py-3 outline-none hover:bg-surface-muted hover:[--row-ground:var(--color-surface-muted)] focus-visible:bg-surface-muted focus-visible:[--row-ground:var(--color-surface-muted)] sm:px-4',
+)
 
 /** What a row holds under its text (quick actions, side chats, forks): lined up with the text, past the
- *  row's state icon. */
-export const listRowBelow = 'px-3 pb-3 pl-10 sm:px-4 sm:pl-11'
+ *  row's avatar (40 px and the row's gap). */
+export const listRowBelow = 'px-3 pb-3 pl-16 sm:px-4 sm:pl-[4.25rem]'
 
 /** A tab of a small set (`role="tab"`): the selected one raised on its own ground. */
 export const tab = cva(

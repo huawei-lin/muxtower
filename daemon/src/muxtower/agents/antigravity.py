@@ -8,15 +8,30 @@ Antigravity writes every step of a conversation to
 import json
 import os
 from datetime import datetime
+from pathlib import Path
 from typing import Any
+from uuid import UUID
 
-from muxtower.agent_text import describe_tool_input
+from muxtower.agent_text import describe_tool_input, truncate
 from muxtower.claude_conversation import SLOTS
 from muxtower.sessions.inline import Finding, with_files
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 
 MAX_ITEMS = 2000
 LAST_REPLY_TAIL_BYTES = 262_144
+TRANSCRIPT_NAMES = frozenset({"transcript.jsonl", "transcript_full.jsonl"})
+
+
+def conversation_id(path: str) -> str | None:
+    """The conversation UUID from `.../<uuid>/.system_generated/logs/transcript[_full].jsonl`."""
+    file = Path(path)
+    if len(file.parts) < 4 or file.parts[-3:-1] != (".system_generated", "logs") or file.name not in TRANSCRIPT_NAMES:
+        return None
+    cid = file.parent.parent.parent.name
+    try:
+        return cid if str(UUID(cid)) == cid else None
+    except ValueError:
+        return None
 
 
 def last_reply_in(path: str, tail_bytes: int = LAST_REPLY_TAIL_BYTES) -> str | None:
@@ -139,7 +154,19 @@ class AntigravityTranscript(Finding):
     def _apply(self, record: dict[str, Any]) -> list[ConversationItem]:
         kind = record.get("type")
         at = _at(record.get("created_at"))
-        if kind == "USER_INPUT" and record.get("source") == "USER_EXPLICIT":
+        if record.get("status") in ("ERROR", "FAILED") or kind == "ERROR":
+            raw = record.get("content")
+            text = raw.strip() if isinstance(raw, str) else ""
+            return [
+                ConversationItem(
+                    seq=0,
+                    at=at,
+                    kind=ConversationItemKind.RESULT,
+                    status=ItemStatus.ERROR,
+                    text=truncate(text) if text else "Tool or model request failed",
+                )
+            ]
+        if kind == "USER_INPUT" and record.get("source") in (None, "USER_EXPLICIT"):
             raw = record.get("content")
             text = _extract_user_request(raw) if isinstance(raw, str) else ""
             media = _media_paths(record.get("media"))

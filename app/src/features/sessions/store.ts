@@ -57,12 +57,19 @@ const VIEWS_KEPT = 300
 interface SessionViews {
   /** Per session (`entryKey`): the view the owner last chose, terminal or conversation. */
   views: Record<string, SessionView>
-  /** The one chosen last anywhere: where a session not opened before starts. */
-  last?: SessionView
   setView: (key: string, view: SessionView) => void
 }
 
-/** Which view of a session it opens on: the one the owner left it on. */
+/** The view a session shows: the one the owner left it on; else its conversation when it has one (a choice made
+ *  on another session never carries over: a fresh session opens on its conversation, the first page); its
+ *  terminal when it has no conversation, its conversation when it has no screen. */
+export function shownView(chosen: SessionView | undefined, has: { screen: boolean; conversation: boolean }): SessionView {
+  if (!has.screen) return 'conversation'
+  if (!has.conversation) return 'terminal'
+  return chosen ?? 'conversation'
+}
+
+/** Which view of a session it opens on: the one the owner left it on (`shownView`). */
 export const useSessionViews = create<SessionViews>()(
   persist(
     (set) => ({
@@ -71,7 +78,7 @@ export const useSessionViews = create<SessionViews>()(
         set((s) => {
           const { [key]: _, ...rest } = s.views // to the end: the oldest go first
           const kept = Object.entries(rest).slice(-(VIEWS_KEPT - 1))
-          return { views: { ...Object.fromEntries(kept), [key]: view }, last: view }
+          return { views: { ...Object.fromEntries(kept), [key]: view } }
         }),
     }),
     { name: 'muxtower.views', version: 1, merge: mergeWithDefaults },
@@ -113,7 +120,7 @@ export const useNewSessionRequest = create<NewSessionRequest>()((set) => ({
 
 interface ChipSwitchPrefs {
   /** A sideways wheel over the list (a mouse's thumb wheel, Shift and the wheel) switches the chip of the
-   *  second row (Daemons page › Session list, this browser). */
+   *  second row (Settings › Sessions › Session list). */
   wheel: boolean
   setWheel: (on: boolean) => void
 }

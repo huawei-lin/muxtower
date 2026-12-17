@@ -1,10 +1,11 @@
-import json
+import logging
 import os
 import stat
 import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -18,7 +19,15 @@ from muxtower.mcp.service import EventsArgs
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.live import HookState
 from muxtower.sessions.models import CreateSession, UpdateSession
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, is_concierge, mcp_bearer, mcp_config
+
+pytestmark = pytest.mark.usefixtures("signed_in")  # automatic: a signed-in runtime that can host it
+
+
+def _rpc(client: TestClient, token: str, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+    answer: dict[str, Any] = client.post("/v1/mcp", json=body, headers={"Authorization": f"Bearer {token}"}).json()
+    return answer
 
 
 def _concierge(make_app: Callable[..., FastAPI], tmp_path: Path) -> tuple[FastAPI, ConciergeService]:
@@ -27,7 +36,7 @@ def _concierge(make_app: Callable[..., FastAPI], tmp_path: Path) -> tuple[FastAP
     return app, concierge
 
 
-def test_starts_once_with_its_own_token_and_tools(
+def test_starts_once_confined_to_muxtowers_tools_with_its_session_token(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     app, concierge = _concierge(make_app, tmp_path)
@@ -35,19 +44,22 @@ def test_starts_once_with_its_own_token_and_tools(
     assert concierge.ensure() is False
     pane = next(p for p in tmux.panes.values() if p.info.session_name.startswith("mxt-"))
     argv = pane.argv
-    assert argv[argv.index("--model") + 1] == "sonnet"
-    assert argv[argv.index("--remote-control") + 1] == "Assistant"
-    assert "mcp__muxtower" in argv
-    mcp_file = argv[argv.index("--mcp-config") + 1]
-    assert stat.S_IMODE(os.stat(mcp_file).st_mode) == 0o600
-    server = json.load(open(mcp_file))["mcpServers"]["muxtower"]
-    token = server["headers"]["Authorization"].removeprefix("Bearer ")
-    assert app.state.tokens.verify(token).name == "concierge"
-    assert server["url"].endswith("/v1/mcp")
-
+    # Its runtime's [concierge], every value in its `=` form, what confines it last.
+    assert "--model=sonnet" in argv and "--remote-control=Concierge" in argv
+    assert any(a.startswith("--append-system-prompt-file=") for a in argv)
+    assert argv[-7:-4] == ["--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower"]
+    assert argv[-4:] == [
+        "--no-chrome", "--disallowedTools=mcp__claude-in-chrome", "--permission-mode=dontAsk", "--restricted"
+    ]  # fmt: skip
+    assert stat.S_IMODE(os.stat(mcp_config(argv)).st_mode) == 0o600
+    # No device token: its own session's, which REST refuses and MCP takes as the concierge.
+    token = mcp_bearer(pane)
+    assert token.startswith(f"session.{concierge.session_id}.")
+    assert all(d.name != "concierge" for d in app.state.tokens.list())
     client = TestClient(app)
-    listed = client.get("/v1/sessions", headers={"Authorization": f"Bearer {token}"}).json()
-    assert [s["role"] for s in listed] == ["concierge"]
+    assert client.get("/v1/sessions", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    listed = _rpc(client, token, "tools/list")["result"]["tools"]
+    assert {"update_inbox_item", "close_inbox_item"} <= {t["name"] for t in listed}  # the concierge's own
 
 
 def test_tells_the_concierge_about_watched_sessions(
@@ -85,7 +97,7 @@ def test_tells_the_concierge_about_watched_sessions(
 
     # Held while the concierge is busy or shows a prompt; sent once it is idle.
     concierge_live = app.state.sessions.live_of(concierge.session_id)
-    concierge_pane = next(p for p in tmux.panes.values() if "--mcp-config" in p.argv)
+    concierge_pane = next(p for p in tmux.panes.values() if is_concierge(p))
     for state in (AgentState.BUSY, AgentState.NEEDS_PERMISSION):
         concierge_live.hook = HookState(state, at=time.monotonic())
         concierge_live.effective = None
@@ -106,8 +118,9 @@ def test_tells_the_concierge_about_watched_sessions(
     # A restart: what happened while the daemon was down is told after it, numbered on.
     live.last_message = "Finished while muxtower was down."
     again = ConciergeService(
-        concierge.settings, concierge.sessions, concierge.directory, concierge.tokens,
-        FileConciergeStore(concierge.store.path, concierge.store.files_dir), concierge.events, concierge.mcp_url,
+        concierge.settings, concierge.sessions, concierge.directory, app.state.tokens,
+        FileConciergeStore(concierge.store.path, concierge.store.files_dir), concierge.events,
+        app.state.archiver.archive, "0.0.0",
     )  # fmt: skip
     monkeypatch.setattr(again, "_latest", lambda s: latest.get(s.id))
     [line] = again.updates()
@@ -122,7 +135,7 @@ def test_a_busy_concierge_gets_its_updates_after_a_while(
     concierge_live = app.state.sessions.live_of(concierge.session_id)
     concierge_live.hook = HookState(AgentState.BUSY, at=time.monotonic())
     concierge_live.effective = None
-    concierge_pane = next(p for p in tmux.panes.values() if "--mcp-config" in p.argv)
+    concierge_pane = next(p for p in tmux.panes.values() if is_concierge(p))
     concierge.events.add(1, datetime.now().astimezone(), "s1", "[muxtower event #1 · …] one")
     concierge.deliver()
     assert concierge_pane.sent == []
@@ -145,17 +158,23 @@ def test_an_ended_session_is_told_by_the_name_it_was_watched_as(
     assert concierge.state.watched == [] and concierge.state.names == {}
 
 
-def test_the_hub_keeps_only_the_latest_events(tmp_path: Path) -> None:
+def test_the_hub_keeps_the_latest_told_events_and_every_one_not_told_yet(tmp_path: Path) -> None:
     db = Database(tmp_path / "db.sqlite")
     db.migrate()
     events = SqliteConciergeEvents(db)
-    for _ in range(KEEP + 5):
-        number = events.next_number()
-        events.add(number, datetime.now().astimezone(), "s1", f"event {number}")
+
+    def add(count: int) -> None:
+        for _ in range(count):
+            number = events.next_number()
+            events.add(number, datetime.now().astimezone(), "s1", f"event {number}")
+
+    add(KEEP + 5)
+    assert len(events.after(0, 1000)) == KEEP + 5  # none told yet: none dropped (list_events finds them)
+    events.mark_delivered(KEEP + 5)
+    add(5)
     kept = events.after(0, 1000)
-    assert len(kept) == KEEP and kept[0].number == 6 and events.next_number() == KEEP + 6
-    events.mark_delivered(KEEP)
-    assert [e.number for e in events.undelivered()] == list(range(KEEP + 1, KEEP + 6))
+    assert len(kept) == KEEP and kept[0].number == 11 and events.next_number() == KEEP + 11
+    assert [e.number for e in events.undelivered()] == list(range(KEEP + 6, KEEP + 11))
 
 
 def test_a_long_backlog_is_sent_as_its_latest_events(
@@ -166,9 +185,73 @@ def test_a_long_backlog_is_sent_as_its_latest_events(
     for n in range(1, SEND_AT_MOST + 4):
         concierge.events.add(n, datetime.now().astimezone(), "s1", f"[muxtower event #{n} · …] e")
     concierge.deliver()
-    pane = next(p for p in tmux.panes.values() if "--mcp-config" in p.argv)
+    pane = next(p for p in tmux.panes.values() if is_concierge(p))
     [(_, text), _enter] = pane.sent
     first, *rest = text.split(" | ")
     assert first == "[muxtower events] 3 earlier: list_events(after=0) up to #3"
     assert len(rest) == SEND_AT_MOST and rest[0].startswith("[muxtower event #4 ")
     assert concierge.events.undelivered() == []
+
+
+def test_a_concierge_file_left_looser_is_replaced_at_0600(tmp_path: Path) -> None:
+    from muxtower.concierge.store import FileConciergeStore
+
+    store = FileConciergeStore(tmp_path / "concierge.json", tmp_path / "concierge")
+    (tmp_path / "concierge").mkdir()
+    old = tmp_path / "concierge" / "mcp.json"
+    old.write_text("{}")
+    old.chmod(0o644)  # left by an older version, or by someone else
+    assert store.write_private("mcp.json", '{"a": 1}') == old
+    assert oct(old.stat().st_mode)[-3:] == "600" and old.read_text() == '{"a": 1}'
+
+
+def test_events_dropped_untold_are_told_to_the_owner_once_an_episode(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from muxtower.concierge import events_repository
+    from muxtower.concierge.service import overflow_text
+
+    monkeypatch.setattr(events_repository, "KEEP_UNTOLD", 3)
+    app, concierge = _concierge(make_app, tmp_path)
+    told: list[tuple[str | None, int]] = []
+    wired = concierge.overflowed
+    concierge.overflowed = lambda sid, dropped: told.append((sid, dropped))
+    for _ in range(6):  # the concierge not running: they wait, the oldest dropped past 3
+        concierge._record(concierge._event("s1", "api", "ended"))
+    assert told == [(None, 1)]  # told once, not at every drop
+    concierge.ensure()
+    concierge.deliver()  # told again: the next overflow is news
+    for _ in range(4):
+        concierge._record(concierge._event("s1", "api", "ended"))
+    assert told == [(None, 1), (concierge.session_id, 1)]
+    title, body = overflow_text(1)
+    assert title == "Concierge events dropped" and body.startswith("1 event waited so long")
+    published: list[tuple[str, object]] = []
+    monkeypatch.setattr(app.state.bus, "publish", lambda topic, payload: published.append((topic, payload)))
+    wired("c1", 2)  # the app's: a push of kind `undelivered`, opening the concierge
+    assert published == [("undelivered:c1", overflow_text(2))]
+
+
+def test_an_event_that_would_run_a_shell_command_is_dropped_with_those_before_it_not_after(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Never so (a session's words are quoted on one line), but checked: the refused event and those before it are
+    marked told (still there for list_events); the ones after it go next time (`sessions/shell_prefix.py`)."""
+    app, concierge = _concierge(make_app, tmp_path)
+    concierge.ensure()
+    concierge_live = app.state.sessions.live_of(concierge.session_id)
+    concierge_live.hook = HookState(AgentState.IDLE, at=time.monotonic())
+    concierge_live.effective = None
+    concierge_pane = next(p for p in tmux.panes.values() if is_concierge(p))
+    at = datetime.now().astimezone()
+    concierge.events.add(1, at, "s1", "[muxtower event #1 · …] one")
+    concierge.events.add(2, at, "s1", "[muxtower event #2 · …] two\n!id")
+    concierge.events.add(3, at, "s1", "[muxtower event #3 · …] three")
+    with caplog.at_level(logging.WARNING, logger="muxtower.concierge"):
+        concierge.deliver()
+    typed = [t for kind, t in concierge_pane.sent if kind in ("text", "paste")]
+    assert not any("#1" in t or "#2" in t for t in typed) and "events up to #2 not typed" in caplog.text
+    assert [e.number for e in concierge.events.undelivered()] == [3]
+    concierge.deliver()
+    typed = [t for kind, t in concierge_pane.sent if kind in ("text", "paste")]
+    assert any("#3" in t for t in typed) and not any("#1" in t for t in typed)

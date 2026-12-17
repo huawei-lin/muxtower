@@ -5,7 +5,7 @@ export interface WebAlert {
   value: number
   threshold: number
   /** Bad and fixed by an action (reload, restart the browser): said by the mark by the app's name. The rest
-   *  is said only in Daemons › Diagnostics. */
+   *  is said only in Settings › Advanced › Diagnostics. */
   severe: boolean
   /** The slowest key or tap, for `input-slow`. */
   slowest?: SlowInput

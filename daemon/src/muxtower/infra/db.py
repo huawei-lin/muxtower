@@ -5,12 +5,16 @@ One long-lived connection instead of open/close per call: closing the last conne
 WAL, and on slow disks every commit's fsync dominated request time. WAL + synchronous=NORMAL is the
 standard durable-enough setting (a power cut can lose the last commit, never corrupt the file)."""
 
+import logging
+import os
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
+
+logger = logging.getLogger("muxtower.db")
 
 
 def _comment_only(chunk: str) -> bool:
@@ -40,14 +44,28 @@ class Database:
 
     def _connection(self) -> sqlite3.Connection:
         if self._conn is None:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            if not self.path.parent.exists():
+                self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # the daemon's data: its owner's only
+            if not self.path.exists():
+                os.close(os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600))  # never readable by others, not even once
             conn = sqlite3.connect(self.path, timeout=5, check_same_thread=False)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA journal_mode = WAL")
             conn.execute("PRAGMA synchronous = NORMAL")
             conn.execute("PRAGMA foreign_keys = ON")
+            self._owner_only()
             self._conn = conn
         return self._conn
+
+    def _owner_only(self) -> None:
+        """The database and its WAL files are its owner's alone (0600): they hold the owner's messages and session
+        data. One others could read (an older install's) is made so; one that cannot be changed is logged."""
+        for path in (self.path, Path(f"{self.path}-wal"), Path(f"{self.path}-shm")):
+            try:
+                if path.exists() and path.stat().st_mode & 0o077:
+                    path.chmod(0o600)
+            except OSError as error:
+                logger.warning("%s: could not make it its owner's only (%s)", path.name, error.strerror)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -102,10 +120,14 @@ class Database:
                 self._conn.close()
                 self._conn = None
 
-    def migrate(self) -> None:
+    def migrate(self, after: Mapping[str, Callable[[sqlite3.Connection, bool], None]] | None = None) -> None:
+        """Applies each migration not applied yet, in order, all in one transaction. `after`: what to run as a
+        version is applied, on the same connection (so it commits, or not, with it), told whether this is a fresh
+        install (no migration applied before: every database since the first has some)."""
         with self.connect() as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY)")
             applied = {row["version"] for row in conn.execute("SELECT version FROM schema_migrations")}
+            fresh = not applied
             migrations = resources.files("muxtower.infra.migrations").iterdir()
             scripts = sorted((f for f in migrations if f.name.endswith(".sql")), key=lambda f: f.name)
             for script in scripts:
@@ -114,4 +136,6 @@ class Database:
                     continue
                 for statement in statements(script.read_text()):  # one by one: executescript would commit
                     conn.execute(statement)
+                if after and version in after:
+                    after[version](conn, fresh)
                 conn.execute("INSERT INTO schema_migrations (version) VALUES (?)", (version,))

@@ -4,6 +4,7 @@ import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
 import { cn } from '@/lib/cn'
+import { onFontsLoaded } from '@/lib/fonts'
 import { PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import type { Track } from '@/lib/use-outbox'
 import { MAC, SEND_KEYS } from '@/lib/send-keys'
@@ -385,12 +386,14 @@ export function InputBar({
     let later = 0
     if (!el.value && wrap.rows === 'two') later = requestAnimationFrame(measure)
     else measure()
-    if (typeof ResizeObserver === 'undefined') return () => cancelAnimationFrame(later)
-    const watch = new ResizeObserver(() => el.value && measure())
-    watch.observe(el)
+    // The web font arriving re-wraps the text inside a box that keeps its size: no resize to hear of it.
+    const stopFonts = onFontsLoaded(() => el.value && measure())
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => el.value && measure())
+    watch?.observe(el)
     return () => {
       cancelAnimationFrame(later)
-      watch.disconnect()
+      watch?.disconnect()
+      stopFonts()
     }
   }, [draft, rows, wrap.rows])
   const panelLabel = textDialog ? 'keys' : choices.camera ? 'keys, camera and files' : 'keys and files'

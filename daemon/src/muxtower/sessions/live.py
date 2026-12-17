@@ -4,17 +4,23 @@ Hooks are precise but only say what happened; the screen says what is true now. 
 state wins until the screen proves it is over: the agent is visibly busy again, or no dialog has been
 on screen for STALE_HOOK_SECONDS (e.g. the user answered at the keyboard and no later hook fired). A hook's
 "busy" is believed until the screen has shown nothing at work, and the agent's input box, for the runtime's
-`busy_stale_seconds`; without the box, for its longer `busy_stale_hidden_seconds`."""
+`busy_stale_seconds`; without the box, for its longer `busy_stale_hidden_seconds`.
+
+A live link to the agent's own server (`linked`: `sources/linked.py`) is authoritative: while it is up, its state
+and its pending request are the session's, and none of the above applies (no stale "busy", no screen dialog over
+it); the screen is still read for the terminal view. While it is down the rules above apply as for any pane."""
 
 import json
+import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from muxtower.runtimes.models import (
     APPROVABLE_STATES,
     ATTENTION_STATES,
     DIALOG,
+    PANEL,
     AgentState,
     Option,
     PendingQuestion,
@@ -43,6 +49,9 @@ class HookState:
     transcript_path: str | None = None  # where the agent's hooks last said its transcript lives
     cwd: str | None = None  # the working directory its hooks last reported
     background: bool = False  # paused waiting on non-daemon background tasks or subagents
+    options: list[Option] = field(default_factory=list)  # a linked server's ways to answer its request
+    request_id: str | None = None  # a linked server's id of the request it waits on
+    interrupted: bool = False  # idle because the owner stopped the turn (a linked server said so): no "finished"
 
     def dump(self) -> str:
         """JSON for storage; the wall-clock time is stored so the hook's true age survives a restart."""
@@ -51,7 +60,8 @@ class HookState:
             "state": self.state.value, "age": age, "wall": time.time() - age,
             "tool_name": self.tool_name, "detail": self.detail, "last_message": self.last_message,
             "questions": [q.model_dump() for q in self.questions], "transcript_path": self.transcript_path,
-            "cwd": self.cwd, "background": self.background,
+            "cwd": self.cwd, "background": self.background, "interrupted": self.interrupted,
+            "options": [o.model_dump() for o in self.options], "request_id": self.request_id,
         }  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
@@ -70,6 +80,9 @@ class HookState:
             transcript_path=data.get("transcript_path"),
             cwd=data.get("cwd"),
             background=bool(data.get("background", False)),
+            interrupted=bool(data.get("interrupted")),
+            options=[Option.model_validate(o) for o in data.get("options") or []],
+            request_id=data.get("request_id"),
         )
 
 
@@ -79,6 +92,8 @@ class ScreenState:
     text: str
     since: float  # monotonic time the classified state was first seen
     ansi: str | None = None
+    # File hooks can fire behind a blocking dialog and never report its dismissal.
+    dialog_authoritative: bool = False
 
 
 @dataclass
@@ -97,6 +112,7 @@ class LiveSession:
     effective: Effective | None = None
     remote_id: str | None = None  # the same agent's Remote Control session (see claude_processes.py)
     transcript: str | None = None  # its Claude Code transcript file, when it has one
+    event_offset: int = 0
     hook_transcript: str | None = None  # the transcript its hooks last named
     hook_cwd: str | None = None  # the working directory its hooks last reported
     works_in: str | None = None  # the folder its transcript's latest line was written in (`transcript_cwd.py`)
@@ -104,11 +120,16 @@ class LiveSession:
     title_origin: AgentName | None = None  # where that name came from, and since when
     alt_screen: bool = False  # draws full screen: tmux keeps no scrollback for it
     attached: bool = False  # a terminal is attached to its tmux session
+    linked: bool = False  # its link to the agent's own server is up: `hook` is what that server says
+    linked_id: str | None = None  # the agent's own session its pane shows, as that server said (`remote_id`)
+    # Held while `hook` is read, changed and saved (a hook's request, a link's thread): no update is lost.
+    writing: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
     in_background: bool = False  # its agent moved the conversation to a background process (Claude Code)
     suggestion: str | None = None  # the prompt its agent suggests in its empty input line (Claude Code)
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)
     queue: Queue = Queue.NONE  # whether a message waits in its queue, as its screen shows it (`queued.py`)
     background_tasks: list[str] = field(default_factory=list)  # running tasks/timers/shells shown in terminal status
+    trust_note: str | None = None  # why team trust left its trust dialog to the owner (`teamtrust/`)
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -127,6 +148,9 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState, now: float) 
     if hook is None or hook.state in ATTENTION_STATES:
         return False
     state = screen.classification.state
+    if screen.dialog_authoritative:
+        # File hooks own ordinary turn state. Blocking dialogs are visible only on screen.
+        return state in (AgentState.IDLE, AgentState.BUSY)
     if screen.classification.kind == DIALOG:
         return hook.state == AgentState.BUSY and hook.at >= screen.since and now - hook.at < BUSY_DIALOG_GRACE_SECONDS
     if state == AgentState.BUSY:
@@ -146,9 +170,14 @@ def merge(
     now: float,
     busy_stale: float = 0.0,
     busy_stale_hidden: float = 0.0,
+    linked: bool = False,
     has_background_tasks: bool = False,
     background_keeps_busy: bool = False,
 ) -> Effective:
+    if linked:
+        return _linked(hook)
+    if screen is not None and screen.classification.kind == PANEL:
+        return _with_panel(hook, screen, now, busy_stale, busy_stale_hidden)
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
     rule = screen.classification.rule if screen else None
@@ -200,6 +229,8 @@ def merge(
 
     if screen is not None and rule is not None and not overruled:
         return Effective(screen_state, StateSource.SCREEN, rule, None)
+    if hook and screen and screen.dialog_authoritative and screen_state == hook.state:
+        return Effective(hook.state, StateSource.HOOK, None, None)
     if (
         hook is not None
         and hook.state == AgentState.BUSY
@@ -221,3 +252,37 @@ def merge(
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)
     return Effective(screen_state, StateSource.DEFAULT, None, None)
+
+
+def _linked(hook: HookState | None) -> Effective:
+    """A live link's word: its state, its pending request; an idle the owner made by stopping a turn is said as
+    `STALE_HOOK`, which no turn counts as finished (`turns.py`)."""
+    if hook is None:
+        return Effective(AgentState.UNKNOWN, StateSource.REMOTE, None, None)
+    if hook.state in ATTENTION_STATES:
+        pending = PendingAction(
+            state=hook.state,
+            tool_name=hook.tool_name,
+            detail=hook.detail,
+            questions=hook.questions,
+            options=hook.options,
+            request_id=hook.request_id,
+        )
+        return Effective(hook.state, StateSource.REMOTE, None, pending)
+    source = StateSource.STALE_HOOK if hook.interrupted and hook.state == AgentState.IDLE else StateSource.REMOTE
+    return Effective(hook.state, source, None, None)
+
+
+def _with_panel(
+    hook: HookState | None, screen: ScreenState, now: float, busy_stale: float, busy_stale_hidden: float
+) -> Effective:
+    """The agent's own panel the owner opened (`PANEL`: Claude Code's /config, /status…) asks nothing: the state
+    is what it would be with no rule matching the screen (its hooks', else the screen's), and the panel is said
+    as `pending.kind`, which no "needs you" counts. A prompt of the agent's that a hook still reports wins."""
+    c = screen.classification
+    plain = replace(screen, classification=replace(c, rule=None, kind=None, menu=None, detail=None))
+    under = merge(hook, plain, now, busy_stale, busy_stale_hidden)
+    if under.state in ATTENTION_STATES:
+        return under
+    source = StateSource.SCREEN if under.source == StateSource.DEFAULT else under.source
+    return Effective(under.state, source, c.rule, PendingAction(state=under.state, kind=PANEL, detail=c.detail))

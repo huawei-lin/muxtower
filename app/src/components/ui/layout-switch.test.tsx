@@ -20,8 +20,8 @@ it('draws a segment per layout, named, the current one checked; picks another, n
   expect(onChange).toHaveBeenCalledWith('session')
 })
 
-it('each segment carries its name as a tooltip; compact keeps them all, named', () => {
-  render(<LayoutSwitch value="full" options={options.slice(0, 2)} onChange={() => {}} compact />)
+it('each segment carries its name as a tooltip', () => {
+  render(<LayoutSwitch value="full" options={options.slice(0, 2)} onChange={() => {}} />)
   expect(screen.getAllByRole('radio')).toHaveLength(2)
   expect(screen.getByRole('radio', { name: 'Sidebar, list and session' })).toHaveAttribute('title', 'Sidebar, list and session')
   expect(screen.getByRole('radio', { name: 'List and session' })).toHaveAttribute('aria-checked', 'false')

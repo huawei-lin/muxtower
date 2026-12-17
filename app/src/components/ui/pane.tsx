@@ -8,8 +8,8 @@ export function Pane({ className, ruled = false, ...props }: ComponentProps<'sec
   return <section className={cn('flex min-h-0 min-w-0 flex-col bg-bg', ruled && 'border-r border-border', className)} {...props} />
 }
 
-/** The top bar of a pane: optional leading control (back), title with a subtitle, a live reading, trailing
- *  actions. The controls never give way: the title and the reading share what room is left. `zone`: the
+/** The top bar of a pane: optional leading control (back), title with a subtitle, trailing actions. The
+ *  controls never give way: the title has what room is left. `zone`: the
  *  control that shows the panes the layout hides, in the header grid's lead zone (`header-grid.tsx`), ruled
  *  off for the header's full height, the title on the grid's title edge after it. */
 export function PaneHeader({
@@ -18,7 +18,6 @@ export function PaneHeader({
   title,
   subtitle,
   actions,
-  reading,
   children,
   className,
   component,
@@ -30,10 +29,6 @@ export function PaneHeader({
   title: ReactNode
   subtitle?: ReactNode
   actions?: ReactNode
-  /** A live figure before the actions (the plan-usage chip), in the room the controls and the title leave:
-   *  an `@container` as wide as that, so what it holds says less as it narrows (its `@min-[…]:` variants),
-   *  down to nothing, and the controls never move. */
-  reading?: ReactNode
   /** Extra rows under the title row (search, filters). */
   children?: ReactNode
   className?: string
@@ -42,13 +37,10 @@ export function PaneHeader({
     <>
       <div className="flex min-h-10 items-center gap-1.5">
         {leading}
-        {/* With a reading, the title keeps its own width first (truncating only past that) and the reading
-            has the rest; without, the title has it all. */}
-        <div className={reading ? 'min-w-0 shrink' : 'min-w-0 flex-1'}>
+        <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2 text-base font-semibold">{title}</div>
           {subtitle ? <div className="truncate text-xs text-fg-muted">{subtitle}</div> : null}
         </div>
-        {reading ? <div className="@container flex min-w-0 flex-1 justify-end">{reading}</div> : null}
         {actions ? <div className="flex shrink-0 items-center gap-0.5">{actions}</div> : null}
       </div>
       {children}

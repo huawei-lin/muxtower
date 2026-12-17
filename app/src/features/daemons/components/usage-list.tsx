@@ -37,7 +37,8 @@ function MachineLine({ usage }: { usage: MachineUsage }) {
 }
 
 /** What the daemon, and each computer joined to it, uses: sampled there every few seconds. */
-export function UsageList({ daemonId }: { daemonId: string }) {
+/** `title`: its heading ("Usage"), or none where the page gives one. */
+export function UsageList({ daemonId, title = 'Usage' }: { daemonId: string; title?: string | null }) {
   const client = useDaemonClient(daemonId)
   const usage = useQuery({
     queryKey: daemonKey(daemonId, 'usage'),
@@ -48,8 +49,8 @@ export function UsageList({ daemonId }: { daemonId: string }) {
   })
   if (!usage.data?.length) return null
   return (
-    <section aria-label="Usage" className="flex flex-col gap-1">
-      <h3 className={ink.label}>Usage</h3>
+    <section aria-label={title ?? 'Usage'} className="flex flex-col gap-1">
+      {title ? <h3 className={ink.label}>{title}</h3> : null}
       <ul className={`${look.rows} flex flex-col`}>
         {usage.data.map((u) => (
           <MachineLine key={u.machine} usage={u} />

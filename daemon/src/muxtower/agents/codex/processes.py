@@ -22,8 +22,8 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from muxtower.agents.home import AgentHome
-from muxtower.agents.home import codex_home as default_codex_home
+from muxtower.agents.codex.metadata import rollout_parent
+from muxtower.agents.home import within
 from muxtower.infra.procfs import (
     Children,
     all_commands,
@@ -51,9 +51,12 @@ SEEN_CHARS = 60  # of a first message, enough to tell it from the others
 EMBEDDED = ("-c", "--config", "--enable", "--disable", "--search")
 
 
-def is_codex_client(argv: list[str]) -> bool:
-    """A `codex` someone types into (not an app-server, an `exec` run or an MCP server)."""
-    return os.path.basename(argv[0]) == "codex" and not {"app-server", "exec", "mcp-server"} & set(argv[1:3])
+def is_codex_client(argv: list[str], binary: str) -> bool:
+    """A Codex someone types into (not an app-server, an `exec` run or an MCP server): `binary` is the
+    runtime's executable (`RuntimeConfig.binary`), as argv names it."""
+    return os.path.basename(argv[0]) == os.path.basename(binary) and not {"app-server", "exec", "mcp-server"} & set(
+        argv[1:3]
+    )
 
 
 def runs_embedded(argv: list[str]) -> bool:
@@ -63,9 +66,9 @@ def runs_embedded(argv: list[str]) -> bool:
 
 
 class CodexProcesses:
-    def __init__(self, codex_home: Path | None = None, proc: Path = Path("/proc"), shared: bool = True) -> None:
-        self.home = codex_home or default_codex_home()
-        self.login_home = AgentHome("codex", self.home)
+    def __init__(self, codex_home: Path, proc: Path = Path("/proc"), shared: bool = True, *, binary: str) -> None:
+        self.binary = binary  # the runtime's executable (`RuntimeConfig.binary`): which processes are its clients
+        self.home = codex_home  # the Codex runtime's home (`agents/home.py` runtime_home)
         self.sessions = str(self.home / "sessions") + os.sep
         self.proc = proc
         self.shared = shared  # the threads of the shared app-server can be driven from here (`SharedCodexSource`)
@@ -98,7 +101,10 @@ class CodexProcesses:
             (
                 f
                 for f in open_files(pids, self.proc)
-                if f.startswith(self.sessions) and THREAD_ID.search(f) and self.login_home.contains(f)
+                if f.startswith(self.sessions)
+                and THREAD_ID.search(f)
+                and within(self.home, f)
+                and rollout_parent(f) is None
             ),
             None,
         )
@@ -108,7 +114,7 @@ class CodexProcesses:
 
     def _query(self, sql: str, args: tuple[object, ...]) -> list[tuple[object, ...]]:
         database = self.home / STATE_DB
-        if not self.login_home.contains(database):
+        if not within(self.home, database):
             return []
         try:
             # closed here: `with` on a connection only ends its transaction, and each one left to the garbage
@@ -121,7 +127,7 @@ class CodexProcesses:
     def _tui(self, pane_pid: int) -> int | None:
         """The pane's interactive `codex` process (not an app-server or a hook relay)."""
         for pid in family(pane_pid, Children(self.proc), SEARCH_DEPTH):
-            if (argv := argv_of(pid, self.proc)) and is_codex_client(argv):
+            if (argv := argv_of(pid, self.proc)) and is_codex_client(argv, self.binary):
                 return pid
         return None
 
@@ -130,7 +136,7 @@ class CodexProcesses:
         threads are theirs, not the shared app-server's). Looked at once for all panes, every few seconds."""
         at, clients, held = self._seen
         if time.monotonic() - at >= SHARED_TTL_SECONDS:
-            clients = {pid: argv for pid, argv in all_commands(self.proc).items() if is_codex_client(argv)}
+            clients = {pid: argv for pid, argv in all_commands(self.proc).items() if is_codex_client(argv, self.binary)}
             held = {f for f in open_files(clients, self.proc) if f.startswith(self.sessions)}
             self._seen = (time.monotonic(), clients, held)
         return clients, held
@@ -161,7 +167,10 @@ class CodexProcesses:
             rows = self._query("SELECT id, rollout_path, '' FROM threads WHERE id = ? AND archived = 0", (named,))
             return (
                 (str(rows[0][0]), str(rows[0][1]))
-                if rows and os.path.isfile(str(rows[0][1])) and self.login_home.contains(str(rows[0][1]))
+                if rows
+                and os.path.isfile(str(rows[0][1]))
+                and within(self.home, str(rows[0][1]))
+                and rollout_parent(str(rows[0][1])) is None
                 else None
             )
         started = started_at(pid, self.proc) or 0.0
@@ -172,7 +181,11 @@ class CodexProcesses:
             (cwd, int(started) - START_SLACK_SECONDS, CANDIDATES),
         )
         clients, held = self._clients()
-        rows = [r for r in rows if str(r[1]) not in held]
+        rows = [
+            r
+            for r in rows
+            if str(r[1]) not in held and within(self.home, str(r[1])) and rollout_parent(str(r[1])) is None
+        ]
         seen = " ".join(screen.split()).lower()
         shown = [r for r in rows if (first := " ".join(str(r[2]).split()).lower()[:SEEN_CHARS]) and first in seen]
         if not shown:
@@ -184,7 +197,7 @@ class CodexProcesses:
         rows = shown or rows
         return (
             (str(rows[0][0]), str(rows[0][1]))
-            if rows and os.path.isfile(str(rows[0][1])) and self.login_home.contains(str(rows[0][1]))
+            if rows and os.path.isfile(str(rows[0][1])) and within(self.home, str(rows[0][1]))
             else None
         )
 
@@ -214,6 +227,17 @@ class CodexProcesses:
         return name[:80] if name else None
 
     def transcript_for(self, agent_id: str) -> str | None:
+        # A session kept before helpers were filtered may still name a child.
+        seen: set[str] = set()
+        while agent_id not in seen and (path := self._path(agent_id)):
+            seen.add(agent_id)
+            parent = rollout_parent(path)
+            if parent is None:
+                return path
+            agent_id = parent
+        return None
+
+    def _path(self, agent_id: str) -> str | None:
         if not UUID.fullmatch(agent_id):
             return None
         rows = self._query("SELECT rollout_path FROM threads WHERE id = ?", (agent_id,))

@@ -1,7 +1,7 @@
 import { ChevronLeft, PanelLeft } from 'lucide-react'
 import { cn } from '@/lib/cn'
-import { Button, ICON_BUTTON_SIZE, type ControlSize } from './button'
-import { CornerMark } from './indicators'
+import type { ControlSize } from './button'
+import { HeaderButton } from './header-link'
 import { focusRing } from './styles'
 
 /** A layout drawn as itself, in an icon's box: a window with `panes` columns, the first ones narrow (a
@@ -38,18 +38,16 @@ export interface LayoutOption<T extends string> {
 
 /** Which panes stand side by side: a segment per layout, each drawn as the layout it gives, the current
  *  one filled (in both themes, not just outlined), each named and with its name as a tooltip. Picking the
- *  current one again does nothing. `compact`: its size in a pane's header, beside the panel-left. */
+ *  current one again does nothing. */
 export function LayoutSwitch<T extends string>({
   value,
   options,
   onChange,
-  compact = false,
   className,
 }: {
   value: T
   options: LayoutOption<T>[]
   onChange: (value: T) => void
-  compact?: boolean
   className?: string
 }) {
   return (
@@ -69,7 +67,7 @@ export function LayoutSwitch<T extends string>({
           title={o.label}
           onClick={() => o.value !== value && onChange(o.value)}
           className={cn(
-            `flex h-6 ${compact ? 'w-6' : 'w-7'} items-center justify-center rounded-sm transition-colors select-none ${focusRing}`,
+            `flex h-6 w-7 items-center justify-center rounded-sm transition-colors select-none ${focusRing}`,
             o.value === value ? 'bg-fg text-bg' : 'text-fg-muted hover:bg-surface-muted hover:text-fg',
           )}
         >
@@ -102,24 +100,21 @@ export function ShowPanesButton({
   alert?: boolean
   expanded?: boolean
   variant?: keyof typeof PANES_VARIANT
-  /** `sm` beside the switch; `md`, touch-sized, in a header's lead zone. */
+  /** The pointer's (`useControlSize`), as the header's other icon buttons; `md`, touch-sized, in a header's lead zone. */
   size?: ControlSize
   onClick: () => void
 }) {
   const { Icon, icon } = PANES_VARIANT[variant]
   return (
-    <Button
-      variant="ghost"
-      size={ICON_BUTTON_SIZE[size]}
-      aria-label={label}
-      title={label}
+    <HeaderButton
+      icon={<Icon />}
+      label={label}
+      count={count}
+      alert={alert}
+      size={size}
       aria-expanded={expanded}
-      data-badge={count > 0 ? 'count' : alert ? 'dot' : undefined}
       onClick={onClick}
-      className={cn('relative', icon)}
-    >
-      <Icon />
-      <CornerMark count={count} alert={alert} />
-    </Button>
+      className={icon}
+    />
   )
 }

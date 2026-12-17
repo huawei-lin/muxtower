@@ -1,72 +1,27 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowLeft } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
-import { AccountSettings } from '@/features/daemons/components/account-settings'
-import { SettingsForm } from '@/features/daemons/components/settings-form'
-import { DictionarySettings } from '@/features/voice/components/dictionary'
-import { PlaybookSettings } from '@/features/playbook/components/playbook-settings'
-import { SearchStatus } from '@/features/palette/components/search-status'
-import { TriggersSettings } from '@/features/triggers/components/triggers-settings'
-import { TtsSettings } from '@/features/voice/components/tts-settings'
-import { useDaemon } from '@/lib/daemons/store'
-import { ink } from '@/components/ui/intents'
+import { createFileRoute, redirect } from '@tanstack/react-router'
+import { useDaemonsStore } from '@/lib/daemons/store'
+
+/** Where a daemon's settings page went: its machine's page under Settings › Machines (a node's with `node`), or a
+ *  project's playbook (`playbook`). Kept for links in older notifications and bookmarks. */
+export function daemonSettingsRedirect(daemonId: string, search: { node?: string; playbook?: string }, hubName: string | undefined) {
+  if (search.playbook)
+    return {
+      to: '/settings/$category/$page',
+      params: { category: 'teams', page: 'playbook' },
+      search: { for: search.playbook, hub: daemonId },
+    } as const
+  if (search.node || hubName)
+    return { to: '/settings/machines/$daemonId/$machine', params: { daemonId, machine: search.node ?? hubName! } } as const
+  return { to: '/settings/$category', params: { category: 'machines' } } as const
+}
 
 export const Route = createFileRoute('/daemons_/$daemonId/settings')({
   validateSearch: (search: Record<string, unknown>): { node?: string; playbook?: string } => ({
     ...(typeof search.node === 'string' && search.node ? { node: search.node } : {}),
-    // A project's playbook opened from its Team dialog ("edit").
     ...(typeof search.playbook === 'string' && search.playbook ? { playbook: search.playbook } : {}),
   }),
-  component: SettingsPage,
+  beforeLoad: ({ params, search }) => {
+    const name = useDaemonsStore.getState().daemons.find((d) => d.id === params.daemonId)?.name
+    throw redirect({ ...daemonSettingsRedirect(params.daemonId, search, name), replace: true })
+  },
 })
-
-/** One machine's feature settings: a daemon's, or (`?node=`) a computer joined to it. */
-function SettingsPage() {
-  const { daemonId } = Route.useParams()
-  const { node, playbook } = Route.useSearch()
-  const daemon = useDaemon(daemonId)
-  return (
-    <Pane className="flex-1" aria-label="Settings">
-      <PaneHeader
-        leading={
-          <Button asChild variant="ghost" size="icon-sm" aria-label="Back to Daemons">
-            <Link to="/daemons">
-              <ArrowLeft />
-            </Link>
-          </Button>
-        }
-        title={<h1>Settings</h1>}
-        subtitle={node ? `${node} · through ${daemon?.name ?? 'its hub'}` : daemon?.name}
-      />
-      <PaneBody>
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4">
-          {daemon ? (
-            <>
-              {playbook ? <PlaybookSettings daemonId={daemonId} project={playbook} /> : null}
-              <AccountSettings daemonId={daemonId} node={node} />
-              <SettingsForm
-                daemonId={daemonId}
-                node={node}
-                extras={
-                  node
-                    ? undefined
-                    : {
-                        'Voice input': <DictionarySettings daemonId={daemonId} />,
-                        Search: <SearchStatus daemonId={daemonId} />,
-                        'Read aloud voice': <TtsSettings daemonId={daemonId} />,
-                        // The hub's triggers, under the mode their sessions start in.
-                        Triggers: playbook ? undefined : <TriggersSettings daemonId={daemonId} titled={false} />,
-                      }
-                }
-              />
-              {node || playbook ? null : <PlaybookSettings daemonId={daemonId} />}
-            </>
-          ) : (
-            <p className={ink.hint}>Unknown daemon.</p>
-          )}
-        </div>
-      </PaneBody>
-    </Pane>
-  )
-}

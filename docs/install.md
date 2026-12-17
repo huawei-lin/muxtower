@@ -4,8 +4,10 @@
 
 ## Quick start
 
+Needs Python 3.11+, tmux (`brew install tmux`, `sudo apt install tmux`, …) and pipx, on the machine your agents run on. Without tmux, `muxtower serve` and `muxtower pair` warn with the command that installs it there, and no session starts.
+
 ```sh
-pipx install muxtower
+pipx install muxtower        # or, with Homebrew: brew install jiaton/muxtower/muxtower (tmux comes with it)
 cd ~/code/my-project
 muxtower run claude          # starts the daemon if needed, opens Claude Code in a managed tmux session
 muxtower pair                # prints a one-time code
@@ -14,6 +16,10 @@ muxtower pair                # prints a one-time code
 Open the daemon's address on your phone and enter the code. The daemon cannot know which address your phone uses (LAN, tailnet, tunnel), so it does not guess; once you set `public_url`, `muxtower pair` also shows a QR code you can scan.
 
 For the app to install on the phone and send notifications, the daemon needs an HTTPS address: [your own domain](#your-own-domain-reachable-from-anywhere) behind any reverse proxy or tunnel, or, quickest, [Tailscale](#quickest-tailscale) with one more command, `muxtower expose tailscale`, before `muxtower pair`.
+
+Once a device is paired, `muxtower pair` (and `--join`, `--leave`, `--revoke`) waits for you to allow it on that device (its Inbox, and a push): an agent on this machine can run the command too. Lost every device? Stop the daemon, delete `<state>/pairing-latch` (`~/.local/state/muxtower/pairing-latch` by default), start it, then `muxtower pair` ([Security](security.md)).
+
+Start the daemon from a normal terminal, not from inside Claude Code: what it starts there keeps that session's sandbox (on macOS, logins then can't reach the Keychain) and its provider settings. `muxtower run` won't start a daemon there, `muxtower serve` warns, and if muxtower's tmux server was started there, `tmux -L muxtower kill-server` (it ends muxtower's sessions) starts it afresh.
 
 Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents you already started in plain tmux are picked up automatically.
 
@@ -25,6 +31,8 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it |
 | `muxtower attach [NAME]` | open a live session in this terminal, never an archived one (a hidden one only when named; one a restart interrupted is started again first) |
 | `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node; `--leave` stops |
+| `muxtower expose` | show the configured primary, LAN and public addresses |
+| `muxtower expose lan` | add a private address on this machine. Restart the daemon to apply it |
 | `muxtower expose tailscale` | serve the daemon over HTTPS on your tailnet (`tailscale serve`) and set `public_url` to that address; `--off` undoes it |
 | `muxtower trigger NAME` | fire one of your triggers from your own script: `--data FILE` (or `-` for stdin) for the event, `--key KEY` for its dedupe key; `--list` lists them. See [Triggers](#triggers) |
 | `muxtower forget-lineage SESSION_ID` | forget where a Remote Control session came from (a fork shown under the wrong session): it is worked out again when the daemon restarts; `--all` for every session |
@@ -47,7 +55,7 @@ It prints one line, such as `deal-watch: delivered → buyer (3f2a…)`, and exi
 
 An agent can make a trigger too, when you ask it to watch something outside muxtower (a mail, a price, a CI webhook, a file appearing; never to hand a teammate work, which is `send_task`) ([Teams](teams.md)). It delivers to that agent's own session, unless you aim it elsewhere when you edit it, and fires nothing until you approve it, from the notification or the session that made it, where it waits as its prompts do; until then its events are logged as `not_approved` and dropped.
 
-From another program, with the trigger's secret (shown once, when it is made or rotated), at the hub's LAN address (it must listen there: `host = "0.0.0.0"`):
+From another program, with the trigger's secret (shown once, when it is made or rotated), at the hub's LAN address (run `muxtower expose lan` and restart first):
 
 ```sh
 curl -X POST "http://192.168.1.10:8731/v1/triggers/TRIGGER_ID/fire?key=item-42" \
@@ -77,6 +85,16 @@ muxtower expose tailscale     # → https://<machine>.<tailnet>.ts.net, written 
 ```
 
 It runs `tailscale serve` for you, which keeps serving across restarts. The first time, Tailscale may ask you to turn on HTTPS for the tailnet; on Linux it needs root or `sudo tailscale set --operator=$USER` once.
+
+## On a trusted LAN
+
+**Plain HTTP sends tokens unencrypted.** Avoid shared Wi-Fi. The app cannot install or receive push notifications over LAN HTTP. For HTTPS, use `muxtower expose tailscale`.
+
+1. Run `muxtower expose lan` and pick a numbered address, or use `muxtower expose lan --ip 192.168.1.20`. The menu skips common virtual interfaces. `--ip` accepts a private address on any interface. Linux needs `ip` (iproute2). macOS uses `ifconfig`.
+2. Restart the daemon yourself. Run `muxtower pair`, open the LAN address directly in the phone's browser and enter the code. With Tailscale enabled, the QR code still points to HTTPS.
+3. Run `muxtower expose` to see the configuration. Repeat the LAN command to add addresses. To clear them, run `muxtower expose lan --off` and restart. This leaves Tailscale alone. Likewise, `muxtower expose tailscale --off` leaves LAN listeners alone.
+
+`muxtower expose lan --all` opens **every IPv4 interface**, including public ones. Prefer a single address. If an address changes, Settings › Machines shows what failed at the last start. Run `muxtower expose lan` again to pick the new address. It removes addresses the machine no longer has. Restart to refresh the warning. To narrow `--all`, run `muxtower expose lan --off` before adding the addresses you want.
 
 ## Your own domain, reachable from anywhere
 
@@ -118,6 +136,8 @@ WantedBy=default.target
 systemctl --user enable --now muxtower && loginctl enable-linger "$USER"
 ```
 
+Installed with Homebrew, a service starts `$(brew --prefix)/opt/muxtower/bin/muxtower serve`: that path stays the same across upgrades, while the `Cellar/muxtower/<version>` one goes with the version.
+
 ### macOS (LaunchAgent)
 
 ```sh
@@ -130,14 +150,21 @@ Grant macOS Privacy & Security permissions once to `MuxTowerAgent` (and enable `
 
 ## Updating
 
-Update with the tool you installed it with, then restart the daemon (`systemctl --user restart muxtower` for the service above):
+**From the app.** On the hub's page (Settings › Machines › the hub), *Update to X* shows as soon as a newer release is out. After a confirmation the hub installs it on itself and starts again on it: sessions keep running (tmux is not the daemon's child, and the daemon keeps its process id, so systemd or launchd see no stop), and the app follows the steps (downloading, installing, checking, restarting) and reconnects. Every download happens first, so no network changes nothing; the muxtower wheel must match the sha256 PyPI gives for it; the environment is copied before the offline install (twice its size must be free, before the download and after it) and put back as it was if the install or the check after it fails. The hub installs with the tool that made the install, pinned to that release for this run only: pipx (`pipx upgrade`, version 1.4 or later; proven on 1.4.3, 1.17.10 and 1.21.4, a venv pipx made with uv included); an update may refresh pipx's shared libraries (online, before anything else changes), and a rollback leaves them refreshed, uv (`uv pip install` into the tool's environment), or pip in muxtower's own virtual environment; `pipx list` or `uv tool list` then show the new version, and a later `pipx upgrade` or `uv tool upgrade` works as before. It cannot from a system Python, an environment it may not write, a container (rebuild the image instead), Windows, a Homebrew install (update it with brew), or an install it cannot tell the kind of: the page then says why and shows the commands below. Only a paired device may ask (not the local `muxtower` command's token), and only for the newest release the hub itself found on PyPI. When a release changes what confines the concierge (its guard, `hooks/guard.py`), the update starts the concierge again once (its launch stamp), as any upgrade does.
+
+**If the hub does not come back after an update.** Just before it restarts, the daemon logs (at WARNING, in its journal or `daemon.log`) the one command that puts the old version back, for example `mv ~/.local/share/pipx/venvs/muxtower ~/.local/share/pipx/venvs/muxtower.bad && mv ~/.local/state/muxtower/update/<run>/snapshot ~/.local/share/pipx/venvs/muxtower` (with `cp -a` in place of the second `mv` when the two are on different file systems). Run it on the machine, then start the daemon again (`systemctl --user restart muxtower`). The copy is kept until the new version has started; troubleshooting: `journalctl --user -u muxtower | grep "does not come back"` finds that line.
+
+**By hand.** Update with the tool you installed it with, then restart the daemon (`systemctl --user restart muxtower` for the service above):
 
 ```sh
 pipx upgrade muxtower            # pipx
 uv tool upgrade muxtower         # uv tool
 python -m pip install --upgrade muxtower   # pip, with the Python of muxtower's environment
+brew update && brew upgrade muxtower       # Homebrew
 ```
 
-**Being told about a newer release.** Once a day the hub asks PyPI's public JSON (`https://pypi.org/pypi/muxtower/json`) which releases exist, with a plain GET that sends nothing about you; when PyPI has a newer one, it also reads the project's list of releases marked important (`https://muxtower.dev/important-releases.json`). Without internet it stays silent. When it is worth saying, a quiet line shows under the hub in the app's Daemons page ("0.1.229 is available · you have 0.1.201 · how to update"), with a small dot on the Daemons entry; never a notification. It is worth saying when the release you run came out at least 7 days ago, or at once when a newer release fixes a security or data-loss problem. *How to update* shows the command for the way this install was made (pipx, uv tool, pip or uv pip, read from the install itself; otherwise each of them) and links to the release history. × hides it on every device for 7 days, or until a newer important release. Turn it off with `updates.check = false` (Settings → Updates). A daemon run from a source checkout never asks.
+Installed with Homebrew, the hub never updates itself from the app (brew owns its folder): the page shows brew's command. Restart muxtower straight after `brew upgrade`, which removes the version that was running at once. Sessions keep their hooks across it: these run from copies among muxtower's hook files, through brew's `opt` path.
+
+**Being told about a newer release.** Once a day the hub asks PyPI's public JSON (`https://pypi.org/pypi/muxtower/json`) which releases exist, with a plain GET that sends nothing about you; when PyPI has a newer one, it also reads the project's list of releases marked important (`https://muxtower.dev/important-releases.json`). Without internet it stays silent. When it is worth saying, a quiet line shows under the hub in the app's Settings › Machines ("0.1.229 is available · you have 0.1.201 · how to update"), with a small dot on the Settings entry; never a notification. It is worth saying when the release you run came out at least 7 days ago, or at once when a newer release fixes a security or data-loss problem. *How to update* shows the command for the way this install was made (pipx, uv tool, pip or uv pip, Homebrew, read from the install itself; otherwise each of them) and links to the release history. × hides it on every device for 7 days, or until a newer important release. Turn it off with `updates.check = false` (Settings → Updates). A daemon run from a source checkout never asks.
 
 Computers joined to a hub never ask: they follow their hub's version as `hub.update` says ([More than one computer](multi-machine.md)), so update the hub and they come along.

@@ -3,7 +3,7 @@
  * a notification of a session already read was or was not taken away on a device. Tags, ids, counts and
  * times only, never a notification's title or body. Kept in IndexedDB (the newest RING_SIZE), posted to the
  * daemon by the app when a page of it is open (`features/push/api/report-push-log.ts`, diagnostics source
- * `push-clear`), and shown in Daemons › Diagnostics.
+ * `push-clear`), and shown in Settings › Advanced › Diagnostics.
  */
 import { idbRing } from './idb-ring'
 import type { CloseOutcome } from './sw-notifications'

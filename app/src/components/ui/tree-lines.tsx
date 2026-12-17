@@ -1,14 +1,16 @@
 import { cn } from '@/lib/cn'
 
 /** A fork tree's metrics: a level's indent, and where its rail and joins fall on a row (under the rows'
- *  state icons). */
-export const TREE_INDENT_REM = 1.25
-const RAIL_REM = 1.3 // a level's rail, from its rows' left edge: under their state icons' centres
-const ICON_MID_REM = 1.25 // a row's state icon's centre, from the row's top
-const ICON_BELOW_REM = 1.75 // just under it
-const LINE = 'pointer-events-none absolute z-10 border-fg-muted/60' // over the row, whose swipe layer paints a ground
+ *  avatars: 40 px, centred in a row of three lines, `listRow`). The indent puts a fork's avatar clear of its
+ *  parent's rail, with room for the join. */
+export const TREE_INDENT_REM = 2
+const ICON_MID_REM = 2.75 // a row's avatar's centre, from the row's top
+const ICON_BELOW_REM = 4.25 // just under it
+// Over the row, whose swipe layer paints a ground. `--rail`: a level's rail from its rows' left edge, under
+// their avatars' centres (the row's padding and half an avatar: `listRow`).
+const LINE = 'pointer-events-none absolute z-10 border-fg-muted/60 [--rail:2rem] sm:[--rail:2.25rem]'
 
-const railX = (level: number) => `calc(${level * TREE_INDENT_REM}rem + ${RAIL_REM}rem)`
+const railX = (level: number) => `calc(${level * TREE_INDENT_REM}rem + var(--rail))`
 
 /** The tree's lines on a row (file-tree style): at each level above it, the rail of an ancestor that has
  *  more forks below (`rails`); its own join to its parent's rail (├, or └ when it is the last); and, when
@@ -24,7 +26,7 @@ export function TreeLines({ depth, rails, last, open }: { depth: number; rails: 
           <span
             aria-hidden
             data-join={last ? 'last' : 'more'}
-            className={cn(LINE, 'top-0 w-2.5 border-b border-l', last && 'rounded-bl-md')}
+            className={cn(LINE, 'top-0 w-3 border-b border-l', last && 'rounded-bl-md')}
             style={{ left: railX(depth - 1), height: `${ICON_MID_REM}rem` }}
           />
           {last ? null : (

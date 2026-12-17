@@ -43,6 +43,8 @@ class NoThreads:
 
 class SharedCodexSource(CodexSource):
     shared = True
+    headless = False  # its threads run in Codex's own clients; it starts none
+    loop_name = "codex-shared"
 
     def __init__(self, port: AppServerPort) -> None:
         super().__init__(port, NoThreads())  # type: ignore[arg-type]

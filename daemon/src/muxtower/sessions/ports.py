@@ -4,6 +4,7 @@ is two Protocols. Who implements which is listed in `conformance.py`."""
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -15,6 +16,7 @@ from muxtower.terminal.ports import PaneRef
 
 if TYPE_CHECKING:
     from muxtower.agents.account_models import AccountBinding
+    from muxtower.infra.bus import EventBus
     from muxtower.runtimes.models import AgentState
     from muxtower.sessions.claude_processes import ClaudeProcess
     from muxtower.sessions.models import Conversation, Session
@@ -52,6 +54,9 @@ class SessionRecord:
     account: AccountBinding | None = None
     launch_home: str | None = None
     interrupted_at: datetime | None = None  # its machine restarted under it: kept to be resumed (`recovery/`)
+    # When its own transcript first held a message to its agent, written after it started: its agent got past its
+    # trust dialog (`teamtrust/conversed.py`). Written only by `note_conversed`.
+    conversed_at: datetime | None = None
 
 
 class SessionRepository(Protocol):
@@ -63,6 +68,10 @@ class SessionRepository(Protocol):
     def load_hook_state(self, session_id: str) -> str | None: ...
     def note_remote_ids(self, session_id: str, remote_ids: Iterable[str]) -> None: ...
     def remote_ids(self) -> dict[str, str]: ...
+    def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None: ...
+    def note_conversed(self, session_id: str, at: datetime) -> None: ...
+    def agent_ids(self) -> dict[str, str]: ...
+    def agent_ids_of(self, session_id: str) -> builtins.list[str]: ...
 
 
 @dataclass(frozen=True)
@@ -80,8 +89,13 @@ class ArchiveRecord:
 
 class ArchiveRepository(Protocol):
     def list(self) -> list[ArchiveRecord]: ...
-    def add(self, record: ArchiveRecord) -> None: ...
+    def add(self, record: ArchiveRecord, replace: bool = True) -> bool: ...
     def delete(self, session_id: str) -> None: ...
+    # Started again, not yet proven (`recovery/service.py`).
+    def take_out(self, session_id: str, started_at: datetime) -> None: ...
+    def hold(self, session_id: str, started_at: datetime) -> None: ...
+    def holds(self) -> dict[str, tuple[ArchiveRecord | None, datetime]]: ...
+    def release(self, session_id: str) -> None: ...
 
 
 class ClaudeProcessPort(Protocol):
@@ -122,14 +136,20 @@ class PaneAgentLookup(Protocol):
 
 
 @runtime_checkable
-class ConversationLookup(Protocol):
+class TranscriptLookup(Protocol):
+    """A transcript found by conversation id, including agents without remote bridges."""
+
+    def transcript_for(self, agent_id: str) -> str | None: ...
+
+
+@runtime_checkable
+class ConversationLookup(TranscriptLookup, Protocol):
     """Conversations found by id in the files an agent keeps on this machine, its process gone or not."""
 
     def stamp(self) -> object:
         """What changes when what is known of those files may have."""
         ...
 
-    def transcript_for(self, agent_id: str) -> str | None: ...
     def agent_for_remote(self, remote_id: str) -> str | None: ...
     def conversation_of(self, remote_id: str) -> tuple[str, str] | None:
         """A Remote Control session's conversation id and folder."""
@@ -145,10 +165,12 @@ class ConversationLookup(Protocol):
         ...
 
 
+@runtime_checkable
 class HeadlessStarter(Protocol):
-    """A source that also starts sessions of one runtime without a terminal."""
+    """A source that also starts sessions of one runtime without a terminal, where `headless` says so."""
 
     runtime: str
+    headless: bool
 
     def start(self, cwd: str, name: str | None) -> Session: ...
 
@@ -157,14 +179,23 @@ class SessionSourcePort(Protocol):
     """Sessions muxtower reaches other than through local tmux (e.g. Remote Control). A source owns
     the ids it lists, keeps its own cache fresh, and does the actions its sessions' capabilities offer."""
 
+    @property
+    def runtime(self) -> str | None:
+        """The runtime its sessions run (`Session.runtime`): their account and label follow its spec. None:
+        several (a node's sessions, each saying its own)."""
+        ...
+
     def owns(self, session_id: str) -> bool: ...
     def views(self) -> list[Session]: ...
     def get(self, session_id: str) -> Session: ...
     def conversation(self, session_id: str, after: int, limit: int) -> Conversation: ...
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None
-    ) -> tuple[AgentState, str]: ...
-    def deny(self, session_id: str) -> AgentState: ...
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
+    ) -> tuple[AgentState, str]:
+        """`expected`: the request the owner saw (`PendingAction.request_id`); a source that holds its own requests
+        answers only that one (else Conflict), one that does not may ignore it."""
+
+    def deny(self, session_id: str, expected: str | None = None) -> AgentState: ...
     def send_text(self, session_id: str, text: str, images: list[ImageInput] | None = None) -> None: ...
     def send_key(self, session_id: str, key: str) -> None: ...
     def mark_read(self, session_id: str) -> None: ...
@@ -177,6 +208,17 @@ class SessionSourcePort(Protocol):
         ...
 
 
+class LoopedSource(SessionSourcePort, Protocol):
+    """A source that keeps itself fresh in a loop of its own (`app.py` runs it): the agent's app-server
+    sources (`builders.py` build_sources)."""
+
+    loop_name: str  # its loop's task, as the logs name it
+    shared: bool  # its sessions are threads of its runtime's own shared app-server (the pane plugin drives them)
+
+    async def run_loop(self, bus: EventBus) -> None: ...
+    def close(self) -> None: ...
+
+
 @runtime_checkable
 class PaneInputSource(Protocol):
     """A source whose sessions run in a terminal pane elsewhere (a node's), and that acts on the agent's input
@@ -185,6 +227,24 @@ class PaneInputSource(Protocol):
     def accept_suggestion(self, session_id: str, text: str) -> None: ...
     def send_now(self, session_id: str) -> None: ...
     def resolve_unsent(self, session_id: str, unsent_id: str, *, send: bool) -> None: ...
+
+
+@runtime_checkable
+class FreshStarting(Protocol):
+    """A source whose sessions start fresh where they run (a node's daemon: `sessions/fresh_start.py`)."""
+
+    def fresh_start(self, session_id: str, message: str, check_only: bool) -> str:
+        """The handover as it is (or would be) sent, `{role}` already filled in; Conflict when it cannot now."""
+        ...
+
+
+@runtime_checkable
+class Interruptible(Protocol):
+    """A source that stops what one of its sessions is doing in its own way (an API call, not a key)."""
+
+    def interrupt(self, session_id: str) -> AgentState:
+        """Stops its turn, if one runs; its state when asked (idempotent: nothing running sends nothing)."""
+        ...
 
 
 @runtime_checkable

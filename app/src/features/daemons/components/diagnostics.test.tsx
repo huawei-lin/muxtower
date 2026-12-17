@@ -11,7 +11,7 @@ beforeEach(() => {
   useDaemonsPagePrefs.setState({ diagnosticsOpen: false })
 })
 
-async function renderAt(path = '/daemons') {
+async function renderAt(path = '/settings/advanced') {
   const root = createRootRoute({
     component: () => <Diagnostics extra={<p>the push log</p>} extraAnchor="push-log" />,
   })
@@ -46,7 +46,7 @@ it('says first in plain words whether all is well; the numbers are under Details
   expect(screen.getByText('JS heap')).toBeInTheDocument()
 })
 
-it('is a native button, focusable (Enter and Space: e2e/diagnostics.spec.ts)', async () => {
+it('is a native button, focusable (the browser gives it Enter and Space)', async () => {
   const toggle = await renderAt()
   expect(toggle.tagName).toBe('BUTTON')
   expect(toggle).toHaveAttribute('type', 'button')
@@ -55,10 +55,15 @@ it('is a native button, focusable (Enter and Space: e2e/diagnostics.spec.ts)', a
 })
 
 it('remembers open or folded on this device', async () => {
-  fireEvent.click(await renderAt())
+  const toggle = await renderAt()
+  fireEvent.click(toggle)
   expect(JSON.parse(localStorage.getItem('muxtower.daemons-page')!).state.diagnosticsOpen).toBe(true)
   await act(() => useDaemonsPagePrefs.persist.rehydrate())
   expect(useDaemonsPagePrefs.getState().diagnosticsOpen).toBe(true)
+  fireEvent.click(toggle) // folded again: kept folded
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('button', { name: 'Diagnostics details' })).toBeNull()
+  expect(JSON.parse(localStorage.getItem('muxtower.daemons-page')!).state.diagnosticsOpen).toBe(false)
 })
 
 it('opens as it was left', async () => {
@@ -103,7 +108,7 @@ it.each(['diagnostics', 'push-log'])('opens for a link to #%s, and lands there',
     scrolled.push(this.id)
   }
   try {
-    const toggle = await renderAt(`/daemons#${hash}`)
+    const toggle = await renderAt(`/settings/advanced#${hash}`)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('the push log')).toBeInTheDocument()
     expect(scrolled).toContain(hash)

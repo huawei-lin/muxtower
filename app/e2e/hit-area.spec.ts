@@ -114,7 +114,7 @@ for (const width of [390, 880]) {
         const asked = request.method === 'GET' && new URL(request.url).pathname === '/v1/update'
         return asked ? Response.json({ enabled: true, notice }) : real(request)
       }
-      location.hash = '#/daemons'
+      location.hash = '#/settings/device'
     })
     const how = page.getByRole('button', { name: 'how to update' })
     await how.click({ timeout: 15_000 })

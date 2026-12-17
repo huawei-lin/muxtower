@@ -6,12 +6,13 @@ from dataclasses import replace
 
 from pydantic import BaseModel, Field
 
+from muxtower import __version__
 from muxtower.concierge.service import ConciergeService
-from muxtower.errors import Invalid
+from muxtower.errors import Conflict, Invalid
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, line
 from muxtower.mcp.reach import events_everywhere, listing_everywhere, reaching, starting_anywhere
-from muxtower.mcp.sender import headed, sender_label
+from muxtower.mcp.sender import HEAD, caller_label, headed
 from muxtower.mcp.session_tools import SessionTools
 from muxtower.mcp.team_tools import Forward, TeamTools
 from muxtower.mcp.tool import Tool
@@ -24,7 +25,7 @@ from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import ConversationItemKind, ItemStatus, Listing, Session
 from muxtower.sessions.watches import SessionWatches
 from muxtower.shared.tool import ShareTool
-from muxtower.teams.service import TeamService
+from muxtower.teams.service import NOTE_CHARS, TeamService
 from muxtower.teams.tasks import TaskService
 from muxtower.terminal.models import SendInput
 
@@ -69,6 +70,15 @@ class ApproveArgs(SessionArg):
     answers: list[list[str]] | None = Field(
         default=None, description="for a QUESTIONS prompt: the option labels picked for each question, in order"
     )
+    expected: str | None = Field(default=None, description="REQUEST id from read_session")
+
+
+class VersionsArgs(BaseModel):
+    pass
+
+
+class DenyArgs(SessionArg):
+    expected: str | None = Field(default=None, description="REQUEST id from read_session")
 
 
 def _clip(text: str, chars: int) -> str:
@@ -102,8 +112,10 @@ class McpTools:
                  "otherwise use send_task.", MessageArgs, self.send_message),
             Tool("approve", "Answer a session's pending permission prompt or question with an option.",
                  ApproveArgs, self.approve),
-            Tool("deny", "Decline a session's pending prompt.", SessionArg, self.deny),
-            Tool("interrupt", "Stop what a session is doing (Escape).", SessionArg, self.interrupt),
+            Tool("deny", "Decline a session's pending prompt.", DenyArgs, self.deny),
+            Tool("interrupt", "Stop what a session is doing (its turn); nothing if it is idle.", SessionArg,
+                 self.interrupt),  # fmt: skip
+            Tool("versions", "muxtower's version on each machine (hub, nodes).", VersionsArgs, self.versions),
         ]  # fmt: skip
         self.session_tools = SessionTools(directory, launcher, hub, machines, teams, archiver)
         tools += self.session_tools.tools()
@@ -120,12 +132,19 @@ class McpTools:
             "list_sessions": lambda t: listing_everywhere(t.name, t.run, forward),
             "start_session": lambda t: starting_anywhere(t.run, forward, hub),
             "list_events": lambda t: events_everywhere(t.run, forward),
+            "versions": lambda t: listing_everywhere(t.name, t.run, forward, "version"),
         }
         tools = [replace(t, run=everywhere[t.name](t)) if t.name in everywhere else t for t in tools]
         self.tools = {t.name: t for t in tools}
         # Tools for the concierge alone (the Inbox): no other caller lists or calls them. Set by the app.
         self.concierge_tools: dict[str, Tool] = {}
         self.is_node: Callable[[], bool] = lambda: False
+        # This daemon's version and its nodes' (set by the app; a node's is asked of its hub: `versions`).
+        self.versions_here: Callable[[], str] = lambda: f"{hub} (this machine) {__version__}"
+
+    def versions(self, _: VersionsArgs) -> str:
+        """For an agent that checks what runs where (a PM before a release): no token but its session's."""
+        return self.versions_here()
 
     def is_concierge(self, caller: Caller) -> bool:
         """The concierge, on the hub: a node's sessions never get its tools."""
@@ -135,11 +154,13 @@ class McpTools:
     def listed(self, caller: Caller) -> list[Tool]:
         """The tools `caller` sees: everyone's, and the concierge's own after them for the concierge."""
         mine = list(self.concierge_tools.values()) if self.is_concierge(caller) else []
-        return [*self.tools.values(), *mine]
+        return [t for t in [*self.tools.values(), *mine] if self.find(t.name, caller) is not None]
 
     def find(self, name: str, caller: Caller) -> Tool | None:
-        if name in self.tools:
-            return self.tools[name]
+        if tool := self.tools.get(name):
+            if tool.sessions_only and (not caller.session_id or self.is_concierge(caller)):
+                return None
+            return tool
         return self.concierge_tools.get(name) if self.is_concierge(caller) else None
 
     def _target(self, session_id: str) -> Session:
@@ -160,10 +181,12 @@ class McpTools:
 
     def read_session(self, args: ReadArgs) -> str:
         s = self._target(args.session_id)
-        out = [line(s, self.hub)]
+        out = [line(s, self.hub, note_chars=NOTE_CHARS)]
         if s.needs_attention and s.pending:
             options = ", ".join(f"{o.key}={o.label}" for o in s.pending.options) or "-"
             out.append(f"PENDING {s.pending.tool_name or s.state.value}: {s.pending.detail or ''} | options: {options}")
+            if s.pending.request_id:  # approve/deny with expected= answer only this one
+                out.append(f"REQUEST {s.pending.request_id}")
             for n, q in enumerate(s.pending.questions, 1):
                 kind = "pick any" if q.multi_select else "pick one"
                 out.append(f"QUESTION {n} ({kind}): {q.question} | {', '.join(o.label for o in q.options)}")
@@ -171,6 +194,7 @@ class McpTools:
                 out.append("Answer every question at once: approve with answers=[[labels of 1], [labels of 2], …]")
         if s.summary and (s.summary.needs or s.summary.recent):
             out.append(f"Turn summary: {s.summary.needs or ''} {s.summary.recent or ''}".strip())
+        said = False  # a conversation with something in it (one offered from launch may have nothing yet)
         if s.capabilities.conversation:
             if args.after == 0:  # from the start: the conversation API answers after=0 with the latest items
                 page = self.directory.conversation(s.id, 0, ALL_ITEMS)
@@ -178,6 +202,8 @@ class McpTools:
             else:
                 page = self.directory.conversation(s.id, args.after or 0, args.items)
             items = page.items
+            said = page.latest_seq > 0 or bool(items)
+        if said:
             step = next((i for i in reversed(items) if i.kind == ConversationItemKind.NEXT_STEP), None)
             if step and step.status == ItemStatus.PENDING and step.actions:
                 replies = "; ".join(f"{a.label} = send_message {a.message!r}" for a in step.actions)
@@ -193,10 +219,12 @@ class McpTools:
                     for i in items]  # fmt: skip
             if args.after is not None and items and page.latest_seq > items[-1].seq:
                 out.append(f'More: read_session(session_id="{s.id}", after={items[-1].seq})')
-        elif s.capabilities.screen:
+        elif s.capabilities.screen:  # none yet (a fresh OpenCode pane: its start screen, an error there) or none
             lines = self.directory.screen(s.id, 0).text.rstrip().splitlines()
             out.append("Screen (no conversation items to page through):" if args.after is not None else "Screen:")
             out += lines[-SCREEN_LINES:]
+        elif s.capabilities.conversation:
+            out.append("No conversation yet.")
         if s.last_message:
             out.append(f"Latest reply: {_clip(s.last_message, REPLY_CHARS)}")
         caller = CALLER.get().session_id
@@ -215,20 +243,27 @@ class McpTools:
             )
         return "\n".join(out)
 
+    def _not_a_trust_prompt(self, s: Session) -> None:
+        if self.directory.shows_trust_prompt(s.id):
+            raise Conflict(f"{s.name} shows a trust prompt: a trust prompt is the owner's to answer")
+
     def send_message(self, args: MessageArgs) -> str:
         s = self._target(args.session_id)
+        self._not_a_trust_prompt(s)  # typed in, its Enter could trust a folder
         caller = CALLER.get()
-        name = role = None
-        if caller.session_id:
-            found = self.directory.find(caller.session_id)
-            kept = self.teams.kept(caller.session_id) if self.teams else None
-            name = found.name if found else None
-            role = kept.role if kept and kept.role else ("concierge" if found and found.role else None)
-        label = sender_label(name, role, caller.session_id, caller.actor)
+        label = caller_label(caller, self.directory, self.teams)
         text = headed(args.text, label, s.needs_attention, self._offered(s))
+        if not caller.is_owner:  # an agent's "!cmd" would run as a shell command there (`sessions/shell_prefix.py`)
+            self.directory.refuse_unowned_text(s, text)
+        mark = self.directory.typed_mark()
         self.directory.send_input(s.id, SendInput(text=text, enter=True))
+        if self.directory.sent_after(s.id, mark) is False:
+            raise Conflict(
+                f"Typed into {s.name}'s input box, but its Enter was not taken: the message waits there unsent "
+                "(the owner can send it). Not delivered."
+            )
         said = f"Typed into {s.name} directly" + (
-            "." if text != args.text else ", as it is (it answers what it asks, or is a command)."
+            "." if text.startswith(HEAD) else ", as it is (it answers what it asks, or is a command)."
         )
         if s.needs_attention and ("\n" in args.text.strip() or len(args.text) > LOOKS_LIKE_AN_ANSWER):
             said += (
@@ -247,15 +282,16 @@ class McpTools:
 
     def approve(self, args: ApproveArgs) -> str:
         s = self._target(args.session_id)
-        result = self.directory.approve(s.id, args.option, args.answers)
+        self._not_a_trust_prompt(s)
+        result = self.directory.approve(s.id, args.option, args.answers, args.expected)
         return f"{s.name}: answered {result.option or 'the default'}."
 
-    def deny(self, args: SessionArg) -> str:
+    def deny(self, args: DenyArgs) -> str:
         s = self._target(args.session_id)
-        self.directory.deny(s.id)
+        self.directory.deny(s.id, args.expected)
         return f"{s.name}: declined."
 
     def interrupt(self, args: SessionArg) -> str:
         s = self._target(args.session_id)
-        self.directory.send_input(s.id, SendInput(key="Escape"))
-        return f"{s.name}: interrupted."
+        state = self.directory.interrupt(s.id)
+        return f"{s.name}: nothing was running ({state})." if state == AgentState.IDLE else f"{s.name}: interrupted."

@@ -40,6 +40,12 @@ export const ink = {
   /** A small line about something that is not right: a warning, or a failure. */
   noteWarning: text({ size: 'xs', tone: 'warning' }),
   noteDanger: text({ size: 'xs', tone: 'danger' }),
+  /** What a session that needs you asks, in its row's last line: the warning tone, a little heavier. Not
+   *  `noteWarning`: that one is small, a note about something wrong; this is the line itself, at its size. */
+  asking: text({ size: 'sm', tone: 'warning', weight: 'medium' }),
+  /** Fainter than quiet: a place where nothing is set ("No role"). Not `quiet`: that one is text that
+   *  says something; this says there is nothing. */
+  faint: cn(text({ size: 'sm', tone: 'muted' }), 'opacity-60'),
   /** A small line about something new (an unread session's time). */
   noteAccent: text({ size: 'xs', tone: 'accent' }),
   /** Machine text: a path, a command, a version, at the size around it; `codeSmall` smaller. */
@@ -67,6 +73,7 @@ export const ink = {
 
 /** Boxes. */
 export const look = {
+  vendorLogo: 'rounded-full bg-logo',
   /** Set off from the page, quietly: a card inside a card, a placeholder, a tab strip's ground. */
   panel: surface.muted,
   /** Outlined, on the ground around it. */
@@ -155,7 +162,11 @@ export const quoteCard = ({ open }: { open: boolean }) =>
 /** A list's row (a session): ruled below; on the accent's tint when it is the one shown (pointing at others
  *  grounds them grey, so the two never look alike); quieter when out of reach. */
 export const listItem = ({ selected = false, dim = false }: { selected?: boolean; dim?: boolean }) =>
-  cn(box({ edge: 'bottom' }), selected && box({ ground: 'accentSoft' }), dim && box({ faded: 'dim' }))
+  cn(
+    box({ edge: 'bottom' }),
+    selected ? cn(box({ ground: 'accentSoft' }), '[--row-ground:var(--color-accent-soft)]') : '[--row-ground:var(--color-bg)]',
+    dim && box({ faded: 'dim' }),
+  )
 
 /** Where a list's row stands, its fork tree's indent and rails included: when it is the one shown, the
  *  accent's tint across all of it, and a bar in the accent down its outer left edge, outside the rails. */
@@ -174,6 +185,22 @@ export const bubble = ({ state, focused = false }: { state: 'prompt' | 'pending'
     state === 'undelivered'
       ? cn(box({ outline: 'default', dashed: true }), text({ tone: 'muted' }))
       : cn(box({ ground: 'accent', faded: state === 'pending' ? 'half' : undefined }), text({ tone: 'onAccent' })),
+  )
+
+/** A run of team traffic as one card on a quiet ground (`TeamGroupRow`), up to the reading width
+ *  (`--width-reading`, never past its column): closed, one card that fits its header (`whole`); open, drawn a
+ *  part per row of the list, as each row is an entry of its own (`top` its header, then `middle`, and `bottom`
+ *  the last), each part below the top reaching up over the list's gap between rows (`--row-gap`, which
+ *  `VirtualRows` sets from `ROW_GAP`) with its ground and side rules, so the parts join into one frame. Not `panel`: one box around what it holds, never cut across rows. */
+export const groupCard = (part: 'whole' | 'top' | 'middle' | 'bottom') =>
+  cn(
+    'relative max-w-[min(100%,var(--width-reading))] bg-surface-muted border-border',
+    part === 'whole' ? 'w-fit rounded-lg border' : 'w-full',
+    part === 'top' && 'rounded-t-lg border border-b-0',
+    part === 'middle' && 'border-x',
+    part === 'bottom' && 'rounded-b-lg border border-t-0',
+    (part === 'middle' || part === 'bottom') &&
+      "before:pointer-events-none before:absolute before:inset-x-[-1px] before:bottom-full before:h-(--row-gap) before:border-x before:border-border before:bg-surface-muted before:content-['']",
   )
 
 /** What is cut off at the bottom fades out (any ground: a mask, not a painted gradient): a clamped

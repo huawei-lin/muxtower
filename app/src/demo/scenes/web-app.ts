@@ -1,4 +1,5 @@
 import type { Scene, Step } from '../world'
+import { demoContext } from '../token-usage'
 import { HOME, ago, demoSession, reply, tool } from './session'
 import { talk } from './talk'
 import { answered, claudeInput, claudeWelcome, question, ran, working } from './terminal'
@@ -88,8 +89,10 @@ export function webApp(): Scene {
       id: 'web-app',
       name: 'web-app',
       agent_name: 'Usage chart on the billing page',
+      context: demoContext(298_000),
       cwd: `${HOME}/code/web-app`,
-      team_role: 'worker — the billing page: its usage chart, the chart library, and the tests that go with it',
+      team_role: 'worker',
+      team_note: 'The billing page: its usage chart, the chart library, and the tests that go with it',
       project: 'acme/web-app',
       project_auto: true,
       project_source: 'git remote',

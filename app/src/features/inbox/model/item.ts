@@ -13,9 +13,6 @@ export interface InboxDirectory {
   sessionName: (id: string) => string | undefined
 }
 
-/** The sidebar's count: what is still the owner's to do something with (a handed one is its taker's now). */
-export const openCount = (items: readonly InboxItem[]) => items.filter((i) => i.status === 'open').length
-
 /** To whom a handed item went: the role it was handed to, else the session by name. */
 export function handedTo(item: InboxItem, sessionName: InboxDirectory['sessionName']): string | null {
   const h = item.handed

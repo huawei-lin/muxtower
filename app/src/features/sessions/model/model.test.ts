@@ -59,6 +59,10 @@ describe('facets', () => {
     expect(sourceOf(entry('a', { source: 'remote_control', origin: 'claude_code_cli' }).session)).toBe('CLI')
     expect(sourceOf(entry('a', { source: 'remote_control', origin: 'desktop_app' }).session)).toBe('Desktop app')
     expect(sourceOf(entry('a', { source: 'launched' }).session)).toBe('muxtower')
+    // headless as its source says (the hub says so for an older node's headless threads), whatever the source
+    const caps = { headless: true } as Session['capabilities']
+    expect(sourceOf(entry('a', { source: 'some_server', capabilities: caps } as unknown as Partial<Session>).session)).toBe('Headless')
+    expect(sourceOf(entry('a', { source: 'codex', origin: 'codex_app_server', capabilities: caps }).session)).toBe('Headless')
     // a tmux pane that also runs Remote Control is found in tmux
     expect(sourceOf(entry('a', { source: 'adopted', origin: 'claude_code_cli' }).session)).toBe('tmux')
     expect(sourceOf(entry('a', { source: 'remote_control', origin: 'claude_desktop' }).session)).toBe('Desktop app')
@@ -69,7 +73,7 @@ describe('facets', () => {
     expect(sourceOf(entry('a', { source: 'codex_shared', origin: 'codex_cli' }).session)).toBe('CLI')
     expect(sourceOf(entry('a', { source: 'codex_shared', origin: 'codex_desktop' }).session)).toBe('Desktop app')
     expect(sourceOf(entry('a', { source: 'codex_shared', origin: 'codex_vscode' }).session)).toBe('IDE')
-    expect(sourceOf(entry('a', { source: 'codex' }).session)).toBe('Headless')
+    expect(sourceOf(entry('a', { source: 'codex', capabilities: caps }).session)).toBe('Headless')
   })
 
   it('names the device: the daemon machine, else the kind of machine the folder is on', () => {
@@ -98,14 +102,14 @@ describe('query', () => {
 
   it('groups by status: the assistant pinned, what needs you first and longest waiting first', () => {
     const groups = groupEntries(entries, 'status')
-    expect(groups.map((g) => g.label)).toEqual(['Assistant', 'Needs you', 'Working', 'Idle'])
+    expect(groups.map((g) => g.label)).toEqual(['Concierge', 'Needs you', 'Working', 'Idle'])
     expect(groups[1].entries.map((e) => e.session.id)).toEqual(['waiting-early', 'waiting-late'])
     expect(groups[3].entries.map((e) => e.session.id)).toEqual(['away', 'idle-new', 'idle-old'])
   })
 
   it('groups by device, then folder (most sessions first), with the unknown ones last', () => {
     const groups = groupEntries(entries, 'device')
-    expect(groups.map((g) => g.label)).toEqual(['Assistant', 'hub', NO_ENVIRONMENT])
+    expect(groups.map((g) => g.label)).toEqual(['Concierge', 'hub', NO_ENVIRONMENT])
     expect(groups[1].sections!.map((s) => [s.label, s.entries.length])).toEqual([
       ['~/projects/web', 4],
       ['~/projects/api', 1],
@@ -123,7 +127,7 @@ describe('query', () => {
     ]
     for (const by of ['status', 'device', 'none'] as const) {
       const groups = groupEntries(withPins, by)
-      expect(groups.slice(0, 2).map((g) => g.label)).toEqual(['Assistant', 'Pinned'])
+      expect(groups.slice(0, 2).map((g) => g.label)).toEqual(['Concierge', 'Pinned'])
       expect(groups[1].entries.map((e) => e.session.id)).toEqual(['kept-waiting', 'kept'])
       expect(
         groups
@@ -137,7 +141,7 @@ describe('query', () => {
   it('puts finished turns nobody has looked at between what needs you and what works', () => {
     const withNews = [...entries, entry('finished', { unread: true, updated_at: '2026-10-25T09:45:00Z' })]
     expect(statusOf(withNews.at(-1)!.session)).toBe('unread')
-    expect(groupEntries(withNews, 'status').map((g) => g.label)).toEqual(['Assistant', 'Needs you', 'Finished, unread', 'Working', 'Idle'])
+    expect(groupEntries(withNews, 'status').map((g) => g.label)).toEqual(['Concierge', 'Needs you', 'Finished, unread', 'Working', 'Idle'])
     // The assistant keeps its place in every view (assistant-place.test.ts); the view's own match is 'finished'.
     expect(filterEntries(withNews, { view: 'unread', group: 'status' }).map((e) => e.session.id)).toEqual(['helper', 'finished'])
     expect(facetsOf(withNews).views.unread).toBe(1)
@@ -176,7 +180,7 @@ describe('query', () => {
   })
 
   it('groups by source', () => {
-    expect(groupEntries(entries, 'source').map((g) => g.label)).toEqual(['Assistant', 'tmux', 'Remote Control'])
+    expect(groupEntries(entries, 'source').map((g) => g.label)).toEqual(['Concierge', 'tmux', 'Remote Control'])
   })
 
   it('filters by view, device, folder and text', () => {
@@ -227,25 +231,35 @@ describe('accounts', () => {
 })
 
 describe('agents', () => {
-  const claude = entry('c')
-  const codex = entry('x', { runtime: 'codex', source: 'launched' })
-  const shared = entry('s', { runtime: 'codex', source: 'codex_shared', origin: 'codex_cli' })
+  const claude = entry('c', { runtime_label: 'Claude Code', runtime_icon: 'star' })
+  const codex = entry('x', { runtime: 'codex', runtime_label: 'Codex', source: 'launched' })
+  const shared = entry('s', { runtime: 'codex', runtime_label: 'Codex', runtime_icon: 'hex', source: 'codex_shared', origin: 'codex_cli' })
   const own = entry('o', { runtime: 'aider' })
 
-  it('are named as people call them; a runtime of the owner goes by its own name', () => {
+  it("are named as their runtime labels them; without a label (an older daemon) by the runtime's name", () => {
     expect([claude, codex, own].map((e) => agentOf(e.session))).toEqual(['Claude Code', 'Codex', 'aider'])
+  })
+
+  it("carry their runtime's mark, from any of their sessions that has one, served by its daemon", () => {
+    const facets = facetsOf([own, codex, shared, claude])
+    expect(facets.agents.map((a) => [a.label, a.mark?.id ?? null])).toEqual([
+      ['aider', null],
+      ['Claude Code', 'star'],
+      ['Codex', 'hex'],
+    ])
+    expect(facets.agents[1].mark?.daemonId).toBe(claude.daemon.id)
   })
 
   it('are a facet, a filter and a grouping only when the sessions are more than one agent', () => {
     expect(facetsOf([claude, entry('c2')]).agents).toEqual([])
     expect(agentsDiffer([claude.session, entry('c2').session])).toBe(false)
     expect(agentsDiffer([claude.session, codex.session])).toBe(true)
-    // known agents in their order whatever the counts, then the owner's own
+    // by name, whatever the counts
     const facets = facetsOf([own, codex, shared, claude])
     expect(facets.agents.map((a) => [a.label, a.count])).toEqual([
+      ['aider', 1],
       ['Claude Code', 1],
       ['Codex', 2],
-      ['aider', 1],
     ])
     const ids = (q: Parameters<typeof filterEntries>[1]) => filterEntries([claude, codex, shared], q).map((e) => e.session.id)
     expect(ids({ view: 'all', group: 'status', agent: 'Codex' })).toEqual(['x', 's'])

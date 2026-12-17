@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
+import { letGoOfDrag } from '@/test/drag'
 import { DAEMON_URL, server } from '@/test/server'
 import { useProjectOrder, useSaveProjectOrder } from '../api/use-project-order'
 import type { SessionEntry } from '../model/facets'
@@ -115,6 +116,7 @@ it('a project dragged by its handle with the mouse lands where it is let go, and
   await waitFor(() => expect(puts).toEqual([['acme/shop', 'acme/web', 'acme/api']]), { timeout: 5000 })
   expect(useListPrefs.getState().collapsed).toEqual([])
   rect.mockRestore()
+  await letGoOfDrag()
 })
 
 it('a click on the handle without moving is no drag, and a header still folds on a click', async () => {
@@ -189,6 +191,65 @@ it('a finger held still on a header picks the project up', async () => {
     fireEvent.touchEnd(header, { touches: [], changedTouches: [{ clientX: 50, clientY: 50 }] })
   } finally {
     rect.mockRestore()
+    await letGoOfDrag()
     vi.useRealTimers()
+  }
+})
+
+it('in a narrowed view (a chip) a project moves past the shown ones alone, the hidden ones kept in place', async () => {
+  stored = ['acme/web', 'acme/api', 'acme/shop'] // acme/shop, last, is not shown here
+  render(<Harness entries={sessions.filter((e) => e.session.project !== 'acme/shop')} />, { wrapper: wrapper() })
+  await waitFor(() => expect(headers()).toEqual(['acme/web', 'acme/api', 'Other']))
+  fireEvent.keyDown(screen.getByRole('button', { name: 'More for acme/web' }), { key: 'Enter' })
+  fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Move down' }))
+  await waitFor(() => expect(puts).toEqual([['acme/api', 'acme/web', 'acme/shop']])) // acme/shop still last
+  await waitFor(() => expect(headers()).toEqual(['acme/api', 'acme/web', 'Other']))
+})
+
+it('a view with one project shows its handle disabled, saying why, and still its menu', async () => {
+  render(<Harness entries={[sessions[0]!, sessions[3]!]} />, { wrapper: wrapper() }) // acme/web and Other
+  const handle = await screen.findByRole('button', { name: 'Move acme/web' })
+  expect(handle).toHaveAttribute('aria-disabled', 'true')
+  expect(handle).toHaveAttribute('title', expect.stringMatching(/only project shown here/))
+  expect(handle).not.toHaveAttribute('aria-roledescription', 'sortable')
+  expect(screen.getByRole('button', { name: 'More for acme/web' })).toBeInTheDocument()
+})
+
+it('a wheel over a header is left to the list: nothing takes it, nothing is lifted', async () => {
+  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  const header = await screen.findByRole('button', { name: /^acme\/api/, expanded: true })
+  for (const [deltaX, deltaY] of [
+    [0, 240], // a mouse wheel
+    [180, 0], // a trackpad sideways
+    [4, -120], // up, drifting sideways
+  ])
+    expect(fireEvent.wheel(header, { deltaX, deltaY })).toBe(true) // not prevented
+  expect(fireEvent.wheel(screen.getByRole('button', { name: 'Move acme/api' }), { deltaY: 120 })).toBe(true)
+  expect(document.body.textContent).not.toMatch(/Picked up/)
+  expect(puts).toEqual([])
+})
+
+it('on a phone the header’s ⋯ is a sheet with the colour picker in it; a pick is kept on the hub', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} }))
+  const hues: { project: string; hue: number }[] = []
+  server.use(
+    http.get(`${DAEMON_URL}/v1/project-colours`, () => HttpResponse.json({ hues: { 'acme/api': 2 } })),
+    http.put(`${DAEMON_URL}/v1/project-colours`, async ({ request }) => {
+      hues.push((await request.json()) as { project: string; hue: number })
+      return HttpResponse.json({ hues: { 'acme/api': 6 } })
+    }),
+  )
+  try {
+    render(<Harness entries={sessions} />, { wrapper: wrapper() })
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'More for acme/api' }), { key: 'Enter' })
+    const sheet = await screen.findByRole('menu')
+    expect(sheet).toHaveAttribute('data-sheet')
+    const colour = within(sheet).getByRole('group', { name: 'Colour' })
+    await waitFor(() => expect(within(colour).getByRole('menuitemradio', { name: 'Teal' })).toHaveAttribute('aria-checked', 'true'))
+    fireEvent.click(within(colour).getByRole('menuitemradio', { name: 'Clay' }))
+    await waitFor(() => expect(hues).toEqual([{ project: 'acme/api', hue: 6 }]))
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+  } finally {
+    vi.unstubAllGlobals()
   }
 })

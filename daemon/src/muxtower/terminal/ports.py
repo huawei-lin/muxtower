@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 
@@ -30,6 +31,32 @@ class LaunchMarks:
 
 
 @dataclass(frozen=True)
+class Proc:
+    """One process, as it was: its pid and its start time, which tell it from a later one given that pid; its
+    parent's pid (0: not known) and the names it runs as (its executable's and its argv[0]'s, without folders)."""
+
+    pid: int
+    started: float
+    parent: int = 0
+    names: tuple[str, ...] = ()
+
+
+class ProcessReaper(Protocol):
+    """Ends processes a closed pane left running (`sessions/stopping.py`; `infra/reaper.py`)."""
+
+    def family(self, pid: int) -> list[Proc]:
+        """The process and those it started, parents first, each with its start time, parent and names; one
+        whose start cannot be read is left out, since it could not be told from a later process given its pid."""
+        ...
+
+    def running(self, proc: Proc) -> bool:
+        """It still runs, and it is the same process: same pid, same start time."""
+        ...
+
+    def signal(self, pid: int, signal: int) -> None: ...
+
+
+@dataclass(frozen=True)
 class PaneRef:
     """Where a session's pane lives: a tmux server (socket name, "default" = the user's own) + pane id."""
 
@@ -39,8 +66,25 @@ class PaneRef:
 
 class TmuxPort(Protocol):
     def new_session(
-        self, socket: str, name: str, cwd: str, argv: list[str], env: dict[str, str], cols: int, rows: int
-    ) -> PaneRef: ...
+        self,
+        socket: str,
+        name: str,
+        cwd: str,
+        argv: list[str],
+        env: dict[str, str],
+        cols: int,
+        rows: int,
+        launch_file: Path | None = None,
+    ) -> PaneRef:
+        """`env` goes on tmux's command line (`-e`), so it holds nothing secret; secrets are in `launch_file`
+        (`sessions/launch_files.py`), which the pane's wrapper reads before it execs `argv`."""
+        ...
+
+    def agent_env(self, pane: PaneRef, names: tuple[str, ...]) -> dict[str, str]:
+        """Those of `names` the pane's process was started with (its own environment, not tmux's), for a pane
+        on this machine; empty when it cannot be read. Never more than the names asked for."""
+        ...
+
     def started(self, pane: PaneRef) -> str | None:
         """None once a new pane's program has been running a moment; else its last lines (the pane closed)."""
         ...
@@ -51,6 +95,11 @@ class TmuxPort(Protocol):
 
     def finds(self, socket: str, binary: str) -> bool: ...
     def launch_env_matches(self, socket: str, expected: Mapping[str, str | None]) -> bool: ...
+    def inherited(self, socket: str, name: str) -> str | None:
+        """The value of `name` a new session of that server inherits (the server's global environment, or
+        this daemon's when no server runs yet); None when it has none."""
+        ...
+
     def server_id(self, socket: str) -> str | None:
         """Which tmux server runs on that socket (its pid and start time): another one after a restart.
         None when none answers there."""

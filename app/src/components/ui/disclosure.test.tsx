@@ -28,7 +28,7 @@ it('is a heading button that controls its body, folded until pressed', () => {
   expect(body).toContainElement(screen.getByText('inside'))
 })
 
-it('is a native button, focusable (the browser gives it Enter and Space; e2e/diagnostics.spec.ts presses them)', () => {
+it('is a native button, focusable (the browser gives it Enter and Space)', () => {
   render(<Harness />)
   const toggle = screen.getByRole('button', { name: 'Things' })
   expect(toggle.tagName).toBe('BUTTON')

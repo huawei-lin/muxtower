@@ -1,3 +1,4 @@
+import builtins
 import json
 import sqlite3
 from collections.abc import Iterable
@@ -31,6 +32,7 @@ def _record(row: sqlite3.Row) -> SessionRecord:
         account=AccountBinding.model_validate_json(row["account_binding"]) if row["account_binding"] else None,
         launch_home=row["launch_home"],
         interrupted_at=datetime.fromisoformat(row["interrupted_at"]) if row["interrupted_at"] else None,
+        conversed_at=datetime.fromisoformat(row["conversed_at"]) if row["conversed_at"] else None,
     )
 
 
@@ -105,3 +107,35 @@ class SqliteSessionRepository:
         """Every Remote Control session a session's agent has run, to that session."""
         with self.db.connect() as conn:
             return {row["remote_id"]: row["session_id"] for row in conn.execute("SELECT * FROM session_remote_ids")}
+
+    def note_conversed(self, session_id: str, at: datetime) -> None:
+        """Its agent got past its trust dialog (`SessionRecord.conversed_at`): kept from the first time on."""
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET conversed_at = ? WHERE id = ? AND conversed_at IS NULL",
+                (at.isoformat(), session_id),
+            )
+
+    def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None:
+        """The agent's own conversations this session's pane showed, over its link or in its transcripts (a /clear's;
+        never Remote Control's: those are `note_remote_ids`): each is this session's from now on."""
+        at = datetime.now(UTC).isoformat()
+        with self.db.connect() as conn:
+            conn.executemany(
+                """INSERT INTO session_agent_ids (agent_id, session_id, seen_at) VALUES (?, ?, ?)
+                   ON CONFLICT(agent_id) DO UPDATE SET session_id = excluded.session_id, seen_at = excluded.seen_at""",
+                [(a, session_id, at) for a in agent_ids if a],
+            )
+
+    def agent_ids(self) -> dict[str, str]:
+        """Every agent conversation a session's pane showed (`note_agent_ids`), to that session."""
+        with self.db.connect() as conn:
+            return {row["agent_id"]: row["session_id"] for row in conn.execute("SELECT * FROM session_agent_ids")}
+
+    def agent_ids_of(self, session_id: str) -> builtins.list[str]:
+        """The agent's own conversations this session's pane showed over its link, oldest first."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT agent_id FROM session_agent_ids WHERE session_id = ? ORDER BY seen_at, agent_id", (session_id,)
+            )
+            return [row["agent_id"] for row in rows]

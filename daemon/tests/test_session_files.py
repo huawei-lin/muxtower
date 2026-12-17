@@ -29,8 +29,10 @@ def where(tmp_path: Path) -> tuple[Path, Path]:
     return home, work
 
 
-def _served(tmp_path: Path, home: Path, work: Path, transcript: str, name: str = "box"):  # type: ignore[no-untyped-def]
-    app = session_app(tmp_path, transcript, work, name=name)
+def _served(  # type: ignore[no-untyped-def]
+    tmp_path: Path, home: Path, work: Path, transcript: str, name: str = "box", command: str = "claude"
+):
+    app = session_app(tmp_path, transcript, work, name=name, command=command)
     app.state.directory.home = home
     client = phone(app)
     (listed,) = client.get("/v1/sessions").json()
@@ -155,7 +157,7 @@ def test_codex_rollout_transcript_linked_file_is_served(tmp_path: Path, where: t
         )
         + "\n"
     )
-    _, client, sid = _served(tmp_path, home, work, rollout, name="rollout-2026-01-01-abc")
+    _, client, sid = _served(tmp_path, home, work, rollout, name="rollout-2026-01-01-abc", command="codex")
     got = client.get(f"/v1/sessions/{sid}/file", params={"path": f"{work}/docs/codex-plan.md"})
     assert got.status_code == 200
     assert got.content == b"# Codex Plan\n"
@@ -178,7 +180,7 @@ def test_antigravity_transcript_linked_artifact_and_thinking_link_are_served(
         )
         + "\n"
     )
-    _, client, sid = _served(tmp_path, home, work, transcript, name="transcript")
+    _, client, sid = _served(tmp_path, home, work, transcript, name="transcript", command="agy")
     got = client.get(f"/v1/sessions/{sid}/file", params={"path": f"{work}/docs/artifact.md"})
     assert got.status_code == 200
     assert got.content == b"# Antigravity Artifact\n"

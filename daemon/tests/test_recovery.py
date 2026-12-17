@@ -1,10 +1,12 @@
 """Sessions a restart interrupted: told apart from those that ended (never dropped when that is not sure),
 kept with what starts them again, and started again, under their own id, only as the owner says."""
 
+import dataclasses
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -16,7 +18,9 @@ from muxtower.sessions.live import HookState
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.terminal.ports import PaneRef
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_config
+
+pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automatic runtime: one signed in
 
 SOCKET = "muxtower"
 AGENT = "4f1c2e8a-1b2c-4d3e-8f90-123456789abc"
@@ -212,7 +216,128 @@ def test_the_concierge_waits_to_be_resumed_rather_than_starting_anew(
     (again,) = fresh.state.recovery.recover([first])
     assert again.id == first
     pane = next(iter(tmux.panes.values()))
-    assert "--mcp-config" in pane.argv and "--model" in pane.argv  # its own MCP and model, as started
+    assert mcp_config(pane.argv).exists() and "--model=sonnet" in pane.argv  # its own MCP and model, as started
     assert fresh.state.directory.get(first).role == "concierge"
     fresh.state.sessions.forget(first)  # had the owner let it go instead: a new one starts
     assert fresh.state.concierge.ensure() is True and fresh.state.concierge.session_id != first
+
+
+def test_a_recovery_whose_agent_exits_at_once_waits_again_and_is_not_retried_by_itself(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    session_id, _ = _start(app, tmux, tmp_path, "worker")
+    sessions = app.state.sessions
+    sessions.know_agent(sessions.repo.get(session_id), f"/home/dev/.claude/projects/x/{AGENT}.jsonl")
+    fresh = make_app()
+    _restart(tmux)
+    fresh.state.monitor.tick()
+    tmux.servers[SOCKET] = "5:55"
+    recovery = fresh.state.sessions.ended_early.__self__
+    recovery.settings.mode = "auto"
+    (started,) = recovery.recover([session_id])
+    fresh.state.monitor.tick()  # its server learnt
+    pane = next(p for p in tmux.panes.values() if p.info.session_name == started.tmux_session)
+    del tmux.panes[(SOCKET, pane.info.pane_id)]  # `--resume` on a conversation it no longer has: exit 1
+    fresh.state.monitor.tick()
+    record = fresh.state.sessions.repo.get(session_id)
+    assert record is not None and record.interrupted_at is not None  # waits again, with what starts it
+    panes = len(tmux.panes)
+    recovery.check()
+    fresh.state.monitor.tick()
+    assert len(tmux.panes) == panes  # auto does not start it again by itself, over and over
+
+
+def test_a_recovery_archived_soon_after_is_not_interrupted_again(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    session_id, _ = _start(app, tmux, tmp_path, "worker")
+    sessions = app.state.sessions
+    sessions.know_agent(sessions.repo.get(session_id), f"/home/dev/.claude/projects/x/{AGENT}.jsonl")
+    fresh = make_app()
+    _restart(tmux)
+    fresh.state.monitor.tick()
+    tmux.servers[SOCKET] = "5:55"
+    recovery = fresh.state.sessions.ended_early.__self__
+    recovery.recover([session_id])
+    seen = fresh.state.sessions.repo.get(session_id)  # an older look
+    fresh.state.archiver.archive(session_id)
+    assert recovery.ended_early(seen) is False
+    assert fresh.state.sessions.repo.get(session_id) is None  # no interrupted record beside its archive
+    assert fresh.state.archiver.archive_store.record(session_id) is not None
+
+
+def test_a_failed_recovery_archived_between_the_look_and_the_interrupt_is_not_left_live(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    """The archive lands after ended_early looked (archived: no) but before it interrupts: the archive wins."""
+    app = make_app()
+    session_id, _ = _start(app, tmux, tmp_path, "worker")
+    sessions = app.state.sessions
+    sessions.know_agent(sessions.repo.get(session_id), f"/home/dev/.claude/projects/x/{AGENT}.jsonl")
+    fresh = make_app()
+    _restart(tmux)
+    fresh.state.monitor.tick()
+    tmux.servers[SOCKET] = "5:55"
+    recovery = fresh.state.sessions.ended_early.__self__
+    recovery.recover([session_id])
+    seen = fresh.state.sessions.repo.get(session_id)
+    interrupt = fresh.state.sessions.interrupt
+
+    def archived_first(record: SessionRecord) -> None:
+        fresh.state.archiver.archive(session_id)  # the owner archives it right then
+        interrupt(record)
+
+    fresh.state.sessions.interrupt = archived_first
+    assert recovery.ended_early(seen) is True
+    assert fresh.state.sessions.repo.get(session_id) is None  # no interrupted record beside its archive
+    assert fresh.state.archiver.archive_store.record(session_id) is not None
+
+
+def test_an_interrupted_helper_id_resumes_the_parent(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
+    from muxtower.agents.codex.processes import CodexProcesses
+    from muxtower.agents.processes import AgentProcesses
+    from tests.test_codex import THREAD, rec
+
+    day = tmp_path / "sessions"
+    day.mkdir(exist_ok=True)
+    (day / f"rollout-example-{THREAD}.jsonl").write_text(rec("session_meta", id=THREAD))
+    (day / f"rollout-example-{AGENT}.jsonl").write_text(
+        rec("session_meta", parent_thread_id=THREAD, source={"subagent": {"other": "guardian"}})
+    )
+    sessions = app.state.sessions
+    made = sessions.create(CreateSession(runtime="codex", cwd=str(tmp_path)))
+    record = sessions.repo.get(made.id)
+    record.agent_id = AGENT
+    sessions.repo.upsert(record)
+    _restart(tmux)
+    app.state.monitor.tick()
+    recovery = app.state.recovery
+    recovery.resumability.processes = AgentProcesses([CodexProcesses(tmp_path, binary="codex")])
+    recovery.recover([made.id])
+    pane = next(iter(tmux.panes.values()))
+    assert THREAD in pane.argv and AGENT not in pane.argv
+
+
+def test_live_pane_replaces_an_old_helper_hook_and_id(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
+    from tests.test_codex import THREAD, rec
+    from tests.test_linking import FakeProcesses
+
+    parent = tmp_path / f"rollout-main-{THREAD}.jsonl"
+    parent.write_text(rec("session_meta", id=THREAD))
+    child = tmp_path / f"rollout-child-{AGENT}.jsonl"
+    child.write_text(rec("session_meta", source={"subagent": "review"}, parent_thread_id=THREAD))
+    sessions = app.state.sessions
+    made = sessions.create(CreateSession(runtime="codex", cwd=str(tmp_path)))
+    record = sessions.repo.get(made.id)
+    record.agent_id = AGENT
+    sessions.repo.upsert(record)
+    live = sessions.live_of(made.id)
+    live.hook_transcript = live.transcript = str(child)
+    pane = next(iter(tmux.panes.values()))
+    pane.info = dataclasses.replace(pane.info, pid=4242)
+    app.state.monitor.processes = FakeProcesses({}, {pane.info.pid: str(parent)})
+    app.state.monitor.tick()
+    assert live.hook_transcript is None and live.transcript == str(parent)
+    assert sessions.repo.get(made.id).agent_id == THREAD

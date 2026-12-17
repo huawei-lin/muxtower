@@ -3,17 +3,21 @@ ends watches nothing more. Tools on another machine's session go through the hub
 
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import Invalid, NotFound, Unavailable
+from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.reach import reaching
 from muxtower.mcp.service import MessageArgs
+from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import CreateSession
+from muxtower.sessions.shell_prefix import shell_line
+from muxtower.sessions.watches import SessionWatches, Told, Watcher
 from tests.fakes import FakeTmux
 
 
@@ -60,7 +64,7 @@ def test_without_a_session_or_the_concierge_there_is_no_one_to_tell(
 ) -> None:
     app = make_app()
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
-    CALLER.set(Caller("phone"))
+    CALLER.set(Caller("phone", device=True))
     tool = app.state.mcp.tools["watch_session"]
     with pytest.raises(Invalid, match="needs a session to tell"):
         tool.run(tool.args(session_id=worker.id))
@@ -97,7 +101,7 @@ def test_a_long_message_to_a_session_on_a_prompt_comes_back_with_a_note(
     client = TestClient(app)
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
     _hook(client, tmux, worker.id, {"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {}})
-    CALLER.set(Caller("phone"))
+    CALLER.set(Caller("phone", device=True))
     send = app.state.mcp.tools["send_message"]
     assert "send_task is safer" in send.run(send.args(session_id=worker.id, text="Here is the report:\nall green"))
     assert "send_task" not in send.run(send.args(session_id=worker.id, text="2"))
@@ -161,3 +165,28 @@ def test_watch_events_wait_while_watcher_is_busy(
     _hook(client, tmux, research.id, {"hook_event_name": "Stop", "last_assistant_message": "Finished turn."})
     watching.deliver()
     assert any("[muxtower event" in text for _, text in _pane(tmux, research.id).sent)
+
+
+def test_a_watch_event_that_would_run_a_shell_command_is_dropped_with_those_before_it_not_after() -> None:
+    """Never so (a session's words are quoted on one line), but checked: those after the refused one go."""
+    typed: list[str] = []
+
+    def refuse(_session: object, text: str) -> None:
+        if shell_line(text, ["!"]):
+            raise Conflict("refused")
+
+    directory: Any = SimpleNamespace(
+        find=lambda sid: SimpleNamespace(
+            archived_at=None, needs_attention=False, remote_id=None, state=AgentState.IDLE
+        ),
+        refuse_unowned_text=refuse,
+        send_input=lambda sid, body: typed.append(body.text),
+    )
+    watches = SessionWatches(directory)
+    watcher = Watcher()
+    watcher.events.extend([Told(1, "[e #1] one"), Told(2, "[e #2] two\n!id"), Told(3, "[e #3] three")])
+    watches._watchers["w1"] = watcher
+    watches.deliver()
+    assert typed == [] and [t.delivered for t in watcher.events] == [True, True, False]
+    watches.deliver()
+    assert typed == ["[e #3] three"]

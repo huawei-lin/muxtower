@@ -5,14 +5,20 @@ tunnel). With --url or `public_url` it shows a QR code for that address; otherwi
 code and the addresses it can see, and the device enters the code on whichever address it opened."""
 
 import argparse
+import shutil
 import socket
 import sys
+import time
+from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import quote
 
 import segno
 
-from muxtower.cli.client import LocalDaemon
-from muxtower.cli.expose import tailscale_url
+from muxtower.cli.client import Daemon, LocalDaemon
+from muxtower.cli.expose import CAVEAT, tailscale_url
+from muxtower.infra.requirements import tmux_missing
+from muxtower.lan import ALL_IPV4, http_url, lan_addresses, menu_addresses
 
 
 def _lan_ip() -> str | None:
@@ -38,7 +44,10 @@ def candidates(
     if lan:
         if host in LOOPBACK:
             found.append(
-                (f"http://{lan}:{port}", "not reachable: the daemon listens on this machine only (set `host`)")
+                (
+                    f"http://{lan}:{port}",
+                    "not reachable: the daemon listens on this machine only (run `muxtower expose lan`)",
+                )
             )
         else:
             found.append((
@@ -50,14 +59,48 @@ def candidates(
     return found
 
 
+POLL_SECONDS = 2.0
+
+
+def asked(answer: Any) -> bool:
+    """The daemon's 202: what the command asked waits for a device's confirmation (`auth/confirm.py`)."""
+    return isinstance(answer, dict) and answer.get("state") == "pending" and "action" in answer
+
+
+def confirmed(daemon: Daemon, answer: Any, sleep: Any = time.sleep) -> bool:
+    """Waits for the owner's answer on a device, saying so; True once allowed and done. A device was paired here,
+    so what the command asks that pairs, joins, leaves or revokes needs one (an agent can read its token)."""
+    if not asked(answer):
+        return True
+    print("A paired device must allow this: muxtower sent it to your Inbox (and a push).", file=sys.stderr)
+    if answer.get("code"):
+        print(f"It shows the code {answer['code']}: allow it only if it matches.", file=sys.stderr)
+    print(f"Waiting until {answer['expires_at'][11:19]} UTC (Ctrl-C stops waiting)…", file=sys.stderr)
+    state = answer
+    while state["state"] == "pending":
+        sleep(POLL_SECONDS)
+        state = daemon.request("GET", f"/v1/confirmations/{quote(state['id'])}")
+    if state["state"] == "allowed":
+        return True
+    said = {"denied": "denied on a device", "expired": "no device answered in time", "failed": "allowed, but it failed"}
+    error = f": {state['error']}" if state.get("error") else ""
+    print(f"not done: {said.get(state['state'], state['state'])}{error}", file=sys.stderr)
+    return False
+
+
 def cmd_join(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     """This daemon reports to a hub: its sessions are listed and driven there too."""
     if args.leave:
-        daemon.request("DELETE", "/v1/hub")
-        print("left the hub; remove this node there too (Daemons › Nodes) to drop its sessions")
+        if not confirmed(daemon, daemon.request("DELETE", "/v1/hub")):
+            return 1
+        print("left the hub; remove this node there too (Settings › Machines) to drop its sessions")
         return 0
     code = args.code or input("pairing code from the hub: ").strip()
     status = daemon.request("POST", "/v1/hub", {"url": args.join, "code": code})
+    if asked(status):
+        if not confirmed(daemon, status):
+            return 1
+        status = daemon.request("GET", "/v1/hub")
     print(f"joined {status['url']} as {status['name']}")
     if not status["connected"]:
         print("linking… `muxtower` shows whether it is connected")
@@ -66,16 +109,25 @@ def cmd_join(args: argparse.Namespace, daemon: LocalDaemon) -> int:
 
 def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     daemon.ensure_running()
+    if missing := tmux_missing(shutil.which("tmux") is not None):
+        print(f"warning: {missing}", file=sys.stderr)
     if args.join or args.leave:
         return cmd_join(args, daemon)
     if args.revoke:
-        daemon.request("DELETE", f"/v1/devices/{quote(args.revoke)}")
+        if not confirmed(daemon, daemon.request("DELETE", f"/v1/devices/{quote(args.revoke)}")):
+            return 1
         print(f"revoked {args.revoke!r}")
         return 0
 
     code = daemon.request("POST", "/v1/pair/codes")
+    if asked(code):
+        if not confirmed(daemon, code):
+            return 1
+        ttl = daemon.settings.pairing.code_ttl_seconds  # it works from when it was allowed
+        code = {"code": code["code"], "expires_at": datetime.fromtimestamp(time.time() + ttl, UTC).isoformat()}
     expires = code["expires_at"][11:19]
     url = (args.url or daemon.settings.public_url or "").rstrip("/")
+    extras = daemon.settings.extra_hosts
     if url:
         app = (args.app or url).rstrip("/")
         link = f"{app}/pair#u={quote(url, safe='')}&c={code['code']}"
@@ -88,12 +140,29 @@ def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
         # Which address a device will use (LAN, tailnet, a proxy, a tunnel) is not knowable from here, so
         # nothing is baked into a QR code. The device opens whatever address works for it.
         print(f"Pairing code: {code['code']}\n")
-        tailscale = tailscale_url()
+        tailscale = tailscale_url(daemon.settings.port)  # only where it reaches this daemon
         if not tailscale:
             print("No https address yet: `muxtower expose tailscale` gives it one (any app, push notifications).\n")
         print("Open this daemon's address on the new device and enter the code. Addresses seen from here:")
-        for candidate, note in candidates(daemon.settings.port, daemon.settings.host, tailscale, _lan_ip()):
+        for candidate, note in candidates(
+            daemon.settings.port, daemon.settings.host, tailscale, None if extras else _lan_ip()
+        ):
             print(f"  {candidate}  ({note})")
         print("\nFor a QR code, pass --url, set public_url in the config, or run `muxtower expose tailscale`.")
+    if extras:
+        try:
+            available = lan_addresses()
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+        else:
+            suggested = menu_addresses(available)
+            for ip in available:
+                if ALL_IPV4 in extras and ":" not in ip:
+                    show = ip in suggested
+                else:
+                    show = ip in extras
+                if show:
+                    print(f"LAN: {http_url(ip, daemon.settings.port)} (after a restart, if you just added it)")
+        print(CAVEAT)
     print(f"The code works once and expires at {expires} UTC.")
     return 0

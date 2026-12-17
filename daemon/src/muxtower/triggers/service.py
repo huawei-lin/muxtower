@@ -14,6 +14,7 @@ from typing import Any
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.mcp.session_tools import StartArgs
 from muxtower.sessions.launch import AGENTS_OWN
+from muxtower.teams.heads import trigger_label
 from muxtower.teams.tasks import TaskService
 from muxtower.triggers import framing
 from muxtower.triggers.models import DeliverAction, Firing, NotifyAction, Outcome, StartAction, Trigger, Via
@@ -99,7 +100,7 @@ class TriggerService:
                 raise NotFound(f"{action.to} is archived")
             _, receiver, _ = self.tasks.send(
                 None, "", receiver.session.id, framing.delivered(trigger.name, trigger.instruction, payload),
-                from_label=f"trigger {trigger.name}", wait=False,
+                from_label=trigger_label(trigger.name), wait=False,
             )  # fmt: skip
         except (NotFound, Conflict, Invalid) as exc:
             self._push_once(trigger, "gone", f"{trigger.name}: could not deliver to {action.to} ({exc})")

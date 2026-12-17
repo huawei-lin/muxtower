@@ -10,13 +10,14 @@ once more; still there `give_up_after` later, the session says so (`Session.unse
 the owner's Send presses Enter alone. The box holding anything else is never touched.
 
 The send itself returns at once: the checks run after each tick of the capture loop (`check`), a key pressed only
-under the pane's input lock, right after reading the screen again."""
+under the pane's input lock, right after reading the screen again. A sender that must know (an agent's
+send_message, a team task) waits for the verdict on its own message (`mark` before the send, then `outcome`)."""
 
 import logging
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -49,6 +50,9 @@ class Typed:
     retried: bool = False
     unsent: UnsentInput | None = None
     seen: ScreenState | None = None  # the capture it was found unsent on: a later one may show it went
+    seq: int = 0  # its place among the messages typed (`mark`)
+    went: bool | None = None  # the verdict: sent (or let go), or not; None while not known
+    told: threading.Event = field(default_factory=threading.Event)  # set once `went` says
 
 
 class SubmitChecks:
@@ -60,6 +64,13 @@ class SubmitChecks:
         self.input_lock: Callable[[str], threading.Lock] | None = None
         self._typed: dict[str, Typed] = {}
         self._lock = threading.Lock()
+        self._seq = 0
+        # The message each thread typed last, as (seq, session, its Typed or None when nothing is checked): a send
+        # runs in its sender's thread, so `outcome` waits on that sender's own message, never on a later one typed
+        # into the same pane by another sender meanwhile.
+        self._mine = threading.local()
+        # Whether a verdict can come: only while the capture loop ticks (a test drives the ticks itself).
+        self.verdicts: Callable[[], bool] = lambda: self.monitor.looping
 
     # --- from a send -----------------------------------------------------------------------------------------
 
@@ -71,10 +82,38 @@ class SubmitChecks:
         checked = config is not None and expected and (not images or (runtime and runtime.submit_image))
         with self._lock:
             before = self._typed.pop(session_id, None)
-            if checked:
-                self._typed[session_id] = Typed(pane, expected, images, self.clock())
-        if before is not None and before.unsent is not None:
-            self.monitor.sessions_changed()
+            self._seq += 1
+            typed = Typed(pane, expected, images, self.clock(), seq=self._seq) if checked else None
+            if typed is not None:
+                self._typed[session_id] = typed
+        self._mine.last = (self._seq, session_id, typed)
+        if before is not None:
+            self._tell(before, None if before.unsent is None else before.went)  # let go: no longer known
+            if before.unsent is not None:
+                self.monitor.sessions_changed()
+
+    def mark(self) -> int:
+        """Where the messages typed are now: `outcome` after it looks only at one typed since."""
+        with self._lock:
+            return self._seq
+
+    def outcome(self, session_id: str, after: int, timeout: float) -> bool | None:
+        """Blocking, up to `timeout`. Whether the message this thread typed into it since `after` went: True
+        (proved, or nothing to check: none typed since, or its runtime says no way to tell), False (typed but not
+        sent: `Session.unsent`), None (not known in time, or let go: another message typed after it there)."""
+        last: tuple[int, str | None, Typed | None] = getattr(self._mine, "last", (0, None, None))
+        seq, typed_into, typed = last
+        if seq <= after or typed_into != session_id or typed is None:
+            return True
+        if not self.verdicts() or not typed.told.wait(timeout):
+            return None
+        return typed.went
+
+    @staticmethod
+    def _tell(typed: Typed, went: bool | None) -> None:
+        if not typed.told.is_set():
+            typed.went = went
+            typed.told.set()
 
     def submitted(self, session_id: str) -> None:
         """Its agent said a prompt went in (a `hook_events` hook): proof enough."""
@@ -137,6 +176,7 @@ class SubmitChecks:
         live = self.sessions.live.get(session_id)
         typed.seen = live.screen if live else None
         typed.unsent = UnsentInput(id=uuid4().hex, at=datetime.now(UTC))
+        self._tell(typed, False)
         self.monitor.sessions_changed()
 
     # --- the owner's Send ------------------------------------------------------------------------------------
@@ -176,6 +216,7 @@ class SubmitChecks:
             if current is None or (typed is not None and current is not typed):
                 return
             del self._typed[session_id]
+        self._tell(current, True)  # proved, gone from the box, or let go (an unsent one was told already)
         if current.unsent is not None:
             self.monitor.sessions_changed()
 

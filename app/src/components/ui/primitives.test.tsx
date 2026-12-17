@@ -31,17 +31,6 @@ describe('Pane', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Search' })).toBeInTheDocument()
   })
-
-  it('puts a reading between the title and the controls, in a container of its own that gives way', () => {
-    render(<PaneHeader title={<h1>Sessions</h1>} reading={<span>44%</span>} actions={<button type="button">Add</button>} />)
-    const reading = screen.getByText('44%').parentElement!
-    expect(reading).toHaveClass('@container', 'min-w-0', 'flex-1')
-    // The title keeps its own width first; the controls never shrink.
-    expect(screen.getByRole('heading', { name: 'Sessions' }).parentElement!.parentElement).toHaveClass('shrink')
-    expect(screen.getByRole('button', { name: 'Add' }).parentElement).toHaveClass('shrink-0')
-    const order = [...reading.parentElement!.children]
-    expect(order.indexOf(reading)).toBe(order.indexOf(screen.getByRole('button', { name: 'Add' }).parentElement!) - 1)
-  })
 })
 
 describe('Segmented', () => {
@@ -64,13 +53,13 @@ describe('Segmented', () => {
   })
 
   it('takes a smaller text size when the labels do not fit', () => {
-    const widths = { offsetWidth: 300, clientWidth: 200 } // the full labels need 300px, the row has 200
-    const spies = Object.entries(widths).map(([key, px]) =>
-      vi.spyOn(HTMLElement.prototype, key as 'offsetWidth' | 'clientWidth', 'get').mockReturnValue(px),
-    )
+    // The full labels need 300px, the row has 200 (jsdom computes no width: each box's offsetWidth stands in).
+    const spy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('role') === 'radiogroup' ? 200 : 300
+    })
     render(<Segmented aria-label="Show" value="a" onChange={() => {}} options={[{ value: 'a', label: 'Needs you' }]} />)
     expect(screen.getByRole('radio', { name: 'Needs you' })).toHaveClass('text-xs')
-    spies.forEach((spy) => spy.mockRestore())
+    spy.mockRestore()
   })
 })
 

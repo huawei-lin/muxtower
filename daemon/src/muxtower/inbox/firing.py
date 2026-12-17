@@ -9,9 +9,10 @@ from typing import Any
 from muxtower.errors import Conflict, NotFound
 from muxtower.inbox import due
 from muxtower.inbox.models import HandTarget, InboxStatus, OnDue
-from muxtower.inbox.service import FROM, InboxService
+from muxtower.inbox.service import InboxService
 from muxtower.inbox.store import Row
 from muxtower.inbox.text import render
+from muxtower.teams.heads import REMINDER
 
 NUDGE_EVERY = timedelta(days=7)
 NUDGED = "nudged_at"
@@ -88,7 +89,7 @@ class InboxWork:
             "(keep, hand off or close each), then update them (update_inbox_item, close_inbox_item).\n"
             + render([self.inbox.item(r, now) for r in stale])
         )
-        self.inbox.tasks.send(None, "inbox", concierge, text, from_label=FROM, wait=False)
+        self.inbox.tasks.send(None, "inbox", concierge, text, from_label=REMINDER, wait=False)  # muxtower's words
         self.store.set_fact(NUDGED, now.isoformat())
         self.inbox.audit.record("inbox", "inbox-nudge", concierge, f"{len(stale)} items")
         return True

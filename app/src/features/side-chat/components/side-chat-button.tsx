@@ -34,7 +34,7 @@ export function SideChatButton({
         onClick={() => toggle(sessionKey)}
       >
         <MessageSquarePlus aria-hidden />
-        <CornerMark alert={hasActivity && !open} tone="neutral" />
+        <CornerMark alert={hasActivity && !open} />
       </Button>
     </span>
   )

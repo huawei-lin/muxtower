@@ -2,11 +2,13 @@
 (`--name`, unless its arguments give one), and, renamed later, retitled on Remote Control, or told
 `/rename` in its pane, only while it is idle at its input box."""
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 
 from muxtower.runtimes.models import AgentState
@@ -60,7 +62,7 @@ def test_started_again_a_bare_remote_control_keeps_the_option_after_it() -> None
 def _session(**over: Any) -> SimpleNamespace:
     base = dict(
         id="s1", runtime="claude-code", remote_id=None, state=AgentState.IDLE, needs_attention=False, pending=None,
-        archived_at=None, capabilities=SimpleNamespace(screen=True),
+        archived_at=None, capabilities=SimpleNamespace(screen=True), fresh_start=None,
     )  # fmt: skip
     return SimpleNamespace(**{**base, **over})
 
@@ -92,6 +94,9 @@ def test_renamed_in_tmux_it_is_told_rename_only_while_idle_at_its_input_box() ->
     now["s1"] = _session(state=AgentState.NEEDS_PERMISSION, needs_attention=True, pending=object())
     titles.flush()
     assert typed == []  # a dialog up: typing would answer it
+    now["s1"] = _session(fresh_start="clearing")
+    titles.flush()
+    assert typed == []  # starting fresh: nothing comes between its clear and its handover
     now["s1"] = _session()
     titles.flush()
     assert typed == [("s1", "/rename Muxtower Worker")] and titles.waiting == {}
@@ -112,3 +117,19 @@ def test_a_copy_that_sets_rename_command_to_empty_types_no_rename(tmp_path: Path
     titles.renamed(_session(), "Plan the launch")  # type: ignore[arg-type]
     titles.flush()
     assert typed == [] and titles.waiting == {}
+
+
+def test_a_rename_that_would_run_a_shell_command_is_dropped_never_typed(caplog: pytest.LogCaptureFixture) -> None:
+    """A name holds no control character (`name_rules.py`); one that came in anyway (from before) is checked as
+    it is typed, and dropped: "/rename x" then Ctrl-U then "!id" would run `id`."""
+    typed: list[Any] = []
+    directory: Any = SimpleNamespace(
+        local=LOCAL, source_of=lambda sid: None, find=lambda sid: _session(), send_input=lambda *a: typed.append(a)
+    )
+    titles = Titles(directory)
+    titles.waiting["s1"] = "x\x15!id"
+    with caplog.at_level(logging.WARNING, logger="muxtower.titles"):
+        titles.flush()
+        titles.flush()
+    assert typed == [] and titles.waiting == {}
+    assert caplog.text.count("rename of s1 not typed into its agent") == 1

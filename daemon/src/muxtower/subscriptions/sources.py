@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 from muxtower.errors import Unavailable
 from muxtower.subscriptions.credentials import Unreadable
@@ -61,7 +62,10 @@ def missing(source: PlanSource) -> None:
         raise Keep(LoginState.MISSING, drop=True)
 
 
-def read_login[L](read: Callable[[Path | None], L], source: PlanSource) -> L:
+_L = TypeVar("_L")
+
+
+def read_login(read: Callable[[Path | None], _L], source: PlanSource) -> _L:
     try:
         return read(source.root)
     except Unreadable as exc:

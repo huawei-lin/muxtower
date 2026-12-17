@@ -30,7 +30,13 @@ it('changes shape at once without View Transitions (Safari before 18)', () => {
 })
 
 it('morphs through a view transition where there is one, and not under reduced motion', () => {
-  const start = vi.fn((run: () => void) => run())
+  // A transition the browser skips (here both its promises reject, as on a resize mid-way) still updates, and
+  // its rejections are nothing unhandled.
+  const skipped = () => Promise.reject(new DOMException('Transition was aborted', 'InvalidStateError'))
+  const start = vi.fn((run: () => void) => {
+    run()
+    return { ready: skipped(), finished: skipped() }
+  })
   document.startViewTransition = start as unknown as typeof document.startViewTransition
   const update = vi.fn()
   morph(update)

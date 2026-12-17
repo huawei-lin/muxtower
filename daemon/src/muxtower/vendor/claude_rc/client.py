@@ -136,6 +136,7 @@ class RemoteControlClient:
         *,
         base_url: str = DEFAULT_BASE_URL,
         credentials_path: str | None = None,
+        default_credentials_path: str | None = None,
         config_path: str | None = None,
         auto_refresh: bool = True,
         persist_refresh: bool = True,
@@ -143,9 +144,10 @@ class RemoteControlClient:
         timeout: float = 30.0,
     ):
         self.base_url = base_url.rstrip("/")
-        self._creds = credentials or load_credentials(credentials_path)
+        self._creds = credentials or load_credentials(credentials_path, default_credentials_path)
         self._creds_path = credentials_path
-        self._org_uuid = org_uuid or load_org_uuid(config_path)
+        self._default_creds_path = default_credentials_path
+        self._org_uuid = org_uuid or load_org_uuid(config_path, credentials_path or default_credentials_path)
         self._auto_refresh = auto_refresh
         self._persist_refresh = persist_refresh
         # A stable per-instance id for presence, like the web client.
@@ -177,7 +179,7 @@ class RemoteControlClient:
         if not self._creds.stored:
             return False
         try:
-            fresh = load_credentials(self._creds_path)
+            fresh = load_credentials(self._creds_path, self._default_creds_path)
         except CredentialsError:
             return False
         if (

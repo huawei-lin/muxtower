@@ -1,25 +1,27 @@
 import json
-import os
 from dataclasses import asdict
 from pathlib import Path
 
 from muxtower.concierge.ports import ConciergeState
+from muxtower.hooks.relay import write_private
+
+CONCIERGE_FILES = "concierge"  # its private files' folder, in the state directory
 
 
 class FileConciergeStore:
-    """The concierge's session id and watch list (they survive restarts), and its private files."""
+    """The concierge's session id, how it was started and its watch list (they survive restarts), and its private
+    files."""
 
     def __init__(self, path: Path, files_dir: Path) -> None:
         self.path = path
         self.files_dir = files_dir
 
     def write_private(self, name: str, content: str) -> Path:
-        self.files_dir.mkdir(parents=True, exist_ok=True)
-        target = self.files_dir / name
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(content)
-        return target
+        """0600 from its first moment; one already there, however loose, is replaced (`hooks/relay.py`)."""
+        return write_private(self.files_dir / name, content)
+
+    def remove_private(self, name: str) -> None:
+        (self.files_dir / name).unlink(missing_ok=True)
 
     def load(self) -> ConciergeState:
         try:
@@ -30,6 +32,11 @@ class FileConciergeStore:
                 names=dict(data.get("names") or {}),
                 seen={k: list(v) for k, v in (data.get("seen") or {}).items()},
                 cursors={k: int(v) for k, v in (data.get("cursors") or {}).items()},
+                launch=int(data.get("launch") or 0),
+                stamp=data.get("stamp") or None,
+                token_retired=bool(data.get("token_retired")),
+                version_noticed=data.get("version_noticed") or None,
+                name=data.get("name") if isinstance(data.get("name"), str) else None,
             )
         except (OSError, ValueError, AttributeError, TypeError):
             return ConciergeState()

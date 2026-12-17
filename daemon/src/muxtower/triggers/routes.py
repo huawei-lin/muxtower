@@ -4,14 +4,19 @@ a node, the list and `muxtower trigger` are asked of it (`answer`, through `node
 
 import asyncio
 import json
+from dataclasses import dataclass
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 
-from muxtower.auth.deps import CurrentDevice
+from muxtower.auth.deps import CurrentDevice, get_token_service, require_device
 from muxtower.auth.routes import Audit
-from muxtower.errors import Invalid, NotFound
+from muxtower.auth.service import TokenService
+from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.infra.audit import AuditLog
+from muxtower.mcp.caller import parse_session_token
+from muxtower.nodes.source import SEPARATOR
+from muxtower.teams.service import TeamService
 from muxtower.triggers.models import (
     ANSWER_SECONDS,
     MAX_BODY,
@@ -29,6 +34,7 @@ from muxtower.triggers.models import (
 from muxtower.triggers.modes import StartMode
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
+from muxtower.triggers.tools import may_fire
 
 router = APIRouter(prefix="/v1", tags=["triggers"])
 
@@ -66,7 +72,10 @@ def _fire_by_name(store: TriggerStore, service: TriggerService, body: FireByName
     return trigger, service.fire(trigger, body.payload, body.key, "cli", size)
 
 
-def answer(store: TriggerStore, service: TriggerService, audit: AuditLog, params: dict[str, Any], node: str) -> Any:
+def answer(
+    store: TriggerStore, service: TriggerService, audit: AuditLog, params: dict[str, Any], node: str,
+    teams: TeamService | None = None,
+) -> Any:  # fmt: skip
     """A node's request (`nodes/asked.py`), as JSON: its list, or `muxtower trigger` run there."""
     op = params.get("op")
     if op == "list":
@@ -74,8 +83,13 @@ def answer(store: TriggerStore, service: TriggerService, audit: AuditLog, params
     if op == "start_modes":
         return [m.model_dump(mode="json") for m in _modes(service)]
     if op == "fire":
-        trigger, firing = _fire_by_name(store, service, FireByName.model_validate(params.get("body")))
-        audit.record(f"{node}: cli", "trigger_fire", trigger.id, f"cli {firing.outcome}")
+        body = FireByName.model_validate(params.get("body"))
+        session = params.get("session")
+        here = f"{node}{SEPARATOR}{session}" if isinstance(session, str) and session else None
+        _fires(store.by_name(body.name), here, teams)
+        trigger, firing = _fire_by_name(store, service, body)
+        who = f"{node}: session {here}" if here else f"{node}: cli"
+        audit.record(who, "trigger_fire", trigger.id, f"cli {firing.outcome}")
         return firing.model_dump(mode="json")
     raise Invalid(f"unknown triggers request {op}")
 
@@ -175,15 +189,44 @@ def test_trigger(trigger_id: str, body: TestFire, request: Request, device: Curr
     return firing
 
 
+@dataclass(frozen=True)
+class Firer:
+    actor: str  # as the audit says it
+    session_id: str | None = None  # a session by its own token: it fires only its project's (`may_fire`)
+
+
+def require_firer(request: Request, tokens: Annotated[TokenService, Depends(get_token_service)]) -> Firer:
+    """Who fires one by name: a session by its own token (`MUXTOWER_MCP_TOKEN`, which `muxtower trigger` sends when
+    set: an agent's watcher script needs no other), or a device's (the CLI's)."""
+    scheme, _, presented = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and (parsed := parse_session_token(presented)):
+        if request.app.state.sessions.holds_token(*parsed):
+            return Firer(f"session {parsed[0]}", parsed[0])
+    return Firer(require_device(request, tokens).name)
+
+
+def _fires(trigger: Trigger, session_id: str | None, teams: TeamService | None) -> None:
+    if session_id is not None and (teams is None or not may_fire(trigger, session_id, teams.find)):
+        raise Conflict(f"{trigger.name} is not a trigger of your project, nor one you made")
+
+
 @router.post("/triggers/fire-by-name")
-def fire_by_name(body: FireByName, request: Request, device: CurrentDevice, audit: Audit) -> Firing:
-    """`muxtower trigger <name>`: the owner's own script (a device's token: this machine's CLI). On a node,
-    fired by its hub, which keeps the triggers."""
-    answered = _hubs(request, {"op": "fire", "body": body.model_dump(mode="json")})
+def fire_by_name(
+    body: FireByName, request: Request, firer: Annotated[Firer, Depends(require_firer)], audit: Audit
+) -> Firing:
+    """`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this
+    machine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires
+    nothing until the owner approved it. On a node, fired by its hub, which keeps the triggers."""
+    asked = {"op": "fire", "body": body.model_dump(mode="json")}
+    if firer.session_id is not None:
+        asked["session"] = firer.session_id  # the hub decides for it (a hub from before this fires any)
+    answered = _hubs(request, asked)
     if answered is not None:
         return Firing.model_validate(answered)
+    trigger = _store(request).by_name(body.name)
+    _fires(trigger, firer.session_id, request.app.state.teams)
     trigger, firing = _fire_by_name(_store(request), _service(request), body)
-    audit.record(device.name, "trigger_fire", trigger.id, f"cli {firing.outcome}")
+    audit.record(firer.actor, "trigger_fire", trigger.id, f"cli {firing.outcome}")
     return firing
 
 

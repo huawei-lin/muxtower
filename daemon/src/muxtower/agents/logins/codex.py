@@ -35,8 +35,8 @@ def label(root: Path) -> CachedLabel:
     return CachedLabel(root / "auth.json", read_label)
 
 
-def processes(root: Path, proc: Path) -> ScopedProcesses:
+def processes(root: Path, proc: Path, binary: str) -> ScopedProcesses:
     from muxtower.agents.codex.processes import CodexProcesses
 
-    reader = CodexProcesses(root, proc, shared=False)
+    reader = CodexProcesses(root, proc, shared=False, binary=binary)
     return ScopedProcesses(reader, reader.transcript_for)

@@ -1,5 +1,5 @@
 import type { ConversationItem, MediaRef } from '@/lib/api/types'
-import { type Sender, ago, prompt, reply, teamTask, tool } from './session'
+import { type Muxtower, type Sender, ago, muxtowerPrompt, prompt, reply, teamTask, tool } from './session'
 import { type Line, answered, codexAnswered, codexDid, codexSaid, ran, said } from './terminal'
 
 type ToolTurn = {
@@ -10,11 +10,15 @@ type ToolTurn = {
 }
 /** One part of a session's earlier work: the owner's message (or a teammate's task, `from`), the agent's
  *  answer, or a tool it ran (what it ran on, a line saying what it is for, and what it printed). */
-export type Turn = ({ you: string; minutesAgo?: number; from?: Sender } | { says: string } | ToolTurn) & { media?: MediaRef[] }
+export type Turn = ({ you: string; minutesAgo?: number; from?: Sender | Muxtower } | { says: string } | ToolTurn) & { media?: MediaRef[] }
 
 export const you = (text: string, minutesAgo?: number): Turn => ({ you: text, minutesAgo })
 /** A teammate's task, as it arrives: headed with who sent it. */
 export const task = (from: Sender, text: string, minutesAgo?: number): Turn => ({ you: text, minutesAgo, from })
+/** An event of a session it watches, typed in by muxtower (`watch_session`): its number, and the line. */
+export const watched = (event: number, text: string, minutesAgo?: number): Turn => ({ you: text, minutesAgo, from: { event } })
+/** A trigger's delivery, as it arrives: its data, headed with the trigger's name. */
+export const triggered = (trigger: string, text: string, minutesAgo?: number): Turn => ({ you: text, minutesAgo, from: { trigger } })
 /** The agent handing work or a report to a teammate (`send_task`). */
 export const sendTask = (to: string, text: string): Turn => ({
   tool: 'mcp__muxtower__send_task',
@@ -76,7 +80,12 @@ export function transcript(agent: keyof typeof SCREENS, turns: Turn[], seq = 1) 
     if ('you' in turn) {
       asked = turn.minutesAgo
       const at = turn.minutesAgo === undefined ? null : ago(turn.minutesAgo)
-      const item = turn.from ? teamTask(n, turn.from, { text: turn.you, at }) : prompt(n, { text: turn.you, at })
+      const from = turn.from
+      const item = !from
+        ? prompt(n, { text: turn.you, at })
+        : 'event' in from || 'trigger' in from
+          ? muxtowerPrompt(n, from, { text: turn.you, at })
+          : teamTask(n, from, { text: turn.you, at })
       history.push(...draws.said(item.text ?? ''))
       items.push(item)
     } else if ('says' in turn) {

@@ -7,11 +7,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.sessions.models import CreateSession
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, is_concierge, mcp_bearer
+
+pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automatic runtime: one signed in
 
 INBOX_TOOLS = {"read_inbox", "add_inbox_item", "update_inbox_item", "close_inbox_item", "hand_inbox_item"}
 
@@ -32,10 +35,9 @@ def _text(reply: Any) -> str:
 def _token_of(tmux: FakeTmux, tmux_session: str | None = None) -> str:
     pane = next(
         p for p in tmux.panes.values()
-        if (p.info.session_name == tmux_session if tmux_session else "--mcp-config" in p.argv)
+        if (p.info.session_name == tmux_session if tmux_session else is_concierge(p))
     )  # fmt: skip
-    config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-    return str(config["headers"]["Authorization"].removeprefix("Bearer "))
+    return mcp_bearer(pane)
 
 
 def _hub(make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux) -> tuple[FastAPI, str, str, str]:
@@ -66,7 +68,9 @@ def test_another_sessions_tools_list_is_unchanged_byte_for_byte(
 
     concierges = json.loads(_rpc(client, concierge, "tools/list").content)["result"]["tools"]
     assert not INBOX_TOOLS & {t["name"] for t in concierges}  # cleared above: everyone's tools only
-    assert len(concierges) == len(json.loads(with_inbox[worker])["result"]["tools"])
+    # ... but the one an ordinary session alone may call (`Tool.sessions_only`).
+    everyones = {t["name"] for t in json.loads(with_inbox[worker])["result"]["tools"]}
+    assert everyones ^ {t["name"] for t in concierges} == {"fresh_start"}
 
 
 def test_the_concierge_alone_lists_and_calls_them(

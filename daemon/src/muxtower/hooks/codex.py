@@ -15,6 +15,8 @@ review", a screen rule), and nothing runs untrusted."""
 import hashlib
 import json
 import os
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 from pydantic import ValidationError
@@ -72,6 +74,8 @@ def hooks_config(command: str) -> dict[str, Any]:
 
 class CodexHooks:
     name = "codex"
+    guards: frozenset[str] = frozenset()  # none wired yet: it cannot host the concierge
+    guarded_settings: Mapping[str, object] = MappingProxyType({})
     asking = AskingTools(questions=frozenset({"request_user_input"}))  # Plan mode's questions, with the options
 
     def launch_args(self, launch: HookLaunch) -> list[str]:

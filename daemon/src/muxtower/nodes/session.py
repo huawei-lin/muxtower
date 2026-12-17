@@ -49,6 +49,7 @@ class LinkSession:
         await self.ws.send(protocol.event("hello", hello.model_dump(mode="json")))
         bus.subscribe("sessions", self.queue)
         bus.subscribe("conversation:*", self.queue)
+        bus.subscribe("fresh_start_failed:*", self.queue)
         self.dirty.set()
         loops = (self.read(), self.pump(), self.report(), self.processes(), self.usage(), self.plans())
         tasks = [asyncio.create_task(t) for t in loops]
@@ -122,6 +123,9 @@ class LinkSession:
                 items = [i.model_dump(mode="json") for i in news.items]
                 told = {"session_id": topic.split(":", 1)[1], "items": items, "thread": news.thread}
                 await self.ws.send(protocol.event("conversation", told))  # an older hub reads no `thread`
+            elif topic.startswith("fresh_start_failed:"):  # the hub tells the owner (an older hub: nobody)
+                told = {"session_id": topic.split(":", 1)[1], "why": str(payload or "")}
+                await self.ws.send(protocol.event("fresh_start_failed", told))
             elif topic.startswith("screen:"):
                 ansi = payload.ansi  # a ScreenUpdate: the hub works out its own patches (`terminal/patches.py`)
                 await self.ws.send(protocol.event("screen", {"session_id": topic.split(":", 1)[1], "ansi": ansi}))

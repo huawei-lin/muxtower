@@ -5,7 +5,7 @@ import { readPushLog, safeTag, type PushLogRecord } from '@/lib/push-log'
 /**
  * The service worker's push log (`lib/push-log.ts`), told to the daemon each push came from (POST
  * /v1/diagnostics, source `push-clear`): what it showed and closed, by tag, and what was on screen.
- * Tags, ids, counts and times only. The records stay on this device (Daemons › Diagnostics shows them);
+ * Tags, ids, counts and times only. The records stay on this device (Settings › Advanced › Diagnostics shows them);
  * the newest key posted is remembered here, so each goes once.
  */
 const SOURCE = 'push-clear'

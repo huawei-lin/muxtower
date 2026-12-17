@@ -1,0 +1,2 @@
+-- A marker only: applied with it, once, in the same transaction, the concierge's default on an upgraded hub
+-- (`concierge/default.py` upgrade_default): an upgrade never starts a concierge where nothing turned it on.

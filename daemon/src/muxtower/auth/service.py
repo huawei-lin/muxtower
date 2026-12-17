@@ -4,7 +4,7 @@ import hashlib
 import secrets
 from datetime import UTC, datetime
 
-from muxtower.auth.ports import DeviceToken, TokenRepository
+from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken, TokenRepository
 
 TOUCH_EVERY_SECONDS = 60
 
@@ -24,7 +24,7 @@ class TokenService:
         self.extra = {name: token for name, token in (extra or {}).items() if token}
 
     def create(self, name: str) -> tuple[DeviceToken, str]:
-        if name in self.extra or any(t.name == name for t in self.repo.list()):
+        if name in self.extra or name == CLI_TOKEN_NAME or any(t.name == name for t in self.repo.list()):
             raise TokenNameTaken(name)
         token = "mxt_" + secrets.token_urlsafe(32)
         return self.repo.add(name, hash_token(token), datetime.now(UTC)), token
@@ -33,7 +33,8 @@ class TokenService:
         return self.repo.list()
 
     def unique_name(self, wanted: str) -> str:
-        taken = {t.name for t in self.repo.list()} | set(self.extra)
+        # The command's name is never a device's, even where its token is not loaded: who it is decides what it may.
+        taken = {t.name for t in self.repo.list()} | set(self.extra) | {CLI_TOKEN_NAME}
         name, n = wanted, 2
         while name in taken:
             name, n = f"{wanted}-{n}", n + 1

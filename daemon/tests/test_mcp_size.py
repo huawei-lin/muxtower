@@ -6,20 +6,29 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import _hub, _rpc
 
+pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automatic runtime: one signed in
+
 # Characters of the tools as listed (JSON, compact), and of the instructions. The triggers an agent keeps
 # (create_trigger, list_triggers, change_trigger: 1227 chars, and two lines of instructions: 184) raised them
 # by just that, from 10000, 16500 and 2300; create_trigger's `to` taken out (92 chars, with its line on
-# send_task in) lowered the tools' by that.
-EVERYONES_BUDGET = 11135
-CONCIERGES_BUDGET = 17635
-INSTRUCTIONS_BUDGET = 2484
-START_SESSION_BUDGET = 1750
+# send_task in) lowered the tools' by that. approve's and deny's `expected` (the request the agent read, so
+# an answer never lands on the next one) raised both by 227. start_session's `note` (roles are short labels,
+# what a session does goes in its note) raised everyone's by 53 and the instructions' by 24. `versions` (muxtower's
+# version on each machine, so an agent checks it with its own token, not the CLI's) raised both by 149. "send a
+# slash command (only those its runtime lets agents send; others are the owner's)" raised the instructions' by 66.
+# fresh_start adds 476 characters for ordinary sessions and one instruction line (66).
+# Sub-agent archive reminders (start_session +74, unwatch_session +86, instructions +259) raised the budgets by that.
+EVERYONES_BUDGET = 12210
+CONCIERGES_BUDGET = 18100
+INSTRUCTIONS_BUDGET = 2910
+START_SESSION_BUDGET = 1830
 
 
 def _size(tools: list[dict[str, object]]) -> int:
@@ -35,6 +44,7 @@ def test_what_every_agent_is_given_stays_small(
     concierges = _rpc(client, concierge, "tools/list").json()["result"]["tools"]
     instructions = _rpc(client, worker, "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]
     start = next(t for t in everyones if t["name"] == "start_session")
+    assert "fresh_start" not in {t["name"] for t in concierges}
     sizes = {
         "tools (an ordinary session)": (len(everyones), _size(everyones)),
         "tools (the concierge)": (len(concierges), _size(concierges)),

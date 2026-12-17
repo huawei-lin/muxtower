@@ -7,14 +7,18 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import NamedTuple
 
+from muxtower.infra import secret_env
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
 
 logger = logging.getLogger("muxtower.tmux")
 
 DEFAULT_SOCKET = "default"
+SECRET_ENV = Path(secret_env.__file__)  # the launch wrapper, run by path with -I -S
 TIMEOUT_SECONDS = 3.0
 _FIELDS = (
     "#{pane_id}\t#{session_name}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{socket_path}"
@@ -36,15 +40,69 @@ def inside_claude(name: str) -> bool:
     return name in INSIDE_CLAUDE or name.startswith(INSIDE_CLAUDE_PREFIXES)
 
 
-def without_inside_claude(argv: list[str], names: set[str]) -> list[str]:
-    """`argv` run with those of `names` that mark another Claude Code session unset."""
-    unset = [arg for name in sorted(names) if inside_claude(name) for arg in ("-u", name)]
+def without_inside_claude(argv: list[str], names: set[str], given: Iterable[str] = ()) -> list[str]:
+    """`argv` run with those of `names` that mark another Claude Code session unset, and the provider settings it
+    passed on when this daemon was started inside one (`drop_provider_env`), but for those the launch `given`."""
+    kept = set(given)
+    unset = [
+        arg
+        for name in sorted(names)
+        if inside_claude(name) or name == STARTED_INSIDE_MARK or (_dropped(name) and name not in kept)
+        for arg in ("-u", name)
+    ]
     return ["env", *unset, *argv] if unset else argv
 
+
+def started_inside_claude(env: Mapping[str, str]) -> bool:
+    """Whether `env` is a Claude Code session's own: only what it sets for the commands it runs, never what an
+    editor's terminal has (CLAUDE_CODE_SSE_PORT, ENABLE_IDE_INTEGRATION) or a stray CLAUDE_PID. `INSIDE_CLAUDE`,
+    wider, is what is unset."""
+    return env.get("CLAUDECODE") == "1" or "CLAUDE_CODE_ENTRYPOINT" in env
+
+
+# Whether this daemon was started inside a Claude Code session: its own environment, before anything is taken out
+# of it. Such a daemon (and the tmux server it starts) also carries that session's sandbox, if it had one, which
+# nothing here can undo: `muxtower serve` says so (`cli/serve.py`).
+STARTED_INSIDE_CLAUDE = started_inside_claude(os.environ)
+# Set in the global environment of a tmux server such a daemon starts, as the markers are not: a later daemon,
+# started cleanly, may then take that session's provider settings out of it (`tidy_server`). Never in a pane.
+STARTED_INSIDE_MARK = "MUXTOWER_STARTED_INSIDE_CLAUDE"
 
 # A daemon started from inside tmux inherits $TMUX, which would make plain `tmux` (the "default" socket)
 # talk to that server instead of the user's default one.
 _ENV = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE") and not inside_claude(k)}
+_DROPPED: tuple[str, ...] = ()  # the provider names not passed on (`drop_provider_env`): patterns
+
+
+def matches(name: str, patterns: Iterable[str]) -> bool:
+    return any(fnmatchcase(name, pattern) for pattern in patterns)
+
+
+def _dropped(name: str) -> bool:
+    return matches(name, _DROPPED)
+
+
+def drop_provider_env(patterns: Iterable[str], inside: bool | None = None) -> list[str]:
+    """Started inside Claude Code: the provider and auth settings it passes to its children (the runtimes'
+    `inherited_provider_env`) go neither to the tmux server this daemon starts nor to any agent it launches. Never
+    otherwise: the owner's own (a company's Bedrock) are theirs. The names dropped, sorted."""
+    global _DROPPED
+    if not (STARTED_INSIDE_CLAUDE if inside is None else inside):
+        return []
+    _DROPPED = tuple(patterns)
+    gone = sorted(name for name in _ENV if _dropped(name))
+    for name in gone:
+        del _ENV[name]
+    _ENV[STARTED_INSIDE_MARK] = "1"
+    return gone
+
+
+class Tidied(NamedTuple):
+    """What `tidy_server` found in a running server's environment."""
+
+    unset: list[str]  # provider names it had and this daemon would not give it, unset there
+    held: list[str]  # such names left as they are: the server isn't known to come from a Claude Code session
+    marked: bool  # it was started inside one (its mark, or that session's own markers)
 
 
 class TmuxError(Exception):
@@ -84,9 +142,18 @@ def _macos_foreground_server(socket: str) -> bool:
 STARTUP_SECONDS = 1.5  # an agent that exits within this of starting failed to start (`started`)
 
 
+def _resolve_binary(binary: str) -> str:
+    if os.sep in binary:
+        return binary
+    try:
+        return shutil.which(binary, path=_ENV.get("PATH")) or binary
+    except TypeError:
+        return shutil.which(binary) or binary
+
+
 class TmuxCli:
     def __init__(self, binary: str = "tmux") -> None:
-        self.binary = shutil.which(binary, path=_ENV.get("PATH")) or binary if os.sep not in binary else binary
+        self.binary = _resolve_binary(binary)
         self._start_lock = threading.Lock()
         self._foreground_servers: list[subprocess.Popen[bytes]] = []
 
@@ -112,15 +179,27 @@ class TmuxCli:
         return result
 
     def new_session(
-        self, socket: str, name: str, cwd: str, argv: list[str], env: dict[str, str], cols: int, rows: int
+        self,
+        socket: str,
+        name: str,
+        cwd: str,
+        argv: list[str],
+        env: dict[str, str],
+        cols: int,
+        rows: int,
+        launch_file: Path | None = None,
     ) -> PaneRef:
         env_args = [arg for key, value in env.items() for arg in ("-e", f"{key}={value}")]
         # A server already running keeps the environment it started with: whatever it has is unset too.
         shown = self._run(socket, "show-environment", "-g", check=False).stdout
         names = {line.lstrip("-").split("=", 1)[0] for line in shown.splitlines()} | set(os.environ)
         # Several command arguments make tmux exec them directly, without a shell. Its pane stays when what
-        # runs in it ends, till `started` has seen it start (or read why not).
-        command = [literal(arg) for arg in without_inside_claude(argv, names)]
+        # runs in it ends, till `started` has seen it start (or read why not). The secrets come through the
+        # wrapper, which execs the rest: never on this command line.
+        command = without_inside_claude(argv, names, env)
+        if launch_file is not None:
+            command = [sys.executable, "-I", "-S", str(SECRET_ENV), str(launch_file), "--", *command]
+        command = [literal(arg) for arg in command]
         new = [
             "new-session", "-d", "-s", name, "-c", cwd, "-x", str(cols), "-y", str(rows),
             *[literal(arg) for arg in env_args], "-P", "-F", "#{pane_id}", "--", *command,
@@ -196,6 +275,26 @@ class TmuxCli:
         told = shown.stdout.strip() if shown.returncode == 0 else ""
         return told if ":" in told and told.split(":")[0].isdigit() else None
 
+    def tidy_server(self, socket: str, patterns: Iterable[str], inside: bool) -> Tidied:
+        """At start, a server that already runs: the provider names (`patterns`) its global environment has and this
+        daemon would not give it. Unset there (new panes no longer get them) only when they came from a Claude Code
+        session: this daemon is `inside` one, or the server was started inside one. Else they are the owner's (a
+        server first started from a terminal with their Bedrock, the daemon now from a service without it): kept."""
+        try:
+            if self.server_id(socket) is None:
+                return Tidied([], [], False)
+            shown = self._run(socket, "show-environment", "-g", check=False).stdout
+        except TmuxError:  # no tmux here, or it doesn't answer: nothing to tidy
+            return Tidied([], [], False)
+        env = dict(line.split("=", 1) for line in shown.splitlines() if "=" in line and not line.startswith("-"))
+        marked = env.get(STARTED_INSIDE_MARK) == "1" or started_inside_claude(env)
+        stale = sorted(name for name in env if matches(name, patterns) and name not in _ENV)
+        if not (inside or marked):
+            return Tidied([], stale, False)
+        for name in stale:
+            self._run(socket, "set-environment", "-gu", name, check=False)
+        return Tidied(stale, [], marked)
+
     def installed(self) -> bool:
         return shutil.which(self.binary, path=_ENV.get("PATH")) is not None
 
@@ -205,6 +304,15 @@ class TmuxCli:
         shown = self._run(socket, "show-environment", "-g", "PATH", check=False)
         path = shown.stdout.strip().partition("=")[2] if shown.returncode == 0 else _ENV.get("PATH")
         return shutil.which(binary, path=path or None) is not None
+
+    def inherited(self, socket: str, name: str) -> str | None:
+        if self.server_id(socket) is None:
+            return _ENV.get(name)  # a new server starts with this daemon's environment
+        shown = self._run(socket, "show-environment", "-g", name, check=False)
+        if shown.returncode != 0:
+            return None  # not in the server's environment
+        found, sep, value = shown.stdout.rstrip("\n").partition("=")
+        return value if sep and found == name else None  # "-NAME": removed from the server's environment
 
     def launch_env_matches(self, socket: str, expected: Mapping[str, str | None]) -> bool:
         # A new server inherits the client environment. An existing server can supply
@@ -256,6 +364,24 @@ class TmuxCli:
                 found[name] = value
         created = float(parts[2]) if parts[2].isdigit() else 0.0
         return LaunchMarks(session_name=parts[3], start_command=parts[4], env=found, created=created)
+
+    def agent_env(self, pane: PaneRef, names: tuple[str, ...]) -> dict[str, str]:
+        fields = "#{pane_id}\t#{pane_pid}"
+        shown = self._run(pane.socket, "display-message", "-p", "-t", pane.pane_id, fields, check=False)
+        parts = shown.stdout.strip().split("\t") if shown.returncode == 0 else []
+        if len(parts) != 2 or parts[0] != pane.pane_id or not parts[1].isdigit():
+            return {}
+        try:  # the wrapper and `env` exec what they run: the pane's process is the agent, its pid unchanged
+            raw = Path(f"/proc/{parts[1]}/environ").read_bytes()
+        except OSError:
+            return {}
+        wanted = {name.encode() for name in names}
+        found = {}
+        for entry in raw.split(b"\0"):
+            key, eq, value = entry.partition(b"=")
+            if eq and key in wanted:
+                found[key.decode()] = value.decode(errors="replace")
+        return found
 
     def capture(self, pane: PaneRef, ansi: bool = False, history: int = 0) -> str | None:
         """The pane's text (`ansi`: with its colors, for showing it). Plain text joins wrapped lines (-J),

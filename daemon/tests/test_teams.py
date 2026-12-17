@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from muxtower.sessions.folder_paths import FolderPaths
 from muxtower.sessions.models import CreateSession
 from muxtower.teams.checkout import checkout, remote_name
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, mcp_bearer, mcp_config
 
 
 @contextmanager
@@ -146,12 +146,9 @@ def test_sessions_muxtower_starts_reach_it_as_themselves(
     research = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(work), name="research"))
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(work), name="worker"))
     pane = next(p for p in tmux.panes.values() if p.info.session_name == research.tmux_session)
-    config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-    assert (
-        config["url"].endswith("/v1/mcp")
-        and oct(os.stat(pane.argv[pane.argv.index("--mcp-config") + 1]).st_mode)[-3:] == "600"
-    )
-    token = config["headers"]["Authorization"].removeprefix("Bearer ")
+    config = json.load(open(mcp_config(pane.argv)))["mcpServers"]["muxtower"]
+    assert config["url"].endswith("/v1/mcp") and oct(os.stat(mcp_config(pane.argv)).st_mode)[-3:] == "600"
+    token = mcp_bearer(pane)
     assert token.startswith(f"session.{research.id}.")
 
     init = _rpc(client, token, "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]
@@ -203,6 +200,106 @@ def test_codex_gets_the_same_mcp_with_its_token_from_the_environment(
     assert 'mcp_servers.muxtower.bearer_token_env_var="MUXTOWER_MCP_TOKEN"' in pane.argv
     token = pane.env["MUXTOWER_MCP_TOKEN"]
     assert _tool(TestClient(app), token, "my_team").startswith(f"You: {started.id} · cx")
+
+
+def test_opencode_joins_the_team_without_hooks(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    client = TestClient(app)
+    prompt = "--help\nReview the 'launch' change;"
+    for name in ("reviewer", "worker"):
+        session = app.state.sessions.create(
+            CreateSession(runtime="opencode", cwd=str(tmp_path), name=name, prompt=prompt)
+        )
+        pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
+        # its server's args (its password is in its launch file, never here), then the first prompt
+        assert pane.argv == ["opencode", "--port", "0", "--hostname", "127.0.0.1", f"--prompt={prompt}"]
+        config = json.loads(pane.env["OPENCODE_CONFIG_CONTENT"])["mcp"]["muxtower"]
+        assert config["type"] == "remote" and config["oauth"] is False
+        assert config["url"] == f"{app.state.settings.local_url}/v1/mcp"
+        assert config["headers"] == {"Authorization": "Bearer {env:MUXTOWER_MCP_TOKEN}"}
+        token = pane.env["MUXTOWER_MCP_TOKEN"]
+        assert _tool(client, token, "my_team").startswith(f"You: {session.id} · {name}")
+        assert prompt not in str(app.state.sessions.record(session.id).launch_args)
+
+
+def _opencode_env(app: FastAPI, tmux: FakeTmux, cwd: Path) -> dict[str, str]:
+    session = app.state.sessions.create(CreateSession(runtime="opencode", cwd=str(cwd)))
+    return next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session).env
+
+
+def test_opencode_without_a_config_of_its_own_gets_muxtowers(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    config = json.loads(_opencode_env(app, tmux, tmp_path)["OPENCODE_CONFIG_CONTENT"])
+    assert list(config) == ["mcp"] and list(config["mcp"]) == ["muxtower"]
+
+
+def test_opencode_keeps_the_owners_config_and_servers_with_muxtowers_added(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    theirs = {"model": "acme/large", "mcp": {"docs": {"type": "local", "command": ["docs-mcp"]}}}
+    tmux.inherited_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(theirs)
+    config = json.loads(_opencode_env(app, tmux, tmp_path)["OPENCODE_CONFIG_CONTENT"])
+    assert config["model"] == "acme/large"
+    assert config["mcp"]["docs"] == theirs["mcp"]["docs"]
+    assert config["mcp"]["muxtower"]["url"] == f"{app.state.settings.local_url}/v1/mcp"
+
+
+def test_opencode_replaces_the_owners_own_muxtower_entry_whole(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    theirs = {"mcp": {"muxtower": {"type": "remote", "url": "https://app.example/v1/mcp", "enabled": False}}}
+    tmux.inherited_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(theirs)
+    ours = json.loads(_opencode_env(app, tmux, tmp_path)["OPENCODE_CONFIG_CONTENT"])["mcp"]["muxtower"]
+    assert ours["url"] == f"{app.state.settings.local_url}/v1/mcp"
+    assert "enabled" not in ours
+    assert ours["headers"] == {"Authorization": "Bearer {env:MUXTOWER_MCP_TOKEN}"}
+
+
+def test_opencode_with_no_tmux_server_yet_merges_the_daemons_own_config(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    tmux.servers[app.state.settings.tmux_socket] = None  # a new server starts with the daemon's environment
+    tmux.daemon_env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"model": "acme/large"})
+    tmux.inherited_env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"model": "acme/other"})
+    config = json.loads(_opencode_env(app, tmux, tmp_path)["OPENCODE_CONFIG_CONTENT"])
+    assert config["model"] == "acme/large" and list(config["mcp"]) == ["muxtower"]
+
+
+def test_a_prompt_given_as_an_argument_of_its_own_stays_one_argument(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "acme.toml").write_text('name = "acme"\nbinary = "acme"\nprompt_args = ["-p", "{prompt}"]\n')
+    app = make_app()
+    prompt = "Plan the launch --fast; {name}"
+    session = app.state.sessions.create(CreateSession(runtime="acme", cwd=str(tmp_path), prompt=prompt))
+    pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
+    assert pane.argv == ["acme", "-p", prompt]
+
+
+@pytest.mark.parametrize(
+    "theirs",
+    ['{"mcp": {"docs": ', "[1, 2]", '{"x": 1} // a comment', '{"mcp": null, "docs": 1}', '{"mcp": ["docs"]}'],
+)
+def test_opencode_leaves_an_unreadable_config_of_the_owners_alone_and_never_logs_it(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture, theirs: str
+) -> None:
+    app = make_app()
+    secret = "sk-not-for-the-log"
+    tmux.inherited_env["OPENCODE_CONFIG_CONTENT"] = theirs.replace("docs", secret)
+    with caplog.at_level("WARNING"):
+        env = _opencode_env(app, tmux, tmp_path)
+    assert "OPENCODE_CONFIG_CONTENT" not in env  # the session inherits theirs as it is
+    assert "OPENCODE_CONFIG_CONTENT" in caplog.text and "no JSON object" in caplog.text
+    assert secret not in caplog.text and "docs" not in caplog.text
 
 
 def test_a_session_on_another_machine_goes_by_its_folder_until_set() -> None:
@@ -344,6 +441,8 @@ def test_a_resumed_session_keeps_its_role_and_project(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     projects = home / "projects" / "x"
     projects.mkdir(parents=True)
+    (tmp_path / "config" / "runtimes").mkdir(parents=True)
+    (tmp_path / "config" / "runtimes" / "plain.toml").write_text('name = "plain"\nbinary = "plain"\n')  # no resume
     app = make_app()
     client = TestClient(app)
     _, device = app.state.tokens.create("phone")
@@ -377,8 +476,8 @@ def test_a_resumed_session_keeps_its_role_and_project(
         _tool(client, device, "rename_session", session_id=by_hand.id, name="worker 2")
         == f"Renamed {by_hand.id} to worker 2."
     )
-    codex = _tool(client, device, "start_session", cwd=str(tmp_path), runtime="opencode", resume=agent)
-    assert codex.startswith("ERROR opencode sessions cannot be resumed")
+    plain = _tool(client, device, "start_session", cwd=str(tmp_path), runtime="plain", resume=agent)
+    assert plain.startswith("ERROR plain sessions cannot be resumed")
 
 
 async def test_a_node_may_ask_its_hub_for_team_reach_and_listing_tools_only(make_app: Callable[..., FastAPI]) -> None:
@@ -559,8 +658,7 @@ def test_a_session_starts_a_teammate_in_its_own_project_unless_told_another(
     def token_of(session_id: str) -> str:
         session = app.state.directory.get(session_id)
         pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
-        config = json.load(open(pane.argv[pane.argv.index("--mcp-config") + 1]))["mcpServers"]["muxtower"]
-        return str(config["headers"]["Authorization"].removeprefix("Bearer "))
+        return mcp_bearer(pane)
 
     def started(text: str) -> Any:
         return app.state.teams.find(text.split("(", 1)[1].split(")", 1)[0])
@@ -581,3 +679,23 @@ def test_a_session_starts_a_teammate_in_its_own_project_unless_told_another(
     _, device = app.state.tokens.create("phone")
     fresh = started(_tool(client, device, "start_session", cwd=str(tmp_path), name="fresh"))
     assert fresh.project_source == "folder"  # a device is no session: no default
+
+
+def test_a_runtime_that_says_no_prompt_args_is_warned_of_and_said_where_a_prompt_is_given(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from muxtower.mcp.session_tools import StartArgs
+
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "acme.toml").write_text('name = "acme"\nbinary = "acme"\n')
+    with caplog.at_level("WARNING"):
+        app = make_app()
+    assert "runtime file acme.toml says no prompt_args" in caplog.text
+    assert "claude-code.toml says no prompt_args" not in caplog.text  # the shipped ones say theirs
+    tools = app.state.mcp.session_tools
+    text = tools.start_session(StartArgs(runtime="acme", cwd=str(tmp_path), prompt="Plan the launch"))
+    assert "passed as `-- <prompt>`; this runtime does not say how it takes a prompt" in text
+    assert next(reversed(tmux.panes.values())).argv[-2:][0] == "--"  # still passed, as before
+    said = tools.start_session(StartArgs(runtime="claude-code", cwd=str(tmp_path), prompt="Plan the launch"))
+    assert "does not say how it takes a prompt" not in said

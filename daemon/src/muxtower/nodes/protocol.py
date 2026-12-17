@@ -52,10 +52,12 @@ METHOD_SINCE = {
     "owner_input": 3, "resolve_held_input": 3, "send_if_no_dialog": 3,
     "account_logins": 4, "start_account_login": 4, "account_login_screen": 4, "account_login_input": 4,
     "resolve_unsent": 5,
-    "list_folders": 6, "side_chat_ask": 6,
-    "file": 7,
+    "interrupt": 6,
+    "session_usage": 7,
+    "fresh_start": 8,
+    "list_folders": 9, "side_chat_ask": 9, "file": 9,
 }  # fmt: skip
-PROTOCOL = 7
+PROTOCOL = 9
 assert PROTOCOL == max(METHOD_SINCE.values())
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
@@ -70,7 +72,7 @@ METHODS = frozenset({
     "settings", "set_settings", "mint_token", "revoke_token", "names", "default_folder", "ended_bridges",
     "carries", "attachment", "place", "claude_conversation", "shared", "media", "owner_input", "resolve_held_input",
     "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
-    "resolve_unsent",
+    "resolve_unsent", "interrupt", "session_usage", "fresh_start",
     "list_folders", "side_chat_ask", "file",
 })  # fmt: skip
 
@@ -84,21 +86,26 @@ def supports(version: int, method: str) -> bool:
 # media: an image or a video one of its sessions' conversations shows (`nodes/media.py`): `stat`, or `read` a piece
 # of at most 700 KB; read only.
 # shared: a file one of its sessions shared (`shared/`): `stat`, or `read` a piece of at most 1 MB; read only.
+# session_usage: a session's token usage in detail, read there (`tokens/`); read only. An older node's sessions
+# have none (and no `Session.context`).
 # claude_conversation: a Remote Control session's conversation there, before it is continued in a terminal
 # (`continuing/place.py`); read only.
 
 # What a node may ask of its hub (protocol 2): one of its sessions calls a team tool.
 # chip_groups, project_order, project_colours: the app's groups, order and colours of projects (`chips/`);
 # triggers: their list and `muxtower trigger` (`triggers/`); inbox: the owner's Inbox (`inbox/`);
-# slash_commands: the slash commands the owner sent, to suggest again (`slash/`)
-HUB_METHODS = frozenset(
-    {"team_tool", "chip_groups", "project_order", "project_colours", "playbook", "triggers", "inbox", "slash_commands"}
-)
-TEAM_TOOLS = frozenset({"my_team", "set_role", "set_project", "send_task", "read_playbook"})
+# slash_commands: the slash commands the owner sent, to suggest again (`slash/`); team_trust: a session's team
+# folders, that it trusted one, and the owner's per-project switch (`teamtrust/routes.py`). A hub from before
+# answers "unknown method": the node then trusts nothing for the owner, who answers.
+HUB_METHODS = frozenset({
+    "team_tool", "chip_groups", "project_order", "project_colours", "playbook", "triggers", "inbox", "slash_commands",
+    "team_trust",
+})  # fmt: skip
+TEAM_TOOLS = frozenset({"my_team", "set_role", "set_project", "fresh_start", "send_task", "read_playbook"})
 # An agent's own triggers (`triggers/tools.py`), kept on the hub.
 TRIGGER_TOOLS = frozenset({"create_trigger", "list_triggers", "change_trigger"})
 # Tools that list or start sessions on every machine: a node asks its hub, which sees them all (`mcp/reach.py`).
-LISTING_TOOLS = frozenset({"list_sessions", "start_session", "list_events"})
+LISTING_TOOLS = frozenset({"list_sessions", "start_session", "list_events", "versions"})
 # Tools on a session another machine runs: a node asks its hub, which reaches every session (`mcp/reach.py`).
 REACH_TOOLS = frozenset({
     "send_message", "approve", "deny", "interrupt", "read_session", "watch_session", "unwatch_session",
@@ -109,6 +116,13 @@ ERRORS: dict[int, type[Exception]] = {
     400: Invalid, 401: Unauthorized, 403: Forbidden, 404: NotFound, 409: Conflict, 410: Gone, 413: TooLarge,
     415: NotMedia, 429: TooManyRequests, 502: Unavailable,
 }  # fmt: skip
+
+
+class IconFrame(BaseModel):
+    """A runtime's mark, for the hub to serve (`runtimes/icons.py`): checked again there, and named by its
+    content there, so a node cannot put one under another's id."""
+
+    svg: str  # its size is checked on the hub, as each one alone: one too large never fails the hello
 
 
 class Hello(BaseModel):
@@ -122,6 +136,7 @@ class Hello(BaseModel):
     default_folder: str | None = Field(default=None, description="where a new session starts there when given none")
     accounts: list[AccountInfo] | None = None
     home_folder: str | None = Field(default=None, description="the home directory on this machine")
+    icons: list[IconFrame] = Field(default_factory=list, description="its runtimes' marks (RuntimeInfo.icon)")
 
 
 class CreateRequest(BaseModel):

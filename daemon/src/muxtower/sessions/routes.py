@@ -5,8 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel, Field
 
-from muxtower.approval.models import ApprovalResult, Approve
-from muxtower.auth.deps import CurrentDevice
+from muxtower.approval.models import ApprovalResult, Approve, Deny
+from muxtower.auth.deps import CurrentDevice, is_cli
 from muxtower.auth.routes import Audit
 from muxtower.errors import Conflict, ConflictResponse, status_of
 from muxtower.runtimes.models import RuntimeInfo
@@ -20,7 +20,9 @@ from muxtower.sessions.models import (
     Conversation,
     CreateSession,
     DetectedFolder,
+    FreshStartMessage,
     HideSession,
+    InterruptResult,
     MarkRead,
     PinSession,
     Placement,
@@ -28,6 +30,7 @@ from muxtower.sessions.models import (
     SessionNotify,
     UpdateSession,
 )
+from muxtower.sessions.names import source_label
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.service import SessionService
 from muxtower.slash import routes as slash_routes
@@ -91,6 +94,11 @@ def list_sessions(_: CurrentDevice, directory: Directory) -> list[Session]:
 
 @router.post("/sessions", status_code=201, responses={409: {"model": ConflictResponse}})
 async def create_session(body: CreateSession, device: CurrentDevice, launcher: LauncherDep, audit: Audit) -> Session:
+    if is_cli(device) and (body.node is not None or body.prompt):
+        # `muxtower run` starts one here: its token (an agent can read it) starts none on a node. Here only, no node,
+        # is the rule; `prompt` is refused too, but that is no guarantee: `run` passes the agent's arguments through,
+        # and Claude Code takes a positional one as its first prompt. On this machine an agent runs commands anyway.
+        raise Conflict("the muxtower command's token starts a session here only (no node, no prompt)")
     session = await asyncio.to_thread(launcher.create, body)
     headless = " headless" if body.headless else ""
     detail = f"runtime={session.runtime} cwd={session.cwd}{headless}"
@@ -356,25 +364,62 @@ def release_size(session_id: str, _: CurrentDevice, directory: Directory) -> Non
 def approve(
     session_id: str, body: Approve, device: CurrentDevice, directory: Directory, audit: Audit
 ) -> ApprovalResult:
-    result = directory.approve(session_id, body.option, body.answers)
+    result = directory.approve(session_id, body.option, body.answers, body.expected)
     audit.record(device.name, "approve", session_id, f"state={result.state} option={result.option}")
     return result
 
 
+@router.post("/sessions/{session_id}/interrupt")
+def interrupt(session_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> InterruptResult:
+    """Stops what it is doing: its source's own way, else the steps its runtime's TOML says (Escape). Idempotent:
+    a session with nothing running answers its state and is sent nothing. 409 when it cannot be interrupted."""
+    state = directory.interrupt(session_id)
+    audit.record(device.name, "interrupt", session_id, f"state={state}")
+    return InterruptResult(session_id=session_id, state=state)
+
+
+@router.get("/sessions/{session_id}/fresh-start", responses={409: {"model": ConflictResponse}})
+def fresh_start_preview(session_id: str, _: CurrentDevice, directory: Directory) -> FreshStartMessage:
+    """What a fresh start would tell it once its conversation is empty, exactly as it would be sent; 409 (why) when
+    it cannot start fresh now (at work, a prompt up, text in its input box, one under way)."""
+    return directory.fresh_start(session_id, check_only=True)
+
+
+@router.post("/sessions/{session_id}/fresh-start", status_code=202, responses={409: {"model": ConflictResponse}})
+def fresh_start(session_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> FreshStartMessage:
+    """Starts its agent on an empty conversation in place: its runtime's clear command typed now, then (once that
+    took effect and it is idle) the handover returned here. `Session.fresh_start` says how far it got; a push says
+    if it failed. The owner's action only: no MCP tool does it."""
+    said = directory.fresh_start(session_id, check_only=False)
+    audit.record(device.name, "fresh_start", session_id)  # never what it is told
+    return said
+
+
 @router.post("/sessions/{session_id}/deny")
-def deny(session_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> ApprovalResult:
-    result = directory.deny(session_id)
+def deny(
+    session_id: str, device: CurrentDevice, directory: Directory, audit: Audit, body: Deny | None = None
+) -> ApprovalResult:
+    result = directory.deny(session_id, body.expected if body else None)
     audit.record(device.name, "deny", session_id, f"state={result.state}")
     return result
 
 
 class SessionName(BaseModel):
     name: str
-    source: str = Field(description="muxtower | claude (its own title) | set in claude | remote control | codex")
+    source: str = Field(
+        description="where it came from: muxtower | agent (its agent's own title) | set in agent (the owner, in "
+        "the agent) | remote control; an older node's may say claude, set in claude or codex"
+    )
+    source_label: str = Field(default="", description="what to show for `source`, its agent named by its runtime label")
     last_seen: datetime
 
 
 @router.get("/sessions/{session_id}/names")
 def session_names(session_id: str, _: CurrentDevice, directory: Directory) -> list[SessionName]:
     """Other names it went by, latest first (at most 10, not the one it has): offered when renaming it."""
-    return [SessionName(name=n.name, source=n.source, last_seen=n.last_seen) for n in directory.names(session_id)]
+    names = directory.names(session_id)
+    label = directory.get(session_id).runtime_label
+    return [
+        SessionName(name=n.name, source=n.source, source_label=source_label(n.source, label), last_seen=n.last_seen)
+        for n in names
+    ]

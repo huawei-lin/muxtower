@@ -15,7 +15,7 @@ import { ink } from '@/components/ui/intents'
 /** Why some sessions may be missing: a daemon that revoked this device, one behind a sign-in page, one
  *  that does not answer. One per daemon; the others' sessions still show. */
 /** The daemons something is wrong with: revoked this device, behind a sign-in page, not answering, a hub
- *  being asked again. The banners say each; the sidebar's button and its Daemons entry show a dot. */
+ *  being asked again. The banners say each; the sidebar's button and its Settings entry show a dot. */
 export function useDaemonProblems(daemons: DaemonSessions[]) {
   const rejected = useRejectedDaemons()
   const status = useStreamStatus((s) => s.status)
@@ -51,7 +51,7 @@ export function DaemonAlerts({ daemons }: { daemons: DaemonSessions[] }) {
           <CircleAlert />
           <span>
             {daemon.name} no longer accepts this device.{' '}
-            <Link to="/daemons" className={ink.link}>
+            <Link to="/settings/$category" params={{ category: 'device' }} className={ink.link}>
               Pair again
             </Link>
           </span>

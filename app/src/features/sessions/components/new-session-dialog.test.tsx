@@ -5,7 +5,6 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { AccountInfo, NodeInfo, RuntimeInfo } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { agentName } from '../model/facets'
 import { useNewSessionRequest } from '../store'
 import { NewSessionDialog, type NewSessionPreset } from './new-session-dialog'
 import { NewSessionHost } from './new-session-host'
@@ -26,12 +25,13 @@ function show(
   preset?: (daemonId: string) => NewSessionPreset,
   accounts?: AccountInfo[],
   nodes: Partial<NodeInfo>[] = [],
-  runtimes: Partial<RuntimeInfo>[] = [{ name: 'claude-code', binary: 'claude', available: true, headless: false }],
+  runtimes: Partial<RuntimeInfo>[] = [{ name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, headless: false }],
+  me: Record<string, unknown> = {},
 ) {
   const sent: Record<string, unknown>[] = []
   server.use(
     http.get(`${DAEMON_URL}/v1/me`, () =>
-      HttpResponse.json({ token_name: 'phone', daemon_name: 'box', default_folder: '~/projects', accounts }),
+      HttpResponse.json({ token_name: 'phone', daemon_name: 'box', default_folder: '~/projects', accounts, ...me }),
     ),
     http.get(`${DAEMON_URL}/v1/runtimes`, () => HttpResponse.json(runtimes)),
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json(nodes)),
@@ -157,7 +157,17 @@ it('does not send an account selection to an older node', async () => {
         name: 'build-box',
         online: true,
         default_folder: '/srv',
-        runtimes: [{ name: 'claude-code', binary: 'claude', available: true, has_hooks: true, headless: false, default_mode: 'agent' }],
+        runtimes: [
+          {
+            name: 'claude-code',
+            label: 'Claude Code',
+            binary: 'claude',
+            available: true,
+            has_hooks: true,
+            headless: false,
+            default_mode: 'agent',
+          },
+        ],
       },
     ],
   )
@@ -170,6 +180,21 @@ it('does not send an account selection to an older node', async () => {
   expect(sent[0]).not.toHaveProperty('account_id')
 })
 
+it('an agent that exits as it starts is an error, with what it said, line by line: never Started', async () => {
+  show((daemonId) => ({ daemonId, node: null, cwd: '/srv/acme/plan-the-launch' }))
+  const said =
+    "claude exited as it started:\nClaude Code didn't start because this folder isn't trusted.\n" +
+    'Run claude again and choose Yes, or run it in another folder.'
+  server.use(http.post(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json({ detail: said }, { status: 409 })))
+  const start = await screen.findByRole('button', { name: 'Start' })
+  await waitFor(() => expect(start).toBeEnabled())
+  fireEvent.click(start)
+  const error = await screen.findByRole('alert')
+  expect(error).toHaveTextContent("Claude Code didn't start because this folder isn't trusted.")
+  expect(error.querySelector('p')?.textContent).toBe(said) // its lines kept apart (pre-line), not run together
+  expect(screen.getByRole('dialog')).toBeInTheDocument() // still open: nothing started
+})
+
 it('opens the configured account login on the node that refused the launch', async () => {
   const account: AccountInfo = { id: 'work', runtime: 'claude-code', label: 'Work' }
   show(
@@ -180,7 +205,17 @@ it('opens the configured account login on the node that refused the launch', asy
         name: 'build-box',
         online: true,
         accounts: [account],
-        runtimes: [{ name: 'claude-code', binary: 'claude', available: true, headless: false, has_hooks: true, default_mode: 'default' }],
+        runtimes: [
+          {
+            name: 'claude-code',
+            label: 'Claude Code',
+            binary: 'claude',
+            available: true,
+            headless: false,
+            has_hooks: true,
+            default_mode: 'default',
+          },
+        ],
       },
     ],
   )
@@ -219,7 +254,17 @@ it('fetches live directory suggestions for the chosen computer and picks one by 
         online: true,
         home_folder: '/Users/me',
         default_folder: '/Users/me',
-        runtimes: [{ name: 'antigravity', binary: 'agy', available: true, headless: false, has_hooks: true, default_mode: 'agent' }],
+        runtimes: [
+          {
+            name: 'antigravity',
+            label: 'Antigravity',
+            binary: 'agy',
+            available: true,
+            headless: false,
+            has_hooks: true,
+            default_mode: 'agent',
+          },
+        ],
       },
     ],
   )
@@ -282,9 +327,9 @@ it('prefills runtime and account from a scoped preset across runtimes', async ()
     ],
     [],
     [
-      { name: 'claude-code', binary: 'claude', available: true, headless: false },
-      { name: 'codex', binary: 'codex', available: true, headless: true },
-      { name: 'antigravity', binary: 'agy', available: true, headless: false },
+      { name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, headless: false },
+      { name: 'codex', label: 'Codex', binary: 'codex', available: true, headless: true },
+      { name: 'antigravity', label: 'Antigravity', binary: 'agy', available: true, headless: false },
     ],
   )
   const codexBtn = await screen.findByRole('button', { name: 'Codex' })
@@ -305,8 +350,8 @@ it('prefills headless from a scoped preset when the runtime supports it', async 
     [],
     [],
     [
-      { name: 'claude-code', binary: 'claude', available: true, headless: false },
-      { name: 'codex', binary: 'codex', available: true, headless: true },
+      { name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, headless: false },
+      { name: 'codex', label: 'Codex', binary: 'codex', available: true, headless: true },
     ],
   )
   const headlessSwitch = await screen.findByRole('switch', { name: 'Headless' })
@@ -322,11 +367,11 @@ it('prefills a custom or third-party runtime such as antigravity from a preset',
     [],
     [],
     [
-      { name: 'claude-code', binary: 'claude', available: true, headless: false },
-      { name: 'antigravity', binary: 'agy', available: true, headless: false },
+      { name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, headless: false },
+      { name: 'antigravity', label: 'Antigravity', binary: 'agy', available: true, headless: false },
     ],
   )
-  const agyBtn = await screen.findByRole('button', { name: agentName('antigravity') })
+  const agyBtn = await screen.findByRole('button', { name: 'Antigravity' })
   await waitFor(() => expect(agyBtn).toHaveAttribute('aria-pressed', 'true'))
   fireEvent.click(screen.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(sent).toHaveLength(1))
@@ -340,7 +385,7 @@ it('resets form fields between launches when opened through NewSessionHost', asy
       HttpResponse.json({ token_name: 'phone', daemon_name: 'box', home_folder: '/home/me', default_folder: '~/projects' }),
     ),
     http.get(`${DAEMON_URL}/v1/runtimes`, () =>
-      HttpResponse.json([{ name: 'claude-code', binary: 'claude', available: true, headless: false }]),
+      HttpResponse.json([{ name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, headless: false }]),
     ),
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
     http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
@@ -389,9 +434,25 @@ it('prompts to create a missing directory and retries with create_cwd across run
         home_folder: '/Users/dev',
         default_folder: '/Users/dev/code',
         runtimes: [
-          { name: 'claude-code', binary: 'claude', available: true, headless: false, has_hooks: true, default_mode: 'agent' },
-          { name: 'codex', binary: 'codex', available: true, headless: true, has_hooks: true, default_mode: 'agent' },
-          { name: 'antigravity', binary: 'agy', available: true, headless: false, has_hooks: true, default_mode: 'agent' },
+          {
+            name: 'claude-code',
+            label: 'Claude Code',
+            binary: 'claude',
+            available: true,
+            headless: false,
+            has_hooks: true,
+            default_mode: 'agent',
+          },
+          { name: 'codex', label: 'Codex', binary: 'codex', available: true, headless: true, has_hooks: true, default_mode: 'agent' },
+          {
+            name: 'antigravity',
+            label: 'Antigravity',
+            binary: 'agy',
+            available: true,
+            headless: false,
+            has_hooks: true,
+            default_mode: 'agent',
+          },
         ],
       },
     ],
@@ -434,7 +495,17 @@ it('dismisses the missing-directory prompt on Cancel, editing Directory, or swit
       {
         name: 'build-box',
         online: true,
-        runtimes: [{ name: 'claude-code', binary: 'claude', available: true, headless: false, has_hooks: true, default_mode: 'agent' }],
+        runtimes: [
+          {
+            name: 'claude-code',
+            label: 'Claude Code',
+            binary: 'claude',
+            available: true,
+            headless: false,
+            has_hooks: true,
+            default_mode: 'agent',
+          },
+        ],
       },
     ],
   )
@@ -492,4 +563,29 @@ it('shows a plain error without a create prompt for non-directory paths or creat
   fireEvent.click(await screen.findByRole('button', { name: 'Create directory & start' }))
   expect(await screen.findByText('cannot create directory /root/forbidden: Permission denied')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Create directory & start' })).toBeNull()
+})
+
+it.each([
+  ['prefilled', null],
+  ['typed', '~/projects/scratch'],
+])('a %s home path follows the computer picked: sent as ~/…, for that computer to read from its own home', async (_, typed) => {
+  const runtimes = [{ name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, headless: false, has_hooks: true }]
+  const laptop = { name: 'laptop', online: true, home_folder: '/Users/dev', default_folder: '/Users/dev/code', runtimes }
+  const sent = show(
+    (daemonId) => ({ daemonId, node: null, cwd: '/home/me/code/web-app' }),
+    undefined,
+    [laptop as Partial<NodeInfo>],
+    undefined,
+    {
+      home_folder: '/home/me',
+    },
+  )
+  const folder = await screen.findByRole('combobox')
+  await waitFor(() => expect(folder).toHaveValue('~/code/web-app')) // the hub's home, shown as ~
+  if (typed) fireEvent.change(folder, { target: { value: typed } })
+  fireEvent.click(await screen.findByRole('button', { name: 'laptop' }))
+  expect(folder).toHaveValue(typed ?? '~/code/web-app') // not the hub's absolute path
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ node: 'laptop', cwd: typed ?? '~/code/web-app' })
 })

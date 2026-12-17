@@ -13,13 +13,17 @@ check:
 	python3 scripts/check-agent-homes.py
 	python3 scripts/check-runtime-names.py
 	python3 scripts/check-runtime-names.py --self-test
+	python3 scripts/check-daemon-writes.py
+	python3 scripts/check-daemon-writes.py --self-test
+	python3 -I scripts/homebrew/render.py --self-test
 	cd daemon && poetry run ruff check . && poetry run ruff format --check . && poetry run mypy src && poetry run pytest -q
+	cd daemon && poetry run python -I ../scripts/homebrew/newer.py --self-test
 	cd app && npm run lint && npm run typecheck && npm test
 	cd glasses && npm run lint && npm run typecheck && npm test
 	cd site && npm run check
 	$(MAKE) contract-check
 
-# The terminal suite (app/e2e: glyphs, scrollback cost, selection): every fixture drawn at phone and desktop widths and
+# The terminal suite (app/e2e: glyphs, selection): every fixture drawn at phone and desktop widths and
 # three pixel densities, checked in screenshots. About half a minute: CI runs it before every release.
 glyphs:
 	cd app && npx playwright install $(if $(CI),--with-deps,) chromium && npm run e2e:glyphs

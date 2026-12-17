@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from muxtower.agents.home import AgentHome, claude_home
+from muxtower.agents.home import within
 from muxtower.infra.procfs import Children, alive, family, process_alive, start_ticks, started_at
 from muxtower.sessions.claude_files import ProcessFiles, TranscriptIndex
 from muxtower.sessions.models import GitPlace
@@ -146,9 +146,9 @@ def _remote_id(info: object) -> str | None:
 
 
 class ClaudeProcesses:
-    def __init__(self, claude_dir: Path | None = None, proc: Path = Path("/proc")) -> None:
+    def __init__(self, claude_dir: Path, proc: Path = Path("/proc")) -> None:
         self.proc = proc
-        home = claude_dir or claude_home()
+        home = claude_dir  # the Claude Code runtime's home (`agents/home.py` runtime_home)
         self.sessions_dir = home / "sessions"
         self.home = home
         self.projects_dir = home / "projects"
@@ -188,7 +188,11 @@ class ClaudeProcesses:
                         return None
                 else:
                     info = self.files.get(f"{claude_pid}.json")
-                    if info is not None and runs(claude_pid, info, self.proc):
+                    if (
+                        info is not None
+                        and process_alive(claude_pid, self.proc)
+                        and runs(claude_pid, info, self.proc, listed=True)
+                    ):
                         return info
         found_pid: int | None = None
         found_info: dict[str, object] | None = None
@@ -216,7 +220,7 @@ class ClaudeProcesses:
         ):
             return None
         path = self.projects_dir / re.sub(r"[^A-Za-z0-9]", "-", str(info["cwd"])) / f"{session_id}.jsonl"
-        return path if AgentHome("claude-code", self.home).contains(path) else None
+        return path if within(self.home, path) else None
 
     def _moved_to(self, info: dict[str, object]) -> dict[str, object] | None:
         """The live process the pane's conversation was moved to (Claude Code's background), when its own

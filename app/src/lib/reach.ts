@@ -57,6 +57,6 @@ export function whyUnreachable(url: string, error: unknown, page: Page): string 
       : ''
   return (
     `No answer from ${target.origin}${detail}.${privateNote} Check the address and port, and that the daemon runs ` +
-    'and listens beyond its own machine (`host` in its config: 127.0.0.1 is that machine only).'
+    'and listens beyond its own machine (`muxtower expose lan` adds a LAN address alongside `host`).'
   )
 }

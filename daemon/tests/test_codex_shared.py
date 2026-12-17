@@ -73,7 +73,7 @@ def _client(tmp_path: Path, server: FakeShared) -> tuple[TestClient, SharedCodex
         overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c", "serve_ui": False},
     )  # fmt: skip
     source = SharedCodexSource(server)
-    app = create_app(settings, tmux=FakeTmux(), run_loops=False, codex_shared=source)
+    app = create_app(settings, tmux=FakeTmux(), run_loops=False, sources=[source])
     _, token = app.state.tokens.create("phone")
     return TestClient(app), source, {"Authorization": f"Bearer {token}"}
 
@@ -188,7 +188,7 @@ def test_a_codex_pane_that_is_a_shared_thread_is_listed_once_with_what_the_threa
         overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c", "serve_ui": False},
     )  # fmt: skip
     source = SharedCodexSource(server)
-    app = create_app(settings, tmux=tmux, run_loops=False, codex_shared=source)
+    app = create_app(settings, tmux=tmux, run_loops=False, sources=[source])
     _, token = app.state.tokens.create("phone")
     auth = {"Authorization": f"Bearer {token}"}
     client = TestClient(app)
@@ -315,7 +315,7 @@ def test_a_connection_that_never_said_hello_is_not_gone_on_with(tmp_path: Path, 
         def close(self) -> None:
             self.closed = True
 
-    server = SharedAppServer(tmp_path / "app-server-control.sock")
+    server = SharedAppServer(tmp_path / "app-server-control.sock", "codex")
     opened = Socket()
     monkeypatch.setattr(server, "_start", lambda: setattr(server, "_ws", opened))
 

@@ -3,7 +3,6 @@ import { expandHome, folderLabelForPath } from '@/lib/folder-paths'
 import { OTHER, belongingsOf } from './belongs'
 import { chipProjectOf } from './chip-groups'
 import {
-  AGENTS,
   NO_ENVIRONMENT,
   UNKNOWN_ACCOUNT,
   UNKNOWN_FOLDER,
@@ -246,7 +245,7 @@ export function presetForQuery(entries: SessionEntry[], nodes: readonly string[]
   let runtime: string | undefined
   if (query.agent) {
     const matched = scopedEntries(entries, (e) => agentOf(e.session) === query.agent)
-    runtime = matched[0]?.session.runtime ?? Object.entries(AGENTS).find(([, name]) => name === query.agent)?.[0] ?? query.agent
+    runtime = matched[0]?.session.runtime ?? query.agent
     label ??= `New ${query.agent} session`
   }
 

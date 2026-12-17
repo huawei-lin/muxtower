@@ -32,7 +32,7 @@ from typing import Optional
 
 import httpx
 
-from muxtower.agents.home import claude_home
+
 
 # --- reverse-engineered constants ------------------------------------------
 CLAUDE_CODE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
@@ -42,7 +42,6 @@ OAUTH_BETA = "oauth-2025-04-20"
 # The CLI's own refresh User-Agent, for parity.
 OAUTH_USER_AGENT = "anthropic-sdk-typescript/0.94.0 userOAuthProvider"
 
-DEFAULT_CREDENTIALS_PATH = claude_home(env={}) / ".credentials.json"
 DEFAULT_CONFIG_PATH = Path.home() / ".claude.json"
 KEYCHAIN_SERVICE = "Claude Code-credentials"
 
@@ -123,7 +122,9 @@ class OAuthCredentials:
         return block
 
 
-def load_credentials(path: os.PathLike | str | None = None) -> OAuthCredentials:
+def load_credentials(
+    path: os.PathLike | str | None = None, default_path: os.PathLike | str | None = None
+) -> OAuthCredentials:
     """Load OAuth credentials.
 
     Priority:
@@ -135,7 +136,11 @@ def load_credentials(path: os.PathLike | str | None = None) -> OAuthCredentials:
     if env_token:
         return OAuthCredentials(access_token=env_token)
 
-    p = Path(path) if path else DEFAULT_CREDENTIALS_PATH
+    # Where the file is when no path is given: the caller's default (this layer does not know the CLI's home).
+    given = path or default_path
+    if not given:
+        raise CredentialsError("no credentials file to read: none was given")
+    p = Path(given)
     if not p.exists() and not path and sys.platform == "darwin":
         stored = _keychain_read()
         if stored is None:
@@ -171,7 +176,9 @@ def load_credentials(path: os.PathLike | str | None = None) -> OAuthCredentials:
     )
 
 
-def load_org_uuid(config_path: os.PathLike | str | None = None) -> Optional[str]:
+def load_org_uuid(
+    config_path: os.PathLike | str | None = None, credentials_path: os.PathLike | str | None = None
+) -> Optional[str]:
     """Read ``oauthAccount.organizationUuid`` from ``~/.claude.json``.
 
     Returns ``None`` if it cannot be found (fall back to ``CLAUDE_RC_ORG_UUID``).
@@ -191,8 +198,8 @@ def load_org_uuid(config_path: os.PathLike | str | None = None) -> Optional[str]
             pass
 
     # Fallback: a top-level `organizationUuid` sibling in .credentials.json.
-    cp = DEFAULT_CREDENTIALS_PATH
-    if cp.exists():
+    cp = Path(credentials_path) if credentials_path else None
+    if cp is not None and cp.exists():
         try:
             data = json.loads(cp.read_text())
             return data.get("organizationUuid")

@@ -1,3 +1,5 @@
+import logging
+from importlib import resources
 from pathlib import Path
 
 from pytest import LogCaptureFixture
@@ -62,9 +64,8 @@ def test_unnumbered_menu_is_navigated_with_arrows() -> None:
     assert result.state == AgentState.NEEDS_TRUST
     assert [o.label for o in result.options] == ["No, exit", "Yes, I trust this folder"]
     assert result.menu and result.menu.cursor == 0
-    key = rt.choose_option(result.state, result.options)
-    assert key == "2"
-    assert [s.key for s in rt.select_steps(result.menu, key)] == ["Down", "Enter"]
+    assert rt.choose_option(result.state, result.options) is None  # trusting is never picked for the owner
+    assert [s.key for s in rt.select_steps(result.menu, "2")] == ["Down", "Enter"]
 
 
 def test_wrapped_labels_and_custom_cursor(tmp_path: Path) -> None:
@@ -104,7 +105,8 @@ def test_full_width_line_that_ends_on_a_word_keeps_the_space() -> None:
 
 def test_user_file_replaces_builtin_and_bad_rule_is_ignored(tmp_path: Path, caplog: LogCaptureFixture) -> None:
     (tmp_path / "claude-code.toml").write_text(
-        'name = "claude-code"\nbinary = "claude"\n[[rules]]\nname = "custom"\nstate = "busy"\npattern = "WORKING"\n'
+        'replace = true\nname = "claude-code"\nbinary = "claude"\n[[rules]]\nname = "custom"\nstate = "busy"\n'
+        'pattern = "WORKING"\n'
     )
     (tmp_path / "broken.toml").write_text(
         'name = "broken"\nbinary = "x"\n[[rules]]\nname="r"\nstate="busy"\npattern="("\n'
@@ -117,6 +119,36 @@ def test_user_file_replaces_builtin_and_bad_rule_is_ignored(tmp_path: Path, capl
     assert rt.source == "user:claude-code.toml"
     assert rt.classify("WORKING").rule == "custom"
     assert rt.classify(screens.PERMISSION).state == AgentState.UNKNOWN  # builtin rules are gone
+
+
+def test_a_user_file_replacing_a_shipped_runtime_says_so_once_with_what_it_leaves_out(
+    tmp_path: Path, caplog: LogCaptureFixture
+) -> None:
+    (tmp_path / "claude-code.toml").write_text(
+        'replace = true\nname = "claude-code"\nbinary = "claude"\n[[rules]]\nname = "workspace-trust"\n'
+        'state = "needs_trust"\npattern = "trust"\n'
+    )
+    (tmp_path / "aider.toml").write_text('name = "aider"\nbinary = "aider"\n')
+    with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
+        load_runtimes(tmp_path)
+    [warning] = [r.getMessage() for r in caplog.records if "replaces the shipped runtime" in r.getMessage()]
+    assert warning.startswith("claude-code.toml replaces the shipped runtime claude-code: it no longer gets")
+    left_out = warning.split("left out, so off or default: ")[1].split(";")[0].split(", ")
+    assert {"hooks", "approve", "context", "panel"} <= set(left_out)
+    assert "rules" not in left_out and "label" not in left_out and "binary" not in left_out  # given, inherited
+    lacks = warning.split("shipped rules it lacks: ")[1].split(", ")
+    assert "tool-permission" in lacks and "workspace-trust" not in lacks
+
+
+def test_a_full_copy_that_replaces_a_shipped_runtime_is_only_told_it_gets_no_updates(
+    tmp_path: Path, caplog: LogCaptureFixture
+) -> None:
+    shipped = resources.files("muxtower.runtimes") / "defaults" / "codex.toml"
+    (tmp_path / "codex.toml").write_text("replace = true\n" + shipped.read_text())
+    with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
+        load_runtimes(tmp_path)
+    [warning] = [r.getMessage() for r in caplog.records if "replaces the shipped runtime" in r.getMessage()]
+    assert warning == "codex.toml replaces the shipped runtime codex: it no longer gets the shipped file's updates"
 
 
 def test_new_runtime_can_be_added(tmp_path: Path) -> None:
@@ -135,7 +167,7 @@ def test_codex_dialogs_are_classified_and_approved_once() -> None:
     assert rt.classify(screens.CODEX_WORKING).state == AgentState.BUSY
     assert rt.classify(screens.CODEX_IDLE).state == AgentState.IDLE
     trust = rt.classify(screens.CODEX_TRUST)
-    assert trust.state == AgentState.NEEDS_TRUST and rt.choose_option(trust.state, trust.options) == "1"
+    assert trust.state == AgentState.NEEDS_TRUST and rt.choose_option(trust.state, trust.options) is None
 
 
 def test_codex_plan_error_and_interrupt_screens() -> None:
@@ -150,7 +182,7 @@ def test_codex_plan_error_and_interrupt_screens() -> None:
     )
     assert rt.classify(older).state == AgentState.IDLE  # a failure scrolled up does not hold the session
     assert rt.classify(screens.CODEX_ERROR + "\n• Working (3s • esc to interrupt)").state == AgentState.BUSY
-    assert set(rt.config.auto_approve_states) == {AgentState.NEEDS_PERMISSION, AgentState.NEEDS_TRUST}
+    assert set(rt.config.auto_approve_states) == {AgentState.NEEDS_PERMISSION}  # trust: the owner's
 
 
 def test_codex_permission_tool_and_rate_limit_dialogs() -> None:
@@ -221,8 +253,8 @@ def test_the_first_bypass_start_waits_for_the_owner_not_idle() -> None:
     result = rt.classify(screens.BYPASS_CONFIRM)
     assert (result.state, result.rule) == (AgentState.NEEDS_TRUST, "bypass-mode-confirm")
     assert [o.label for o in result.options] == ["No, exit", "Yes, I accept"]
-    key = rt.choose_option(result.state, result.options)
-    assert key == "2" and [s.key for s in rt.select_steps(result.menu, key)] == ["Down", "Enter"]  # approving accepts
+    assert rt.choose_option(result.state, result.options) is None  # accepting is the owner's choice
+    assert [s.key for s in rt.select_steps(result.menu, "2")] == ["Down", "Enter"]
 
 
 def test_menu_beside_a_preview_keeps_only_its_own_column() -> None:
@@ -498,3 +530,62 @@ last_lines = 10
         "? for shortcuts              auto · 2 task(s) · /tasks\n"
     )
     assert custom.background_tasks_of(collapsed_tray) == ["2 task(s)"]
+
+
+def test_an_mcp_env_template_that_cannot_be_merged_is_turned_off_and_the_rest_kept(
+    tmp_path: Path, caplog: LogCaptureFixture
+) -> None:
+    (tmp_path / "opencode.toml").write_text(
+        'name = "opencode"\nbinary = "opencode"\n'
+        '[mcp_env]\nGOOD = "{mcp_url}"\nBROKEN = "{ \\"mcp\\": "\nFLAT = \'{"mcp": "{mcp_url}"}\'\n'
+        '[mcp_env_merge]\nBROKEN = "mcp"\nFLAT = "mcp"\nMISSING = "mcp"\n'
+    )
+    config = load_runtimes(tmp_path)["opencode"].config
+    shipped = load_runtimes(None)["opencode"].config
+    assert config.mcp_env == {**shipped.mcp_env, "GOOD": "{mcp_url}"}  # merged per variable, the bad ones gone
+    assert config.mcp_env_merge == shipped.mcp_env_merge
+    assert config.prompt_args == ["--prompt={prompt}"]  # the shipped one
+    for key in ("BROKEN", "FLAT", "MISSING"):
+        assert f"ignoring mcp_env {key} in runtime file opencode.toml" in caplog.text
+
+
+def test_the_shipped_mcp_env_templates_can_be_merged(caplog: LogCaptureFixture) -> None:
+    config = load_runtimes(None)["opencode"].config
+    assert set(config.mcp_env_merge) == {"OPENCODE_CONFIG_CONTENT"} <= set(config.mcp_env)
+    assert "ignoring" not in caplog.text
+
+
+def test_prompt_args_without_the_prompt_are_turned_off(tmp_path: Path, caplog: LogCaptureFixture) -> None:
+    (tmp_path / "acme.toml").write_text('name = "acme"\nbinary = "acme"\nprompt_args = ["--prompt"]\n')
+    assert load_runtimes(tmp_path)["acme"].config.prompt_args == []
+    assert "ignoring prompt_args in runtime file acme.toml" in caplog.text
+
+
+def test_opencode_s_fallback_screens_are_classified() -> None:
+    rt = load_runtimes(None)["opencode"]
+    assert rt.classify(screens.OPENCODE_START).state == AgentState.IDLE  # its box mid-screen
+    assert rt.classify(screens.OPENCODE_IDLE).state == AgentState.IDLE  # an empty box, no placeholder
+    assert rt.classify(screens.OPENCODE_WORKING).state == AgentState.BUSY  # "ctrl+p commands" there too
+    permission = rt.classify(screens.OPENCODE_PERMISSION)
+    assert permission.state == AgentState.NEEDS_PERMISSION
+    assert permission.detail == "$ ls -la"  # what it would run; no options: they show only in colour
+    assert not permission.options
+    for screen in (screens.OPENCODE_START, screens.OPENCODE_IDLE, screens.OPENCODE_WORKING):
+        assert not rt.classify(screen).box_missing
+    assert rt.classify(screens.OPENCODE_PERMISSION).box_missing  # its box replaces the input box
+    assert rt.classify("a shell, not OpenCode\n$ ").state == AgentState.UNKNOWN  # default_state
+    # The words far up, in what the agent says while it works (a 403 explained): not its prompt.
+    quoted = "  The API answered 403: Permission required for this bucket.\n" + "\n" * 14 + screens.OPENCODE_WORKING
+    assert rt.classify(quoted).state == AgentState.BUSY
+
+
+def test_opencode_links_to_its_server_and_escalates_its_stop() -> None:
+    config = load_runtimes(None)["opencode"].config
+    assert config.server is not None and config.server.protocol == "opencode"
+    assert config.server.args == ["--port", "0", "--hostname", "127.0.0.1"]
+    assert config.stop is not None and config.stop.escalate
+    assert not config.linked_thread  # a linked server's session is no Codex shared thread (nor Remote Control)
+    assert config.transcript == "opencode-db" and not config.hooks
+    assert config.slash_via_terminal  # its /compact, /new are its TUI's
+    assert not load_runtimes(None)["claude-code"].config.slash_via_terminal
+    assert config.resume == ["--session"]  # started again on its own conversation (`ses_…`)

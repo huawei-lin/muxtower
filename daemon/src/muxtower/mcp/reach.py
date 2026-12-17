@@ -58,7 +58,9 @@ def _asked(name: str, args: BaseModel, forward: Forward) -> str | None:
         raise
 
 
-def listing_everywhere(name: str, run: Callable[[Any], str], forward: Forward | None) -> Callable[[Any], str]:
+def listing_everywhere(
+    name: str, run: Callable[[Any], str], forward: Forward | None, what: str = "sessions"
+) -> Callable[[Any], str]:
     """list_sessions on a node: the hub's list, of every machine; without the hub, this machine's, saying
     why the others are missing (an agent shown only this machine took the others for having no muxtower)."""
 
@@ -68,7 +70,7 @@ def listing_everywhere(name: str, run: Callable[[Any], str], forward: Forward | 
         try:
             answered = _asked(name, args, forward)
         except Unavailable as exc:
-            return f"NOTE: {exc}. Only this machine's sessions:\n{run(args)}"
+            return f"NOTE: {exc}. Only this machine's {what}:\n{run(args)}"
         return run(args) if answered is None else answered
 
     return wrapped

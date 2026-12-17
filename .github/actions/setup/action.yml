@@ -1,0 +1,93 @@
+name: setup
+description: >-
+  Python 3.12 with poetry and the daemon installed, and Node 24 with the named packages' npm ci, each from a cache
+  (poetry's and npm's download caches, keyed on their lockfiles); optionally Playwright's Chromium, its download
+  cached by the locked Playwright version.
+inputs:
+  daemon:
+    description: "\"true\": install Python, poetry and the daemon (poetry install)"
+    default: "false"
+  node:
+    description: "\"true\": set up Node and npm's cache even with no packages named (a step that runs npm ci itself)"
+    default: "false"
+  packages:
+    description: "The Node packages to npm ci, space-separated (app glasses site)"
+    default: ""
+  test-pip:
+    description: >-
+      "true": download a pinned pip wheel (its sha256 checked) and name it in MUXTOWER_TEST_PIP_WHEEL, for the hub
+      update's pipx test: a pipx from 1.21 wants a newer pip in its shared libraries than Python's own
+    default: "false"
+  test-uv:
+    description: >-
+      "true": a pinned uv (its sha256 checked) on PATH, for the hub update's uv and uv-backed pipx tests
+    default: "false"
+  playwright:
+    description: "\"true\": install Playwright's Chromium (and its system packages) for app/e2e"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - if: inputs.daemon == 'true'
+      shell: bash
+      run: pipx install poetry
+    - if: inputs.daemon == 'true'
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+        cache: poetry
+        cache-dependency-path: daemon/poetry.lock
+    - if: inputs.daemon == 'true'
+      shell: bash
+      run: cd daemon && poetry env use python3.12 && poetry install
+    - if: inputs.test-uv == 'true'
+      shell: bash
+      env:
+        UV_TARBALL: uv-x86_64-unknown-linux-gnu.tar.gz
+        UV_URL: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
+        UV_SHA256: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+      run: |
+        dir="$RUNNER_TEMP/test-uv" && mkdir -p "$dir"
+        curl -fsSL --retry 3 -o "$dir/$UV_TARBALL" "$UV_URL"
+        echo "$UV_SHA256  $dir/$UV_TARBALL" | sha256sum -c -
+        tar -xzf "$dir/$UV_TARBALL" -C "$dir" --strip-components=1
+        "$dir/uv" --version
+        echo "$dir" >> "$GITHUB_PATH"
+    - if: inputs.test-pip == 'true'
+      shell: bash
+      env:
+        PIP_WHEEL: pip-26.3.1-py3-none-any.whl
+        PIP_URL: https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl
+        PIP_SHA256: 5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb
+      run: |
+        dir="$RUNNER_TEMP/test-pip" && mkdir -p "$dir"
+        curl -fsSL --retry 3 -o "$dir/$PIP_WHEEL" "$PIP_URL"
+        echo "$PIP_SHA256  $dir/$PIP_WHEEL" | sha256sum -c -
+        echo "MUXTOWER_TEST_PIP_WHEEL=$dir/$PIP_WHEEL" >> "$GITHUB_ENV"
+    - if: inputs.packages != '' || inputs.node == 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: "24"
+        cache: npm
+        cache-dependency-path: |
+          app/package-lock.json
+          glasses/package-lock.json
+          site/package-lock.json
+    - if: inputs.packages != ''
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: for d in $PACKAGES; do (cd "$d" && npm ci --no-audit --no-fund); done
+    - if: inputs.playwright == 'true'
+      id: pw
+      shell: bash
+      run: echo "version=$(node -p "require('./app/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+    - if: inputs.playwright == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+    # The browser comes from the cache when the version matches; its system packages are always installed (apt).
+    - if: inputs.playwright == 'true'
+      shell: bash
+      run: cd app && npx playwright install --with-deps chromium

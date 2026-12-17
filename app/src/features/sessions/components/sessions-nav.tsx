@@ -137,11 +137,11 @@ function DeviceTree({
           className={cn(navItemClass, navItemRoom.start, alerts.length && navItemRoom.end)}
         >
           <Monitor aria-hidden />
-          <span className="truncate">{device.label}</span>
+          <span className="truncate">{device.shown}</span>
           <NavCount count={device.needs || device.count} alert={device.needs > 0} />
         </ScopeLink>
         <WarningMark
-          what={device.label}
+          what={device.shown}
           lines={alerts.map(alertText)}
           details={alerts.flatMap((a) => (a.detail ? [a.detail] : []))}
           className="absolute top-1/2 right-1 -translate-y-1/2"
@@ -240,7 +240,7 @@ export function SessionsNav({ replace = false }: { replace?: boolean }) {
             <NavSection title="Agents">
               {facets.agents.map((a) => (
                 <ScopeLink key={a.label} search={search} scope={{ agent: a.label }} className={navItemClass}>
-                  <AgentMark decorative agent={a.label} className="size-4" />
+                  <AgentMark decorative agent={a.label} mark={a.mark} className="size-4" />
                   <span className="truncate">{a.label}</span>
                   <NavCount count={a.needs || a.count} alert={a.needs > 0} />
                 </ScopeLink>

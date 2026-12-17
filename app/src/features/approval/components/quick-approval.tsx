@@ -7,8 +7,8 @@ import { ink } from '@/components/ui/intents'
 /** For a list row: approve with the usual choice, or deny, without opening the session. Only when there
  *  is a usual choice (permission prompts); a question needs the session open. */
 export function QuickApproval({ daemonId, sessionId, pending }: { daemonId: string; sessionId: string; pending: PendingAction }) {
-  const approve = useApprove(daemonId, sessionId)
-  const deny = useDeny(daemonId, sessionId)
+  const approve = useApprove(daemonId, sessionId, pending.request_id)
+  const deny = useDeny(daemonId, sessionId, pending.request_id)
   const choice = pending.options?.find((o) => o.key === pending.recommended)
   if (!choice) return null
   const busy = approve.isPending || deny.isPending

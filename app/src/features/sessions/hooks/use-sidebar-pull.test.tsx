@@ -2,7 +2,7 @@ import { act, fireEvent, render, renderHook } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
-import { EDGE_PX, startsPull, useSidebarPull } from './use-sidebar-pull'
+import { EDGE_PX, startsPull, startsPullBeside, useSidebarPull } from './use-sidebar-pull'
 
 function List({ over = false }: { over?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -84,6 +84,75 @@ describe('on a phone, from the list’s drawer', () => {
     fireEvent.touchEnd(row, { changedTouches: [{ clientX: 130, clientY: 200 }] })
     expect(sidebar.move).not.toHaveBeenCalled()
     expect(sidebar.end).not.toHaveBeenCalled()
+  })
+})
+
+describe('while the list slides back into place (a drawer that pushed it just shut)', () => {
+  /** The list's left edge where it is now: `left` px right of its place. */
+  const at = (el: HTMLElement, left: number) =>
+    vi
+      .spyOn(el, 'getBoundingClientRect')
+      .mockReturnValue({ left, right: left + 360, top: 0, bottom: 800, width: 360, height: 800 } as DOMRect)
+
+  it('a swipe begun left of the list, on the page under it, still pulls the sidebar', () => {
+    const sidebar = { move: vi.fn(), end: vi.fn() }
+    useLayoutDrawer.setState({ sidebarPull: sidebar })
+    const { getByTestId } = render(<List over />)
+    at(getByTestId('list'), 288) // just shut: the list still 288 px right
+    swipe(document.body, 60, 372)
+    expect(sidebar.move).toHaveBeenCalled()
+    expect(sidebar.end).toHaveBeenCalledWith(312, expect.any(Number))
+  })
+
+  it('not once the list is in place, not from the edge, not on another dialog (an open drawer swipes itself)', () => {
+    const sidebar = { move: vi.fn(), end: vi.fn() }
+    useLayoutDrawer.setState({ sidebarPull: sidebar })
+    const { getByTestId } = render(
+      <>
+        <List over />
+        <div role="dialog" aria-label="Navigation" data-testid="other">
+          the sidebar
+        </div>
+      </>,
+    )
+    const list = getByTestId('list')
+    const other = getByTestId('other')
+    at(list, 0)
+    swipe(document.body, 60, 300) // in place: the page beside it is not the list
+    at(list, 288)
+    swipe(document.body, EDGE_PX - 1, 300) // the system's back
+    swipe(other, 60, 300)
+    expect(sidebar.move).not.toHaveBeenCalled()
+    expect(sidebar.end).not.toHaveBeenCalled()
+    expect(startsPullBeside(document.body, 60, list)).toBe(true)
+    expect(startsPullBeside(other, 60, list)).toBe(false)
+    expect(startsPullBeside(document.body, 300, list)).toBe(false) // where the list already is: its own rules
+  })
+
+  it('beside the list too, never on what swipes or scrolls sideways itself: the same rules as on the list', () => {
+    const sidebar = { move: vi.fn(), end: vi.fn() }
+    useLayoutDrawer.setState({ sidebarPull: sidebar })
+    const { getByTestId } = render(
+      <>
+        <List over />
+        <nav data-own-swipe data-testid="own">
+          chips
+        </nav>
+        <div data-testid="scroller" style={{ overflowX: 'auto' }}>
+          <span data-testid="inside">a wide row, scrolled</span>
+        </div>
+      </>,
+    )
+    at(getByTestId('list'), 288)
+    const scroller = getByTestId('scroller')
+    Object.defineProperties(scroller, { scrollWidth: { value: 900 }, clientWidth: { value: 300 }, scrollLeft: { value: 120 } })
+    expect(startsPullBeside(getByTestId('own'), 60, getByTestId('list'))).toBe(false)
+    expect(startsPullBeside(getByTestId('inside'), 60, getByTestId('list'))).toBe(false)
+    swipe(getByTestId('own'), 60, 300)
+    swipe(getByTestId('inside'), 60, 300)
+    expect(sidebar.move).not.toHaveBeenCalled()
+    swipe(document.body, 60, 300) // the page's shell: still pulls
+    expect(sidebar.move).toHaveBeenCalled()
   })
 })
 

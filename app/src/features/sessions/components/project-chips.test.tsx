@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { addDaemon, wrapper } from '@/test/render'
+import { letGoOfDrag } from '@/test/drag'
 import { DAEMON_URL, server } from '@/test/server'
 import type { ChipGroup } from '../model/chip-groups'
 import type { SessionEntry } from '../model/facets'
@@ -149,6 +150,7 @@ it('a chip dragged with the mouse lands where it is let go, the order saved, and
   await waitFor(() => expect(put).toEqual([['two', 'one', 'three']]), { timeout: 5000 })
   expect(router.state.location.search).not.toMatchObject({ chip: 'one' })
   rect.mockRestore()
+  await letGoOfDrag()
 })
 
 // What the row does with a click that hardly moved: nothing, the link has it (in a browser it chooses the
@@ -180,7 +182,7 @@ it('a mouse’s wheel scrolls the row, and a chip dragged after it still lands w
   fireEvent.mouseUp(document, { clientX: 120, clientY: 10 })
   await waitFor(() => expect(put).toEqual([['two', 'one', 'three']]), { timeout: 5000 })
   rect.mockRestore()
-  await new Promise((r) => setTimeout(r, 60)) // dnd-kit swallows clicks until 50 ms after a drop: not the next test's
+  await letGoOfDrag()
 })
 
 it('a click that hardly moves is no drag: the row leaves the click to the link', async () => {
@@ -265,6 +267,7 @@ it('slides the others aside as a chip moves, unless the reader asked for less mo
     const style = { transition: two.style.transition, transform: two.style.transform }
     fireEvent.mouseUp(document, { clientX: 120, clientY: 10 })
     rect.mockRestore()
+    await letGoOfDrag()
     return style
   }
   watchPut()

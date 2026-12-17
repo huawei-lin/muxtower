@@ -11,7 +11,6 @@ import { Switch } from '@/components/ui/switch'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { useNodes } from '@/lib/daemons/use-nodes'
 import { useCreateSession, useRuntimes } from '../api/use-session-mutations'
-import { agentName } from '../model/facets'
 import { useNewSessionPrefs } from '../store'
 import { AgentMark } from './agent-mark'
 import { NewSessionDirectory, useNewSessionDirectory } from './new-session-directory'
@@ -94,7 +93,7 @@ export function NewSessionDialog({
   }
 
   if (!current) return null
-  const computer = nodeName ?? "the daemon's machine"
+  const computer = nodeName ? (node?.label ?? nodeName) : "the daemon's machine"
   const isMissingDir = create.isError && create.error instanceof ApiError && create.error.conflict?.code === 'directory_missing'
   const sameLaunchTarget =
     launchDaemonId === current.id &&
@@ -191,7 +190,7 @@ export function NewSessionDialog({
                   className={chip({ kind: 'choice' })}
                   onClick={() => changeComputer(null)}
                 >
-                  {current?.name}
+                  {me.data?.machine_label ?? current?.name}
                 </Button>
                 {nodes.map((n) => (
                   <Button
@@ -201,7 +200,7 @@ export function NewSessionDialog({
                     className={chip({ kind: 'choice' })}
                     onClick={() => changeComputer(n.name)}
                   >
-                    {n.name}
+                    {n.label ?? n.name}
                   </Button>
                 ))}
               </div>
@@ -223,8 +222,12 @@ export function NewSessionDialog({
                     setRuntime(r.name)
                   }}
                 >
-                  <AgentMark decorative agent={agentName(r.name)} />
-                  {agentName(r.name)}
+                  <AgentMark
+                    decorative
+                    agent={r.label || r.name}
+                    mark={r.icon ? { daemonId: current.id, id: r.icon, runtime: r.name } : null}
+                  />
+                  {r.label || r.name}
                 </Button>
               ))}
             </div>

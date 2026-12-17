@@ -89,6 +89,22 @@ describe('useShortcut', () => {
     press({ code: 'KeyR', altKey: true })
     expect(run).toHaveBeenCalledTimes(1)
   })
+
+  it('acts with a drawer mounted but closed (an inert dialog, or one marked closed): that one is not open', () => {
+    const run = vi.fn()
+    renderHook(() => useShortcut('view', run))
+    const drawer = document.body.appendChild(document.createElement('div'))
+    drawer.setAttribute('inert', '')
+    drawer.appendChild(document.createElement('div')).setAttribute('role', 'dialog')
+    const closed = document.body.appendChild(document.createElement('div'))
+    closed.setAttribute('role', 'dialog')
+    closed.setAttribute('data-state', 'closed')
+    press({ code: 'KeyV', altKey: true })
+    expect(run).toHaveBeenCalledTimes(1)
+    drawer.removeAttribute('inert') // opened
+    press({ code: 'KeyV', altKey: true })
+    expect(run).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('aria-keyshortcuts', () => {

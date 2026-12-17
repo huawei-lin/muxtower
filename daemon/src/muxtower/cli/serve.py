@@ -3,14 +3,21 @@
 import argparse
 import json
 import logging
+import os
 import re
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 
 import uvicorn
 
 from muxtower.app import create_app
+from muxtower.cli.listeners import listeners
 from muxtower.config import Settings, load_settings
+from muxtower.infra.requirements import tmux_missing
+from muxtower.infra.restart import RESTARTED_ENV, wait_for_port
+from muxtower.infra.tmux import STARTED_INSIDE_CLAUDE, TmuxCli, drop_provider_env
+from muxtower.runtimes.spec import load_runtimes
 
 
 class RedactTokenFilter(logging.Filter):
@@ -59,10 +66,55 @@ def _settings(args: argparse.Namespace) -> Settings:
     return load_settings(config_file=args.config, overrides=overrides)
 
 
+INSIDE_CLAUDE_WARNING = (
+    "muxtower (or its tmux server) was started inside Claude Code, which may sandbox it: logins can't reach the "
+    "Keychain. Start `muxtower serve` from a normal terminal, and restart its tmux server with "
+    "`tmux -L muxtower kill-server` (this ends muxtower's sessions)."
+)
+
+
+HELD_WARNING = (
+    "muxtower's tmux server has provider settings this daemon doesn't ({names}), and new sessions get them from it. "
+    "To start sessions with this daemon's environment, restart the server with `tmux -L muxtower kill-server` "
+    "(this ends muxtower's sessions)."
+)
+
+
+def inside_claude_code(settings: Settings, tmux: TmuxCli | None = None, inside: bool | None = None) -> str | None:
+    """Started inside a Claude Code session (this daemon, or the tmux server it finds running): the provider
+    settings that session passes on are kept from every agent (`drop_provider_env`, a running server's unset), and
+    the warning to say, as unsetting them can't undo its sandbox. A server holding such settings that came from
+    elsewhere (the owner's own) keeps them: the warning names them. None otherwise."""
+    log = logging.getLogger("muxtower")
+    runtimes = load_runtimes(settings.config_dir / "runtimes")
+    patterns = sorted({p for rt in runtimes.values() for p in rt.config.inherited_provider_env})
+    inside = STARTED_INSIDE_CLAUDE if inside is None else inside
+    if dropped := drop_provider_env(patterns, inside):
+        log.info(
+            "not passing on the provider settings of the Claude Code session it started in: %s", ", ".join(dropped)
+        )
+    tidied = (tmux or TmuxCli()).tidy_server(settings.tmux_socket, patterns, inside)
+    if tidied.unset:
+        log.info("unset in the running tmux server, from a Claude Code session: %s", ", ".join(tidied.unset))
+    if inside or tidied.marked:
+        return INSIDE_CLAUDE_WARNING
+    return HELD_WARNING.format(names=", ".join(tidied.held)) if tidied.held else None
+
+
+GRACEFUL_SECONDS = 10  # open connections given this long when the daemon stops (an update's restart)
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     settings = _settings(args)
-    exposed = settings.host not in ("127.0.0.1", "localhost", "::1")
-    if exposed and not (settings.public_url or "").startswith("https://"):
+    if settings.extra_hosts:
+        print(
+            f"warning: LAN listeners ({', '.join(settings.extra_hosts)}) use plain HTTP. "
+            "Tokens travel unencrypted. Avoid shared Wi-Fi and use `muxtower expose tailscale` for HTTPS.",
+            file=sys.stderr,
+        )
+    elif settings.host not in ("127.0.0.1", "localhost", "::1") and not (settings.public_url or "").startswith(
+        "https://"
+    ):
         print(
             f"warning: listening on {settings.host} without an https public_url. Put HTTPS in front "
             "(Tailscale serve, Cloudflare Tunnel, Caddy): the app needs it to install and to push.",
@@ -71,8 +123,36 @@ def cmd_serve(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     redact_logs()
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per Remote Control poll otherwise
+    if missing := tmux_missing(TmuxCli().installed()):  # it serves on: the app, pairing and nodes need no tmux
+        logging.getLogger("muxtower").warning("%s", missing)
+        print(f"warning: {missing}", file=sys.stderr)
+    if warning := inside_claude_code(settings):
+        logging.getLogger("muxtower").warning("%s", warning)
+        print(f"warning: {warning}", file=sys.stderr)
     # Client addresses behind proxies are resolved by muxtower.net with its own trusted list.
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, proxy_headers=False)
+    if os.environ.pop(RESTARTED_ENV, None):  # started again by an update: the old socket may linger a moment
+        wait_for_port(settings.host, settings.port)
+    app = create_app(settings)
+    config = uvicorn.Config(
+        app, host=settings.host, port=settings.port, proxy_headers=False, timeout_graceful_shutdown=GRACEFUL_SECONDS
+    )
+    server = uvicorn.Server(config)
+    restarter = app.state.restarter
+    restarter.bind(lambda: setattr(server, "should_exit", True))
+    if settings.extra_hosts:
+        app.state.lan_warnings = []
+        with ExitStack() as stack:
+            try:
+                sockets = stack.enter_context(
+                    listeners(settings.host, settings.port, settings.extra_hosts, app.state.lan_warnings)
+                )
+            except OSError as exc:
+                print(f"Cannot listen on {settings.host} port {settings.port}: {exc}", file=sys.stderr)
+                return 1
+            server.run(sockets=sockets)
+    else:
+        server.run()
+    restarter.after_serve()  # execs when an update asked for it; else returns
     return 0
 
 

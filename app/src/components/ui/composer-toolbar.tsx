@@ -29,7 +29,25 @@ export function ComposerSize({ size, children }: { size: ControlSize; children: 
   return <ToolbarSize.Provider value={size}>{children}</ToolbarSize.Provider>
 }
 
-const group = cva('flex min-w-0 items-center gap-1', {
+/** The toolbar's spacing: `gap-1` between its controls, except within an icon run. A ghost icon button is a 20 px
+ *  icon in a 40 px target, so under a finger two side by side with the gap read further apart than an icon is
+ *  wide: there, run members (`data-toolbar-run`, `RUN_OUT`) next to each other abut, their targets touching and
+ *  their icons one icon apart; everything else (a chip, a pill, Send, the text beside the group) keeps the gap.
+ *  With a mouse (34 px), the gap everywhere.
+ *
+ *  Under a finger the gap is a margin before each control, so it can be zero between two run members alone. A
+ *  margin rule sees siblings that are not displayed, which a gap skips, so one that `usePresenceWidth` has hidden
+ *  (`data-gone`) is never a run member, a gone one between two run members still lets them abut, and a gone first
+ *  control leaves no margin before the next. Two or more gone controls in a row are not looked past: no order of
+ *  the toolbar has them (each side has one control that comes and goes, Live's toggle or its chip). */
+const SPACING = [
+  'gap-1 pointer-coarse:gap-0 pointer-coarse:[&>*+*]:ms-1',
+  'pointer-coarse:[&>[data-toolbar-run]:not([data-gone])+[data-toolbar-run]:not([data-gone])]:ms-0',
+  'pointer-coarse:[&>[data-toolbar-run]:not([data-gone])+[data-gone]+[data-toolbar-run]:not([data-gone])]:ms-0',
+  'pointer-coarse:[&>[data-gone]:first-child+*]:ms-0',
+].join(' ')
+
+const group = cva(cn('flex min-w-0 items-center', SPACING), {
   variants: {
     side: { lead: '', end: 'shrink-0' },
     rows: { one: 'order-2', two: 'order-3' },
@@ -53,11 +71,24 @@ export function ToolbarGroup({ side, rows, children }: { side: 'lead' | 'end'; r
   )
 }
 
-/** A round icon button of the toolbar (+, photos, dictate, Live, Send). */
+/** The `ToolbarButton` variants outside an icon run (`SPACING`): a filled ground is a shape of its own (Send),
+ *  not an icon alone. `secondary` is filled too but stays in, on purpose: it is + while its panel shows, and
+ *  leaving the run there would move Photos by the gap each time + is tapped. */
+const RUN_OUT: ReadonlySet<ButtonProps['variant']> = new Set(['primary', 'danger', 'approve'])
+
+/** A round icon button of the toolbar (+, photos, dictate, Live, Send); one of an icon run unless `RUN_OUT`. */
 export function ToolbarButton({ className, variant = 'ghost', ...props }: Omit<ButtonProps, 'size' | 'round'>) {
   const size = useToolbarSize()
   return (
-    <Button data-toolbar-control="" variant={variant} size="icon" round className={cn(SQUARE[size], 'shrink-0', className)} {...props} />
+    <Button
+      data-toolbar-control=""
+      data-toolbar-run={RUN_OUT.has(variant) ? undefined : ''}
+      variant={variant}
+      size="icon"
+      round
+      className={cn(SQUARE[size], 'shrink-0', className)}
+      {...props}
+    />
   )
 }
 
@@ -139,13 +170,19 @@ export function ToolbarChip({
 /** A place in the toolbar for a control that comes and goes (Live's toggle while Live is off): it grows from
  *  nothing and shrinks back, fading, so the controls beside it slide instead of jumping. Gone, it is not
  *  displayed, takes no input and is hidden from assistive technology; a page opened without it never shows it
- *  coming in. */
-export function ToolbarSlot({ present, children }: { present: boolean; children: ReactNode }) {
+ *  coming in. Holding a `ToolbarButton` (`icon`), it is one of an icon run. */
+export function ToolbarSlot({ present, icon = false, children }: { present: boolean; icon?: boolean; children: ReactNode }) {
   const outer = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   usePresenceWidth(outer, inner, present)
   return (
-    <div ref={outer} inert={!present} aria-hidden={!present || undefined} className={cn('inline-flex shrink-0 overflow-hidden', MOTION)}>
+    <div
+      ref={outer}
+      data-toolbar-run={icon ? '' : undefined}
+      inert={!present}
+      aria-hidden={!present || undefined}
+      className={cn('inline-flex shrink-0 overflow-hidden', MOTION)}
+    >
       <div ref={inner} className="inline-flex w-max">
         {children}
       </div>

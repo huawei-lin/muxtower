@@ -69,7 +69,7 @@ def wire_plan_usage(
         return settings.plan_usage.enabled
 
     sources = plan_sources(accounts, runtimes or {})
-    reader = PlanReader(CliLogins(Path.home()), ProviderClient(), enabled, accounts=sources)
+    reader = PlanReader(CliLogins(Path.home(), runtimes or {}), ProviderClient(), enabled, accounts=sources)
     book = PlanBook(push.notify_plan, lambda: _zone(settings.inbox.timezone))
 
     def read() -> None:

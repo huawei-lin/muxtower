@@ -28,6 +28,8 @@ class HookEvent(BaseModel):
     last_assistant_message: str | None = None
     transcript_path: str | None = None  # where the agent writes its transcript now (Claude Code)
     cwd: str | None = None  # current working directory reported by hooks
+    session_id: str | None = None  # the agent's own id of its conversation (Claude Code, Codex)
+    source: str | None = None  # SessionStart: why it started ("startup", "resume", "clear", "compact")
 
 
 @dataclass(frozen=True)

@@ -4,8 +4,8 @@
  * (a tree of its own, with the lines that join it) and the side chats folded under it. What is folded is
  * read once, here; the components only draw the tree.
  */
-import type { SessionEntry } from './facets'
-import { shortFolderNames } from './facets'
+import type { RuntimeMark, SessionEntry } from './facets'
+import { markAmong, shortFolderNames } from './facets'
 import { needingYou } from './counts'
 import { forksUnder } from './forks'
 import type { PlaceKind } from './places'
@@ -86,6 +86,8 @@ export interface GroupNode extends Counted {
   title?: string
   /** A device's group: its folders are sections. */
   sectioned: boolean
+  /** An agent's group: its runtime's mark. */
+  mark?: RuntimeMark | null
   folded: boolean
   foldable: boolean
   children: (RowNode | SectionNode)[]
@@ -144,6 +146,7 @@ export function buildList(groups: Group[], held: Held, folds: FoldState): GroupN
       placeKind: group.kind,
       title: group.title,
       sectioned: Boolean(group.sections),
+      mark: group.implies.agent ? markAmong(group.entries) : undefined,
       folded,
       foldable,
       count: all.length,

@@ -125,3 +125,28 @@ it('follows the session while open: it starts working, Enter no longer archives;
   expect(action()).toHaveAttribute('aria-keyshortcuts', 'Control+Enter')
   expect(action()).toHaveFocus() // not moved under the owner's hands
 })
+
+it('a thread archived in its agent’s own service says so with the agent’s label, or its runtime from an older daemon', () => {
+  const thread = { tmux_pane: null, source: 'codex', runtime: 'codex', capabilities: { ...caps, archive_ends_agent_history: true } }
+  const { rerender } = archive({ ...thread, runtime_label: 'Codex' } as unknown as Partial<Session>)
+  expect(screen.getByText(/This archives the thread in Codex, which ends it\./)).toBeInTheDocument()
+  rerender(thread as unknown as Partial<Session>) // no runtime_label: a daemon from before it
+  expect(screen.getByText(/This archives the thread in codex, which ends it\./)).toBeInTheDocument()
+})
+
+it('a pane linked to its agent’s own server is not on Remote Control; a daemon before `remote_control` is read as before', () => {
+  const linked = { remote_id: 'ses_demo', capabilities: { ...pane.capabilities, remote_control: false } }
+  const { rerender } = archive(linked as unknown as Partial<Session>)
+  expect(screen.getByText(/This ends the agent and closes its tmux pane\./)).toBeInTheDocument()
+  expect(screen.queryByText(/Remote Control/)).toBeNull()
+  rerender({ remote_id: 'cse_demo', capabilities: { ...pane.capabilities, remote_control: true } } as unknown as Partial<Session>)
+  expect(screen.getByText(/archives it on Remote Control/)).toBeInTheDocument()
+  rerender({ remote_id: 'cse_demo', capabilities: pane.capabilities } as unknown as Partial<Session>) // the field missing
+  expect(screen.getByText(/archives it on Remote Control/)).toBeInTheDocument()
+})
+
+it('Team opens the session’s Team dialog, titled by its project', async () => {
+  renderActions({ ...base, project: 'acme/billing', capabilities: caps } as unknown as Session)
+  fireEvent.click(await screen.findByRole('button', { name: 'Team' }))
+  expect(await screen.findByRole('dialog', { name: 'Team · acme/billing' })).toHaveAccessibleDescription('Release notes')
+})

@@ -11,6 +11,9 @@ notification to go, as a session's goes once it is seen or answered.
 - trigger: the trigger is gone or paused, or its news is TRIGGER_NEWS_SECONDS old: a trigger's push is news
   of an event, never a question, and no later state says the owner saw it.
 - trigger_approval: the agent's trigger it asks about is approved or rejected, or gone (deleted or renamed).
+- fresh_start:<session>: TRIGGER_NEWS_SECONDS old, or the session is gone: news of a fresh start that failed.
+- ended:<session>: TRIGGER_NEWS_SECONDS old: news of a session that ended on its own (`notify/ended.py`).
+- team_trust:<session>: the same: news that muxtower trusted a folder of the team's repository for the owner.
 
 Each check is blocking (a database read at most) and runs in the push dispatcher's thread; one that
 raises counts as not settled (`PushService._is_settled`)."""
@@ -99,5 +102,19 @@ def trigger_approval(by_name: Callable[[str], TriggerLike]) -> NoticeSettled:
             return by_name(about).approval.state != "pending"
         except NotFound:
             return True
+
+    return settled
+
+
+def ended(clock: Callable[[], float] = time.time) -> NoticeSettled:
+    """News of a session gone already: settled once old."""
+    return lambda _about, shown_at: clock() - shown_at >= TRIGGER_NEWS_SECONDS
+
+
+def fresh_start(exists: Callable[[str], bool], clock: Callable[[], float] = time.time) -> NoticeSettled:
+    """`exists`: whether the session is still known. News: no later state says the owner saw it."""
+
+    def settled(about: str, shown_at: float) -> bool:
+        return clock() - shown_at >= TRIGGER_NEWS_SECONDS or not exists(about)
 
     return settled

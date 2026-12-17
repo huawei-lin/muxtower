@@ -1,4 +1,5 @@
 import type { Scene, Step } from '../world'
+import { demoContext } from '../token-usage'
 import { HOME, ago, demoSession, reply, tool } from './session'
 import { talk } from './talk'
 import { answered, bold, call, claudeInput, claudeWelcome, gray, green, permission, red, working } from './terminal'
@@ -98,7 +99,10 @@ export function shopApi(): Scene {
       },
       updated_at: ago(0.3),
       team_role: 'worker',
+      context: demoContext(331_000, 400_000, { ttlMinutes: 5, minutesAgo: 12 }), // its cache gone: the avatar's tip says since when
       team_note: 'Implements what research agreed on',
+      notify: 'needs', // a worker that checks in often: only its prompts reach the phone
+      auto_read: true,
       git: { repo: `${HOME}/code/shop-api`, worktree: `${HOME}/code/shop-api`, branch: 'main', remote: 'acme/shop-api' },
       project: 'acme/shop-api',
       project_auto: true,

@@ -44,7 +44,9 @@ export function useCreateSession(daemonId: string) {
   return useMutation({
     mutationFn: async (body: CreateSession) =>
       unwrap(await client!.POST('/v1/sessions', { body: { ...body, headless: body.headless ?? false, args: body.args ?? [] } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
+    // On an error too: a 409 can come after it started (a headless thread whose first prompt was not sent), and
+    // the list should show what runs.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
 }
 
@@ -71,11 +73,49 @@ export function useTerminateSession(daemonId: string, sessionId: string) {
 }
 
 /** Ends the session and keeps it to read under Archived; the list reloads to show it there. */
+/** Stops what it is doing (`capabilities.interrupt`): its source's own way, else its runtime's keys. */
+export function useInterruptSession(daemonId: string, sessionId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(await client!.POST('/v1/sessions/{session_id}/interrupt', { params: { path: { session_id: sessionId } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
+  })
+}
+
 export function useArchiveSession(daemonId: string, sessionId: string) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async () => check(await client!.POST('/v1/sessions/{session_id}/archive', { params: { path: { session_id: sessionId } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
+  })
+}
+
+/** What a fresh start would tell the session after its clear (`GET …/fresh-start`), or why it cannot start one now
+ *  (an `ApiError`, 409, its message the reason). Asked again each time the dialog opens. */
+export function useFreshStartPreview(daemonId: string, sessionId: string) {
+  const client = useDaemonClient(daemonId)
+  return useQuery({
+    queryKey: daemonKey(daemonId, 'fresh-start', sessionId),
+    enabled: client !== null,
+    queryFn: async () =>
+      unwrap(await client!.GET('/v1/sessions/{session_id}/fresh-start', { params: { path: { session_id: sessionId } } })),
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+  })
+}
+
+/** Starts the session fresh (`POST …/fresh-start`): its clear typed, the handover once its new conversation
+ *  has started; the session says `fresh_start` until then. */
+export function useFreshStart(daemonId: string, sessionId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(await client!.POST('/v1/sessions/{session_id}/fresh-start', { params: { path: { session_id: sessionId } } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
 }

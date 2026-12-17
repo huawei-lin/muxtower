@@ -11,6 +11,13 @@ from typing import Any, Protocol
 
 from muxtower.builders import local_cli_token
 from muxtower.config import Settings
+from muxtower.hooks.ports import MCP_TOKEN_ENV
+from muxtower.infra.tmux import STARTED_INSIDE_CLAUDE
+
+NOT_INSIDE_CLAUDE = (
+    "not starting the muxtower daemon from inside Claude Code (its sandbox and provider settings would carry into "
+    "every session): run `muxtower serve` or `muxtower run …` in a normal terminal"
+)
 
 
 class DaemonError(Exception):
@@ -41,13 +48,18 @@ class LocalDaemon:
         self.settings = settings
         self.url = settings.local_url
 
-    def request(self, method: str, path: str, body: Any = None, timeout: float = REQUEST_SECONDS) -> Any:
+    def request(
+        self, method: str, path: str, body: Any = None, timeout: float = REQUEST_SECONDS, as_session: bool = False
+    ) -> Any:
+        """`as_session`: with the session's own token when this runs in one (`MUXTOWER_MCP_TOKEN`, an agent's
+        script), so it needs no CLI token; with the CLI token otherwise."""
+        token = (os.environ.get(MCP_TOKEN_ENV) if as_session else None) or local_cli_token(self.settings)
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(  # noqa: S310 - local daemon URL from settings
             self.url + path,
             data=data,
             method=method,
-            headers={"Authorization": f"Bearer {local_cli_token(self.settings)}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
         )
         try:
             with urllib.request.urlopen(req, timeout=timeout) as res:  # noqa: S310
@@ -73,10 +85,13 @@ class LocalDaemon:
         except OSError:
             return False
 
-    def ensure_running(self) -> None:
-        """Starts `muxtower serve` in the background when nothing answers on the local URL."""
+    def ensure_running(self, inside: bool | None = None) -> None:
+        """Starts `muxtower serve` in the background when nothing answers on the local URL; never from inside a
+        Claude Code session, whose sandbox and provider settings the daemon would keep (`inside`: tests)."""
         if self.running():
             return
+        if STARTED_INSIDE_CLAUDE if inside is None else inside:
+            raise DaemonError(NOT_INSIDE_CLAUDE)
         log = self.settings.state_dir / "daemon.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("ab") as out:

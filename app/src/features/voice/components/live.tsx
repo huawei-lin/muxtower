@@ -1,5 +1,7 @@
 import { AudioLines, BookOpenText, Ear, Pause, Play, Square, Volume2, VolumeX, X } from 'lucide-react'
+import { useNavigate } from '@tanstack/react-router'
 import { keysOf, matches, overlayOpen } from '@/lib/shortcuts'
+import { SUMMARIES_SETTING, useSummariesOff } from '../api/use-summaries-off'
 import { useEffect, useRef, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
@@ -83,7 +85,7 @@ export function LiveButton() {
   // On: the Live chip in the toolbar says so, and turns it off (`LiveChip`). The toggle shrinks away (and
   // comes back) instead of leaving a gap at once, so the controls beside it slide.
   return (
-    <ToolbarSlot present={!on}>
+    <ToolbarSlot present={!on} icon>
       <ToolbarButton
         aria-label="Turn Live on"
         aria-pressed={false}
@@ -165,6 +167,23 @@ const say = (command: Command) =>
 /** Whether Live's chip is in the toolbar: while Live is on, and for as long after as it takes to fade out. */
 export const useLiveChipShown = (on: boolean) => useLingering(on, PRESENCE_MS)
 
+/** Read aloud's place in the chip while summaries are off on the hub: it would have nothing to say, so one tap
+ *  goes to where they turn on (Settings › Voice, landing on the switch). */
+function SummariesOffButton() {
+  const navigate = useNavigate()
+  return (
+    <ChipButton
+      icon
+      aria-label="Read aloud needs summaries: turn them on in Settings"
+      title="Read aloud needs summaries, off on the hub: turn them on in Settings › Voice"
+      onPointerDown={keepFocus}
+      onClick={() => void navigate({ to: '/settings/$category', params: { category: 'voice' }, search: { focus: SUMMARIES_SETTING } })}
+    >
+      <VolumeX />
+    </ChipButton>
+  )
+}
+
 /** The wave's state: flat in the idle tone while starting, paused, leaving, or while Read aloud speaks (the
  *  microphone is not listened to then); else the microphone's level, in the accent once speech is heard. */
 export function waveState(phase: Phase, speaking: boolean, readingAloud: boolean): WaveState {
@@ -183,6 +202,7 @@ export function LiveChip() {
   const live = useLiveStatus()
   const readAloud = useSpeech((s) => s.readAloud)
   const setReadAloud = useSpeech((s) => s.setReadAloud)
+  const summariesOff = useSummariesOff(useSpeech((s) => s.front?.daemonId))
   const talking = useSpeech((s) => s.speaking)
   // Leaving (Live off), it fades out as it last was.
   const last = useRef(live)
@@ -217,16 +237,22 @@ export function LiveChip() {
       </ChipButton>
       {phase === 'listening' || paused ? (
         <>
-          <ChipButton
-            icon
-            aria-pressed={readAloud}
-            aria-label={readAloud ? 'Read aloud: on. Turn it off' : 'Read aloud: say each turn of this session when it ends'}
-            title={readAloud ? 'Read aloud: on (停 / stop, 再说一遍 / say again, 读全文 / read all)' : 'Read aloud each turn when it ends'}
-            onPointerDown={keepFocus}
-            onClick={() => setReadAloud(!readAloud)}
-          >
-            {readAloud ? <Volume2 /> : <VolumeX />}
-          </ChipButton>
+          {summariesOff && !readAloud ? (
+            <SummariesOffButton />
+          ) : (
+            <ChipButton
+              icon
+              aria-pressed={readAloud}
+              aria-label={readAloud ? 'Read aloud: on. Turn it off' : 'Read aloud: say each turn of this session when it ends'}
+              title={
+                readAloud ? 'Read aloud: on (停 / stop, 再说一遍 / say again, 读全文 / read all)' : 'Read aloud each turn when it ends'
+              }
+              onPointerDown={keepFocus}
+              onClick={() => setReadAloud(!readAloud)}
+            >
+              {readAloud ? <Volume2 /> : <VolumeX />}
+            </ChipButton>
+          )}
           {paused ? (
             <ChipButton
               icon

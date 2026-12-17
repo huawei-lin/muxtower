@@ -29,6 +29,7 @@ function accounts(): PlanAccount[] {
   return [
     {
       provider: 'claude',
+      provider_label: 'Claude',
       account: 'a7f3c09e5d21',
       plan: 'max',
       default: true,
@@ -47,6 +48,7 @@ function accounts(): PlanAccount[] {
     },
     {
       provider: 'codex',
+      provider_label: 'Codex',
       account: 'c21e5b4077aa',
       plan: 'plus',
       default: true,
@@ -62,6 +64,7 @@ function others(): PlanAccount[] {
   return [
     {
       provider: 'claude',
+      provider_label: 'Claude',
       account: 'e5d2b8a11f03',
       plan: 'pro',
       default: false,
@@ -79,6 +82,16 @@ export function planUsage(_world: World, enabled: boolean): PlanUsage {
   return {
     enabled,
     accounts: [...accounts(), ...others()],
-    logins: [{ machine: 'mini', provider: 'codex', runtime: 'codex', account_id: 'personal', account_label: 'personal', state: 'expired' }],
+    logins: [
+      {
+        machine: 'mini',
+        provider: 'codex',
+        provider_label: 'Codex',
+        runtime: 'codex',
+        account_id: 'personal',
+        account_label: 'personal',
+        state: 'expired',
+      },
+    ],
   }
 }

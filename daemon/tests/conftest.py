@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
 from muxtower.config import load_settings
+from muxtower.mcp.caller import CALLER, Caller
 from tests.fakes import FakeTmux
 from tests.plan_fakes import NoLogins, refusing_transport
 
@@ -34,8 +35,34 @@ def no_real_plans(monkeypatch: pytest.MonkeyPatch) -> None:
     from muxtower.subscriptions import wiring
     from muxtower.subscriptions.provider_client import ProviderClient
 
-    monkeypatch.setattr(wiring, "CliLogins", lambda home: NoLogins())
+    monkeypatch.setattr(wiring, "CliLogins", lambda home, *_, **__: NoLogins())
     monkeypatch.setattr(wiring, "ProviderClient", lambda: ProviderClient(refusing_transport()))
+
+
+@pytest.fixture(autouse=True)
+def signed_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No agent is signed in on the machine a test runs on, whatever this machine's own logins are: the
+    concierge's computed default is off and no runtime is usable for summaries, unless a test says otherwise
+    (`muxtower.app.signed_in`, `muxtower.builders.signed_in`)."""
+    monkeypatch.setattr("muxtower.app.signed_in", lambda _spec: False)
+    monkeypatch.setattr("muxtower.builders.signed_in", lambda _spec: False)
+
+
+@pytest.fixture
+def signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every agent signed in on the machine a test runs on (`signed_out`'s opposite)."""
+    monkeypatch.setattr("muxtower.app.signed_in", lambda _spec: True)
+    monkeypatch.setattr("muxtower.builders.signed_in", lambda _spec: True)
+
+
+@pytest.fixture(autouse=True)
+def no_caller_left_over() -> Iterator[None]:
+    """Each test starts as no MCP caller and leaves none behind: one set by a test (`CALLER.set`) would otherwise
+    be the next test's caller in the same worker, which runs which test after which by the machine's load (a
+    concierge's own `list_events` read as another session's watching)."""
+    token = CALLER.set(Caller("unknown"))
+    yield
+    CALLER.reset(token)
 
 
 @pytest.fixture
@@ -56,7 +83,10 @@ def make_app(tmp_path: Path, tmux: FakeTmux) -> Callable[..., FastAPI]:
                 **overrides,
             },
         )
-        return create_app(settings, tmux=tmux, run_loops=False)
+        app = create_app(settings, tmux=tmux, run_loops=False)
+        if app.state.concierge is not None:  # never the real agent's CLI: a test sets its own answer
+            app.state.concierge.starts.ask_version = lambda _argv: ""
+        return app
 
     return factory
 

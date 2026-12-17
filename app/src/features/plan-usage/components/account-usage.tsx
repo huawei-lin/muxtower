@@ -13,7 +13,7 @@ import {
   percentOf,
   percentText,
   planName,
-  PROVIDER_NAME,
+  providerName,
   resetsAt,
   shortKey,
   staleMinutes,
@@ -25,7 +25,7 @@ import {
 export const toneInk: Record<Tone, string> = { normal: ink.strong, warning: ink.warning, danger: ink.danger }
 
 /** One account: its provider (a configured account's with its label: "Claude · work") and plan, its machines, then each window with its percent, a bar and its exact
- *  reset; the per-model limits after. `full` (Daemons › Plan usage) adds a short form of its key and lays the
+ *  reset; the per-model limits after. `full` (Settings › Notifications › Plan usage › Accounts) adds a short form of its key and lays the
  *  windows out in two columns from `sm`. */
 export function AccountUsage({
   account,
@@ -54,7 +54,7 @@ export function AccountUsage({
     <section className="flex flex-col gap-2" aria-label={accountName(account, accounts)}>
       <div className="flex flex-col gap-0.5">
         <div className="flex items-center gap-2">
-          <Heading className={ink.strong}>{isDefault(account) ? PROVIDER_NAME[account.provider] : accountName(account, accounts)}</Heading>
+          <Heading className={ink.strong}>{isDefault(account) ? providerName(account) : accountName(account, accounts)}</Heading>
           {plan ? <span className={look.tag}>{plan}</span> : null}
           {full ? <span className={ink.codeMeta}>account {shortKey(account)}</span> : null}
         </div>

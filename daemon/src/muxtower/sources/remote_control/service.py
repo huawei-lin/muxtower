@@ -27,7 +27,7 @@ from muxtower.sources.remote_control import lineage
 from muxtower.sources.remote_control.actions import EVENTS_PER_PAGE, RcActions
 from muxtower.sources.remote_control.lineage import Lineage
 from muxtower.sources.remote_control.ports import LineageStore, PlaceStore, RawEvent, RemoteControlPort
-from muxtower.sources.remote_control.view import RcSession, to_session
+from muxtower.sources.remote_control.view import RUNTIME, RcSession, to_session
 from muxtower.subscriptions.parse import rate_limit_event
 
 logger = logging.getLogger("muxtower.remote_control")
@@ -46,6 +46,8 @@ class RcTick:
 
 
 class RemoteControlSource(RcActions):
+    runtime = RUNTIME  # its sessions are Claude Code's: their account, label and resume follow that runtime
+
     def __init__(self, port: RemoteControlPort, environments: dict[str, str]) -> None:
         self.port = port
         self.environments = environments

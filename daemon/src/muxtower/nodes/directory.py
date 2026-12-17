@@ -11,12 +11,13 @@ from muxtower.errors import Conflict, Unavailable
 from muxtower.nodes.attachments import NodeUpload
 from muxtower.nodes.file import node_read as file_read
 from muxtower.nodes.file import node_stat as file_stat
+from muxtower.nodes.labels import MachineLabels
 from muxtower.nodes.media import node_read as media_read
 from muxtower.nodes.media import node_stat as media_stat
 from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.shared import node_read, node_stat
 from muxtower.nodes.source import NodeSource
-from muxtower.sessions.directory import PROMPT_STATES, SessionDirectory, shown_is_dialog
+from muxtower.sessions.directory import SessionDirectory, at_prompt, shown_is_dialog
 from muxtower.sessions.files import SessionFileInfo
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.media import MediaInfo
@@ -35,6 +36,7 @@ class HubDirectory(SessionDirectory):
         super().__init__(*args, **kwargs)
         self.nodes = nodes
         self.node_processes = node_processes
+        self.labels: MachineLabels | None = None  # the owner's machine labels, shown in place of names
         self.titles: Titles | None = None  # a rename on Claude's side too (`sessions/titles.py`)
         self.sources = [nodes, *self.sources]  # asked first: it yields what it does not run (`owns`)
         nodes.elsewhere = lambda session_id: any(s is not nodes and s.owns(session_id) for s in self.sources)
@@ -48,7 +50,10 @@ class HubDirectory(SessionDirectory):
             machine = self.node_processes.machine_for(session.cwd)
         if machine:
             machine = self.node_processes.named(machine) or machine
-        return session.model_copy(update={"machine": machine}) if machine != session.machine else session
+        label = self.labels.label(machine) if self.labels is not None else None
+        if machine == session.machine and label == session.machine_label:
+            return session
+        return session.model_copy(update={"machine": machine, "machine_label": label})
 
     def _on_node(self, session_id: str) -> bool:
         """Its node has it, and it is not one kept in the archive here."""
@@ -84,9 +89,9 @@ class HubDirectory(SessionDirectory):
         else:
             super().watch_screen(session_id, history, watching)
 
-    def send_input(self, session_id: str, body: SendInput) -> None:
+    def send_input(self, session_id: str, body: SendInput, *, fresh_start: bool = False) -> None:
         if not self._on_node(session_id):
-            return super().send_input(session_id, body)
+            return super().send_input(session_id, body, fresh_start=fresh_start)
         session = self.get(session_id)
         keys = session.capabilities.keys
         if session.offline or session.archived_at:
@@ -114,6 +119,11 @@ class HubDirectory(SessionDirectory):
         self.send_input(session_id, body)
         return False
 
+    def sent_after(self, session_id: str, mark: int) -> bool | None:
+        if self._on_node(session_id):
+            return None  # its node checks what it types: not known here
+        return super().sent_after(session_id, mark)
+
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
         if not self._on_node(session_id):
             return super().send_if_no_dialog(session_id, body)
@@ -122,7 +132,7 @@ class HubDirectory(SessionDirectory):
             return sent
         # Older nodes accept plain input; use the state they last reported.
         session = self.get(session_id)
-        if session.needs_attention or (self._dialog_runtime(session) and session.state in PROMPT_STATES):
+        if session.needs_attention or (self._dialog_runtime(session) and at_prompt(session)):
             return False
         self.send_input(session_id, body)
         return True

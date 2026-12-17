@@ -17,7 +17,7 @@ const NONE = (scope: string): PlaybookPart => ({ scope, mode: 'add', version: 0,
 /**
  * The owner's team playbook, in the hub's settings: the shared one (Everyone), or a project's, which adds to
  * it or replaces it. Saved as a new version (refused when another was saved meanwhile); the history keeps
- * every one, and a revert saves an old one again. Below, what a session of it reads at the top of my_team.
+ * every one, and a revert saves an old one again. Below, what a session of it reads (read_playbook).
  * Sessions read it; nothing here tells the running ones.
  */
 export function PlaybookSettings({ daemonId, project: asked }: { daemonId: string; project?: string }) {
@@ -38,8 +38,8 @@ export function PlaybookSettings({ daemonId, project: asked }: { daemonId: strin
     <section aria-label="Team playbook" className="flex flex-col gap-3">
       <h2 className={ink.eyebrow}>Team playbook</h2>
       <p className={ink.hint}>
-        How your agent teams work together, in your words. Every session reads it at the top of my_team; agents cannot change it. Kept on
-        the hub, for every machine.
+        How your agent teams work together, in your words. Every session is told to read it once per conversation, and again when it
+        changes; agents cannot change it. Kept on the hub, for every machine.
       </p>
       <Segmented
         aria-label="Which playbook"

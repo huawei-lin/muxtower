@@ -46,7 +46,7 @@ export function homeRows(state: AppState, now: number): Row[] {
     ...waiting.map((s) => ({
       id: `s:${s.id}`,
       text: columns(
-        [`! ${s.name}`, groupLabel(groupOf(s, state.hubName)), `${stateLabel(s.state)} ${age(s.updated_at, now)}`],
+        [`! ${s.name}`, groupLabel(groupOf(s, state.hubName), state.sessions), `${stateLabel(s.state)} ${age(s.updated_at, now)}`],
         [NAME_PX, MACHINE_PX],
         ROW_WIDTH,
       ),
@@ -57,7 +57,7 @@ export function homeRows(state: AppState, now: number): Row[] {
     const members = workers(state).filter((s) => groupOf(s, state.hubName) === group)
     const needs = needsYou(members).length
     const counts = needs ? `${members.length} · ${needs} need${needs === 1 ? 's' : ''} you` : `${members.length}`
-    rows.push({ id: `g:${group}`, text: columns([groupLabel(group), counts], [NAME_PX + MACHINE_PX], ROW_WIDTH) })
+    rows.push({ id: `g:${group}`, text: columns([groupLabel(group, state.sessions), counts], [NAME_PX + MACHINE_PX], ROW_WIDTH) })
   }
   return rows
 }

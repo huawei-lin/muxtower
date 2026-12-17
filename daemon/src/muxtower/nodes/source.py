@@ -24,10 +24,19 @@ from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import supports
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.images import ImageFile
-from muxtower.sessions.models import Capabilities, Conversation, CreateSession, Session, UpdateSession
+from muxtower.sessions.models import (
+    Capabilities,
+    Conversation,
+    CreateSession,
+    FreshStartMessage,
+    InterruptResult,
+    Session,
+    UpdateSession,
+)
 from muxtower.sessions.names import NameSeen
 from muxtower.sessions.ports import PaneInputSource, SessionSource
 from muxtower.terminal.models import ImageInput, Resize, Screen, SendInput
+from muxtower.tokens.models import SessionUsage
 
 logger = logging.getLogger("muxtower.nodes")
 
@@ -50,6 +59,8 @@ class NodeOutdated(Conflict):
 
 
 class NodeSource(PaneInputSource):
+    runtime: str | None = None  # its sessions run whatever each node's say (`Session.runtime`)
+
     def __init__(self, nodes: Nodes, resume_flags: Callable[[str], list[str]] = lambda _: []) -> None:
         self.nodes = nodes
         self.resume_flags = resume_flags
@@ -94,6 +105,14 @@ class NodeSource(PaneInputSource):
         if not node.online:
             update.update(offline=True, capabilities=OFFLINE, needs_attention=False)
             update.update(can_auto_approve=False, queue=Queue.NONE)
+        elif node.link is not None and not supports(node.link.protocol_version, "interrupt"):
+            # Compat for a node below protocol 6 (and before its hello): a screen session is interrupted with
+            # Escape as a key, as before (`interrupt`). Goes when nodes/protocol.py OLDEST reaches 6.
+            caps = session.capabilities
+            update["capabilities"] = caps.model_copy(update={"interrupt": caps.screen, "fresh_start": False})
+        elif node.link is not None and not supports(node.link.protocol_version, "fresh_start"):
+            # A node below protocol 8 cannot be asked to start one fresh, whatever its list says.
+            update["capabilities"] = session.capabilities.model_copy(update={"fresh_start": False})
         return session.model_copy(update=update)
 
     def listed_as(self, name: str, session: Session) -> str | None:
@@ -208,17 +227,52 @@ class NodeSource(PaneInputSource):
         return Screen.model_validate(result).model_copy(update={"session_id": session_id})
 
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
     ) -> tuple[AgentState, str]:
-        params = {"option": option} if answers is None else {"option": option, "answers": answers}
+        """`expected` goes to its node, which answers only that request (a node before it ignores it)."""
+        params: dict[str, object] = {"option": option}
+        if answers is not None:
+            params["answers"] = answers
+        if expected is not None:
+            params["expected"] = expected
         result = ApprovalResult.model_validate(self._call(session_id, "approve", params))
         return result.state, result.option or ""
 
-    def deny(self, session_id: str) -> AgentState:
-        return ApprovalResult.model_validate(self._call(session_id, "deny")).state
+    def deny(self, session_id: str, expected: str | None = None) -> AgentState:
+        params = {"expected": expected} if expected is not None else None
+        return ApprovalResult.model_validate(self._call(session_id, "deny", params)).state
 
     def send_input(self, session_id: str, body: SendInput) -> None:
         self._call(session_id, "input", {"body": body.model_dump(mode="json")})
+
+    def interrupt(self, session_id: str) -> AgentState:
+        """Its turn stopped by its node (protocol 6)."""
+        node, session = self._require(session_id)
+        link = self.nodes.link_of(node.record.name)
+        if not supports(link.protocol_version, "interrupt"):
+            # Compat for a node below protocol 6: Escape as a key while it works, as the app sent before. Goes
+            # when nodes/protocol.py OLDEST reaches 6.
+            if session.state == AgentState.BUSY:
+                self.send_input(session_id, SendInput(key="Escape"))
+            return session.state
+        return InterruptResult.model_validate(self._call(session_id, "interrupt")).state
+
+    def fresh_start(self, session_id: str, message: str, check_only: bool) -> str:
+        """Started fresh on its node, which keeps it under way and sends the handover (protocol 8); an older node
+        offers none (`Capabilities.fresh_start` false there): 409."""
+        node, _ = self._require(session_id)
+        if not supports(self.nodes.link_of(node.record.name).protocol_version, "fresh_start"):
+            raise Conflict(f"{node.record.name} runs an older muxtower: it cannot start a session fresh")
+        said = self._call(session_id, "fresh_start", {"message": message, "check_only": check_only})
+        return FreshStartMessage.model_validate(said).message
+
+    def session_usage(self, session_id: str, zone: str | None) -> SessionUsage:
+        """Its token usage, read on its node (protocol 7); a node older than that reads none (404)."""
+        node, _ = self._require(session_id)
+        if not supports(self.nodes.link_of(node.record.name).protocol_version, "session_usage"):
+            raise NotFound(f"{node.record.name} runs an older muxtower: it reads no token usage")
+        params = {"zone": zone} if zone else None
+        return SessionUsage.model_validate(self._call(session_id, "session_usage", params))
 
     def owner_input(self, session_id: str, body: SendInput) -> bool | None:
         node, session = self._require(session_id)
@@ -309,7 +363,12 @@ class NodeSource(PaneInputSource):
             result = self.call(name, "resume_archived", {"session_id": session_id, "cwd": cwd}, CREATE_SECONDS)
         except Invalid as exc:
             raise Conflict(f"{name} cannot do this yet: update muxtower there ({exc})") from exc
-        return self.view(self.nodes.all()[name], Session.model_validate(result))
+        started = Session.model_validate(result)
+        node = self.nodes.node(name)
+        # Listed as it runs now, before its node's next report: until then the hub holds it archived, and a
+        # task queued to it (its prompt, `mcp/session_tools.py`) would be found so and not delivered.
+        self.nodes.remember(node, started)
+        return self.view(node, started)
 
     def claude_conversation(
         self, name: str, remote_id: str | None, agent_id: str | None, cwd: str | None = None

@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from '
 import { Button } from './button'
 import { fadeOut } from './intents'
 import { cn } from '@/lib/cn'
+import { onFontsLoaded } from '@/lib/fonts'
 
 /**
  * Long text shown short: at most `lines` lines tall (measured as drawn, so wrapping and CJK count as they
@@ -37,10 +38,22 @@ export function Clamp({
     if (!el || open) return
     const measure = () => setCut(el.scrollHeight > el.clientHeight + 1)
     measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const watch = new ResizeObserver(measure)
-    watch.observe(el)
-    return () => watch.disconnect()
+    // Later on, in the next frame: never inside the observer's callback, where what it changes in the box (the
+    // fade, Show more) would be a layout within the observers' own loop.
+    let frame = 0
+    const later = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    }
+    // A web font arriving: the text's height changes inside a box held at its clamp, which does not resize.
+    const stopFonts = onFontsLoaded(later)
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later)
+    watch?.observe(el)
+    return () => {
+      cancelAnimationFrame(frame)
+      watch?.disconnect()
+      stopFonts()
+    }
   }, [open, children])
 
   useLayoutEffect(() => {

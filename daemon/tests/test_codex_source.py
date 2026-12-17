@@ -53,7 +53,7 @@ def _client(tmp_path: Path, server: FakeAppServer) -> tuple[TestClient, CodexSou
         overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c", "serve_ui": False},
     )  # fmt: skip
     source = CodexSource(server, FileThreadStore(tmp_path / "s" / "codex" / "threads.json"))
-    app = create_app(settings, tmux=FakeTmux(), run_loops=False, codex=source)
+    app = create_app(settings, tmux=FakeTmux(), run_loops=False, sources=[source])
     _, token = app.state.tokens.create("phone")
     return TestClient(app), source, {"Authorization": f"Bearer {token}"}
 
@@ -67,6 +67,9 @@ def test_a_headless_codex_thread_is_started_driven_approved_and_archived(tmp_pat
     body = {"runtime": "codex", "cwd": str(tmp_path), "name": "Fix the build", "headless": True}
     started = client.post("/v1/sessions", headers=auth, json=body).json()
     assert (started["id"], started["source"], started["name"]) == (THREAD, "codex", "Fix the build")
+    # Archiving archives the thread in Codex, which ends it: said by the app from these two
+    listed = client.get(f"/v1/sessions/{THREAD}", headers=auth).json()
+    assert listed["capabilities"]["archive_ends_agent_history"] and listed["runtime_label"] == "Codex"
     assert ("thread/name/set", {"threadId": THREAD, "name": "Fix the build"}) in server.calls
     assert server.calls[0] == (
         "thread/start",
@@ -206,3 +209,16 @@ def test_headless_create_prompts_then_creates_missing_directory(tmp_path: Path) 
     assert created.status_code == 201
     assert target.is_dir()
     assert created.json()["cwd"] == str(target)
+
+
+def test_a_headless_thread_gets_its_first_prompt_as_its_first_message(tmp_path: Path) -> None:
+    server = FakeAppServer()
+    client, _, auth = _client(tmp_path, server)
+    body = {"runtime": "codex", "cwd": str(tmp_path), "headless": True, "prompt": "Fix the build"}
+    assert client.post("/v1/sessions", headers=auth, json=body).status_code == 201
+    assert server.calls[-1] == (
+        "turn/start",
+        {"threadId": THREAD, "input": [{"type": "text", "text": "Fix the build"}]},
+    )
+    resumed = client.post("/v1/sessions", headers=auth, json={**body, "resume": "019a-other-thread"})
+    assert resumed.status_code == 400 and "resume one in a terminal" in resumed.text  # refused, not dropped

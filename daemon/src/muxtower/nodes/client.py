@@ -23,12 +23,13 @@ from websockets.typing import Subprotocol
 
 from muxtower.errors import Conflict, Invalid, NotSent, Unavailable
 from muxtower.infra.bus import EventBus
+from muxtower.mcp.caller import CALLER
 from muxtower.nodes import protocol
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.models import HubStatus, NodeClaimResult
 from muxtower.nodes.session import LinkSession
 from muxtower.nodes.store import HubStore, Joined
-from muxtower.nodes.update import RETRY_SECONDS, Updater
+from muxtower.nodes.update import Updater
 from muxtower.sessions.monitor import Monitor
 
 logger = logging.getLogger("muxtower.hub")
@@ -246,7 +247,7 @@ class HubClient:
         """Installs the hub's version (and restarts on it); after a failure, again later while it runs one."""
         while target:
             await asyncio.to_thread(self.updater.install, target)
-            await asyncio.sleep(RETRY_SECONDS)
+            await asyncio.sleep(self.updater.retry_after(target))  # sooner while the index has not listed it yet
             target = self.updater.heard()
 
     # --- asking the hub (blocking, from a request thread) --------------------------------------
@@ -300,7 +301,10 @@ class HubClient:
         ):
             raise NotSent("the hub does not advertise account selection")
         wait = START_ASK_SECONDS if tool == "start_session" else ASK_SECONDS
-        result = self.ask("team_tool", {"tool": tool, "arguments": arguments, "session_id": session_id}, wait)
+        # `owner`: whether the caller here is a device (the owner), so the hub types its words unchecked; a hub
+        # from before it ignores it. Its caller is this thread's own: forwarded from inside its tool call.
+        params = {"tool": tool, "arguments": arguments, "session_id": session_id, "owner": CALLER.get().is_owner}
+        result = self.ask("team_tool", params, wait)
         if result is None and self.store.load() is None:
             return None
         return str((result or {}).get("text", ""))

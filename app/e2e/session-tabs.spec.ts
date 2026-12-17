@@ -112,14 +112,15 @@ test('desktop: single click replaces active tab; Ctrl+click, middle-click and me
   }
   await expect(tabBar(page)).toHaveCount(0)
 
-  // Open a second tab again, then disable in Daemons › Session tabs (this browser).
+  // Open a second tab again, then disable in Settings › Sessions › Open sessions in tabs.
   await third.click({ modifiers: ['Control'] })
   await expect(tabBar(page)).toBeVisible()
-  await page.getByRole('link', { name: /Daemons/ }).click()
-  const toggle = page.getByRole('checkbox', { name: 'Open sessions in tabs' })
-  await expect(toggle).toBeChecked()
+  await page.getByRole('link', { name: /^Settings/ }).click()
+  await page.getByRole('link', { name: /^Sessions/ }).click()
+  const toggle = page.getByRole('switch', { name: 'Open sessions in tabs' })
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
   await toggle.click()
-  await expect(toggle).not.toBeChecked()
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
 
   await page.getByRole('link', { name: /^All/ }).click()
   await page.locator('[data-component="session list"] [data-row-link]').first().click()

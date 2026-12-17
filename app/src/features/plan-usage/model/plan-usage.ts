@@ -1,6 +1,12 @@
 import type { LoginState, MachineLogin, PlanAccount, PlanProvider, PlanUsage, UsageWindow } from '@/lib/api/types'
 
+/** A provider's name, for a daemon too old to say it (`provider_label`). */
 export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }
+
+/** A plan's provider as people read it: as the daemon says, else (an older daemon) by its own words. */
+export function providerName(of: { provider: PlanProvider; provider_label?: string }) {
+  return of.provider_label || PROVIDER_NAME[of.provider] || of.provider
+}
 
 /** How often the machines read their plans; a reading older than two of these is said with its age. */
 export const POLL_MS = 5 * 60_000
@@ -21,6 +27,10 @@ export const accountsOf = (usage: PlanUsage | undefined) => allOf(usage).filter(
 /** The accounts only configured accounts (`[[accounts]]`) read, one per subscription however many machines and
  *  accounts read it (the hub joins them, as it joins machines). */
 export const otherAccountsOf = (usage: PlanUsage | undefined) => allOf(usage).filter((a) => !isDefault(a))
+
+/** Every account, Default and Other: what the chip's warning (its tone and dot) counts, so a nearly
+ *  spent Other account is never hidden behind a calmer Default one. The figures shown stay the Default's. */
+export const everyAccountOf = allOf
 
 /** Configured accounts a machine cannot read now, and why. */
 export const loginsOf = (usage: PlanUsage | undefined): MachineLogin[] => (usage?.enabled ? (usage.logins ?? []) : [])
@@ -90,7 +100,7 @@ export function staleMinutes(account: PlanAccount, now: number) {
 /** How an account is named where several are listed: its provider; with its plan too when the provider comes
  *  twice ("Claude Max", "Claude Pro"); with its short key when even the plan is the same. */
 export function accountName(account: PlanAccount, all: PlanAccount[]) {
-  const name = PROVIDER_NAME[account.provider]
+  const name = providerName(account)
   if (!isDefault(account) && account.label) return `${name} · ${account.label}`
   const same = all.filter((a) => a.provider === account.provider)
   if (same.length < 2) return name
@@ -166,6 +176,10 @@ export const subjectKey = (s: IslandSubject) =>
 
 /** The other accounts limited or at the threshold: each said in one line even while their section is folded,
  *  so a real limit is never hidden. */
+/** The chip's tone: the worst of every account's (`everyAccountOf`), Other accounts included. */
+export const alertTone = (usage: PlanUsage | undefined, threshold: number): Tone =>
+  worst(everyAccountOf(usage).map((a) => accountTone(a, threshold)))
+
 export const pressing = (accounts: PlanAccount[], threshold: number) => accounts.filter((a) => accountTone(a, threshold) !== 'normal')
 
 /** That line: "limited · 1h12m", else its fullest window ("5h 85%"). */

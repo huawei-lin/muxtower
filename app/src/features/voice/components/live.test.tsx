@@ -7,6 +7,10 @@ import { useLive } from '../live/engine'
 import { publishLevel } from '../live/level'
 import { LiveBar, LiveButton, LiveChip, sendKey, useLiveChipShown, waveState } from './live'
 
+const summaries = vi.hoisted(() => ({ off: false, navigate: vi.fn() }))
+vi.mock('../api/use-summaries-off', () => ({ SUMMARIES_SETTING: 'summaries.provider', useSummariesOff: () => summaries.off }))
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => summaries.navigate }))
+
 /** What the chip says to a screen reader: its state in full, then the words to say (or what was heard). */
 const status = () => document.querySelector('[data-component="live chip"] [role="status"]')!.textContent
 
@@ -209,4 +213,18 @@ it('turned off, the chip fades out as it last was (taking no input), and the pag
   act(() => void vi.advanceTimersByTime(PRESENCE_MS + 10))
   expect(chip()).toBeNull()
   vi.useRealTimers()
+})
+
+it('Read aloud with summaries off on the hub: one tap to where they turn on, not a toggle', () => {
+  summaries.off = true
+  useLive.setState({ phase: 'listening', commands: { state: 'ready' } })
+  render(<LiveChip />)
+  expect(screen.queryByRole('button', { name: /Read aloud: say each turn/ })).toBeNull()
+  screen.getByRole('button', { name: 'Read aloud needs summaries: turn them on in Settings' }).click()
+  expect(summaries.navigate).toHaveBeenCalledWith({
+    to: '/settings/$category',
+    params: { category: 'voice' },
+    search: { focus: 'summaries.provider' },
+  })
+  summaries.off = false
 })

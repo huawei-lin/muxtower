@@ -1,4 +1,4 @@
-import { ArrowDown } from 'lucide-react'
+import { ArrowDown, MessagesSquare } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { MarkdownLinkContext, type MarkdownLinkHandler, type MarkdownLinkTarget } from '@/components/ui/markdown-link'
@@ -6,7 +6,7 @@ import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { conversationMedia, itemMediaPaths } from '../model/gallery'
-import { conversationEntries, entryKey, estimateEntry } from '../model/entries'
+import { conversationEntries, entryKey, estimateEntry, type Entry } from '../model/entries'
 import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
@@ -14,16 +14,18 @@ import { FilePreviewDialog } from './file-preview-dialog'
 import { filePreviewKey, useFilePreviewStore } from '../file-preview-store'
 import { NextStepCard } from './next-step-card'
 import { TeamGroupRow, TeamPrompt } from './team-group'
-import { groupHas, teamKey } from '../model/team'
+import { groupHas, senderOf, teamKey } from '../model/team'
 import { useTeamOpen } from '../team-open'
-import { ink, look } from '@/components/ui/intents'
+import { groupCard, ink, look } from '@/components/ui/intents'
+import { cn } from '@/lib/cn'
 import { Banner } from '@/components/ui/banner'
 import { Spinner } from '@/components/ui/indicators'
+import { EmptyState } from '@/components/ui/empty-state'
 import { useHoldSelection } from '@/components/ui/use-hold-selection'
 import { TimeCard } from '@/components/ui/time-card'
 import { TimeDivider } from '@/components/ui/time-divider'
 import { VirtualRows, type VirtualRowsHandle } from '@/components/ui/virtual-rows'
-import { fullTime, timeMarks } from '../model/times'
+import { fullTime, timeMarks, type Mark } from '../model/times'
 import { useToday } from '../hooks/use-today'
 import { getConversationOpened, getConversationScroll, setConversationOpened, setConversationScroll } from '@/lib/session-scroll'
 
@@ -68,6 +70,8 @@ export function ConversationView({
   backgroundTasks = [],
   scrollKey,
   onOpenFile,
+  loaded = true,
+  onShowTerminal,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -95,6 +99,11 @@ export function ConversationView({
   scrollKey?: string
   /** Optional host handler for local file links (lets the session page dock the preview beside the whole pane). */
   onOpenFile?: (target: MarkdownLinkTarget) => void
+  /** Its items were read (an empty conversation then says so; while they load, nothing is said). */
+  loaded?: boolean
+  /** The session has a terminal too: an empty conversation offers it (an agent stuck on its start screen shows
+   *  why there, a model picker or a sign-in error). */
+  onShowTerminal?: () => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -306,10 +315,27 @@ export function ConversationView({
       )
     const { row, mark } = entry
     const key = entryKey(entry)
+    const body = rowView(entry, i, key, mark)
+    if (entry.group) {
+      // An open group's row: a part of its card, the last one closing it.
+      const next = entries[i + 1]
+      const last = next?.kind !== 'row' || next.group !== entry.group
+      return (
+        <div className={last ? 'pb-1' : undefined} data-in-group={entry.group}>
+          <div className={cn(groupCard(last ? 'bottom' : 'middle'), 'flex flex-col gap-3 px-3', last && 'pb-3')}>{body}</div>
+        </div>
+      )
+    }
+    // A group's card stands a little apart from its neighbours (open, its last row closes it).
+    const apart = row.kind === 'team' ? (isOpen(key) ? 'pt-1' : 'py-1') : undefined
+    return <div className={cn('flex flex-col gap-3', apart)}>{body}</div>
+  }
+  const rowView = (entry: Extract<Entry, { kind: 'row' }>, i: number, key: string, mark: Mark | null) => {
+    const { row } = entry
     const rowIndex = shown.indexOf(row)
     const activeRow = working && rowIndex === shown.length - 1
     return (
-      <div className={entry.group ? `${look.rule.left} ml-2 flex flex-col gap-3 pl-3` : 'flex flex-col gap-3'} data-in-group={entry.group}>
+      <>
         {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
         {row.kind === 'team' ? (
           <TeamGroupRow
@@ -339,11 +365,11 @@ export function ConversationView({
           <div
             data-seq={row.item.seq}
             data-time={(!mark && row.item.at) || undefined}
-            data-time-side={row.item.kind === 'prompt' && !row.item.team ? 'end' : undefined}
+            data-time-side={row.item.kind === 'prompt' && !senderOf(row.item) ? 'end' : undefined}
           >
             {row.item.kind === 'prompt' && row.item.status === 'pending' ? (
               <WaitingPrompt item={row.item} waiting={waiting} onSendAgain={onSendAgain} />
-            ) : row.item.kind === 'prompt' && row.item.team ? (
+            ) : senderOf(row.item) ? (
               <TeamPrompt
                 item={row.item}
                 focused={row.item.seq === focused}
@@ -362,7 +388,7 @@ export function ConversationView({
             )}
           </div>
         )}
-      </div>
+      </>
     )
   }
 
@@ -381,7 +407,19 @@ export function ConversationView({
           tabIndex={0}
           className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3`}
         >
-          {entries.length === 0 ? <p className={`${ink.quiet} py-3`}>No messages yet.</p> : null}
+          {entries.length === 0 && loaded ? (
+            // None yet: a fresh agent before its first message (OpenCode makes its session only then), or one that
+            // never had one. Calm, as a fresh Claude session looks: the first message fills it in.
+            <div className="py-6">
+              <EmptyState icon={<MessagesSquare />} title="No conversation yet">
+                {onShowTerminal ? (
+                  <Button variant="link" size="sm" onClick={onShowTerminal}>
+                    Show terminal
+                  </Button>
+                ) : null}
+              </EmptyState>
+            </div>
+          ) : null}
           <VirtualRows
             scroller={scroller}
             handle={list}

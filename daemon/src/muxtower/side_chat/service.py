@@ -13,8 +13,8 @@ from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.nodes.source import NodeOutdated
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.directory import SessionDirectory
-from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.models import ConversationItem, Session
+from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.side_chat.cli import SideChatCommandFailed
 from muxtower.side_chat.context import INSTRUCTIONS, build_payload, format_session_context
 from muxtower.side_chat.models import AskSideChat, SideChatMessage, SideChatReply, SideChatRole, SideChatThread

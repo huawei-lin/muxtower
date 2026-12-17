@@ -12,8 +12,8 @@ from dataclasses import dataclass, replace
 
 from muxtower.errors import Invalid, NotFound
 from muxtower.sessions.directory import SessionDirectory
-from muxtower.sessions.interrupted import agent_id_of
 from muxtower.sessions.models import Session
+from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.teams.checkout import CheckoutCache, checkout, project_of
 from muxtower.teams.ports import Checkout, TeamRecord, TeamRepository
 from muxtower.teams.renaming import ProjectRenames
@@ -40,13 +40,21 @@ def _text(value: str | None, limit: int, what: str) -> str | None:
     return text or None
 
 
-def fit_role(role: str) -> tuple[str, str | None]:
-    """A role longer than ROLE_CHARS as a role and its note: the role up to where its name ends (the first
-    " — " or ": "), else its last clause or word that fits, the rest the note (cut to NOTE_CHARS with an
-    ellipsis). A role that fits is as it is."""
+def fit_role(role: str, note: str | None = None) -> tuple[str, str | None]:
+    """A role longer than ROLE_CHARS as a role and its note (`joined_role`), the note cut to NOTE_CHARS with
+    an ellipsis. A role that fits is as it is."""
+    first, whole = joined_role(role, note)
+    return first, _cut(whole) or None
+
+
+def joined_role(role: str, note: str | None = None) -> tuple[str, str]:
+    """A role and its whole note, uncut: a role longer than ROLE_CHARS up to where its name ends (the first
+    " — " or ": "), else its last clause or word that fits, the rest the note. A note given too comes first,
+    the role's rest after it ("; ")."""
     text = " ".join(role.split())
+    given = " ".join((note or "").split())
     if len(text) <= ROLE_CHARS:
-        return text, None
+        return text, given
     head = text[:ROLE_CHARS]
     ends = [i for i in (head.find(sep) for sep in (" — ", " – ", " - ", ": ")) if i > 0]
     cut = min(ends) if ends else max(head.rfind(sep) for sep in ("; ", ". ", ", "))
@@ -55,9 +63,11 @@ def fit_role(role: str) -> tuple[str, str | None]:
     if cut < 1:
         cut = ROLE_CHARS
     first, rest = text[:cut].rstrip(" —–-:;.,"), text[cut:].lstrip(" —–-:;.,")
-    if len(rest) > NOTE_CHARS:
-        rest = rest[: NOTE_CHARS - 1].rstrip() + "…"
-    return first, rest or None
+    return first, "; ".join(t for t in (given, rest) if t)
+
+
+def _cut(note: str) -> str:
+    return note if len(note) <= NOTE_CHARS else note[: NOTE_CHARS - 1].rstrip() + "…"
 
 
 class TeamService:
@@ -97,7 +107,10 @@ class TeamService:
     def _known_as(self, session: Session, record: TeamRecord | None) -> TeamRecord | None:
         """Its record with the agent's own id, once that is known: a session nobody gave a role or a project
         yet that resumes one muxtower knew (by that id) takes over that one's role and project."""
-        agent = agent_id_of(self.transcript_of(session.id)) if self.directory.owns_folder(session) else None
+        agent = None
+        if self.directory.owns_folder(session):
+            key = self.directory.local.transcript_key(session.runtime)
+            agent = agent_id_of(self.transcript_of(session.id), key)
         if agent and session.account_id:
             agent = self._scoped_agent(session, agent)
         if agent is None or (record is not None and record.agent_id == agent):

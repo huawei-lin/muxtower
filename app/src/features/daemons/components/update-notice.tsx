@@ -6,7 +6,8 @@ import { TextLink } from '@/components/ui/text-link'
 import type { UpdateNotice } from '@/lib/api/types'
 import { useDismissUpdate, useUpdateNotice } from '../api/use-update-notice'
 
-function CopyCommand({ command }: { command: string }) {
+/** A command to run by hand, with its copy button. */
+export function CopyCommand({ command }: { command: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="flex items-start gap-2">

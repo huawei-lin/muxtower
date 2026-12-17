@@ -12,10 +12,14 @@ import shutil
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from muxtower.agents.home import claude_home, codex_home
+from muxtower.agents.home import agent_home
+from muxtower.subscriptions.models import Provider
 from muxtower.subscriptions.ports import AntigravityLogin, ClaudeLogin, CodexLogin, NoPlan, Secret
+
+if TYPE_CHECKING:
+    from muxtower.runtimes.spec import RuntimeConfig
 
 
 class Unreadable(Exception):
@@ -46,12 +50,24 @@ def jwt_claims(token: str) -> dict[str, Any]:
 
 
 class CliLogins:
-    def __init__(self, home: Path, env: Mapping[str, str] = os.environ) -> None:
+    def __init__(
+        self, home: Path, runtimes: "Mapping[str, RuntimeConfig]", env: Mapping[str, str] = os.environ
+    ) -> None:
         self.home = home
         self.env = env
+        self.specs = runtimes
+
+    def default_root(self, plan: Provider) -> Path | None:
+        """A plan's Default login folder: the home of the runtime whose TOML names that `plan`."""
+        for spec in self.specs.values():
+            if spec.plan == plan and (root := agent_home(spec, self.home, self.env)) is not None:
+                return root
+        return None
 
     def claude(self, root: Path | None = None) -> ClaudeLogin | None:
-        folder = root or claude_home(self.home, self.env)
+        folder = root or self.default_root(Provider.CLAUDE)
+        if folder is None:
+            return None
         data = _load(folder / ".credentials.json")
         oauth = data.get("claudeAiOauth") if isinstance(data, dict) else None
         token = _text(oauth.get("accessToken")) if isinstance(oauth, dict) else None
@@ -65,7 +81,9 @@ class CliLogins:
         return ClaudeLogin(Secret(token), expires_at, _text(oauth.get("subscriptionType")), refreshable)
 
     def codex(self, root: Path | None = None) -> CodexLogin | NoPlan | None:
-        folder = root or codex_home(self.home, self.env)
+        folder = root or self.default_root(Provider.CODEX)
+        if folder is None:
+            return None
         data = _load(folder / "auth.json")
         tokens = data.get("tokens") if isinstance(data, dict) else None
         if not isinstance(tokens, dict):

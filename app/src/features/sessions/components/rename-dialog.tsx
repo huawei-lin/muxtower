@@ -10,9 +10,11 @@ import { useUpdateSession } from '../api/use-session-mutations'
 import { agentOf } from '../model/facets'
 import { ink, look } from '@/components/ui/intents'
 
-/** Where a name it went by came from, as the dialog says it. */
+/** Where a name it went by came from, for a daemon too old to say (`source_label`): its own provenance. */
 const FROM: Record<string, string> = {
   muxtower: 'earlier name',
+  agent: "the agent's title",
+  'set in agent': 'set in the agent',
   claude: "Claude's title",
   'set in claude': 'set in Claude',
   'remote control': 'Remote Control title',
@@ -29,11 +31,11 @@ export interface Suggestion {
  *  agent gives it; never the name in the box. */
 export function suggestions(
   session: Session,
-  names: { name: string; source: string; last_seen: string }[] | undefined,
+  names: { name: string; source: string; source_label?: string; last_seen: string }[] | undefined,
   typed: string,
 ): Suggestion[] {
   const offered: Suggestion[] = names
-    ? names.map((n) => ({ name: n.name, from: FROM[n.source] ?? n.source, at: n.last_seen }))
+    ? names.map((n) => ({ name: n.name, from: n.source_label || FROM[n.source] || n.source, at: n.last_seen }))
     : session.agent_name
       ? [{ name: session.agent_name, from: `${agentOf(session)}'s name` }]
       : []

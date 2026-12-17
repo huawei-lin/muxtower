@@ -43,6 +43,7 @@ class Directory:
         self.items: dict[str, list[ConversationItem]] = {}
         self.state = AgentState.IDLE
         self.local = SimpleNamespace(
+            transcript_key=lambda runtime: None,
             repo=SimpleNamespace(get=lambda sid: object() if sid in self.paths else None),
             transcript_of=lambda sid: self.paths.get(sid),
         )
@@ -51,7 +52,7 @@ class Directory:
         now = datetime.now(UTC)
         ids = [*self.paths, *self.items]
         return [
-            SimpleNamespace(id=i, node=None, archived_at=None, state=self.state, updated_at=now,
+            SimpleNamespace(id=i, node=None, runtime="claude-code", archived_at=None, state=self.state, updated_at=now,
                             capabilities=SimpleNamespace(conversation=i in self.items))
             for i in ids
         ]  # fmt: skip
@@ -210,7 +211,7 @@ def test_a_hit_further_back_than_the_latest_kept_is_read_where_it_is(tmp_path: P
     path.write_text(
         "".join(_line("user" if i % 2 else "assistant", f"line {i} about item {i}") + "\n" for i in range(1, 1201))
     )
-    found = Transcripts().window("s1", str(path), 7 * SLOTS, 5)
+    found = Transcripts().window("s1", str(path), 7 * SLOTS, 5, "claude-jsonl")
     assert [i.seq for i in found.items][:1] == [7 * SLOTS] and found.items[0].text == "line 7 about item 7"
     assert len(found.items) == 5
 

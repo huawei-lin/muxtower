@@ -5,6 +5,7 @@ import type { Session } from '@/lib/api/types'
 import { useArchiveSession, useTerminateSession } from '../api/use-session-mutations'
 import { useHideSession } from '../api/use-session-marks'
 import { inDesktopApp, statusOf } from '../model/facets'
+import { runtimeLabel } from '@/lib/agent-state'
 
 /** The confirmations of a session's actions (`session-actions.tsx`). */
 interface Mutation {
@@ -58,10 +59,12 @@ function archiveEffect(session: Session): string {
   const kept = 'Its conversation stays readable under Archived.'
   if (session.interrupted_at) return `Nothing of it runs since the restart: it moves to Archived. ${kept}`
   // a pane that is also a thread of its agent's shared server (Codex's) keeps its thread: only the pane closes
-  if (session.tmux_pane && session.remote_id && !session.capabilities.linked_thread)
-    return `This ends the agent, closes its tmux pane and archives it on Remote Control. ${kept}`
+  // a pane linked to its agent's own server is not on Remote Control: a daemon says so (`remote_control`); one
+  // before the field meant it by a remote id that is no shared thread's
+  const remoteControl = session.capabilities.remote_control ?? (!!session.remote_id && !session.capabilities.linked_thread)
+  if (session.tmux_pane && remoteControl) return `This ends the agent, closes its tmux pane and archives it on Remote Control. ${kept}`
   if (session.tmux_pane) return `This ends the agent and closes its tmux pane. ${kept}`
-  if (session.source === 'codex' || session.source === 'codex_shared') return `This archives the thread in Codex, which ends it. ${kept}`
+  if (session.capabilities.archive_ends_agent_history) return `This archives the thread in ${runtimeLabel(session)}, which ends it. ${kept}`
   return `This archives it on Remote Control, which ends the agent. ${kept}`
 }
 

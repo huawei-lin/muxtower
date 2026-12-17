@@ -1,13 +1,11 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Inbox, Server } from 'lucide-react'
+import { Inbox, Settings } from 'lucide-react'
 import { useEffect, useRef, type ComponentProps } from 'react'
 import type { ControlSize } from '@/components/ui/button'
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@/components/ui/dropdown-menu'
 import { HeaderLink } from '@/components/ui/header-link'
 import { LayoutGlyph, LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
 import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
-import { useInboxItems } from '@/features/inbox/api/use-inbox'
-import { openCount } from '@/features/inbox/model/item'
 import type { ListMenuMark } from '@/features/sessions/components/list-controls'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { facetsOf } from '@/features/sessions/model/counts'
@@ -19,9 +17,9 @@ const PANES: Record<Layout, 1 | 2 | 3> = { full: 3, list: 2, session: 1 }
 
 /** The panel-left at the top-left of the leftmost pane showing, while the layout hides some: opens the
  *  one drawer. "Show sessions" when the list is hidden too (with the sidebar, from `md`), else "Show the
- *  sidebar". It carries how many sessions need the owner, and a dot when a daemon wants a look. In the
- *  session header's lead zone it is touch-sized (`size="md"`), and on a phone a back chevron (`variant="back"`): the list
- *  is one level up. `daemons: false` where the Daemons link beside it has the dot (`HeaderLinks`): one signal, once. */
+ *  sidebar". It carries how many sessions need the owner, and a dot when a daemon wants a look. Its size is
+ *  the pointer's (`useControlSize`), as the header's other icon buttons; in the session header's lead zone always
+ *  touch-sized (`size="md"`), and on a phone a back chevron (`variant="back"`): the list is one level up. `daemons: false` where the Settings link beside it has the dot (`HeaderLinks`): one signal, once. */
 export function ShowPanes({
   list,
   variant,
@@ -39,6 +37,7 @@ export function ShowPanes({
   const look = daemons ? daemonsLook : null
   const open = useLayoutDrawer((s) => s.open)
   const setOpen = useLayoutDrawer((s) => s.setOpen)
+  const pointer = useControlSize()
   const base = list ? 'Show sessions' : 'Show the sidebar'
   const label = needs ? `${base} (${needs} need${needs === 1 ? 's' : ''} you)` : look ? `${base} (${look})` : base
   return (
@@ -48,7 +47,7 @@ export function ShowPanes({
       alert={Boolean(look)}
       expanded={open}
       variant={variant}
-      size={size}
+      size={size ?? pointer}
       onClick={() => setOpen(true)}
     />
   )
@@ -57,10 +56,11 @@ export function ShowPanes({
 /** On a phone, in the list's drawer over a session: the panel-left that opens the sidebar over it, one
  *  level further left (a swipe right on the list does too). Closed again (Back, Esc, a swipe left, a tap
  *  outside), the focus comes back here rather than being lost with the inert list. The list's header has the
- *  Daemons link beside it (`HeaderLinks`), so the dot for a daemon is there, not here. */
+ *  Settings link beside it (`HeaderLinks`), so the dot for a daemon is there, not here. */
 export function ShowSidebarOver() {
   const open = useLayoutDrawer((s) => s.sidebarOpen)
   const setOpen = useLayoutDrawer((s) => s.setSidebarOpen)
+  const size = useControlSize()
   const wasOpen = useRef(open)
   const here = useRef<HTMLSpanElement>(null)
   useEffect(() => {
@@ -73,16 +73,16 @@ export function ShowSidebarOver() {
   }, [open])
   return (
     <span ref={here} className="contents">
-      <ShowPanesButton label="Show the sidebar" expanded={open} onClick={() => setOpen(true)} />
+      <ShowPanesButton label="Show the sidebar" expanded={open} size={size} onClick={() => setOpen(true)} />
     </span>
   )
 }
 
-/** The layout switch: the layouts this screen can show, the one shown filled; none on a phone. At the
- *  top-left of the leftmost pane showing, in every layout: the sidebar's (full size), else the list's or
- *  the session's header (`compact`, beside the panel-left). Picked from the drawer, the drawer closes
- *  (what it held may dock now). */
-export function PanesSwitch({ compact = false }: { compact?: boolean }) {
+/** The layout switch: the layouts this screen can show, the one shown filled; none on a phone. Only at the
+ *  sidebar's top-left, docked or in the drawer: a header the layout leaves panes out of has the panel-left
+ *  alone, which opens that drawer, so its icon buttons stay one row of one size. Picked from the drawer, the
+ *  drawer closes (what it held may dock now). */
+export function PanesSwitch() {
   const { dock, split, shown } = usePanes(false)
   const setLayout = useLayoutPrefs((s) => s.setLayout)
   const close = useLayoutDrawer((s) => s.setOpen)
@@ -90,26 +90,12 @@ export function PanesSwitch({ compact = false }: { compact?: boolean }) {
   return (
     <LayoutSwitch
       value={shown}
-      compact={compact}
       options={layoutsFor({ dock, split }).map((l) => ({ value: l, label: LAYOUT_LABEL[l], panes: PANES[l] }))}
       onChange={(l) => {
         setLayout(l)
         close(false)
       }}
     />
-  )
-}
-
-/** The top-left of a pane's header while the layout hides panes to its left: the switch (always in the
- *  same spot, so a hidden pane is never out of reach — folded into the list menu only when the pane is
- *  dragged ultra-narrow), then the panel-left that peeks at them. `daemons`: whether its panel-left says
- *  a daemon wants a look (not where `HeaderLinks` or the folded menu beside it carries the dot). */
-export function PanesLead({ list, daemons = true, showSwitch = true }: { list: boolean; daemons?: boolean; showSwitch?: boolean }) {
-  return (
-    <>
-      {showSwitch ? <PanesSwitch compact /> : null}
-      <ShowPanes list={list} daemons={daemons} />
-    </>
   )
 }
 
@@ -141,60 +127,48 @@ export function PanesSwitchMenuItems() {
 }
 
 /** Aggregated corner mark for the list menu when `HeaderLinks` are folded into it: an attention dot for a
- *  daemon wanting a look takes priority over the quiet Inbox open tally so alerts are never masked. */
+ *  daemon wanting a look so alerts are never masked. */
 export function useHeaderLinksMark(active: boolean): ListMenuMark | null {
-  const open = openCount(useInboxItems())
   const look = useDaemonsNeedALook()
-  if (!active) return null
-  if (look) return { alert: true, tone: 'attention', label: open ? `${look}; Inbox, ${open} open` : look }
-  if (open > 0) return { count: open, tone: 'neutral', label: `Inbox, ${open} open` }
-  return null
+  if (!active || !look) return null
+  return { alert: true, label: look }
 }
 
-/** Inbox and Daemons as menu items inside the list menu when the list header is too narrow for 4 trailing icons. */
+/** Inbox and Settings as menu items inside the list menu when the list header is too narrow for 4 trailing icons. */
 export function HeaderLinkMenuItems() {
   const navigate = useNavigate()
   const close = useLayoutDrawer((s) => s.setOpen)
-  const open = openCount(useInboxItems())
   const look = useDaemonsNeedALook()
-  const go = (to: '/inbox' | '/daemons') => {
+  const go = (to: '/inbox' | '/settings') => {
     close(false)
     void navigate({ to })
   }
   return (
     <>
-      <DropdownMenuItem icon={Inbox} detail={open ? `${open} open` : undefined} onSelect={() => go('/inbox')}>
+      <DropdownMenuItem icon={Inbox} onSelect={() => go('/inbox')}>
         Inbox
       </DropdownMenuItem>
-      <DropdownMenuItem icon={Server} detail={look ?? undefined} tone={look ? 'danger' : undefined} onSelect={() => go('/daemons')}>
-        Daemons
+      <DropdownMenuItem icon={Settings} detail={look ?? undefined} tone={look ? 'danger' : undefined} onSelect={() => go('/settings')}>
+        Settings
       </DropdownMenuItem>
     </>
   )
 }
 
-/** In the list's header while the sidebar is not docked (a phone, a tablet): the Inbox, with its open count
- *  (as the sidebar's Inbox entry), and the Daemons page, with a dot when a daemon wants a look (as the
- *  sidebar's Daemons entry), one tap away instead of two. Docked, the sidebar has both. Touch-sized where
- *  the main pointer is a finger. */
+/** In the list's header while the sidebar is not docked (a phone, a tablet): the Inbox (no count: it is the
+ *  owner's notes, not a queue) and Settings, with a dot when a daemon wants a look (as the sidebar's
+ *  Settings entry), one tap away instead of two. Docked, the sidebar has both. Touch-sized where the main
+ *  pointer is a finger. */
 export function HeaderLinks() {
-  const open = openCount(useInboxItems())
   const look = useDaemonsNeedALook()
   const size = useControlSize()
   return (
     <>
+      <HeaderLink link={<Link to="/inbox" />} icon={<Inbox />} label="Inbox" size={size} />
       <HeaderLink
-        link={<Link to="/inbox" />}
-        icon={<Inbox />}
-        label={open ? `Inbox, ${open} open` : 'Inbox'}
-        count={open}
-        tone="neutral"
-        size={size}
-      />
-      <HeaderLink
-        link={<Link to="/daemons" />}
-        icon={<Server />}
-        label={look ? `Daemons (${look})` : 'Daemons'}
+        link={<Link to="/settings" />}
+        icon={<Settings />}
+        label={look ? `Settings (${look})` : 'Settings'}
         alert={Boolean(look)}
         size={size}
       />

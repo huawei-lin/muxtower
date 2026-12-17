@@ -55,3 +55,17 @@ def important_releases(data: Any) -> dict[str, str]:
         for version, reason in listed.items()
         if isinstance(version, str) and final(version) and isinstance(reason, str) and reason.strip()
     }
+
+
+def wheel_digests(data: Any) -> dict[str, str]:
+    """One release's JSON → each wheel's file name → its sha256 (anything of another shape left out)."""
+    files = data.get("urls") if isinstance(data, dict) else None
+    found: dict[str, str] = {}
+    for f in files if isinstance(files, list) else []:
+        if not isinstance(f, dict):
+            continue
+        name, digests = f.get("filename"), f.get("digests")
+        sha = digests.get("sha256") if isinstance(digests, dict) else None
+        if isinstance(name, str) and name.endswith(".whl") and isinstance(sha, str):
+            found[name] = sha.lower()
+    return found

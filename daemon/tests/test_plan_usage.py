@@ -7,7 +7,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.subscriptions.models import (
+    LoginState,
     PlanAccount,
+    PlanLogin,
     PlanMachine,
     PlanReport,
     PlanReports,
@@ -108,6 +110,7 @@ def test_the_book_lists_an_account_once_with_its_newest_report_and_every_machine
     claude, codex = book.accounts()
     assert [m.machine for m in claude.machines] == ["mac", "laptop"] and claude.observed_at == now.at
     assert claude.limited_until is None and [m.machine for m in codex.machines] == ["laptop"]
+    assert (claude.provider_label, codex.provider_label) == ("Claude", "Codex")  # each family's name, on the wire
     book.take("laptop", [])  # signed out of both there
     assert [a.provider for a in book.accounts()] == [Provider.CLAUDE]
     book.forget("mac")
@@ -176,3 +179,12 @@ def test_a_nodes_report_is_listed_by_its_hub_and_one_it_cannot_read_is_dropped(
     (account,) = _phone(app).get("/v1/plan-usage").json()["accounts"]
     assert account["machines"][0]["machine"] == "mac" and account["limited_until"] is not None
     assert len(pushed) == 1 and pushed[0].startswith("Codex limited until")
+
+
+def test_a_login_not_read_says_its_providers_name() -> None:
+    book = PlanBook(clock=clock())
+    login = PlanLogin(provider=Provider.CODEX, account_id="w", account_label="work", runtime="codex",
+                      state=LoginState.EXPIRED)  # fmt: skip
+    book.take("mac", [], [login])
+    (told,) = book.logins()
+    assert (told.machine, told.provider_label, told.account_label) == ("mac", "Codex", "work")

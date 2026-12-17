@@ -178,9 +178,11 @@ def test_a_broken_pattern_leaves_out_its_file_only(tmp_path: Path) -> None:
 
 def test_an_older_override_copy_keeps_what_the_agent_is_but_its_own_screen_reading(tmp_path: Path) -> None:
     """A codex.toml copied before 0.1.260 has no hold_dialog_input: its Codex messages are not held, as
-    shipped. Its rules stay its own (none here), never mixed with the shipped ones."""
-    (tmp_path / "codex.toml").write_text('name = "codex"\nbinary = "codex"\n')
-    (tmp_path / "claude-code.toml").write_text('name = "claude-code"\nbinary = "claude"\nbang_commands = false\n')
+    shipped. Replacing (`replace = true`), its rules stay its own (none here), never mixed with the shipped ones."""
+    (tmp_path / "codex.toml").write_text('replace = true\nname = "codex"\nbinary = "codex"\n')
+    (tmp_path / "claude-code.toml").write_text(
+        'replace = true\nname = "claude-code"\nbinary = "claude"\nbang_commands = false\n'
+    )
     runtimes = load_runtimes(tmp_path)
     codex, claude = runtimes["codex"].config, runtimes["claude-code"].config
     assert codex.hold_dialog_input is False and codex.linked_thread and codex.login_check == "codex"
@@ -194,7 +196,7 @@ def test_an_older_override_copy_keeps_what_the_agent_is_but_its_own_screen_readi
 OWN = {
     "name", "binary", "hooks", "default_state", "auto_approve_states", "rules", "prompt", "prompt_last_lines",
     "panel_rule", "panel_lines", "menu", "context", "suggestion", "send_queued", "background_tasks", "approve",
-    "deny", "permission_modes",
+    "deny", "panel", "permission_modes", "trust",
 }  # fmt: skip
 
 

@@ -212,6 +212,25 @@ def test_an_agent_is_looked_up_on_the_path_the_tmux_server_runs_it_with(tmp_path
         _drop(socket)
 
 
+def test_what_a_new_session_inherits_is_read_from_the_server_once_it_runs(tmp_path: Path) -> None:
+    from muxtower.infra.tmux import TmuxCli
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    assert tmux.inherited(socket, "PATH") == os.environ["PATH"]  # no server yet: ours
+    assert tmux.inherited(socket, "MUXTOWER_TEST_NO_SUCH_VARIABLE") is None
+    tmux.new_session(socket, "agent", str(tmp_path), ["sleep", "30"], {}, 80, 24)
+    try:
+        set_env = ["tmux", "-L", socket, "set-environment", "-g"]
+        subprocess.run([*set_env, "MUXTOWER_TEST_CONFIG", '{"mcp": {}}'], check=True)
+        assert tmux.inherited(socket, "MUXTOWER_TEST_CONFIG") == '{"mcp": {}}'
+        subprocess.run([*set_env, "-r", "MUXTOWER_TEST_CONFIG"], check=True)
+        assert tmux.inherited(socket, "MUXTOWER_TEST_CONFIG") is None
+        assert tmux.inherited(socket, "MUXTOWER_TEST_NO_SUCH_VARIABLE") is None
+    finally:
+        _drop(socket)
+
+
 def test_a_long_first_prompt_arrives_whole_and_an_agent_that_exits_at_once_is_an_error(tmp_path: Path) -> None:
     import json
 
@@ -250,4 +269,78 @@ def test_launch_marks_read_what_muxtower_left_on_a_pane(tmp_path: Path) -> None:
         tmux.kill_pane(pane)
         assert tmux.launch_marks(pane) is None
     finally:
+        _drop(socket)
+
+
+def test_a_launch_files_secrets_reach_the_agent_and_no_command_line(tmp_path: Path) -> None:
+    """The pane's command is the wrapper's: the token is in neither its command, tmux's environment nor any
+    file once the agent runs, and the agent's own environment holds it, which `agent_env` reads back."""
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.sessions.launch_files import LaunchFiles
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    files = LaunchFiles(tmp_path / "launch")
+    launch = files.write("0a1b2c3d4e5f", {"MUXTOWER_HOOK_TOKEN": "tok-a1b2c3"})
+    seen = tmp_path / "seen"
+    agent = ["sh", "-c", f'printf %s "$MUXTOWER_HOOK_TOKEN" > {seen}; sleep 30']
+    try:
+        pane = tmux.new_session(socket, "mxt-0a1b2c3d", str(tmp_path), agent, {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f"},
+                                80, 24, launch)  # fmt: skip
+        deadline = time.monotonic() + 10
+        while not (seen.exists() and seen.read_text()):
+            assert time.monotonic() < deadline, "the agent never started"
+            time.sleep(0.1)
+        assert seen.read_text() == "tok-a1b2c3" and not launch.exists()
+        marks = tmux.launch_marks(pane)
+        assert marks is not None and "tok-a1b2c3" not in marks.start_command
+        assert marks.env == {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f"}  # nothing secret on tmux
+        assert tmux.agent_env(pane, ("MUXTOWER_HOOK_TOKEN",)) == {"MUXTOWER_HOOK_TOKEN": "tok-a1b2c3"}
+        tmux.kill_pane(pane)
+    finally:
+        _drop(socket)
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="the reaper is checked where /proc tells it")
+def test_a_child_that_ignores_the_hangup_and_sigterm_is_ended_by_escalation(tmp_path: Path) -> None:
+    import signal
+    import sys
+
+    from muxtower.infra.procfs import alive, started_at
+    from muxtower.infra.reaper import ProcfsReaper
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.runtimes.spec import StopConfig
+    from muxtower.sessions.stopping import StopEscalation
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    ready = tmp_path / "ready"
+    stubborn = (
+        "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); "
+        f"signal.signal(signal.SIGTERM, signal.SIG_IGN); open({str(ready)!r}, 'w').close(); time.sleep(60)"
+    )
+    pid, started = 0, None
+    try:
+        pane = tmux.new_session(socket, "mxt-0a1b2c3d", str(tmp_path), [sys.executable, "-c", stubborn], {}, 80, 24)
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert time.monotonic() < deadline, "the child never started"
+            time.sleep(0.05)
+        pid = next(p.pid for p in tmux.list_panes(socket) if p.pane_id == pane.pane_id)
+        started = started_at(pid)
+        stopping = StopEscalation(ProcfsReaper(), run=lambda work: work())  # waits out both graces here
+        grace = StopConfig(grace_seconds=1, escalate=True)
+        closing = stopping.before_close("0a1b2c3d4e5f", "shell", grace, pid, Path(sys.executable).name)
+        assert closing is not None and closing.family[0].pid == pid
+        tmux.kill_session(socket, "mxt-0a1b2c3d")
+        time.sleep(0.2)
+        assert alive(pid), "it ignored the hangup"
+        stopping.after_close(closing)
+        deadline = time.monotonic() + 3
+        while alive(pid) and started_at(pid) == started:
+            assert time.monotonic() < deadline, "still running after SIGKILL"
+            time.sleep(0.05)
+    finally:
+        if pid and started is not None and alive(pid) and started_at(pid) == started:
+            os.kill(pid, signal.SIGKILL)  # the very process this test started: never another
         _drop(socket)

@@ -26,6 +26,7 @@ from muxtower.nodes.routes import router as nodes_router
 from muxtower.notify.routes import router as push_router
 from muxtower.playbook.routes import router as playbook_router
 from muxtower.recovery.routes import router as recovery_router
+from muxtower.runtimes.routes import router as runtimes_router
 from muxtower.search.routes import router as search_router
 from muxtower.sessions.file_routes import router as file_router
 from muxtower.sessions.media_routes import router as media_router
@@ -38,7 +39,9 @@ from muxtower.subscriptions.routes import router as plan_usage_router
 from muxtower.summaries.routes import router as summaries_router
 from muxtower.system.routes import router as system_router
 from muxtower.teams.routes import router as teams_router
+from muxtower.teamtrust.routes import router as team_trust_router
 from muxtower.terminal.stream import router as stream_router
+from muxtower.tokens.routes import router as tokens_router
 from muxtower.triggers.routes import router as triggers_router
 from muxtower.tts.routes import router as tts_router
 from muxtower.updates.routes import router as update_router
@@ -75,10 +78,10 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
 
     routers = (system_router, auth_router, sessions_router, summaries_router, asr_router, mcp_router, stream_router,
                push_router, hooks_router, nodes_router, teams_router, usage_router, recovery_router,
-               settings_router, chips_router, diagnostics_router, playbook_router, search_router,
+               settings_router, chips_router, diagnostics_router, playbook_router, team_trust_router, search_router,
                listen_router, tts_router, triggers_router, attachments_router, continue_router,
                inbox_router, shared_router, side_chat_router, plan_usage_router, media_router, file_router,
-               update_router, account_login_router, slash_router)  # fmt: skip
+               update_router, account_login_router, slash_router, tokens_router, runtimes_router)  # fmt: skip
     for router in routers:
         app.include_router(router)
 

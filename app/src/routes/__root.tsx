@@ -1,17 +1,13 @@
-import { Link, Outlet, createRootRoute, useMatch } from '@tanstack/react-router'
-import { Inbox } from 'lucide-react'
+import { Outlet, createRootRoute, useMatch } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { NavCount, navItemClass } from '@/components/ui/nav'
-import { useInboxItems } from '@/features/inbox/api/use-inbox'
 import { QuickAddHost } from '@/features/inbox/components/quick-add'
-import { openCount } from '@/features/inbox/model/item'
+import type { InboxProject } from '@/features/inbox/model/item'
+import { useQuickAdd } from '@/features/inbox/store'
 import { useInboxDirectory } from './-inbox-directory'
 import { AppUpdateBanner } from '@/features/daemons/components/app-update-banner'
-import { WebUsageMark } from '@/features/daemons/components/web-usage-mark'
 import { NewSessionHost } from '@/features/sessions/components/new-session-host'
 import { PaletteHost } from '@/features/palette/components/palette-host'
-import { SessionsNav } from '@/features/sessions/components/sessions-nav'
 import { useKeepPushSubscriptions } from '@/features/push/hooks/use-keep-push-subscriptions'
 import { settledIn, useCloseSettledNotifications, useNotificationClicks } from '@/features/push/hooks/use-notifications'
 import { useReportPushLog } from '@/features/push/hooks/use-report-push-log'
@@ -19,11 +15,10 @@ import { useForgetRemovedScreens } from '@/features/terminal/screen-store'
 import { useAllSessions, useSessionsReceived } from '@/features/sessions/api/use-sessions'
 import { isSettled } from '@/features/sessions/model/facets'
 import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
-import { DaemonsEntry } from '@/features/daemons/components/daemons-entry'
 import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
 import { useConfiguredDaemons } from '@/lib/runtime-config'
 import { useColorScheme } from '@/lib/use-color-scheme'
-import { Drawer } from '@/components/ui/drawer'
+import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { ResizeHandle } from '@/components/ui/resize-handle'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
 import {
@@ -35,58 +30,13 @@ import {
   useLayoutShortcut,
   usePanes,
 } from '@/lib/layout-prefs'
-import { PanesSwitch } from './-panes'
-import { ink, look } from '@/components/ui/intents'
-import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
+import { look } from '@/components/ui/intents'
 import { PlanUsageIsland } from '@/features/plan-usage/components/plan-usage-island'
+import { useWatchSettingsReturn } from '@/features/settings/model/return-to'
+
+import { Sidebar } from './-sidebar'
 
 export const Route = createRootRoute({ component: RootLayout })
-
-/** What the sidebar holds, docked or in the drawer: the layout switch (from `md`), views, devices with
- *  their folders, agents, sources; the daemons. In the drawer, a scope chosen replaces the page the drawer
- *  opened on (`useDrawerHistory`), and closes it. */
-function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
-  return (
-    <>
-      <div className="flex h-14 shrink-0 items-center gap-2 px-4">
-        <PanesSwitch />
-        {/* In a drawer the switch is enough: no wordmark cut to "muxto…" beside it. */}
-        {inDrawer ? null : (
-          <Link to="/" className={`${ink.brand} truncate`}>
-            muxtower
-          </Link>
-        )}
-        <WebUsageMark />
-      </div>
-      {/* Docked, the sidebar's head holds the plan-usage chip, a line per account; otherwise the list's header has it. */}
-      {inDrawer ? null : (
-        <div className="flex shrink-0 px-2 pb-2 empty:hidden">
-          <PlanUsageChip density="full" />
-        </div>
-      )}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-4">
-        <InboxEntry replace={inDrawer} />
-        <SessionsNav replace={inDrawer} />
-      </div>
-      <div className={`${look.rule.top} shrink-0 p-2`}>
-        <DaemonsEntry replace={inDrawer} />
-      </div>
-    </>
-  )
-}
-
-/** The Inbox, first in the sidebar on a line of its own: it is no scope of the session list (every entry under
- *  it is). Its count is what is still open (a handed item is its taker's now). */
-function InboxEntry({ replace }: { replace: boolean }) {
-  const open = openCount(useInboxItems())
-  return (
-    <Link to="/inbox" replace={replace} className={navItemClass}>
-      <Inbox aria-hidden />
-      <span className="truncate">Inbox</span>
-      <NavCount count={open} />
-    </Link>
-  )
-}
 
 /** Closes this device's notifications of sessions now settled, as each list of them comes: on its own, so
  *  only it draws again for a list that came equal. */
@@ -100,16 +50,23 @@ function SettledNotifications() {
   return null
 }
 
-/** The quick-add box (Alt+N), with the projects an item can be for. */
+/** The quick-add box (Alt+N), with the projects an item can be for: worked out (from every session) only
+ *  while it is open, not again with every change to any session while it is shut. */
 function QuickAdd() {
+  return useQuickAdd((s) => s.open) ? <QuickAddWithProjects /> : <QuickAddHost projects={NO_PROJECTS} />
+}
+
+function QuickAddWithProjects() {
   return <QuickAddHost projects={useInboxDirectory().projects} />
 }
+
+const NO_PROJECTS: InboxProject[] = []
 
 /**
  * The app shell: a sidebar (the layout switch; sessions by view, device and folder; daemons), docked where
  * the layout and the screen have it, else in the one drawer (alone, pushing the page aside; or beside the
  * list in the list's drawer, `_sessions`); no tab bar (Daemons is seldom needed: the sidebar, ⌘K and
- * Settings reach it, and a dot says when it wants a look: on the list header's Daemons link where the sidebar
+ * Settings reach it, and a dot says when it wants a look: on the list header's Settings link where the sidebar
  * is not docked, else on the panel-left).
  */
 function RootLayout() {
@@ -122,6 +79,7 @@ function RootLayout() {
   useNotificationClicks()
   useReportPushLog()
   useForgetRemovedScreens()
+  useWatchSettingsReturn()
   // A boolean: the shell draws again only when a session opens or closes, not on each switch between two.
   const sessionOpen = Boolean(useMatch({ from: '/_sessions/d/$daemonId/s/$sessionId', shouldThrow: false, select: () => true }))
   const panes = usePanes(sessionOpen)
@@ -190,7 +148,9 @@ function RootLayout() {
       ) : panes.sidebarAlone ? (
         <Drawer drawer open={open} onOpenChange={setOpen} onPull={setPull} label="Navigation" push={content} resize={sidebarDrawerResize}>
           <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
-            <Sidebar inDrawer />
+            <DrawerContent>
+              <Sidebar inDrawer />
+            </DrawerContent>
           </div>
         </Drawer>
       ) : sidebarOver ? (
@@ -204,7 +164,9 @@ function RootLayout() {
           resize={sidebarDrawerResize}
         >
           <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
-            <Sidebar inDrawer />
+            <DrawerContent>
+              <Sidebar inDrawer />
+            </DrawerContent>
           </div>
         </Drawer>
       ) : panes.listInDrawer && panes.split && slot ? (

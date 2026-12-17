@@ -40,6 +40,7 @@
 
 @theme static {
   --color-*: initial;
+  --color-logo: oklch(1 0 0);
 
   --color-bg: oklch(0.985 0.002 260);
   --color-surface: oklch(1 0 0);
@@ -54,6 +55,8 @@
   --color-accent-soft: color-mix(in oklab, var(--color-accent) 11%, var(--color-bg));
   /* A light tint of the accent: Live's wave while the microphone is open and nothing is said. */
   --color-accent-tint: color-mix(in oklab, var(--color-accent) 45%, transparent);
+  /* A chart's least costly series (cache reads): the accent just above the page, fainter on it than the accent. */
+  --color-chart-faint: color-mix(in oklab, var(--color-accent) 25%, var(--color-bg));
   --color-danger: oklch(0.58 0.2 27);
   --color-danger-hover: oklch(0.53 0.2 27);
   --color-danger-fg: oklch(0.99 0 0);
@@ -65,6 +68,11 @@
 
   /* Agent states */
   --color-state-permission: oklch(0.72 0.16 70);
+  /* The warning tone as a thin mark on the page (the context ring): 3:1 against it, as a non-text mark needs. */
+  --color-state-permission-mark: oklch(0.65 0.16 65);
+  /* A glyph drawn on a state's colour (the row's state square): white here, dark in the dark theme, where the
+     state colours are light; at least 3:1 on each (the permission square takes its `-mark`). */
+  --color-state-fg: oklch(0.99 0 0);
   --color-state-question: oklch(0.6 0.16 300);
   --color-state-error: oklch(0.58 0.2 27);
   --color-state-busy: oklch(0.6 0.13 230);
@@ -142,8 +150,16 @@
 
   --shadow-card: 0 1px 2px oklch(0 0 0 / 0.06), 0 1px 3px oklch(0 0 0 / 0.08);
 
+  /* The widest a conversation's block of reading runs (a team group's card), never past its column. */
+  --width-reading: 48rem;
+
   /* A change of state settling: eases out, never past its end (no overshoot), in about 280 ms. */
   --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Something growing open in place (a row's icon into its label): a little past its end and back, like a
+     spring, in about 400 ms. */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* A settings page sliding in or out (`components/ui/slide-page.tsx`): quick, a hair past its end and back. */
+  --ease-slide: linear(0, 0.118 4.7%, 0.625 15.3%, 0.833 21.5%, 0.946 28.3%, 1.002 35.7%, 1.012 41.4%, 1.006 55%, 1);
 }
 
 @layer base {
@@ -158,10 +174,13 @@
     --color-accent-hover: oklch(0.73 0.14 255);
     --color-accent-fg: oklch(0.16 0.01 260);
     --color-accent-soft: color-mix(in oklab, var(--color-accent) 14%, var(--color-bg));
+    --color-chart-faint: color-mix(in oklab, var(--color-accent) 25%, var(--color-bg));
     --color-success: oklch(0.66 0.14 155);
     --color-success-hover: oklch(0.71 0.13 155);
     --color-success-fg: oklch(0.16 0.01 260);
     --color-state-permission: oklch(0.8 0.14 75);
+    --color-state-permission-mark: var(--color-state-permission);
+    --color-state-fg: oklch(0.16 0.01 260);
     --color-state-question: oklch(0.75 0.13 300);
     --color-state-error: oklch(0.7 0.17 27);
     --color-state-busy: oklch(0.74 0.11 230);
@@ -450,4 +469,54 @@
 }
 .hljs-strong {
   font-weight: 600;
+}
+
+/* A settings page going deeper (push: the new one in from the end over the old, which drifts back and fades)
+   or back (pop: the reverse), its content pane alone (`components/ui/slide-page.tsx`), over 300 ms. Under
+   reduced motion nothing moves: the pane swaps. */
+@keyframes slide-in-from-end {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes slide-out-to-end {
+  to {
+    translate: 100% 0;
+  }
+}
+@keyframes slide-back {
+  to {
+    translate: -25% 0;
+    opacity: 0;
+  }
+}
+@keyframes slide-forward {
+  from {
+    translate: -25% 0;
+    opacity: 0;
+  }
+}
+::view-transition-group(settings-page) {
+  overflow: clip;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition-type(slide-push)::view-transition-old(settings-page) {
+    animation: 300ms var(--ease-slide) both slide-back;
+  }
+  :root:active-view-transition-type(slide-push)::view-transition-new(settings-page) {
+    animation: 300ms var(--ease-slide) both slide-in-from-end;
+  }
+  :root:active-view-transition-type(slide-pop)::view-transition-old(settings-page) {
+    animation: 300ms var(--ease-slide) both slide-out-to-end;
+  }
+  :root:active-view-transition-type(slide-pop)::view-transition-new(settings-page) {
+    animation: 300ms var(--ease-slide) both slide-forward;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(settings-page),
+  ::view-transition-old(settings-page),
+  ::view-transition-new(settings-page) {
+    animation: none;
+  }
 }

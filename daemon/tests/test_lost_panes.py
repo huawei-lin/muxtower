@@ -121,7 +121,7 @@ def test_a_pane_is_ours_only_by_its_marks(make_app: Callable[..., FastAPI], tmux
     tmux.launch_marks = counted  # type: ignore[method-assign]
     bare = tmux.add_pane(SOCKET, "mxt-0a1b2c3d", VERSION)  # named like ours, carries no session
     wrong = tmux.add_pane(SOCKET, "mxt-99999999", VERSION)  # carries an id its name does not match
-    wrong.env = {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f", "MUXTOWER_HOOK_TOKEN": "made-up"}
+    wrong.tmux_env = {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f", "MUXTOWER_HOOK_TOKEN": "made-up"}
     wrong.argv = ["claude", "--settings", "/tmp/x.json"]  # noqa: S108
     tmux.add_pane(SOCKET, "notes", VERSION)  # not muxtower's: never asked about
     for _ in range(3):
@@ -137,7 +137,8 @@ def test_a_pane_carrying_a_session_that_runs_elsewhere_is_left_alone(
     app = make_app()
     session_id, pane = _start(app, tmux, tmp_path, "Plan the launch", command)
     copy = tmux.add_pane(SOCKET, pane.info.session_name, command)
-    copy.env, copy.argv = dict(pane.env), list(pane.argv)  # a second window of its tmux session
+    # a second window of its tmux session
+    copy.env, copy.tmux_env, copy.argv = dict(pane.env), dict(pane.tmux_env), list(pane.argv)
     app.state.monitor.tick()
     app.state.monitor.tick()
     assert [r.pane for r in app.state.sessions.repo.list()] == [PaneRef(SOCKET, pane.info.pane_id)]

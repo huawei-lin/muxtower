@@ -3,9 +3,20 @@
 # Codex's TUI (its own snapshot tests). Rules are tried in order, first match wins.
 # Override by copying this file to ~/.config/muxtower/runtimes/codex.toml.
 name = "codex"
+label = "Codex"
+icon = "hexagon.svg"  # a generic shape, not a vendor's mark (docs/agents.md › Marks)
+# A trigger's session: no auto here; on-request is the nearest, sandboxed to the folder, asking when it wants out
+trigger_start_mode = "on-request"
+# Summarizes long replies with `codex exec` when summaries.provider names this runtime
+summarizer = "codex-exec"
+# Links its panes to its rollouts and threads (agents/plugins.py)
+processes = "codex"
+# Its transcripts: rollout files (sessions/transcript_formats.py)
+transcript = "codex-rollout"
 hold_dialog_input = false # the composer sends to Codex as usual
 linked_thread = true # a pane also in its shared app-server: messages go to that thread
 binary = "codex"
+prompt_args = ["--", "{prompt}"]  # its first prompt: the last argument, after `--`
 hooks = "codex"
 account_home_env = "CODEX_HOME"
 account_default_folder = ".codex"
@@ -21,9 +32,27 @@ enter_delay = 0.15
 busy_stale_seconds = 20
 # Without its composer on screen (a view of its own, or it is gone to a shell): far longer, but not forever.
 busy_stale_hidden_seconds = 600
-auto_approve_states = ["needs_permission", "needs_trust"]
+# Auto-approve (a session's switch) answers only these. Never a trust prompt (needs_trust: a folder, an MCP
+# server, bypass mode, hooks to review): trusting is the owner's own security decision, answered from the phone.
+# A copy of this file under ~/.config/muxtower/runtimes/ can add "needs_trust" back, with the choices to
+# pick under [approve.prefer] (none by default).
+auto_approve_states = ["needs_permission"]
 
 resume = ["resume"]
+# "Prefix a line with ! to run a local shell command" (its CLI reference, Interactive shortcuts): refused from
+# anyone but the owner.
+shell_prefixes = ["!"]
+# The slash commands an agent may send its sessions (`sessions/shell_prefix.py`): only those that change nothing
+# outside the conversation. Your runtime file may add more.
+agent_slash_commands = ["clear", "compact", "new", "status", "usage"]
+# Fresh start (`sessions/fresh_start.py`) is off for Codex until confirmed: with no clear_command it is not offered.
+# Codex 0.172's hook schema (session-start.command.input) names source startup|resume|clear|compact|fork, but which
+# one /new gives is unconfirmed (it could not be read from its binary). Enable after a check on a real pane that
+# /new's SessionStart carries a new session_id and that source, with the intended values:
+#   clear_command = "/new"
+#   cleared_sources = ["clear"]
+# What stops its turn (POST /interrupt): Escape, as in its terminal.
+interrupt = [{ key = "Escape" }]
 option_values = [
   "-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile",
   "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--local-provider",
@@ -44,13 +73,25 @@ pattern = '(?m)^[ \t]*Hooks\s+need\s+review'
 # line is the footer; with the composer up no dialog is (a reply quoting these words).
 name = "first-start-sign-in"
 state = "needs_answer"
-pattern = 'Choose\s+how\s+you\s+want\s+to\s+use\s+Codex\..*Press\s+enter\s+to\s+continue[^\n]*\Z'
+pattern = 'Choose\s+how\s+you\s+want\s+to\s+use\s+Codex\..*(?i:Press\s+enter\s+to\s+continue)[^\n]*\Z'
 last_lines = 30
 
 [[rules]]
 name = "workspace-trust"
 state = "needs_trust"
-pattern = '(?m)^[ \t]*Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+directory\?'
+# Codex 0.172 to 0.177 (in a git repository only): "Folder access", the folder, "Trust this folder? …", then
+# "› 1. Trust and continue" (its default: a blind Enter trusts) and "2. Back to Agent Command Center", over
+# "enter continue · esc back · ^c quit". Both phrases, the choice at a line's start; either case, wrapped at
+# any width. Before it (no longer in 0.172's binary, kept for an older one): "Do you trust the contents of
+# this directory?".
+pattern = '(?m)(?i:Trust\s+this\s+folder\?)(?s:.*)^[ \t]*(?:›[ \t]*)?\d+\.[ \t]+(?i:Trust\s+and\s+continue)|Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+directory\?'
+# The folder, the line under "Folder access".
+detail = ['(?m)^[ \t]*Folder\s+access[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
+# No is quitting: Escape is "back", to a screen of Codex's own, never a refusal. ^c quits (the end is told,
+# `notify/ended.py`).
+deny = [{ key = "C-c" }]
+# The owner's text waits while it is up: Enter answers it, and its default is to trust.
+hold_input = true
 
 [[rules]]
 name = "command-approval"
@@ -83,7 +124,8 @@ pattern = '(?m)^[ \t]*Do\s+you\s+want\s+to\s+approve\s+network\s+access'
 name = "question"
 state = "needs_answer"
 dismiss_on_input = true
-pattern = 'Question\s+\d+/\d+.*\n(?s:.*)enter\s+to\s+submit\s+answer'
+# Its footer, in either case, with or without "to" (0.177 words other footers "enter continue").
+pattern = 'Question\s+\d+/\d+.*\n(?s:.*)(?i:enter\s+(?:to\s+)?submit\s+answer)'
 
 [[rules]]
 # Codex offers a cheaper model near the limit and waits for the answer.
@@ -137,7 +179,9 @@ needs_permission = [
   '^(Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b',
   '^Yes\b',
 ]
-needs_trust = ['^Yes\b', '^Continue\s+without\s+trusting']
+# Trusting (a folder, hooks to review) is the owner's: nothing is recommended or picked for them
+# (pending.recommended null). The owner picks "Trust and continue" or "Continue without trusting" themselves.
+needs_trust = []
 plan_review = ['^Yes,\s*implement\s+this\s+plan', '^Yes\b']
 needs_answer = []
 
@@ -226,3 +270,15 @@ placeholder = '^(?:\x1b\[[0-9;]*m)*›(?:\x1b\[[0-9;]*m)*[ \t\u00a0]*(?:\x1b\[(?
 hook_events = ["UserPromptSubmit"]
 retry_after = 2.5
 give_up_after = 2.5
+
+# Token usage and context pressure (tokens/): read from its rollout files, whose token_count events give running
+# totals (counted as steps) and the model's window. No prices listed: its cost shows no estimate.
+[usage]
+reader = "codex-rollout"
+# Its auto-compact limit as its owner set it, in its config.toml (profiles are not read); unset: the window its
+# rollout gives.
+[usage.compact]
+format = "toml"
+files = ["{home}/config.toml"]
+key = "model_auto_compact_token_limit"
+min_tokens = 1000

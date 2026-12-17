@@ -31,10 +31,8 @@ def claude():  # type: ignore[no-untyped-def]
     [
         (screens.DIALOG_TEACH_AUTO_MODE, "Teach auto mode about your environment?"),
         (screens.DIALOG_RESUME, "Resume this conversation?"),
-        (screens.DIALOG_CONFIG, "Settings  Status   Config   Usage   Stats"),
         (screens.DIALOG_MODEL, "Select model"),
         (screens.DIALOG_TRUST_FILES, "Do you trust the files in this folder?"),
-        (screens.DIALOG_PERMISSIONS, "Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace"),
         (screens.DIALOG_MCP, "MCP servers"),
         (screens.DIALOG_RESUME_LIST, "Resume session"),
         (screens.DIALOG_MENU_ONLY, "Resume this conversation?"),

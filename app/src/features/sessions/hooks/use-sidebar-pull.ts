@@ -15,6 +15,17 @@ export function startsPull(target: EventTarget | null, x: number, root: HTMLElem
   return !sideways(target, root, 1)
 }
 
+/** Whether a swipe right that began outside the list, at `x`, may pull the sidebar all the same: the list is
+ *  still sliding back to where the finger is (a drawer that pushed it aside just shut: Back, then a quick swipe,
+ *  lands left of where the list is yet, on the page's shell). Not on another dialog (an open drawer's own swipes
+ *  are its own), and never where `startsPull` says no (the edge, what swipes or scrolls sideways itself), so
+ *  the two cannot part if something is ever drawn left of the list. */
+export function startsPullBeside(target: EventTarget | null, x: number, root: HTMLElement): boolean {
+  if (x >= root.getBoundingClientRect().left) return false
+  const dialog = target instanceof Element ? target.closest('[role="dialog"]') : null
+  return (!dialog || dialog.contains(root)) && startsPull(target, x, root)
+}
+
 /** A swipe right on the session list (`el`), anywhere but where `startsPull` says no, pulls the sidebar
  *  open with the finger: one level up, as a swipe right in a session pulls the list. `over`: the list is in
  *  its drawer (a phone, a session open), so the sidebar is the drawer over it (`sidebarPull`), not the one. */
@@ -26,7 +37,11 @@ export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolea
     const pull = () => (over ? useLayoutDrawer.getState().sidebarPull : useLayoutDrawer.getState().pull)
     const down = (e: TouchEvent) => {
       const t = e.touches[0]
-      g = e.touches.length === 1 && t && startsPull(e.target, t.clientX, root) ? { x: t.clientX, y: t.clientY, speed: new Speed() } : null
+      const may = (t: Touch) =>
+        e.target instanceof Node && root.contains(e.target)
+          ? startsPull(e.target, t.clientX, root)
+          : startsPullBeside(e.target, t.clientX, root)
+      g = e.touches.length === 1 && t && may(t) ? { x: t.clientX, y: t.clientY, speed: new Speed() } : null
       if (g && t) g.speed.add(t.clientX)
     }
     const move = (e: TouchEvent) => {
@@ -52,17 +67,20 @@ export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolea
       if (t && e.type === 'touchend') swipe.speed.add(t.clientX)
       pull()?.end(Math.max(0, (t?.clientX ?? swipe.x) - swipe.x), swipe.speed.get())
     }
-    root.addEventListener('touchstart', down, { passive: true })
-    root.addEventListener('touchmove', move, { passive: true })
-    root.addEventListener('touchend', up)
-    root.addEventListener('touchcancel', up)
+    // On the document, not the list: a swipe begun beside the list while it slides back into place
+    // (`startsPullBeside`) has its events go to what it began on.
+    const doc = root.ownerDocument
+    doc.addEventListener('touchstart', down, { passive: true })
+    doc.addEventListener('touchmove', move, { passive: true })
+    doc.addEventListener('touchend', up)
+    doc.addEventListener('touchcancel', up)
     const release = holdScroll(root, () => g?.axis === 'x')
     return () => {
       release()
-      root.removeEventListener('touchstart', down)
-      root.removeEventListener('touchmove', move)
-      root.removeEventListener('touchend', up)
-      root.removeEventListener('touchcancel', up)
+      doc.removeEventListener('touchstart', down)
+      doc.removeEventListener('touchmove', move)
+      doc.removeEventListener('touchend', up)
+      doc.removeEventListener('touchcancel', up)
     }
   }, [el, active, over])
 }

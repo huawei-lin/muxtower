@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { Island, morph, prefersStill } from '@/components/ui/island'
 import { Ring } from '@/components/ui/meter'
 import { usePlanUsage } from '../api/use-plan-usage'
-import { useNow } from '../hooks/use-now'
+import { useNow } from '@/lib/use-now'
 import type { PlanAccount } from '@/lib/api/types'
 import {
   accountName,
@@ -33,6 +33,8 @@ export const HOLD_MS = 6000
  */
 export function PlanUsageIsland() {
   const usage = usePlanUsage().data
+  // The Default accounts only: an Other account at the threshold tints the chip and marks it with a dot
+  // (`alertTone`), but never interrupts the page.
   const accounts = accountsOf(usage)
   const loaded = usage !== undefined
   const threshold = usePlanUsagePrefs((s) => s.threshold)

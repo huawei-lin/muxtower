@@ -43,6 +43,30 @@ export function teamTask(seq: number, from: Sender, fields: ItemFields & { text:
   return prompt(seq, {
     ...fields,
     text: head + fields.text,
-    team: { via: 'task', name: from.name, role: from.role, session_id: from.id, body_at: head.length },
+    team: { via: 'task', name: from.name, role: from.role, session_id: from.id, body_at: head.length, kind: 'teammate' },
+  })
+}
+
+/** Who else muxtower types a prompt for, as the daemon marks it: an event of a session watched (`{ event }`, its
+ *  number), or a trigger's delivery (`{ trigger }`, its name). */
+export type Muxtower = { event: number } | { trigger: string }
+
+const stamp = (at: string | null | undefined) => {
+  const d = at ? new Date(at) : new Date()
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+/** An event or a trigger's delivery as the daemon gives it: its head on the text (`[muxtower event #N · time]`,
+ *  `[trigger name]`), and `team` of its kind, as the daemon reads that head (`teams/heads.py`). */
+export function muxtowerPrompt(seq: number, from: Muxtower, fields: ItemFields & { text: string }): ConversationItem {
+  const event = 'event' in from
+  const head = event ? `[muxtower event #${from.event} · ${stamp(fields.at)}] ` : `[trigger ${from.trigger}] `
+  return prompt(seq, {
+    ...fields,
+    text: head + fields.text,
+    team: event
+      ? { via: 'message', name: 'muxtower', role: null, session_id: null, body_at: head.length, kind: 'event' }
+      : { via: 'task', name: from.trigger, role: null, session_id: null, body_at: head.length, kind: 'trigger' },
   })
 }

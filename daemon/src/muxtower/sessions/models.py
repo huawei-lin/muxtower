@@ -7,19 +7,23 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
-from muxtower.runtimes.models import AgentState, Option, PendingQuestion, Queue
+from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
+from muxtower.sessions.name_rules import SessionName
 from muxtower.sessions.ports import SessionSource
 from muxtower.shared.models import SharedFile
 from muxtower.teams.heads import read_head
+from muxtower.tokens.models import SessionContext
 
 
 class StateSource(StrEnum):
     HOOK = "hook"  # structured event from the agent
     SCREEN = "screen"  # a screen rule matched
     DEFAULT = "default"  # nothing matched; the runtime's default state
-    REMOTE = "remote"  # reported by the agent's own controller protocol (Remote Control)
-    # The screen's, once a hook's "working" no turn end followed was dropped (`busy_stale_seconds`): no finished turn
+    # reported by the agent's own controller protocol (Remote Control, a Codex thread, a linked server)
+    REMOTE = "remote"
+    # The screen's, once a hook's "working" no turn end followed was dropped (`busy_stale_seconds`); or idle after
+    # the owner stopped a turn, as a linked server said: no finished turn either way
     STALE_HOOK = "stale_hook"
 
 
@@ -54,11 +58,34 @@ class PendingAction(BaseModel):
     kind: str | None = Field(
         default=None,
         description="peer_message: a message from another agent session, held for the owner (`detail` is "
-        "the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default",
+        "the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default. "
+        "dialog: a dialog of the agent's known only as one (`detail` its title). panel: the agent's own panel the "
+        "owner opened (its settings, status, usage), asking nothing: the state is the agent's, nothing needs the "
+        "owner, no options; deny closes it (Esc), and what is typed waits until it closes",
     )
     sender: str | None = Field(default=None, description="peer_message: who sent it, as the dialog says")
+    note: str | None = Field(
+        default=None,
+        description="why muxtower did not answer it for the owner, where it could have (team trust: a folder of the "
+        "team's own repository, `teamtrust/`)",
+    )
     takes_text: bool | None = Field(default=None, description="the dialog has a focused text field")
     login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")
+    request_id: str | None = Field(
+        default=None,
+        description="the agent's own id for this request, where it gives one (a linked server's): send it back as "
+        "`expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)",
+    )
+
+    @model_validator(mode="after")
+    def _options_only_when_asked(self) -> "PendingAction":
+        """Choices only while something asks (a permission, a question, trust, a plan): an error or any other state
+        has none, whatever built it (a screen rule, a hook, a node, a source), so nothing can type a stray line
+        (an echoed prompt read as a menu) back into the agent."""
+        if self.options and self.state not in APPROVABLE_STATES:
+            self.options = []
+            self.recommended = None
+        return self
 
 
 class Listing(StrEnum):
@@ -94,6 +121,18 @@ class SessionRole(StrEnum):
     CONCIERGE = "concierge"  # the owner's assistant: talk to it, it talks to the others
 
 
+class FreshStartPhase(StrEnum):
+    CLEARING = "clearing"
+    HANDING_OVER = "handing_over"
+
+
+class FreshStartMessage(BaseModel):
+    """What a fresh start tells the session once its conversation is empty, as it will be sent."""
+
+    session_id: str
+    message: str
+
+
 class Capabilities(BaseModel):
     """What a client may offer for this session (sources differ)."""
 
@@ -116,16 +155,43 @@ class Capabilities(BaseModel):
     holds_dialog_input: bool = Field(
         default=False,
         description="a message sent while a choice dialog shows is held until it closes (input answers 202, "
-        "`held_inputs`)",
+        "`held_inputs`); for a runtime that sends text into its dialogs, true only while one that holds it shows",
     )
     bang_commands: bool = Field(default=False, description="its prompt runs a line starting with ! as a shell command")
+    shell_prefixes: list[str] = Field(
+        default_factory=list,
+        description="what its prompt runs as a shell command when input starts with it (`!`): muxtower refuses "
+        "such text from anyone but the owner",
+    )
     left_backgrounds: bool = Field(
         default=False, description="the Left key at its empty prompt moves the conversation to the background"
+    )
+    headless: bool = Field(
+        default=False,
+        description="it runs without a terminal, started by muxtower in the agent's own app-server (its source says)",
+    )
+    archive_ends_agent_history: bool = Field(
+        default=False,
+        description="archiving archives the thread in the agent's own service (`runtime_label`), which ends it",
+    )
+    interrupt: bool = Field(
+        default=False,
+        description="what it is doing can be stopped (POST /interrupt): its source can, or its runtime says how",
+    )
+    fresh_start: bool = Field(
+        default=False,
+        description="it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime "
+        "has a clear command, it runs in a pane with hooks; false from a daemon before this field",
     )
     linked_thread: bool = Field(
         default=False,
         description="with `remote_id`: the link is a thread of the agent's own shared server (messages go there, "
         "archiving closes only the pane), not Remote Control",
+    )
+    remote_control: bool | None = Field(
+        default=None,
+        description="it is (or its pane is also) a Claude Remote Control session: archiving ends it there too. "
+        "null: not said (a daemon before this field: then `remote_id` without `linked_thread` meant it)",
     )
     resume: bool = Field(
         default=False,
@@ -202,12 +268,27 @@ class Session(BaseModel):
     id: str
     name: str
     runtime: str
+    runtime_label: str | None = Field(
+        default=None,
+        description="a display convenience: its runtime's label (RuntimeInfo.label, the source of truth), copied "
+        "so a client needs no runtimes call; absent from an older daemon: show `runtime`",
+    )
+    runtime_icon: str | None = Field(
+        default=None,
+        description="its runtime's mark (RuntimeInfo.icon), copied like runtime_label: GET /v1/runtimes/icons/{id} "
+        "on the daemon that listed it; none: a generic mark",
+    )
     cwd: str = Field(description="the working directory as reported by the agent or its source, used for operations")
     folder_cwd: str | None = Field(
         default=None, description="the folder spelling for display and grouping, otherwise cwd"
     )
     source: SessionSource
     machine: str | None = Field(default=None, description="where it runs, as the owner named it")
+    machine_label: str | None = Field(
+        default=None,
+        description="its machine's label (PATCH /v1/machines/{name}), shown in place of `machine`, which stays the "
+        "key: filters, routing, ids. Null: show `machine`",
+    )
     origin: str | None = Field(default=None, description="where it was started: cli, desktop_app, android…")
     tmux_socket: str | None = Field(default=None, description='tmux server: "default" or a -L socket name')
     tmux_session: str | None = None
@@ -246,6 +327,11 @@ class Session(BaseModel):
     held_inputs: list[HeldInputView] = Field(default_factory=list, description="the owner's messages held for a dialog")
 
     login_input_notice_id: str | None = Field(default=None, description="identifies a login discard notice")
+    held_not_sent: int = Field(
+        default=0,
+        description="an archived session's: how many of the owner's held messages (`held_inputs`) were waiting when "
+        "it was archived, never sent (an archived session takes no input); 0 for one archived with none",
+    )
     unsent: UnsentInput | None = Field(
         default=None,
         description="the owner's last message sits in its agent's input box, typed but not sent (its Enter was not "
@@ -253,6 +339,16 @@ class Session(BaseModel):
     )
     unanswered: UnansweredPrompt | None = Field(
         default=None, description="its last turn ended with no reply to the owner's last message: that message"
+    )
+    fresh_start: FreshStartPhase | None = Field(
+        default=None,
+        description="a fresh start under way: its clear command typed, waiting for the new conversation (`clearing`), "
+        "then for it to be ready for the handover (`handing_over`). Meanwhile nothing else is typed into it",
+    )
+    context: SessionContext | None = Field(
+        default=None,
+        description="how full its agent's context is (`GET …/usage` for the rest); null: unknown, or its runtime "
+        "reads no usage, or its machine's muxtower is older",
     )
     role: SessionRole | None = None
     remote_id: str | None = Field(
@@ -307,6 +403,11 @@ class Session(BaseModel):
     )
     interrupted_at: datetime | None = Field(
         default=None, description="its machine restarted under it: kept to be resumed or removed (`/v1/recovery`)"
+    )
+    conversed_at: datetime | None = Field(
+        default=None,
+        description="when its own transcript first held a message to its agent, after it started: its agent got past "
+        "its trust dialog (set only for a runtime with one; null: not seen, or a daemon from before)",
     )
     team_role: str | None = Field(default=None, description="what it is for in its team (free text; `teams/`)")
     team_note: str | None = Field(default=None, description="one more line about its team role")
@@ -409,7 +510,7 @@ class CreateSession(BaseModel):
     create_cwd: bool | None = Field(
         default=None, description="create `cwd` (and missing parents) when it does not exist yet"
     )
-    name: str | None = None
+    name: SessionName | None = None
     args: list[str] = Field(default_factory=list, description="extra arguments for the agent binary")
     prompt: str | None = Field(
         default=None, max_length=100_000,
@@ -447,7 +548,7 @@ class MarkRead(BaseModel):
 
 
 class UpdateSession(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=80)
+    name: SessionName | None = Field(default=None, min_length=1, max_length=80)
     auto_approve: bool | None = None
 
 
@@ -505,15 +606,34 @@ class MediaRef(BaseModel):
     media_type: str | None = Field(default=None, description="inline: as the content says, e.g. image/png")
 
 
-class TeamSender(BaseModel):
-    """Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from
-    the sender's identity, never what the text says of itself."""
+class TeamSenderKind(StrEnum):
+    TEAMMATE = "teammate"  # a session's (or an agent's on a device token) send_task or send_message
+    EVENT = "event"  # muxtower's own: a watched session's event, the concierge's
+    TRIGGER = "trigger"  # a trigger's delivery
 
-    via: Literal["task", "message"] = Field(description="send_task or send_message")
-    name: str = Field(description="the sending session's name, or the device an agent wrote with")
+
+class TeamSender(BaseModel):
+    """Who a prompt that is not the owner's own words is from: muxtower's own head on it (`teams/heads.py`),
+    written by the daemon (from the sender's identity, the event, the trigger), never what the text says of
+    itself."""
+
+    via: Literal["task", "message"] = Field(
+        description="send_task (a trigger's delivery too) or send_message (typed in at once: an event too)"
+    )
+    name: str = Field(
+        description="the sending session's name, or the device an agent wrote with; an event: muxtower; a "
+        "trigger: its name"
+    )
     role: str | None = None
-    session_id: str | None = Field(default=None, description="None: an agent on a device's token, not a session")
+    session_id: str | None = Field(
+        default=None, description="None: an agent on a device's token, an event or a trigger: not a session"
+    )
     body_at: int = Field(description="where the words themselves start in the prompt's `text`, past the head")
+    kind: TeamSenderKind = Field(
+        default=TeamSenderKind.TEAMMATE,
+        description="who it is: a teammate (session or device), muxtower's event, a trigger. Absent from a daemon "
+        "before it: a teammate",
+    )
 
 
 class ConversationItem(BaseModel):
@@ -551,15 +671,21 @@ class ConversationItem(BaseModel):
     )
     team: TeamSender | None = Field(
         default=None,
-        description="prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the "
-        "owner's own. The agent's items after it, until the next prompt, are that teammate's turn",
+        description="prompt: not the owner's own words (a teammate's task or message, muxtower's event, a "
+        "trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their "
+        "Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn",
     )
 
     @model_validator(mode="after")
     def _team(self) -> "ConversationItem":
         if self.kind == ConversationItemKind.PROMPT and self.team is None and (head := read_head(self.text)):
             self.team = TeamSender(
-                via=head.via, name=head.name, role=head.role, session_id=head.session_id, body_at=head.body_at
+                via=head.via,
+                name=head.name,
+                role=head.role,
+                session_id=head.session_id,
+                body_at=head.body_at,
+                kind=TeamSenderKind(head.kind),
             )
         return self
 
@@ -593,3 +719,8 @@ class ConversationNews:
 
     items: list[ConversationItem]
     thread: str | None = None
+
+
+class InterruptResult(BaseModel):
+    session_id: str
+    state: AgentState = Field(description="its state when asked: idle (nothing ran) is no error, nothing was sent")

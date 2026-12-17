@@ -40,6 +40,7 @@ class HeldReason(StrEnum):
 
     PROMPT = "prompt"  # its receiver waits on the owner (a permission prompt, a question)
     INPUT_BOX = "input_box"  # its receiver's input box holds text (a draft, a message not sent)
+    FRESH_START = "fresh_start"  # its receiver is starting fresh (`sessions/fresh_start.py`): after its handover
 
 
 @dataclass

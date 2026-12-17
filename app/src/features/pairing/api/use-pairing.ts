@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, createDaemonClient, unwrap } from '@/lib/api/client'
+import { issuedCode } from '@/lib/api/pair-code'
 import { useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
 import type { PairTarget } from '../pair-link'
 import { blockedBeforeTrying, whyUnreachable, withScheme } from '@/lib/reach'
@@ -42,7 +43,7 @@ export function useShareCodes() {
         daemons
           .filter((d) => !d.via)
           .map(async (d) => {
-            const code = unwrap(await createDaemonClient(d).POST('/v1/pair/codes'))
+            const code = issuedCode(unwrap(await createDaemonClient(d).POST('/v1/pair/codes')))
             return { url: d.url, code: code.code, name: d.name, expiresAt: code.expires_at }
           }),
       )

@@ -17,7 +17,9 @@ from fastapi.testclient import TestClient
 
 from muxtower.inbox import firing, schedule, service, store
 from muxtower.inbox.firing import InboxWork
-from muxtower.sessions.models import CreateSession
+from muxtower.sessions.models import ConversationItem, ConversationItemKind, CreateSession, TeamSenderKind
+from muxtower.teams.heads import REMINDER
+from tests.fakes import FakeTmux
 from tests.test_push import SUB, FakeSender
 
 NEW_YORK = {"inbox.timezone": "America/New_York"}
@@ -207,7 +209,9 @@ def _stale(app: FastAPI, days: int, now: datetime) -> None:
         conn.execute("UPDATE inbox_items SET updated_at = ?", (then,))
 
 
-def test_the_weekly_nudge_to_the_concierge(make_app: Callable[..., FastAPI], tmp_path: Path, now: datetime) -> None:
+def test_the_weekly_nudge_to_the_concierge(
+    make_app: Callable[..., FastAPI], tmp_path: Path, now: datetime, tmux: FakeTmux
+) -> None:
     app = make_app(**NEW_YORK)
     client, auth = _client(app)
     work: InboxWork = app.state.inbox_work
@@ -220,6 +224,14 @@ def test_the_weekly_nudge_to_the_concierge(make_app: Callable[..., FastAPI], tmp
     [task] = app.state.team_tasks.repo.held()
     assert task.to_id == assistant and f"#{item['id']} v1 · open · acme/shop" in task.text
     assert "not touched for 14 days" in task.text
+    # muxtower's words, not the owner's (a hand-off is theirs): its own label, read as an event, and folded.
+    assert task.from_label == REMINDER
+    app.state.team_tasks.deliver()
+    pane = next(p for p in tmux.panes.values() if p.info.session_name == app.state.sessions.get(assistant).tmux_session)
+    [typed] = [t for kind, t in pane.sent if kind in ("text", "paste")]
+    team = ConversationItem(seq=1, kind=ConversationItemKind.PROMPT, text=typed).team
+    assert team is not None and (team.kind, team.name) == (TeamSenderKind.EVENT, "muxtower")
+    assert typed[team.body_at :].startswith("These Inbox items were not touched")
     assert work.nudge() is False  # once a week
     assert work.nudge(now + timedelta(days=8)) is True
 

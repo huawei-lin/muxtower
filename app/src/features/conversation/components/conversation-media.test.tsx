@@ -163,3 +163,15 @@ it('does not duplicate images shown by a tool run when the immediately following
   expect(await screen.findAllByRole('img', { name: 'only_in_tool.png' })).toHaveLength(1)
   expect(screen.queryByRole('img', { name: "Image 1 of a tool's result" })).toBeNull()
 })
+
+it('keeps image-only prompts and gives blank prompts a short fallback without filtering ordinary JSON', async () => {
+  const json = '{"outcome":"example"}'
+  show([
+    { seq: 1, kind: 'prompt', text: ' \u200b\n'.repeat(200) },
+    { seq: 2, kind: 'prompt', media: [file('demo/example.png')] },
+    { seq: 3, kind: 'reply', text: json },
+  ])
+  expect(await screen.findByRole('img', { name: 'example.png' })).toBeInTheDocument()
+  expect(screen.getByText('(no text)')).toBeInTheDocument()
+  expect(screen.getByText(json)).toBeInTheDocument()
+})

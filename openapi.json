@@ -204,6 +204,18 @@
             "description": "for a prompt with `questions`: the labels picked for each question, in order",
             "title": "Answers"
           },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the request the owner saw (`PendingAction.request_id`): 409 when another waits now",
+            "title": "Expected"
+          },
           "option": {
             "anyOf": [
               {
@@ -314,6 +326,174 @@
         "title": "AutoRead",
         "type": "object"
       },
+      "Available": {
+        "properties": {
+          "can_install": {
+            "description": "the hub can install it itself (`POST /v1/update/install`)",
+            "title": "Can Install",
+            "type": "boolean"
+          },
+          "cannot_install": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not, when it cannot: the commands then do it by hand",
+            "title": "Cannot Install"
+          },
+          "changes_url": {
+            "description": "where to see the releases",
+            "title": "Changes Url",
+            "type": "string"
+          },
+          "commands": {
+            "description": "the command that updates it by hand; unknown: one per usual way",
+            "items": {
+              "type": "string"
+            },
+            "title": "Commands",
+            "type": "array"
+          },
+          "latest": {
+            "description": "the newest final release on PyPI, newer than the installed one",
+            "title": "Latest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "latest",
+          "can_install",
+          "cannot_install",
+          "commands",
+          "changes_url"
+        ],
+        "title": "Available",
+        "type": "object"
+      },
+      "CacheRewrite": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cache_read": {
+            "default": 0,
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cache_write": {
+            "default": 0,
+            "title": "Cache Write",
+            "type": "integer"
+          },
+          "input": {
+            "default": 0,
+            "description": "uncached input",
+            "title": "Input",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "output": {
+            "default": 0,
+            "title": "Output",
+            "type": "integer"
+          },
+          "share": {
+            "description": "cache_write over that request's whole input",
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "at",
+          "share"
+        ],
+        "title": "CacheRewrite",
+        "type": "object"
+      },
+      "CacheRewrites": {
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "recent": {
+            "description": "newest first",
+            "items": {
+              "$ref": "#/components/schemas/CacheRewrite"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RewriteRule"
+          },
+          "tokens": {
+            "default": 0,
+            "description": "cache_write of them all",
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "CacheRewrites",
+        "type": "object"
+      },
+      "CacheState": {
+        "description": "Its agent's prompt cache, as its log says: how long a request keeps it, and when it goes if nothing is sent.",
+        "properties": {
+          "expires_at": {
+            "description": "its last response's time plus the TTL: a device counts down to it by its own clock (the response's time is after the request that refreshed it, so this can be late by that response's length)",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "premium": {
+            "description": "writing the cache costs more than plain input (the runtime's `cache_write_premium`): only then is advice given",
+            "title": "Premium",
+            "type": "boolean"
+          },
+          "ttl_seconds": {
+            "description": "how long the cache lives after a request (300 or 3600 for Claude)",
+            "title": "Ttl Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ttl_seconds",
+          "expires_at",
+          "premium"
+        ],
+        "title": "CacheState",
+        "type": "object"
+      },
       "Capabilities": {
         "description": "What a client may offer for this session (sources differ).",
         "properties": {
@@ -327,6 +507,12 @@
             "default": true,
             "description": "archiving ends it; false: it runs where muxtower cannot end it (Claude's desktop app), and archiving it only hides it here (`sessions/endable.py`)",
             "title": "Archive Ends",
+            "type": "boolean"
+          },
+          "archive_ends_agent_history": {
+            "default": false,
+            "description": "archiving archives the thread in the agent's own service (`runtime_label`), which ends it",
+            "title": "Archive Ends Agent History",
             "type": "boolean"
           },
           "bang_commands": {
@@ -346,9 +532,21 @@
             "title": "Conversation",
             "type": "boolean"
           },
+          "fresh_start": {
+            "default": false,
+            "description": "it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime has a clear command, it runs in a pane with hooks; false from a daemon before this field",
+            "title": "Fresh Start",
+            "type": "boolean"
+          },
+          "headless": {
+            "default": false,
+            "description": "it runs without a terminal, started by muxtower in the agent's own app-server (its source says)",
+            "title": "Headless",
+            "type": "boolean"
+          },
           "holds_dialog_input": {
             "default": false,
-            "description": "a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`)",
+            "description": "a message sent while a choice dialog shows is held until it closes (input answers 202, `held_inputs`); for a runtime that sends text into its dialogs, true only while one that holds it shows",
             "title": "Holds Dialog Input",
             "type": "boolean"
           },
@@ -356,6 +554,12 @@
             "default": false,
             "description": "a message to it may carry images (SendInput.images)",
             "title": "Images",
+            "type": "boolean"
+          },
+          "interrupt": {
+            "default": false,
+            "description": "what it is doing can be stopped (POST /interrupt): its source can, or its runtime says how",
+            "title": "Interrupt",
             "type": "boolean"
           },
           "keys": {
@@ -384,6 +588,18 @@
             "title": "Place",
             "type": "boolean"
           },
+          "remote_control": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "it is (or its pane is also) a Claude Remote Control session: archiving ends it there too. null: not said (a daemon before this field: then `remote_id` without `linked_thread` meant it)",
+            "title": "Remote Control"
+          },
           "rename": {
             "title": "Rename",
             "type": "boolean"
@@ -402,6 +618,14 @@
             "description": "a terminal screen can be shown (GET /screen)",
             "title": "Screen",
             "type": "boolean"
+          },
+          "shell_prefixes": {
+            "description": "what its prompt runs as a shell command when input starts with it (`!`): muxtower refuses such text from anyone but the owner",
+            "items": {
+              "type": "string"
+            },
+            "title": "Shell Prefixes",
+            "type": "array"
           },
           "side_chat": {
             "default": false,
@@ -424,6 +648,29 @@
           "rename"
         ],
         "title": "Capabilities",
+        "type": "object"
+      },
+      "CategoryView": {
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "help"
+        ],
+        "title": "CategoryView",
         "type": "object"
       },
       "ChangeSettings": {
@@ -511,6 +758,19 @@
         "title": "ChipGroups",
         "type": "object"
       },
+      "Choice": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
       "ClaimRequest": {
         "properties": {
           "code": {
@@ -556,6 +816,79 @@
         "title": "ClaimResult",
         "type": "object"
       },
+      "CliAction": {
+        "enum": [
+          "pair_code",
+          "join_hub",
+          "leave_hub",
+          "revoke_device"
+        ],
+        "title": "CliAction",
+        "type": "string"
+      },
+      "CliConfirmation": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/CliAction"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a pairing code's: in the 202 to the command that asked, and to a device (to match the terminal's); never to the command's token after, nor in the Inbox or a push",
+            "title": "Code"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why doing it failed, once allowed",
+            "title": "Error"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConfirmationState"
+          },
+          "what": {
+            "description": "what it does, said for the owner",
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "what",
+          "state",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "CliConfirmation",
+        "type": "object"
+      },
       "Condition": {
         "description": "One test of the event's payload (JSON); a trigger's conditions all hold, or it is filtered out.",
         "properties": {
@@ -588,6 +921,17 @@
         ],
         "title": "Condition",
         "type": "object"
+      },
+      "ConfirmationState": {
+        "enum": [
+          "pending",
+          "allowed",
+          "failed",
+          "denied",
+          "expired"
+        ],
+        "title": "ConfirmationState",
+        "type": "string"
       },
       "ConflictCode": {
         "enum": [
@@ -969,7 +1313,7 @@
                 "type": "null"
               }
             ],
-            "description": "prompt: a teammate's task or message, who it is from (muxtower's own head on it); None: the owner's own. The agent's items after it, until the next prompt, are that teammate's turn"
+            "description": "prompt: not the owner's own words (a teammate's task or message, muxtower's event, a trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn"
           },
           "text": {
             "anyOf": [
@@ -1221,6 +1565,24 @@
           "to"
         ],
         "title": "DeliverAction",
+        "type": "object"
+      },
+      "Deny": {
+        "properties": {
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the request the owner saw (`PendingAction.request_id`): 409 when another waits now",
+            "title": "Expected"
+          }
+        },
+        "title": "Deny",
         "type": "object"
       },
       "DetectedFolder": {
@@ -1621,6 +1983,33 @@
         "title": "FolderSuggestions",
         "type": "object"
       },
+      "FreshStartMessage": {
+        "description": "What a fresh start tells the session once its conversation is empty, as it will be sent.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "message"
+        ],
+        "title": "FreshStartMessage",
+        "type": "object"
+      },
+      "FreshStartPhase": {
+        "enum": [
+          "clearing",
+          "handing_over"
+        ],
+        "title": "FreshStartPhase",
+        "type": "string"
+      },
       "GitPlace": {
         "description": "Where a session's folder sits in git, read on the machine it runs on.",
         "properties": {
@@ -1664,6 +2053,50 @@
           "worktree"
         ],
         "title": "GitPlace",
+        "type": "object"
+      },
+      "GroupView": {
+        "properties": {
+          "category": {
+            "description": "the id of its category",
+            "title": "Category",
+            "type": "string"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mixed": {
+            "description": "holds rows that act only on the hub and rows set per machine",
+            "title": "Mixed",
+            "type": "boolean"
+          },
+          "panels": {
+            "description": "blocks the app draws itself, by id, after the group's rows",
+            "items": {
+              "type": "string"
+            },
+            "title": "Panels",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "title",
+          "help",
+          "panels",
+          "mixed"
+        ],
+        "title": "GroupView",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1965,7 +2398,8 @@
         "description": "Why a held task waits.",
         "enum": [
           "prompt",
-          "input_box"
+          "input_box",
+          "fresh_start"
         ],
         "title": "HeldReason",
         "type": "string"
@@ -2427,10 +2861,45 @@
           "uv_tool",
           "pip",
           "uv_pip",
+          "brew",
           "unknown"
         ],
         "title": "InstallKind",
         "type": "string"
+      },
+      "InstallRequest": {
+        "properties": {
+          "version": {
+            "description": "the release `available.latest` names",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "InstallRequest",
+        "type": "object"
+      },
+      "InterruptResult": {
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AgentState",
+            "description": "its state when asked: idle (nothing ran) is no error, nothing was sent"
+          }
+        },
+        "required": [
+          "session_id",
+          "state"
+        ],
+        "title": "InterruptResult",
+        "type": "object"
       },
       "ItemStatus": {
         "enum": [
@@ -2624,6 +3093,71 @@
         "title": "LoginStatus",
         "type": "string"
       },
+      "Logo": {
+        "properties": {
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "shape": {
+            "title": "Shape",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shape",
+          "icon"
+        ],
+        "title": "Logo",
+        "type": "object"
+      },
+      "MachineLabel": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 to 40 characters, no control characters; unique, and not another machine's name. Null (or the machine's own name): its name is shown again",
+            "title": "Label"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "MachineLabel",
+        "type": "object"
+      },
+      "MachineLabelled": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "name": {
+            "description": "the machine's name: its key, unchanged (session ids, routing, config)",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "MachineLabelled",
+        "type": "object"
+      },
       "MachineLogin": {
         "description": "A configured account of one machine that is not read now (`PlanLogin`).",
         "properties": {
@@ -2641,6 +3175,12 @@
           },
           "provider": {
             "$ref": "#/components/schemas/Provider"
+          },
+          "provider_label": {
+            "default": "",
+            "description": "its provider's name as people read it (`provider`'s)",
+            "title": "Provider Label",
+            "type": "string"
           },
           "runtime": {
             "title": "Runtime",
@@ -2663,6 +3203,10 @@
       },
       "MachineSettings": {
         "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/SettingsLayout",
+            "description": "where the app shows them: categories, groups"
+          },
           "machine": {
             "title": "Machine",
             "type": "string"
@@ -2865,6 +3409,33 @@
             ],
             "description": "the home directory on this machine",
             "title": "Home Folder"
+          },
+          "lan_warnings": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "LAN listeners skipped at last startup",
+            "title": "Lan Warnings"
+          },
+          "machine_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "this machine's label (PATCH /v1/machines/{name}); null: show `daemon_name`",
+            "title": "Machine Label"
           },
           "token_name": {
             "title": "Token Name",
@@ -3168,6 +3739,18 @@
             "description": "Absent means unsupported. An empty list means Default only.",
             "title": "Accounts"
           },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its archived sessions (`listing` archived), apart from `sessions`; always sent now. Null (or absent): an older hub, whose `sessions` is then every session, archived included; never read it as 0",
+            "title": "Archived"
+          },
           "default_folder": {
             "anyOf": [
               {
@@ -3208,6 +3791,18 @@
             "format": "date-time",
             "title": "Joined At",
             "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the owner's label for it (PATCH /v1/machines/{name}); null: show `name`",
+            "title": "Label"
           },
           "last_seen": {
             "anyOf": [
@@ -3251,7 +3846,7 @@
             "type": "array"
           },
           "sessions": {
-            "description": "sessions it lists",
+            "description": "its sessions that are not archived (listed, hidden or interrupted); a daemon that sends no `archived` counted every session here",
             "title": "Sessions",
             "type": "integer"
           },
@@ -3410,7 +4005,7 @@
                 "type": "null"
               }
             ],
-            "description": "peer_message: a message from another agent session, held for the owner (`detail` is the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default",
+            "description": "peer_message: a message from another agent session, held for the owner (`detail` is the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default. dialog: a dialog of the agent's known only as one (`detail` its title). panel: the agent's own panel the owner opened (its settings, status, usage), asking nothing: the state is the agent's, nothing needs the owner, no options; deny closes it (Esc), and what is typed waits until it closes",
             "title": "Kind"
           },
           "login": {
@@ -3424,6 +4019,18 @@
             ],
             "description": "the dialog belongs to an authentication flow",
             "title": "Login"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why muxtower did not answer it for the owner, where it could have (team trust: a folder of the team's own repository, `teamtrust/`)",
+            "title": "Note"
           },
           "options": {
             "items": {
@@ -3451,6 +4058,18 @@
             ],
             "description": "option key approve picks when none is given",
             "title": "Recommended"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the agent's own id for this request, where it gives one (a linked server's): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)",
+            "title": "Request Id"
           },
           "sender": {
             "anyOf": [
@@ -3644,6 +4263,12 @@
           },
           "provider": {
             "$ref": "#/components/schemas/Provider"
+          },
+          "provider_label": {
+            "default": "",
+            "description": "its provider's name as people read it (`provider`'s)",
+            "title": "Provider Label",
+            "type": "string"
           },
           "windows": {
             "items": {
@@ -4010,6 +4635,7 @@
         "type": "object"
       },
       "Provider": {
+        "description": "A plan family, as a runtime's TOML names it (`plan`).",
         "enum": [
           "claude",
           "codex",
@@ -4306,6 +4932,39 @@
         "title": "Revert",
         "type": "object"
       },
+      "RewriteRule": {
+        "properties": {
+          "min_share": {
+            "default": 0.5,
+            "title": "Min Share",
+            "type": "number"
+          },
+          "min_tokens": {
+            "default": 50000,
+            "title": "Min Tokens",
+            "type": "integer"
+          },
+          "provisional": {
+            "default": true,
+            "title": "Provisional",
+            "type": "boolean"
+          }
+        },
+        "title": "RewriteRule",
+        "type": "object"
+      },
+      "RunState": {
+        "enum": [
+          "fetching",
+          "installing",
+          "verifying",
+          "restarting",
+          "done",
+          "failed"
+        ],
+        "title": "RunState",
+        "type": "string"
+      },
       "RuntimeInfo": {
         "properties": {
           "available": {
@@ -4330,6 +4989,24 @@
             "default": false,
             "title": "Headless",
             "type": "boolean"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its mark, a single-colour SVG: GET /v1/runtimes/icons/{icon} (named by its content, so it never changes); none: a generic mark",
+            "title": "Icon"
+          },
+          "label": {
+            "default": "",
+            "description": "its name as people read it (\"Claude Code\"); the source of truth for it",
+            "title": "Label",
+            "type": "string"
           },
           "name": {
             "title": "Name",
@@ -4804,6 +5481,17 @@
           "capabilities": {
             "$ref": "#/components/schemas/Capabilities"
           },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how full its agent's context is (`GET \u2026/usage` for the rest); null: unknown, or its runtime reads no usage, or its machine's muxtower is older"
+          },
           "continue_blocked": {
             "anyOf": [
               {
@@ -4815,6 +5503,19 @@
             ],
             "description": "why it cannot be continued in a terminal now (`capabilities.continue_terminal`); its transcript is checked only when asked (GET /continue)",
             "title": "Continue Blocked"
+          },
+          "conversed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when its own transcript first held a message to its agent, after it started: its agent got past its trust dialog (set only for a runtime with one; null: not seen, or a daemon from before)",
+            "title": "Conversed At"
           },
           "created_at": {
             "format": "date-time",
@@ -4863,6 +5564,17 @@
             "description": "the session it was forked from, as listed here (a side chat's too)",
             "title": "Fork Of"
           },
+          "fresh_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreshStartPhase"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a fresh start under way: its clear command typed, waiting for the new conversation (`clearing`), then for it to be ready for the handover (`handing_over`). Meanwhile nothing else is typed into it"
+          },
           "git": {
             "anyOf": [
               {
@@ -4881,6 +5593,12 @@
             },
             "title": "Held Inputs",
             "type": "array"
+          },
+          "held_not_sent": {
+            "default": 0,
+            "description": "an archived session's: how many of the owner's held messages (`held_inputs`) were waiting when it was archived, never sent (an archived session takes no input); 0 for one archived with none",
+            "title": "Held Not Sent",
+            "type": "integer"
           },
           "hidden": {
             "default": false,
@@ -4950,6 +5668,18 @@
             ],
             "description": "where it runs, as the owner named it",
             "title": "Machine"
+          },
+          "machine_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its machine's label (PATCH /v1/machines/{name}), shown in place of `machine`, which stays the key: filters, routing, ids. Null: show `machine`",
+            "title": "Machine Label"
           },
           "matched_rule": {
             "anyOf": [
@@ -5171,6 +5901,30 @@
             "title": "Runtime",
             "type": "string"
           },
+          "runtime_icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its runtime's mark (RuntimeInfo.icon), copied like runtime_label: GET /v1/runtimes/icons/{id} on the daemon that listed it; none: a generic mark",
+            "title": "Runtime Icon"
+          },
+          "runtime_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a display convenience: its runtime's label (RuntimeInfo.label, the source of truth), copied so a client needs no runtimes call; absent from an older daemon: show `runtime`",
+            "title": "Runtime Label"
+          },
           "side_chat": {
             "default": false,
             "description": "something asked on the side of `fork_of` (Claude desktop's side chat)",
@@ -5350,6 +6104,121 @@
         "title": "Session",
         "type": "object"
       },
+      "SessionContext": {
+        "description": "How full its agent's context is, for the card. Shown as pressure only with a `threshold`, while not\n`stale`.",
+        "properties": {
+          "cache": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CacheState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: its log does not say how long its cache lives"
+          },
+          "fresh_start_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "about what its context would be after a fresh start: its latest conversation's first response, or its first after a compaction, whichever came last; null: none seen",
+            "title": "Fresh Start Tokens"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model of that response",
+            "title": "Model"
+          },
+          "over": {
+            "default": false,
+            "description": "the context is past the threshold (one the owner set, kept)",
+            "title": "Over",
+            "type": "boolean"
+          },
+          "read_at": {
+            "description": "when that response was written: the reading holds until the next one",
+            "format": "date-time",
+            "title": "Read At",
+            "type": "string"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "tokens over threshold, 0 to 1: never past 1 (`over` says the context passed it)",
+            "title": "Share"
+          },
+          "stale": {
+            "default": false,
+            "description": "its agent went on in a log not read yet, or its log cannot be read: the reading may be past",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where its agent compacts, as muxtower knows it (`threshold_source`); null: unknown",
+            "title": "Threshold"
+          },
+          "threshold_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThresholdSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tokens": {
+            "description": "the context after its agent's last response: that request's whole input",
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model's whole context window, where known",
+            "title": "Window"
+          }
+        },
+        "required": [
+          "tokens",
+          "read_at"
+        ],
+        "title": "SessionContext",
+        "type": "object"
+      },
       "SessionName": {
         "properties": {
           "last_seen": {
@@ -5362,8 +6231,14 @@
             "type": "string"
           },
           "source": {
-            "description": "muxtower | claude (its own title) | set in claude | remote control | codex",
+            "description": "where it came from: muxtower | agent (its agent's own title) | set in agent (the owner, in the agent) | remote control; an older node's may say claude, set in claude or codex",
             "title": "Source",
+            "type": "string"
+          },
+          "source_label": {
+            "default": "",
+            "description": "what to show for `source`, its agent named by its runtime label",
+            "title": "Source Label",
             "type": "string"
           }
         },
@@ -5404,6 +6279,114 @@
         ],
         "title": "SessionSource",
         "type": "string"
+      },
+      "SessionUsage": {
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/UsageCoverage"
+          },
+          "days": {
+            "description": "the last 7 days, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/UsageDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "headroom": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "threshold minus tokens, when both are known: never below 0 (`context.over`)",
+            "title": "Headroom"
+          },
+          "history_read": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its current log's history is still being read: how much of it, in percent. Meanwhile there is no current `context` (what was read is weeks old); null once read to its end",
+            "title": "History Read"
+          },
+          "lifetime": {
+            "$ref": "#/components/schemas/UsageTotals",
+            "description": "everything counted for this muxtower session, each response once"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model of its last response",
+            "title": "Model"
+          },
+          "plan_note": {
+            "default": "Plan usage is per account: it cannot be split per session.",
+            "title": "Plan Note",
+            "type": "string"
+          },
+          "recorded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the agent whose own recorded cost the totals' `recorded_cost_usd` is (its runtime's label), where its usage reader records one; null: an estimate only",
+            "title": "Recorded By"
+          },
+          "rewrites": {
+            "$ref": "#/components/schemas/CacheRewrites"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/UsageTotals",
+            "description": "the agent's current conversation (since its last /clear or new log)"
+          },
+          "zone": {
+            "description": "the time zone the days are in",
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "zone",
+          "lifetime",
+          "thread",
+          "rewrites",
+          "coverage"
+        ],
+        "title": "SessionUsage",
+        "type": "object"
       },
       "SessionsFrame": {
         "properties": {
@@ -5455,9 +6438,21 @@
           "default": {
             "title": "Default"
           },
+          "group": {
+            "default": "",
+            "description": "the id of its group in `layout`; empty: an older node's, unplaced",
+            "title": "Group",
+            "type": "string"
+          },
           "help": {
             "title": "Help",
             "type": "string"
+          },
+          "hidden": {
+            "default": false,
+            "description": "nothing to choose here now: not shown",
+            "title": "Hidden",
+            "type": "boolean"
           },
           "hub_only": {
             "default": false,
@@ -5487,6 +6482,18 @@
             "title": "Label",
             "type": "string"
           },
+          "more": {
+            "default": false,
+            "description": "shown under its group's More",
+            "title": "More",
+            "type": "boolean"
+          },
+          "offer": {
+            "default": false,
+            "description": "offered once, apart from the page: '{label}: {help}' with Turn on (true) and Not now (false)",
+            "title": "Offer",
+            "type": "boolean"
+          },
           "pending": {
             "description": "changed since the daemon started: applies when it restarts",
             "title": "Pending",
@@ -5503,6 +6510,14 @@
             "title": "Runtime Choices",
             "type": "object"
           },
+          "runtime_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "per_runtime: each runtime's label (RuntimeInfo.label), to show for its name",
+            "title": "Runtime Labels",
+            "type": "object"
+          },
           "section": {
             "title": "Section",
             "type": "string"
@@ -5516,6 +6531,36 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "switch_none": {
+            "default": "",
+            "description": "with switch_off: what the switch says while nothing here can turn it on (no switch_on)",
+            "title": "Switch None",
+            "type": "string"
+          },
+          "switch_off": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the choice that means off: shown as a switch, the choice itself only while on",
+            "title": "Switch Off"
+          },
+          "switch_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with switch_off: the choice turning it on picks (what this machine can use); none: none can",
+            "title": "Switch On"
           },
           "value": {
             "description": "what applies: once the daemon restarts, where `pending`",
@@ -5536,6 +6581,31 @@
           "pending"
         ],
         "title": "SettingView",
+        "type": "object"
+      },
+      "SettingsLayout": {
+        "description": "The page: categories in order, and the groups in page order (each names its category).",
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryView"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupView"
+            },
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "categories",
+          "groups"
+        ],
+        "title": "SettingsLayout",
         "type": "object"
       },
       "SharedFile": {
@@ -6429,15 +7499,20 @@
         "type": "object"
       },
       "TeamSender": {
-        "description": "Who a teammate's prompt is from: muxtower's own head on it (`teams/heads.py`), written by the daemon from\nthe sender's identity, never what the text says of itself.",
+        "description": "Who a prompt that is not the owner's own words is from: muxtower's own head on it (`teams/heads.py`),\nwritten by the daemon (from the sender's identity, the event, the trigger), never what the text says of\nitself.",
         "properties": {
           "body_at": {
             "description": "where the words themselves start in the prompt's `text`, past the head",
             "title": "Body At",
             "type": "integer"
           },
+          "kind": {
+            "$ref": "#/components/schemas/TeamSenderKind",
+            "default": "teammate",
+            "description": "who it is: a teammate (session or device), muxtower's event, a trigger. Absent from a daemon before it: a teammate"
+          },
           "name": {
-            "description": "the sending session's name, or the device an agent wrote with",
+            "description": "the sending session's name, or the device an agent wrote with; an event: muxtower; a trigger: its name",
             "title": "Name",
             "type": "string"
           },
@@ -6461,11 +7536,11 @@
                 "type": "null"
               }
             ],
-            "description": "None: an agent on a device's token, not a session",
+            "description": "None: an agent on a device's token, an event or a trigger: not a session",
             "title": "Session Id"
           },
           "via": {
-            "description": "send_task or send_message",
+            "description": "send_task (a trigger's delivery too) or send_message (typed in at once: an event too)",
             "enum": [
               "task",
               "message"
@@ -6481,6 +7556,15 @@
         ],
         "title": "TeamSender",
         "type": "object"
+      },
+      "TeamSenderKind": {
+        "enum": [
+          "teammate",
+          "event",
+          "trigger"
+        ],
+        "title": "TeamSenderKind",
+        "type": "string"
       },
       "TeamTask": {
         "properties": {
@@ -6571,6 +7655,20 @@
         "title": "TeamTask",
         "type": "object"
       },
+      "TeamTrustSwitch": {
+        "properties": {
+          "enabled": {
+            "description": "muxtower answers a session's workspace trust dialog for the owner when the folder is in the project's own repository and runs nothing the team's folder does not (on unless turned off)",
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "TeamTrustSwitch",
+        "type": "object"
+      },
       "TestFire": {
         "properties": {
           "key": {
@@ -6591,6 +7689,17 @@
         },
         "title": "TestFire",
         "type": "object"
+      },
+      "ThresholdSource": {
+        "description": "Where `threshold` comes from, most trusted first.",
+        "enum": [
+          "setting",
+          "observed",
+          "model_default",
+          "model"
+        ],
+        "title": "ThresholdSource",
+        "type": "string"
       },
       "TickUsage": {
         "description": "The capture loop: each tick reads and classifies every pane.",
@@ -7368,6 +8477,78 @@
         "title": "UpdateNotice",
         "type": "object"
       },
+      "UpdateRun": {
+        "description": "One update the hub ran on itself, asked from the app: kept until the next one (one row).",
+        "properties": {
+          "by": {
+            "description": "the device that asked",
+            "title": "By",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it failed (every URL cut to scheme://host)",
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "from_version": {
+            "description": "the release it ran when asked",
+            "title": "From Version",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rolled_back": {
+            "default": false,
+            "description": "the installed files were put back as they were",
+            "title": "Rolled Back",
+            "type": "boolean"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "version": {
+            "description": "the release being installed",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "from_version",
+          "state",
+          "started_at",
+          "by"
+        ],
+        "title": "UpdateRun",
+        "type": "object"
+      },
       "UpdateSession": {
         "properties": {
           "auto_approve": {
@@ -7400,6 +8581,43 @@
       },
       "UpdateState": {
         "properties": {
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when PyPI last answered: `asked_at` later than this means the last look failed",
+            "title": "Answered At"
+          },
+          "asked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the hub last looked on PyPI, answered or not (null: never, or off)",
+            "title": "Asked At"
+          },
+          "available": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Available"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a newer release exists (whatever its age or a dismissal): the hub page's button"
+          },
           "enabled": {
             "description": "this daemon looks for newer releases (`updates.check`, and not a node)",
             "title": "Enabled",
@@ -7415,6 +8633,23 @@
               }
             ],
             "description": "null: nothing to say (current, too recent, or dismissed)"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the update running, or the last one (for a while)"
+          },
+          "stale": {
+            "default": false,
+            "description": "the last look is over an hour old: the hub's page asks again (`POST /v1/update/check`)",
+            "title": "Stale",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7520,6 +8755,182 @@
           "threshold"
         ],
         "title": "UsageAlert",
+        "type": "object"
+      },
+      "UsageCoverage": {
+        "properties": {
+          "logs": {
+            "default": 0,
+            "description": "logs (transcripts) read for it",
+            "title": "Logs",
+            "type": "integer"
+          },
+          "missing": {
+            "default": 0,
+            "description": "logs read before that are gone now: what was counted stays",
+            "title": "Missing",
+            "type": "integer"
+          },
+          "source": {
+            "description": "what was read, as people read it: the runtime's label and its log format",
+            "title": "Source",
+            "type": "string"
+          },
+          "subagents_counted": {
+            "default": false,
+            "title": "Subagents Counted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "UsageCoverage",
+        "type": "object"
+      },
+      "UsageDay": {
+        "properties": {
+          "cache_read": {
+            "default": 0,
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cache_write": {
+            "default": 0,
+            "title": "Cache Write",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "input": {
+            "default": 0,
+            "description": "uncached input",
+            "title": "Input",
+            "type": "integer"
+          },
+          "output": {
+            "default": 0,
+            "title": "Output",
+            "type": "integer"
+          },
+          "responses": {
+            "default": 0,
+            "title": "Responses",
+            "type": "integer"
+          },
+          "rewrites": {
+            "default": 0,
+            "description": "large cache rewrites that day",
+            "title": "Rewrites",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "title": "UsageDay",
+        "type": "object"
+      },
+      "UsageTotals": {
+        "properties": {
+          "cache_read": {
+            "default": 0,
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cache_write": {
+            "default": 0,
+            "title": "Cache Write",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "an estimate at the runtime's listed API prices, never a bill; null: none priced",
+            "title": "Cost Usd"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the estimate at listed API prices for the responses with no recorded cost, beside `recorded_cost_usd`; null: none of them priced",
+            "title": "Estimated Cost Usd"
+          },
+          "input": {
+            "default": 0,
+            "description": "uncached input",
+            "title": "Input",
+            "type": "integer"
+          },
+          "output": {
+            "default": 0,
+            "title": "Output",
+            "type": "integer"
+          },
+          "recorded": {
+            "default": 0,
+            "description": "responses whose cost the agent recorded",
+            "title": "Recorded",
+            "type": "integer"
+          },
+          "recorded_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the agent itself recorded these responses cost (`SessionUsage.recorded_by`), summed over the `recorded` ones; null: none recorded (then `cost_usd` alone)",
+            "title": "Recorded Cost Usd"
+          },
+          "responses": {
+            "default": 0,
+            "title": "Responses",
+            "type": "integer"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its first response counted",
+            "title": "Since"
+          },
+          "unestimated": {
+            "default": 0,
+            "description": "responses with neither a recorded cost nor a listed price: in neither figure",
+            "title": "Unestimated",
+            "type": "integer"
+          },
+          "unpriced": {
+            "default": 0,
+            "description": "responses of a model with no price listed: not in cost_usd",
+            "title": "Unpriced",
+            "type": "integer"
+          }
+        },
+        "title": "UsageTotals",
         "type": "object"
       },
       "UsageWindow": {
@@ -7646,6 +9057,47 @@
           "public_key"
         ],
         "title": "VapidKey",
+        "type": "object"
+      },
+      "VendorMarks": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "logos": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Logo"
+            },
+            "title": "Logos",
+            "type": "object"
+          },
+          "unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unavailable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "logos",
+          "unavailable",
+          "error"
+        ],
+        "title": "VendorMarks",
         "type": "object"
       },
       "WindowKind": {
@@ -8242,6 +9694,160 @@
         ]
       }
     },
+    "/v1/confirmations": {
+      "get": {
+        "description": "What the muxtower command asks that waits for a device's confirmation, oldest first (`code`: a device's).",
+        "operationId": "list_confirmations_v1_confirmations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CliConfirmation"
+                  },
+                  "title": "Response List Confirmations V1 Confirmations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Confirmations",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/confirmations/{confirmation_id}": {
+      "get": {
+        "description": "How one went: the command reads it while it waits (its `state`; `code` only for a device).",
+        "operationId": "get_confirmation_v1_confirmations__confirmation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmation_id",
+            "required": true,
+            "schema": {
+              "title": "Confirmation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Confirmation",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/confirmations/{confirmation_id}/allow": {
+      "post": {
+        "description": "The owner allows it, from a device: done now (`state` allowed, or failed with `error`).",
+        "operationId": "allow_confirmation_v1_confirmations__confirmation_id__allow_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmation_id",
+            "required": true,
+            "schema": {
+              "title": "Confirmation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allow Confirmation",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/confirmations/{confirmation_id}/deny": {
+      "post": {
+        "operationId": "deny_confirmation_v1_confirmations__confirmation_id__deny_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmation_id",
+            "required": true,
+            "schema": {
+              "title": "Confirmation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deny Confirmation",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
     "/v1/continued/restore": {
       "post": {
         "description": "Owner-run, once (`muxtower restore-continued`): sessions an earlier Continue in terminal closed on the\nClaude account but did not start, before muxtower kept them, kept under Archived again (read back from Remote\nControl), each with a Retry. Nothing else changes; one active on Remote Control again is left as it is.",
@@ -8311,6 +9917,7 @@
     },
     "/v1/devices/{name}": {
       "delete": {
+        "description": "Revokes a device here and on the nodes. The command's waits for a device's confirmation (202).",
         "operationId": "revoke_device_v1_devices__name__delete",
         "parameters": [
           {
@@ -8324,8 +9931,21 @@
           }
         ],
         "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "the muxtower command's: it waits for a device's confirmation"
+          },
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "the muxtower command's, and no paired device is left to confirm it"
           },
           "422": {
             "content": {
@@ -8474,11 +10094,24 @@
     },
     "/v1/hub": {
       "delete": {
-        "description": "Stops reporting to the hub; the hub still lists this node (offline) until it is removed there.",
+        "description": "Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower\ncommand's waits for a device's confirmation (202).",
         "operationId": "leave_hub_v1_hub_delete",
         "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "the muxtower command's: it waits for a device's confirmation"
+          },
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "the muxtower command's, and no paired device is left to confirm it"
           }
         },
         "summary": "Leave Hub",
@@ -8506,7 +10139,7 @@
         ]
       },
       "post": {
-        "description": "Joins this daemon to a hub as a node, with a pairing code made on the hub.",
+        "description": "Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's waits for a\ndevice's confirmation (202).",
         "operationId": "join_hub_v1_hub_post",
         "requestBody": {
           "content": {
@@ -8528,6 +10161,19 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "the muxtower command's: it waits for a device's confirmation"
+          },
+          "409": {
+            "description": "the muxtower command's, and no paired device is left to confirm it"
           },
           "422": {
             "content": {
@@ -8825,6 +10471,59 @@
         ]
       }
     },
+    "/v1/machines/{name}": {
+      "patch": {
+        "description": "Labels a machine, the hub's own or a node's: shown in place of its name everywhere, which stays its key. A\nnode's own labels are its hub's (409 on a node).",
+        "operationId": "label_machine_v1_machines__name__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineLabelled"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Label Machine",
+        "tags": [
+          "nodes"
+        ]
+      }
+    },
     "/v1/me": {
       "get": {
         "description": "Lets a client check that its token works and learn the daemon's display name.",
@@ -9064,7 +10763,7 @@
     },
     "/v1/pair/codes": {
       "post": {
-        "description": "A paired device (or the CLI) asks for a one-time code to hand to a new device.",
+        "description": "A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a\ndevice's confirmation (202): the code it shows works once allowed.",
         "operationId": "create_pair_code_v1_pair_codes_post",
         "responses": {
           "200": {
@@ -9076,6 +10775,19 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfirmation"
+                }
+              }
+            },
+            "description": "the muxtower command's: it waits for a device's confirmation"
+          },
+          "409": {
+            "description": "the muxtower command's, and no paired device is left to confirm it"
           }
         },
         "summary": "Create Pair Code",
@@ -9625,6 +11337,100 @@
         ]
       }
     },
+    "/v1/projects/{project}/team-trust": {
+      "get": {
+        "description": "Whether muxtower trusts the project's own folders for the owner (`teamtrust/`).",
+        "operationId": "get_team_trust_v1_projects__project__team_trust_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamTrustSwitch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Team Trust",
+        "tags": [
+          "teams"
+        ]
+      },
+      "put": {
+        "description": "Turns team trust on or off for a project.",
+        "operationId": "put_team_trust_v1_projects__project__team_trust_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamTrustSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamTrustSwitch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Team Trust",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
     "/v1/push/key": {
       "get": {
         "operationId": "vapid_key_v1_push_key_get",
@@ -9821,6 +11627,110 @@
         "summary": "List Runtimes",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/v1/runtimes/icons/{icon_id}": {
+      "get": {
+        "description": "A runtime's mark: a single-colour SVG (`RuntimeInfo.icon`, `Session.runtime_icon`), as `image/svg+xml`\nwith `Content-Security-Policy: sandbox; default-src 'none'` and `nosniff`; immutable.",
+        "operationId": "get_runtime_icon_v1_runtimes_icons__icon_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "icon_id",
+            "required": true,
+            "schema": {
+              "title": "Icon Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/svg+xml": {}
+            },
+            "description": "the mark"
+          },
+          "404": {
+            "description": "no such mark here"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Runtime Icon",
+        "tags": [
+          "runtimes"
+        ]
+      }
+    },
+    "/v1/runtimes/marks": {
+      "get": {
+        "description": "Display overrides for shipped shapes, including those sent by nodes.",
+        "operationId": "vendor_marks_v1_runtimes_marks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorMarks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Vendor Marks",
+        "tags": [
+          "runtimes"
+        ]
+      },
+      "put": {
+        "description": "Fetch vendor logos on this hub or remove its unchanged downloads.",
+        "operationId": "set_vendor_marks_v1_runtimes_marks_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorMarks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Vendor Marks",
+        "tags": [
+          "runtimes"
         ]
       }
     },
@@ -10530,6 +12440,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Deny"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -10616,6 +12543,110 @@
           }
         },
         "summary": "Get Session File",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/fresh-start": {
+      "get": {
+        "description": "What a fresh start would tell it once its conversation is empty, exactly as it would be sent; 409 (why) when\nit cannot start fresh now (at work, a prompt up, text in its input box, one under way).",
+        "operationId": "fresh_start_preview_v1_sessions__session_id__fresh_start_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreshStartMessage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fresh Start Preview",
+        "tags": [
+          "sessions"
+        ]
+      },
+      "post": {
+        "description": "Starts its agent on an empty conversation in place: its runtime's clear command typed now, then (once that\ntook effect and it is idle) the handover returned here. `Session.fresh_start` says how far it got; a push says\nif it failed. The owner's action only: no MCP tool does it.",
+        "operationId": "fresh_start_v1_sessions__session_id__fresh_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreshStartMessage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fresh Start",
         "tags": [
           "sessions"
         ]
@@ -10847,6 +12878,49 @@
           }
         },
         "summary": "Send Input",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/interrupt": {
+      "post": {
+        "description": "Stops what it is doing: its source's own way, else the steps its runtime's TOML says (Escape). Idempotent:\na session with nothing running answers its state and is sent nothing. 409 when it cannot be interrupted.",
+        "operationId": "interrupt_v1_sessions__session_id__interrupt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterruptResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Interrupt",
         "tags": [
           "sessions"
         ]
@@ -12131,6 +14205,67 @@
         ]
       }
     },
+    "/v1/sessions/{session_id}/usage": {
+      "get": {
+        "description": "Its context now, the last 7 days by kind, lifetime and current-conversation totals with an API-price\nestimate, its large cache rewrites and what was read. 404: none is read for it (its runtime reads no usage,\nor its machine's muxtower is older). 409: its node is offline. Token counts only, never plan usage.",
+        "operationId": "session_usage_v1_sessions__session_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the days' time zone (IANA); none: the owner's",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the days' time zone (IANA); none: the owner's",
+              "title": "Tz"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionUsage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Session Usage",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/v1/settings": {
       "get": {
         "description": "The features the app may change, with where each value comes from and when a change applies.",
@@ -12493,7 +14628,7 @@
     },
     "/v1/triggers/fire-by-name": {
       "post": {
-        "description": "`muxtower trigger <name>`: the owner's own script (a device's token: this machine's CLI). On a node,\nfired by its hub, which keeps the triggers.",
+        "description": "`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this\nmachine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires\nnothing until the owner approved it. On a node, fired by its hub, which keeps the triggers.",
         "operationId": "fire_by_name_v1_triggers_fire_by_name_post",
         "requestBody": {
           "content": {
@@ -13146,7 +15281,7 @@
     },
     "/v1/update": {
       "get": {
-        "description": "Whether a newer muxtower is worth mentioning: the hub looks on PyPI at most once a day (`updates.check`).\nNull unless this one is at least 7 days old or a newer release is important, and not dismissed.",
+        "description": "Whether a newer muxtower is worth mentioning: the hub looks on PyPI at most once a day (`updates.check`).\n`notice`: null unless this one is at least 7 days old or a newer release is important, and not dismissed.\n`available`: whenever a newer release is known, with whether the hub can install it itself. `run`: the update\nrunning, or the last one (a done one for 10 minutes, a failed one for a day).",
         "operationId": "update_v1_update_get",
         "responses": {
           "200": {
@@ -13161,6 +15296,38 @@
           }
         },
         "summary": "Update",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/v1/update/check": {
+      "post": {
+        "description": "Looks on PyPI now (\"Check for updates\", or the hub's page opened with `stale`), then says what it found, as\n`GET /v1/update`: a newer release is in `available` at once. At most once a minute: inside it, the last answer.\nAny paired device but the local CLI's token (409, as for anything it may not write). Off (`updates.check`, a\nnode, a source checkout): nothing asked, `enabled` false. The day's own look goes on as before.",
+        "operationId": "check_now_v1_update_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Check Now",
         "tags": [
           "updates"
         ]
@@ -13183,6 +15350,58 @@
           }
         },
         "summary": "Dismiss",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/v1/update/install": {
+      "post": {
+        "description": "Installs `available.latest` on the hub and starts it again on it, sessions kept: fetched first (nothing\nchanges when the network fails), installed in place with the tool that made the install, checked, put back as\nit was on any failure. Follow it on `GET /v1/update` (`run`), then `GET /v1/health` while the hub restarts.\nAny paired device but the local CLI's token (409, as for anything it may not write); 409 too on a node, a\nsource checkout, an install it cannot update itself (the reason), another run, or a `version` that is not the\nnewest release (no downgrade).",
+        "operationId": "install_v1_update_install_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install",
         "tags": [
           "updates"
         ]

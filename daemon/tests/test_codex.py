@@ -118,11 +118,14 @@ def test_a_rollout_attaches_reasoning_once_across_legacy_and_0_164_formats() -> 
     assert builder.last_reply == "All green."
 
 
-def test_transcripts_read_a_rollout_by_its_name(tmp_path: Path) -> None:
-    path = tmp_path / f"rollout-2026-10-26T15-34-31-{THREAD}.jsonl"
-    path.write_text(ROLLOUT)
-    items = Transcripts().conversation("s1", str(path), 0, 100).items
-    assert [i.kind.value for i in items][:2] == ["prompt", "reply"]
+def test_transcripts_read_a_rollout_as_its_runtime_says_else_by_its_name(tmp_path: Path) -> None:
+    named = tmp_path / f"rollout-2026-10-26T15-34-31-{THREAD}.jsonl"
+    named.write_text(ROLLOUT)
+    unnamed = tmp_path / "thread.jsonl"  # not named as a rollout: its runtime's format says what it is
+    unnamed.write_text(ROLLOUT)
+    for path, key in ((unnamed, "codex-rollout"), (named, None)):
+        items = Transcripts().conversation("s1", str(path), 0, 100, key).items
+        assert [i.kind.value for i in items][:2] == ["prompt", "reply"]
 
 
 def test_a_pane_finds_its_codex_session_through_the_rollout_it_holds_open(tmp_path: Path) -> None:
@@ -135,13 +138,15 @@ def test_a_pane_finds_its_codex_session_through_the_rollout_it_holds_open(tmp_pa
         db.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT)")
         db.execute("INSERT INTO threads VALUES (?, NULL, ?)", (THREAD, "Fix the flaky test"))
     proc = tmp_path / "proc"
-    for pid, parent, fds in [(100, 1, []), (200, 100, [str(rollout)]), (300, 1, [])]:  # a shell, then codex
+    child = day / "rollout-example-01a17a60-0000-7000-8000-00000000000c.jsonl"
+    child.write_text(rec("session_meta", source={"subagent": "review"}, parent_thread_id=THREAD))
+    for pid, parent, fds in [(100, 1, []), (200, 100, [str(child), str(rollout)]), (300, 1, [])]:
         (proc / str(pid) / "task" / str(pid)).mkdir(parents=True)
         (proc / str(pid) / "stat").write_text(f"{pid} (x) S {parent} 0")
         (proc / str(pid) / "fd").mkdir()
         for n, target in enumerate(fds):
             os.symlink(target, proc / str(pid) / "fd" / str(n + 3))
-    codex = CodexProcesses(home, proc=proc)
+    codex = CodexProcesses(home, proc=proc, binary="codex")
     assert codex.transcript(100) == str(rollout) and codex.name(100) == "Fix the flaky test"
     assert codex.transcript(300) is None and codex.remote_id(100) is None
 
@@ -164,9 +169,12 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
         )
         own = day / "rollout-2026-10-28T01-00-00-01a17a60-0000-7000-8000-00000000000b.jsonl"
         own.write_text(ROLLOUT)
+        child = day / "rollout-helper.jsonl"
+        child.write_text(rec("session_meta", source={"subagent": "review"}))
         web = "/srv/web"
         rows = [
             (THREAD, str(rollout), 1_000_020, 1_000_090, "codex-tui", web, 0, "Fix the flaky test", "t", "run the tests"),  # noqa: E501
+            ("helper", str(child), 1_000_040, 1_000_099, "codex-tui", web, 0, "helper", "t", "run the tests"),
             ("a-older-one", str(rollout), 900_000, 900_100, "codex-tui", web, 0, "old", "t", "old"),
             ("a-headless-one", str(rollout), 1_000_030, 1_000_095, "muxtower", web, 0, "headless", "t", "x"),
             ("a-launched-one", str(own), 1_000_040, 1_000_098, "codex-tui", web, 0, "launched", "t", "fix the login"),
@@ -193,7 +201,7 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
         (proc / str(pid) / "fd").mkdir()
         os.symlink(cwd, proc / str(pid) / "cwd")
     os.symlink(own, proc / "900" / "fd" / "3")
-    codex = CodexProcesses(home, proc=proc)
+    codex = CodexProcesses(home, proc=proc, binary="codex")
     assert codex.transcript(100) == str(rollout) and codex.name(100) == "Fix the flaky test"
     assert codex.transcript(300) == str(rollout) and codex.name(300) == "Fix the flaky test"
     assert codex.transcript(500) is None and codex.transcript(700) is None
@@ -201,14 +209,22 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
     # a Codex started with -c runs in its own process: it is never a thread of the shared app-server, even
     # while it has no rollout yet and another Codex of its folder has been busy since it started
     (proc / "900" / "fd" / "3").unlink()
-    assert CodexProcesses(home, proc=proc).transcript(900) is None
-    assert CodexProcesses(home, proc=proc).remote_id(900) is None
+    assert CodexProcesses(home, proc=proc, binary="codex").transcript(900) is None
+    assert CodexProcesses(home, proc=proc, binary="codex").remote_id(900) is None
     os.symlink(own, proc / "900" / "fd" / "3")
-    assert CodexProcesses(home, shared=False, proc=proc).remote_id(100) is None  # nothing there drives it
-    assert CodexProcesses(home, shared=False, proc=proc).transcript(100) == str(rollout)  # but it can be read
+    assert (
+        CodexProcesses(home, shared=False, proc=proc, binary="codex").remote_id(100) is None
+    )  # nothing there drives it
+    assert CodexProcesses(home, shared=False, proc=proc, binary="codex").transcript(100) == str(
+        rollout
+    )  # but it can be read
     # two in one folder: the pane shows what it was first asked
-    assert CodexProcesses(home, proc=proc).transcript(100, "› run  the tests\n  • Working") == str(rollout)
-    assert CodexProcesses(home, proc=proc).name(100, "› something else entirely") == "Fix the flaky test"
+    assert CodexProcesses(home, proc=proc, binary="codex").transcript(100, "› run  the tests\n  • Working") == str(
+        rollout
+    )
+    assert (
+        CodexProcesses(home, proc=proc, binary="codex").name(100, "› something else entirely") == "Fix the flaky test"
+    )
 
 
 def test_two_codex_in_one_folder_are_told_apart_by_what_their_panes_show(tmp_path: Path) -> None:
@@ -242,9 +258,13 @@ def test_two_codex_in_one_folder_are_told_apart_by_what_their_panes_show(tmp_pat
         (proc / str(pid) / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
         (proc / str(pid) / "fd").mkdir()
         os.symlink("/srv/web", proc / str(pid) / "cwd")
-    assert CodexProcesses(home, proc=proc).transcript(100) is None  # either could be it, and nothing says which
-    assert CodexProcesses(home, proc=proc).transcript(100, "› fix the login\n• Working") == str(rollouts[other])
-    assert CodexProcesses(home, proc=proc).transcript(300, "› run the tests") == str(rollouts[THREAD])
+    assert (
+        CodexProcesses(home, proc=proc, binary="codex").transcript(100) is None
+    )  # either could be it, and nothing says which
+    assert CodexProcesses(home, proc=proc, binary="codex").transcript(100, "› fix the login\n• Working") == str(
+        rollouts[other]
+    )
+    assert CodexProcesses(home, proc=proc, binary="codex").transcript(300, "› run the tests") == str(rollouts[THREAD])
 
 
 def test_a_code_mode_argument_is_read_whatever_its_quotes_and_size() -> None:
@@ -273,7 +293,7 @@ def test_the_state_database_is_closed_after_each_look(tmp_path: Path, monkeypatc
         return opened[-1]
 
     monkeypatch.setattr(processes.sqlite3, "connect", spy)
-    codex = CodexProcesses(home, proc=tmp_path / "proc")
+    codex = CodexProcesses(home, proc=tmp_path / "proc", binary="codex")
     for _ in range(3):
         assert codex._query("SELECT id FROM threads", ()) == []
     assert len(opened) == 3
@@ -302,7 +322,7 @@ def test_codex_rollout_lookup_caches_proc_scan_and_invalidates_on_pid_reuse(
     monkeypatch.setattr(processes, "family", counted_family)
 
     # Missing sessions/ directory skips /proc completely.
-    codex = CodexProcesses(home, proc=proc, shared=False)
+    codex = CodexProcesses(home, proc=proc, shared=False, binary="codex")
     assert codex.transcript(100) is None
     assert scans == 0
 
@@ -328,3 +348,76 @@ def test_codex_rollout_lookup_caches_proc_scan_and_invalidates_on_pid_reuse(
     (proc / "100" / "stat").write_text(stat_line(100, 1, 9999))
     assert codex.transcript(100) == str(rollout)
     assert scans == 2
+
+
+@pytest.mark.parametrize("source", [{"other": "guardian"}, {"thread_spawn": {"depth": 1}}])
+def test_helper_rollouts_are_never_replies(source: dict[str, Any], tmp_path: Path) -> None:
+    from muxtower.sources.codex.shared import SharedCodexSource
+
+    verdict = '{"outcome":"example"}'
+    meta = rec("session_meta", source={"subagent": source}, parent_thread_id=THREAD)
+    answer = item("AgentMessage", content=[{"type": "Text", "text": verdict}])
+    builder = RolloutBuilder()
+    builder.feed_lines([meta.encode()])
+    assert not builder.feed_lines([answer.encode()])
+    assert builder.last_reply is None
+    assert not SharedCodexSource._ours({"source": {"subAgent": source}})
+    assert not SharedCodexSource._ours({"parentThreadId": THREAD})
+    ordinary = RolloutBuilder()
+    ordinary.feed_lines([answer.encode()])
+    assert ordinary.last_reply == verdict
+    path = tmp_path / "helper.jsonl"
+    path.write_text(meta + answer * 500)
+    reader = Transcripts()
+    assert not reader.conversation("test", str(path), 0, 10, "codex-rollout").items
+    with path.open("a") as stream:
+        stream.write(answer)
+    assert not reader.poll({"test": str(path)})
+
+
+def test_the_first_metadata_line_says_whose_thread_a_rollout_is() -> None:
+    helper = rec("session_meta", id="child", source={"subagent": {"other": "check"}}, parent_thread_id="main")
+    main = rec("session_meta", id="main", source="cli")
+    said = rec("event_msg", type="agent_message", message="Looks fine")
+    assert not RolloutBuilder().feed_lines([line.encode() for line in (helper, main, said)])
+    (reply,) = RolloutBuilder().feed_lines([line.encode() for line in (main, helper, said)])
+    assert reply.text == "Looks fine"
+
+
+def test_unrenderable_prompts_report_only_the_type_once(caplog: pytest.LogCaptureFixture) -> None:
+    from muxtower.sources.codex.items import ThreadItems
+
+    content = [{"type": "context", "text": "private body"}, {"type": "text", "text": " \u200b\n" * 100}]
+    builder = RolloutBuilder()
+    lines = [item("UserMessage", content=content).encode()] * 2
+    assert [p.text for p in builder.feed_lines(lines)] == ["(no text)"] * 2
+    assert caplog.text.count("type context") == 1 and "private body" not in caplog.text
+    caplog.clear()
+    items = ThreadItems()
+    for completed in (False, True):
+        prompt = items.item({"type": "userMessage", "id": "p", "content": content}, completed)
+        assert prompt and prompt.text == "(no text)"
+    assert caplog.text.count("type context") == 1 and "private body" not in caplog.text
+    assert not items.item({"type": "guardianApprovalReview", "id": "review"}, True)
+    assert items.last_reply is None
+
+
+def test_image_only_prompt_keeps_the_image(tmp_path: Path) -> None:
+    path = tmp_path / "example.jsonl"
+    path.write_text(item("UserMessage", content=[{"type": "image", "image_url": "data:image/png;base64,YQ=="}]))
+    reader = Transcripts()
+    (prompt,) = reader.conversation("test", str(path), 0, 10, "codex-rollout").items
+    assert not prompt.text and prompt.media
+    assert reader.inline(str(path), prompt.seq, 0, "codex-rollout") == "YQ=="
+
+
+def test_local_images_survive_without_a_caption(tmp_path: Path) -> None:
+    from muxtower.sources.codex.items import ThreadItems
+
+    path = str(tmp_path / "example.png")
+    content = [{"type": "localImage", "path": path}]
+    prompt = ThreadItems().item({"type": "userMessage", "id": "p", "content": content}, True)
+    assert prompt and not prompt.text and prompt.media[0].path == path
+    line = rec("event_msg", type="user_message", message="", local_images=[path])
+    (old,) = RolloutBuilder().feed_lines([line.encode()])
+    assert not old.text and old.media[0].path == path

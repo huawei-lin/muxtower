@@ -3,9 +3,9 @@ import { useDaemonProblems } from '@/features/sessions/components/daemon-alerts'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { useNodes } from '@/lib/daemons/use-nodes'
 
-/** Why the Daemons page wants a look, if it does: a daemon that cannot be reached or no longer accepts
+/** Why Settings wants a look, if it does: a daemon that cannot be reached or no longer accepts
  *  this device, or a node with an update waiting. Null when all is well. With no tab bar to it, the sidebar's
- *  button and its Daemons entry carry a dot instead. */
+ *  button and its Settings entry carry a dot instead. */
 export function useDaemonsNeedALook(): string | null {
   const problems = useDaemonProblems(useAllSessions())
   const hub = usePairedDaemons()[0]

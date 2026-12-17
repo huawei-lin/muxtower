@@ -1,8 +1,9 @@
 import { playbook, save, versions } from './playbook'
 import type { components } from '@/lib/api/schema'
 import { APP_VERSION } from '@/lib/app-update'
-import type { MachineUsage, NodeInfo, RuntimeInfo, Session, SideChatMessage, TeamTask } from '@/lib/api/types'
+import type { MachineUsage, NodeInfo, RuntimeInfo, Session, SideChatMessage, TeamTask, UpdateState } from '@/lib/api/types'
 import { DEMO_DAEMON, HOME, NODE } from './scenes/session'
+import { countsOf } from '@/features/daemons/model/machine-sessions'
 import { startedScene } from './scenes/started'
 import { plain } from './scenes/terminal'
 import { DemoSettings } from './settings'
@@ -11,20 +12,29 @@ import { triggers } from './triggers'
 import { inboxRoute } from './inbox'
 import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
+import { demoUsage } from './token-usage'
 import { mediaRoute } from './media'
 import { keptSpoken, speakLatest } from './spoken'
 import { withAttachments } from './upload'
 import type { World } from './world'
+import { RUNTIME_ICONS, runtimeIconSvg } from '@/fixtures/runtime-icons'
 
 type Me = components['schemas']['Me']
 type Handler = (world: World, id: string, body: Record<string, unknown>) => Response
 
+/** Projects whose team trust the demo's owner turned off. */
+const teamTrustOff = new Set<string>()
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 const empty = () => new Response(null, { status: 204 })
 const refuse = (status: number, detail: string) => json({ detail }, status)
 const NOT_IN_DEMO = 'Not part of the demo: on your own daemon this works.'
 const SETTINGS = new DemoSettings()
+/** The demo's update state: current, looked on PyPI a minute ago. */
+const demoUpdate = (): UpdateState => {
+  const asked = new Date(Date.now() - 60_000).toISOString()
+  return { enabled: true, notice: null, available: null, run: null, asked_at: asked, answered_at: asked, stale: false }
+}
 
 const ME: Me = {
   token_name: 'This browser',
@@ -38,7 +48,7 @@ const ME: Me = {
 }
 const RUNTIMES: RuntimeInfo[] = [
   {
-    name: 'claude-code', binary: 'claude', available: true, has_hooks: true, headless: false, default_mode: 'agent',
+    name: 'claude-code', label: 'Claude Code', icon: RUNTIME_ICONS['claude-code']!.id, binary: 'claude', available: true, has_hooks: true, headless: false, default_mode: 'agent',
     permission_modes: [
       { id: 'plan', label: 'Plan first', dangerous: false },
       { id: 'default', label: 'Ask before acting', dangerous: false },
@@ -48,7 +58,7 @@ const RUNTIMES: RuntimeInfo[] = [
     ],
   }, // prettier-ignore
   {
-    name: 'codex', binary: 'codex', available: true, has_hooks: true, headless: false, default_mode: 'agent',
+    name: 'codex', label: 'Codex', icon: RUNTIME_ICONS.codex!.id, binary: 'codex', available: true, has_hooks: true, headless: false, default_mode: 'agent',
     permission_modes: [
       { id: 'untrusted', label: 'Ask for all but safe reads', dangerous: false },
       { id: 'on-request', label: 'Ask when it wants to', dangerous: false },
@@ -161,7 +171,7 @@ function namesOf(world: World, id: string, current: Session) {
 const SESSION_ROUTES: Record<string, Handler> = {
   'GET ': (world, id) => {
     const session = world.session(id)
-    return session ? json(session) : refuse(404, 'no such session')
+    return session ? json(labelled(session)) : refuse(404, 'no such session')
   },
   'GET screen': (world, id) => {
     const screen = world.screen(id)
@@ -223,6 +233,16 @@ const SESSION_ROUTES: Record<string, Handler> = {
     world.mark(id, body.auto_read === true ? { auto_read: true, unread: false } : { auto_read: false })
       ? json(world.session(id))
       : refuse(404, 'no such session'),
+  // Fresh start: the words the daemon would type after the clear (the demo's agents are scripted: nothing is cleared).
+  'GET fresh-start': (world, id) => freshStart(world, id),
+  'POST fresh-start': (world, id) => {
+    const answer = freshStart(world, id)
+    return answer.ok ? new Response(answer.body, { status: 202, headers: answer.headers }) : answer
+  },
+  'GET usage': (world, id) => {
+    const session = world.session(id)
+    return session ? json(demoUsage(session)) : refuse(404, 'no such session')
+  },
   'GET names': (world, id) => {
     const session = world.session(id)
     return session ? json(namesOf(world, id, session)) : refuse(404, 'no such session')
@@ -286,8 +306,29 @@ const SESSION_ROUTES: Record<string, Handler> = {
   },
 }
 
+/** What a demo session would be told after a fresh start, or why it cannot start one now. */
+function freshStart(world: World, id: string): Response {
+  const session = world.session(id)
+  if (!session) return refuse(404, 'no such session')
+  if (!session.capabilities.fresh_start) return refuse(409, 'its runtime cannot start a fresh conversation here')
+  if (session.state !== 'idle' || session.needs_attention) return refuse(409, 'it is at work or waiting on you: wait until it is idle')
+  const lines = [
+    'Your conversation was cleared to save cost.',
+    session.team_role ? `Your role: ${session.team_role}.` : null,
+    "Call read_playbook and follow your team's playbook before carrying on.",
+    `Your previous conversation is in /home/dev/.claude/projects/demo/${id}.jsonl (search it, don't read it whole), if you need detail.`,
+  ]
+  return json({ session_id: id, message: lines.filter(Boolean).join(' ') })
+}
+
+const MACHINE_LABELS = new Map<string, string>()
+const labelled = (s: Session): Session => {
+  const label = s.machine ? MACHINE_LABELS.get(s.machine) : undefined
+  return label ? { ...s, machine_label: label } : s
+}
+
 const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: URL) => Response> = {
-  'GET /v1/me': () => json(ME),
+  'GET /v1/me': () => json({ ...ME, machine_label: MACHINE_LABELS.get(DEMO_DAEMON.name) ?? null }),
   'GET /v1/chip-groups': (world) => json({ groups: chipGroups(world) }),
   'GET /v1/tasks/latest': (world, _, url) =>
     json(
@@ -303,7 +344,9 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
     return json({ groups: chipGroups(world) })
   },
   'GET /v1/plan-usage': (world) => json(planUsage(world, SETTINGS.value('plan_usage.enabled') !== false)),
-  'GET /v1/update': () => json({ enabled: true, notice: null }), // the demo's daemon is always current
+  // The demo's daemon is always current, and looked on PyPI a moment ago ("Check for updates" says so again).
+  'GET /v1/update': () => json(demoUpdate()),
+  'POST /v1/update/check': () => json(demoUpdate()),
   'GET /v1/project-order': (world) => json({ projects: projectOrder(world) }),
   'PUT /v1/project-order': (world, body) => {
     const projects = Array.isArray(body.projects) ? body.projects.filter((p): p is string => typeof p === 'string') : []
@@ -349,10 +392,22 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
     )
     return json({ hits: hits.slice(0, 12), late: [], off: false, took_ms: 1 })
   },
-  'GET /v1/sessions': (world) => json(world.sessions()),
+  'GET /v1/sessions': (world) => json(world.sessions().map(labelled)),
   'POST /v1/sessions': start,
   'GET /v1/runtimes': () => json(RUNTIMES),
-  'GET /v1/nodes': () => json(NODES),
+  // `?look=update`: the laptop runs an older version than the hub, so Settings wants a look (its dot, e2e).
+  // Each node's counts from its sessions in the demo, as a hub counts them (archived apart).
+  'GET /v1/nodes': (world) => {
+    const update = new URLSearchParams(location.search).get('look') === 'update'
+    return json(
+      NODES.map((n) => ({
+        ...n,
+        label: MACHINE_LABELS.get(n.name) ?? null,
+        ...countsOf(world.sessions().filter((s) => s.node === n.name)),
+        ...(update ? { update: '9.9.9' } : {}),
+      })),
+    )
+  },
   'GET /v1/devices': () => json([{ name: 'This browser', created_at: new Date().toISOString(), last_used_at: null, current: true }]),
   'GET /v1/usage': () => json(USAGE()),
   'GET /v1/settings': (_, __, url) => json(SETTINGS.list(url.searchParams.get('node') || DEMO_DAEMON.name)),
@@ -408,6 +463,11 @@ export async function respond(world: World, request: Request): Promise<Response>
   const method = request.method.toUpperCase()
   const media = method === 'GET' ? mediaRoute(world, pathname, url) : null
   if (media) return media
+  const mark = method === 'GET' ? /^\/v1\/runtimes\/icons\/([^/]+)$/.exec(pathname) : null
+  if (mark) {
+    const svg = runtimeIconSvg(mark[1]!)
+    return svg ? new Response(svg, { headers: { 'Content-Type': 'image/svg+xml' } }) : refuse(404, 'no such mark')
+  }
   const activity = method === 'GET' ? /^\/v1\/projects\/(.+)\/activity$/.exec(pathname) : null
   if (activity) return json(projectActivity(world, decodeURIComponent(activity[1]!)))
   const book = /^\/v1\/playbook\/(.+?)(\/versions|\/revert)?$/.exec(pathname)
@@ -438,6 +498,27 @@ export async function respond(world: World, request: Request): Promise<Response>
     }
     const answer = triggers(world, method, pathname, body)
     if (answer) return answer
+  }
+  // Team trust: on, as it ships; the demo keeps a project the owner turned off until it reloads.
+  const trusted = /^\/v1\/projects\/(.+)\/team-trust$/.exec(pathname)
+  if (trusted) {
+    const project = decodeURIComponent(trusted[1]!)
+    if (method === 'PUT') {
+      const body = (await request.json()) as { enabled?: boolean }
+      if (body.enabled === false) teamTrustOff.add(project)
+      else teamTrustOff.delete(project)
+    }
+    return json({ enabled: !teamTrustOff.has(project) })
+  }
+  // The owner's machine labels (`nodes/labels.py`), kept until the demo reloads: shown in place of the names.
+  const labelled = /^\/v1\/machines\/([^/]+)$/.exec(pathname)
+  if (labelled && method === 'PATCH') {
+    const machine = decodeURIComponent(labelled[1]!)
+    if (machine !== DEMO_DAEMON.name && !NODES.some((n) => n.name === machine)) return refuse(404, `no machine named ${machine}`)
+    const label = ((await request.json()) as { label?: string | null }).label?.trim() || null
+    if (label && label !== machine) MACHINE_LABELS.set(machine, label)
+    else MACHINE_LABELS.delete(machine)
+    return json({ name: machine, label: MACHINE_LABELS.get(machine) ?? null })
   }
   const slash = pathname.startsWith('/v1/slash-commands') ? slashRoute(world, method, pathname, url) : null
   if (slash) return slash

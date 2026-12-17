@@ -1,6 +1,8 @@
 """A "working" hook no Stop followed (an interrupt, a dialog that ended the turn): the screen's idle input box,
 long enough, ends it; Claude Code's screen at work, however long the turn, never does."""
 
+from pathlib import Path
+
 import pytest
 
 from muxtower.hooks.events import HookEvent, apply_event
@@ -68,10 +70,12 @@ def test_a_hook_since_the_screen_went_idle_starts_the_wait_again() -> None:
     assert merge(later, idle, now=STALE + 1, busy_stale=STALE).state == AgentState.BUSY
 
 
-def test_the_box_is_known_only_for_a_runtime_that_names_one() -> None:
+def test_the_box_is_known_only_for_a_runtime_that_names_one(tmp_path: Path) -> None:
     assert not RUNTIMES["codex"].classify(screens.CODEX_INTERRUPTED).box_missing
     assert not RUNTIMES["codex"].classify(screens.CODEX_ERROR).box_missing
-    assert not RUNTIMES["opencode"].classify("> ").box_missing  # it names no box: none can be missing
+    assert not RUNTIMES["opencode"].classify(screens.OPENCODE_IDLE).box_missing
+    (tmp_path / "shell.toml").write_text('name = "shell"\nbinary = "sh"\n')
+    assert not load_runtimes(tmp_path)["shell"].classify("> ").box_missing  # it names no box: none can be missing
 
 
 HIDDEN = CLAUDE.config.busy_stale_hidden

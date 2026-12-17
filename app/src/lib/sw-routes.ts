@@ -5,3 +5,6 @@
 export const NOT_THE_APP: RegExp[] = [/\/v1\//, /\/push\/[^/]+\//]
 
 export const isAppNavigation = (pathname: string) => !NOT_THE_APP.some((r) => r.test(pathname))
+
+/** Explicit network requests from Settings › Reload app. */
+export const RELOAD_HEADER = 'X-Muxtower-Reload'

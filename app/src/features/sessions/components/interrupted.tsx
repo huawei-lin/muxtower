@@ -12,14 +12,14 @@ import { createDaemonClient, unwrap } from '@/lib/api/client'
 import type { Session } from '@/lib/api/types'
 import { daemonKey } from '@/lib/query'
 import { useRecoverSessions } from '../api/use-recovery'
-import { deviceOf, folderOf, placeOf, roleShown, type SessionEntry } from '../model/facets'
+import { folderOf, placeOf, machineShown, roleShown, type SessionEntry } from '../model/facets'
 import { ink, look } from '@/components/ui/intents'
 
 /** The sessions a restart interrupted, by machine (its daemon's name where the session names none). */
 export function byMachine(entries: SessionEntry[]): { machine: string; entries: SessionEntry[] }[] {
   const groups = new Map<string, SessionEntry[]>()
   for (const entry of entries) {
-    const machine = deviceOf(entry.session) ?? entry.daemon.name
+    const machine = machineShown(entry.session) ?? entry.daemon.name
     groups.set(machine, [...(groups.get(machine) ?? []), entry])
   }
   return [...groups].map(([machine, list]) => ({ machine, entries: list }))
@@ -137,15 +137,28 @@ function useRecoverEntries() {
 }
 
 /** An interrupted session's page: what happened, and a way to start it again here. */
-export function InterruptedState({ daemonId, session }: { daemonId: string; session: Session }) {
+/** `compact`: its conversation shows below (read from where it is kept), so this does not take the page.
+ *  `gone`: its daemon could not find that conversation any more (its transcript or store is gone): said here. */
+export function InterruptedState({
+  daemonId,
+  session,
+  compact = false,
+  gone = false,
+}: {
+  daemonId: string
+  session: Session
+  compact?: boolean
+  gone?: boolean
+}) {
   const recover = useRecoverSessions(daemonId)
   return (
-    <div className="flex-1 p-4">
+    <div className={compact ? 'p-4' : 'flex-1 p-4'}>
       <EmptyState icon={<RotateCcw />} title="Interrupted by a restart">
         <p>
           Its machine restarted under it. Started again, it resumes its conversation in {folderOf(session) ?? 'its folder'}, with the
           options it was started with, and waits for you.
         </p>
+        {gone ? <p className="mt-2">Its conversation is not on this machine any more.</p> : null}
         {recover.error ? <SessionLaunchError error={recover.error} daemonId={daemonId} node={session.node} /> : null}
         <Button className="mt-3" disabled={recover.isPending} onClick={() => recover.mutate([session.id])}>
           <RotateCcw /> Start again

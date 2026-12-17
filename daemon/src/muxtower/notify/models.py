@@ -47,12 +47,28 @@ class PushPayload(BaseModel):
     session_name: str | None = None
     state: AgentState | None = None
     kind: Literal[
-        "attention", "done", "login", "recovery", "trigger", "trigger_approval", "inbox", "plan_usage", "clear"
+        "attention",
+        "done",
+        "login",
+        "recovery",
+        "trigger",
+        "trigger_approval",
+        "inbox",
+        "plan_usage",
+        "fresh_start",
+        "ended",
+        "team_trust",
+        "undelivered",
+        "clear",
     ] = Field(
         description="a session needs the owner, or finished a turn; the daemon's Claude login expired; a "
         "restart interrupted sessions there; a trigger's news (`trigger`: its name); an agent's trigger waits for "
         "the owner's approval (`trigger_approval`, `trigger`: its name); an Inbox item fell due "
-        "(`inbox_item`); a Claude or Codex plan is rate-limited; clear: only `settled` (the device clears them by "
+        "(`inbox_item`); a Claude or Codex plan is rate-limited; a fresh start of a session failed (`fresh_start`, "
+        "`session_id`); a session ended on its own just after the owner declined its prompt, or at its trust "
+        "prompt (`ended`, `session_id`: no longer listed); muxtower trusted a folder of the team's repository for "
+        "the owner (`team_trust`, `session_id`); a team task to a session could not be delivered and its sender "
+        "cannot be told (`undelivered`, `session_id`: the receiver); clear: only `settled` (the device clears them by "
         "showing a quiet notice under each tag and closing it, and keeps one where none of its own would stay)"
     )
     trigger: str | None = Field(

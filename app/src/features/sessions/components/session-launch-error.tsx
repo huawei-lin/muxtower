@@ -82,7 +82,13 @@ export function SessionLaunchError({
       </Banner>
     )
   }
-  if (!command) return <Banner tone="error">{text}</Banner>
+  // An agent that exited as it started: what it said, line by line, as it said it.
+  if (!command)
+    return (
+      <Banner tone="error">
+        <p className="whitespace-pre-line">{text}</p>
+      </Banner>
+    )
   const [before, after] = text.split(`\`${command}\``, 2)
   return (
     <Banner tone="error">

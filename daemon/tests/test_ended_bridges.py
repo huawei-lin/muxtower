@@ -55,7 +55,9 @@ def test_the_reconciler_archives_them_through_the_archiver() -> None:
     archived: list[str] = []
     listed = [bridge("cse_A")]
     directory = SimpleNamespace(
-        list=lambda: listed, local=SimpleNamespace(repo=SimpleNamespace(remote_ids=lambda: {"cse_A": "gone"}))
+        list=lambda: listed,
+        local=SimpleNamespace(repo=SimpleNamespace(remote_ids=lambda: {"cse_A": "gone"})),
+        bridges_of_archived=[],
     )
     archiver = SimpleNamespace(archive=archived.append)
     assert EndedBridges(directory, archiver, dict).tick() == ["cse_A"]  # type: ignore[arg-type]

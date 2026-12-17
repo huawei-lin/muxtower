@@ -3,26 +3,32 @@
 import logging
 import secrets
 import shutil
+from collections.abc import Callable
+from pathlib import Path
 
+from muxtower.agents.accounts import signed_in
 from muxtower.asr.openai_compatible import OpenAICompatibleTranscriber
 from muxtower.asr.service import AsrService
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.repository import SqliteTokenRepository
 from muxtower.auth.service import TokenService
+from muxtower.concierge.default import VERSION as CONCIERGE_VERSION
+from muxtower.concierge.default import upgrade_default
 from muxtower.config import Settings
 from muxtower.infra.db import Database
+from muxtower.runtimes.spec import Runtime
+from muxtower.sessions.ports import LoopedSource
 from muxtower.sources.codex.adapter import CodexAppServer, SharedAppServer, default_socket, shared_socket
 from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.codex.shared import SharedCodexSource
 from muxtower.sources.codex.store import FileThreadStore
 from muxtower.sources.remote_control.service import RemoteControlSource
-from muxtower.summaries.cli import ClaudeCodeSummarizer, CodexSummarizer
+from muxtower.summaries.cli import SUMMARIZERS
 from muxtower.summaries.ports import Summarizer
 from muxtower.summaries.repository import SqliteSummaryRepository
 from muxtower.summaries.service import SummaryService
 
 logger = logging.getLogger("muxtower")
-
-CLI_TOKEN_NAME = "local-cli"  # noqa: S105 - a device name, not a secret
 
 
 def local_cli_token(settings: Settings) -> str:
@@ -37,31 +43,59 @@ def local_cli_token(settings: Settings) -> str:
 
 def build_token_service(settings: Settings, db: Database | None = None) -> TokenService:
     db = db or Database(settings.db_path)
-    db.migrate()
+    db.migrate(after={CONCIERGE_VERSION: upgrade_default(settings)})  # an upgrade never starts a concierge
     extra = {CLI_TOKEN_NAME: local_cli_token(settings)}
     if settings.pairing.shared_token:
         extra["shared"] = settings.pairing.shared_token
     return TokenService(SqliteTokenRepository(db), extra)
 
 
-def build_remote_control(settings: Settings) -> RemoteControlSource | None:
+def build_remote_control(settings: Settings, home: Path | None) -> RemoteControlSource | None:
+    """`home`: the Claude Code runtime's (`agent_home`), where its credentials are unless the config names them."""
     rc = settings.remote_control
     if not rc.enabled:
         return None
     from muxtower.sources.remote_control.adapter import AnthropicRemoteControl  # only when enabled
 
-    return RemoteControlSource(AnthropicRemoteControl(rc.credentials_path, rc.config_path), rc.environments)
+    default = home / ".credentials.json" if home else None
+    return RemoteControlSource(AnthropicRemoteControl(rc.credentials_path, rc.config_path, default), rc.environments)
 
 
-def build_summaries(settings: Settings, db: Database) -> SummaryService:
+def summarizing_runtimes(runtimes: dict[str, Runtime]) -> dict[str, str]:
+    """Each runtime that can summarize (its TOML declares a `summarizer`): name → label."""
+    return {name: rt.config.display_label for name, rt in runtimes.items() if rt.config.summarizer}
+
+
+def runtime_usable(runtime: Runtime) -> bool:
+    """Installed here (its binary on the daemon's PATH) and signed in (`agents/accounts.py` signed_in)."""
+    return shutil.which(runtime.config.binary) is not None and signed_in(runtime.config)
+
+
+def first_usable(runtimes: dict[str, Runtime], names: dict[str, str]) -> str | None:
+    """The first of `names` (in their order) that is a runtime installed and signed in here: what turning on a
+    choice of runtimes picks (summaries.provider's switch). None: none here."""
+    return next((n for n in names if n in runtimes and runtime_usable(runtimes[n])), None)
+
+
+def summarizer_of(settings: Settings, runtimes: dict[str, Runtime]) -> Summarizer | None:
+    """The summarizer `summaries.provider` names (a runtime; its TOML's `summarizer` says how its CLI is run).
+    None: off, or one that names no runtime with a summarizer (logged)."""
     cfg = settings.summaries
+    if cfg.provider == "off":
+        return None
+    runtime = runtimes.get(cfg.provider)
+    adapter = runtime.config.summarizer if runtime else None
+    if runtime is None or adapter is None:
+        can = ", ".join(summarizing_runtimes(runtimes)) or "none"
+        logger.error("summaries off: provider %r is no runtime that summarizes (these do: %s)", cfg.provider, can)
+        return None
     workdir = settings.state_dir / "summarizer"  # empty: no project instructions for the summarizer
-    summarizer: Summarizer | None = None
-    if cfg.provider == "claude-code":
-        summarizer = ClaudeCodeSummarizer(workdir, cfg.binary or "claude", cfg.model or "haiku", cfg.timeout_seconds)
-    elif cfg.provider == "codex":
-        summarizer = CodexSummarizer(workdir, cfg.binary or "codex", cfg.model, cfg.timeout_seconds)
-    return SummaryService(summarizer, SqliteSummaryRepository(db), cfg.min_chars)
+    return SUMMARIZERS[adapter](workdir, cfg.binary or runtime.config.binary, cfg.model, cfg.timeout_seconds)
+
+
+def build_summaries(settings: Settings, db: Database, runtimes: dict[str, Runtime]) -> SummaryService:
+    """Replies summarized by `summaries.provider`'s runtime (`summarizer_of`)."""
+    return SummaryService(summarizer_of(settings, runtimes), SqliteSummaryRepository(db), settings.summaries.min_chars)
 
 
 def build_asr(settings: Settings) -> AsrService:
@@ -90,9 +124,17 @@ def build_codex(settings: Settings) -> CodexSource | None:
     return CodexSource(server, FileThreadStore(home / "threads.json"), options)
 
 
-def build_codex_shared(settings: Settings) -> SharedCodexSource | None:
-    """The Codex threads of this machine's own Codex clients, when asked for and Codex is installed."""
+def build_sources(settings: Settings, home_of: Callable[[str], Path | None]) -> list[LoopedSource]:
+    """The sources with a loop of their own, each by its config section (`[codex]`: headless and shared,
+    the a4 exception), each told the home of the runtime it declares (`runtime`)."""
+    found = [build_codex(settings), build_codex_shared(settings, home_of(CodexSource.runtime))]
+    return [source for source in found if source is not None]
+
+
+def build_codex_shared(settings: Settings, home: Path | None) -> SharedCodexSource | None:
+    """The Codex threads of this machine's own Codex clients, when asked for and Codex is installed. `home`:
+    the Codex runtime's home (none: no shared app-server to find)."""
     cfg = settings.codex
-    if not cfg.shared or shutil.which(cfg.binary) is None:
+    if not cfg.shared or home is None or shutil.which(cfg.binary) is None:
         return None
-    return SharedCodexSource(SharedAppServer(shared_socket()))
+    return SharedCodexSource(SharedAppServer(shared_socket(home), cfg.binary))

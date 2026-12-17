@@ -1,4 +1,494 @@
-# opencode: launch, terminal and input work; no screen rules ship yet, so state stays "unknown".
-# Add rules in ~/.config/muxtower/runtimes/opencode.toml (see claude-code.toml for the format).
+# OpenCode (the `opencode` TUI). Each pane muxtower starts serves OpenCode's own API on 127.0.0.1, which muxtower
+# links to (sources/opencode/, `[server]`): while that link is up, its state, requests, conversation and Stop come
+# from there. The screen rules below are the fallback while it is down, and for panes muxtower did not start.
+# Override by copying this file to ~/.config/muxtower/runtimes/opencode.toml.
 name = "opencode"
+label = "OpenCode"
+icon = "braces.svg"  # a generic shape, not a vendor's mark (docs/agents.md › Marks)
 binary = "opencode"
+prompt_args = ["--prompt={prompt}"]
+# Its conversations, once a pane has ended: read from its own database (sessions/transcript_formats.py)
+transcript = "opencode-db"
+# Started again (an archived or interrupted session): its conversation, by the `ses_…` its link said it showed.
+resume = ["--session"]
+# Its slash commands (/compact, /new, /sessions…) are its TUI's: typed into its terminal, not sent over the link.
+slash_via_terminal = true
+# "Type ! at the start of an empty prompt to enter shell mode" (opencode.ai/docs/tui, Shell): refused from anyone
+# but the owner.
+shell_prefixes = ["!"]
+# The slash commands an agent may send its sessions (`sessions/shell_prefix.py`): only those that change nothing
+# outside the conversation. Your runtime file may add more.
+agent_slash_commands = ["compact", "new"]
+
+# Nothing on screen says idle for sure when no rule matches: the link (or a rule) says.
+default_state = "unknown"
+# Its input box: its bottom edge ("╹▀▀▀…"), under the agent and model line. While it shows, no dialog is up. On
+# the start screen it sits mid-screen (with the logo above it), after a turn at the bottom.
+prompt = '╹▀{20,}'
+prompt_last_lines = 16
+
+# The API its TUI serves: port 0 is 4096, or a free one when that is taken; found through /proc, never guessed.
+[server]
+protocol = "opencode"
+args = ["--port", "0", "--hostname", "127.0.0.1"]
+password_env = "OPENCODE_SERVER_PASSWORD"
+username = "opencode"
+
+# A busy OpenCode may not end on the hangup when its pane closes: SIGTERM, then SIGKILL, by recorded PID, to the
+# processes running as `binary` (and a wrapper between them and the pane), never to what OpenCode started.
+[stop]
+grace_seconds = 5
+escalate = true
+
+# The fallback rules (while the link is down, and for panes muxtower did not start), after OpenCode 1.18's
+# screens. Tried in order, first match wins.
+
+[[rules]]
+# Its permission box at the bottom ("△ Permission required", what it would run, then "Allow once   Allow
+# always   Reject"). Only in the lines that box takes: the conversation may say the words (a 403 explained).
+# Its choices are one row whose selection shows only in colour, so none are read off the screen: approving it
+# away from the terminal goes through the link.
+name = "permission"
+state = "needs_permission"
+pattern = 'Permission\s+required'
+last_lines = 12
+
+[[rules]]
+# "esc interrupt" in its status line, the last line, while a turn runs (beside "ctrl+p commands").
+name = "working"
+state = "busy"
+pattern = 'esc\s+interrupt'
+last_lines = 3
+
+[[rules]]
+# "ctrl+p commands" ends its status line: with nothing at work (the rule above did not match), it waits for the
+# owner. On the start screen that line sits under the box mid-screen, with a tip and the folder below it.
+name = "idle"
+state = "idle"
+pattern = 'ctrl\+p\s+commands'
+last_lines = 16
+
+[context]
+# What its permission box asks about: the command ("$ ls"), else its heading ("# Shell command").
+detail = [
+  '(?m)^[ \t]*┃[ \t]+(\$[ \t][^\n]+)',
+  '(?m)^[ \t]*┃[ \t]+#[ \t]+([^\n]+)',
+]
+
+[mcp_env]
+OPENCODE_CONFIG_CONTENT = """
+{
+  "mcp": {
+    "muxtower": {
+      "type": "remote",
+      "url": "{mcp_url}",
+      "oauth": false,
+      "headers": {"Authorization": "Bearer {env:MUXTOWER_MCP_TOKEN}"}
+    }
+  }
+}
+"""
+
+# The owner's own OPENCODE_CONFIG_CONTENT is kept: muxtower's entry goes into its "mcp" object.
+[mcp_env_merge]
+OPENCODE_CONFIG_CONTENT = "mcp"
+
+# Token usage: read from OpenCode's own store (`opencode-store`, tokens/readers.py), each model call's tokens as
+# it records them. A model is "providerID/modelID". No window for a model not listed: its card says no share until
+# an automatic compaction of it is seen (where it compacted, observed, wins over the numbers below).
+#
+# The entries are OpenCode 1.18.30's own model catalogue as it ships in its binary (providers `anthropic` and
+# `openai`; deprecated, image, audio and embedding models left out), `exact`: another provider's or a newer model
+# is never given these numbers. `context_window` is its `limit.context`. `auto_compact` is where OpenCode compacts
+# it by default (its `isOverflow`): with a `limit.input`, that less min(20000, the output it allows); else
+# `limit.context` less the output it allows (min(`limit.output`, 32000)). `compaction.reserved`,
+# `compaction.auto = false`, OPENCODE_DISABLE_AUTOCOMPACT and OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX in the
+# owner's OpenCode config or environment move it, and are not read. Prices are its `cost` (USD per million
+# tokens; a cache price it leaves out is 0, as OpenCode counts it); none for a model priced by tiers of context,
+# which one price cannot say: its cost is then not shown.
+[usage]
+reader = "opencode-store"
+
+[[usage.models]]
+match = "anthropic/claude-fable-5"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 10
+cache_read = 1
+cache_write = 12.5
+output = 50
+
+[[usage.models]]
+match = "anthropic/claude-fable-5-1"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 10
+cache_read = 0.25
+cache_write = 12.5
+output = 50
+
+[[usage.models]]
+match = "anthropic/claude-haiku-4-5"
+exact = true
+context_window = 200000
+auto_compact = 168000
+input = 1
+cache_read = 0.1
+cache_write = 1.25
+output = 5
+
+[[usage.models]]
+match = "anthropic/claude-haiku-4-5-20251001"
+exact = true
+context_window = 200000
+auto_compact = 168000
+input = 1
+cache_read = 0.1
+cache_write = 1.25
+output = 5
+
+[[usage.models]]
+match = "anthropic/claude-opus-4-5"
+exact = true
+context_window = 200000
+auto_compact = 168000
+input = 5
+cache_read = 0.5
+cache_write = 6.25
+output = 25
+
+[[usage.models]]
+match = "anthropic/claude-opus-4-5-20251101"
+exact = true
+context_window = 200000
+auto_compact = 168000
+input = 5
+cache_read = 0.5
+cache_write = 6.25
+output = 25
+
+[[usage.models]]
+match = "anthropic/claude-opus-4-6"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 5
+cache_read = 0.5
+cache_write = 6.25
+output = 25
+
+[[usage.models]]
+match = "anthropic/claude-opus-4-7"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 5
+cache_read = 0.5
+cache_write = 6.25
+output = 25
+
+[[usage.models]]
+match = "anthropic/claude-opus-4-8"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 5
+cache_read = 0.5
+cache_write = 6.25
+output = 25
+
+[[usage.models]]
+match = "anthropic/claude-opus-5"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 5
+cache_read = 0.5
+cache_write = 6.25
+output = 25
+
+[[usage.models]]
+match = "anthropic/claude-sonnet-4-5"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 3
+cache_read = 0.3
+cache_write = 3.75
+output = 15
+
+[[usage.models]]
+match = "anthropic/claude-sonnet-4-5-20250929"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 3
+cache_read = 0.3
+cache_write = 3.75
+output = 15
+
+[[usage.models]]
+match = "anthropic/claude-sonnet-4-6"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 3
+cache_read = 0.3
+cache_write = 3.75
+output = 15
+
+[[usage.models]]
+match = "anthropic/claude-sonnet-5"
+exact = true
+context_window = 1000000
+auto_compact = 968000
+input = 2
+cache_read = 0.2
+cache_write = 2.5
+output = 10
+
+[[usage.models]]
+match = "openai/gpt-4.1"
+exact = true
+context_window = 1047576
+auto_compact = 1015576
+input = 2
+cache_read = 0.5
+cache_write = 0
+output = 8
+
+[[usage.models]]
+match = "openai/gpt-4.1-mini"
+exact = true
+context_window = 1047576
+auto_compact = 1015576
+input = 0.4
+cache_read = 0.1
+cache_write = 0
+output = 1.6
+
+[[usage.models]]
+match = "openai/gpt-4o"
+exact = true
+context_window = 128000
+auto_compact = 111616
+input = 2.5
+cache_read = 1.25
+cache_write = 0
+output = 10
+
+[[usage.models]]
+match = "openai/gpt-4o-2024-08-06"
+exact = true
+context_window = 128000
+auto_compact = 111616
+input = 2.5
+cache_read = 1.25
+cache_write = 0
+output = 10
+
+[[usage.models]]
+match = "openai/gpt-4o-2024-11-20"
+exact = true
+context_window = 128000
+auto_compact = 111616
+input = 2.5
+cache_read = 1.25
+cache_write = 0
+output = 10
+
+[[usage.models]]
+match = "openai/gpt-4o-mini"
+exact = true
+context_window = 128000
+auto_compact = 111616
+input = 0.15
+cache_read = 0.075
+cache_write = 0
+output = 0.6
+
+[[usage.models]]
+match = "openai/gpt-5"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 1.25
+cache_read = 0.125
+cache_write = 0
+output = 10
+
+[[usage.models]]
+match = "openai/gpt-5-mini"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 0.25
+cache_read = 0.025
+cache_write = 0
+output = 2
+
+[[usage.models]]
+match = "openai/gpt-5-nano"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 0.05
+cache_read = 0.005
+cache_write = 0
+output = 0.4
+
+[[usage.models]]
+match = "openai/gpt-5-pro"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 15
+cache_read = 0
+cache_write = 0
+output = 120
+
+[[usage.models]]
+match = "openai/gpt-5.1"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 1.25
+cache_read = 0.125
+cache_write = 0
+output = 10
+
+[[usage.models]]
+match = "openai/gpt-5.2"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 1.75
+cache_read = 0.175
+cache_write = 0
+output = 14
+
+[[usage.models]]
+match = "openai/gpt-5.2-pro"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 21
+cache_read = 0
+cache_write = 0
+output = 168
+
+[[usage.models]]
+match = "openai/gpt-5.3-codex"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 1.75
+cache_read = 0.175
+cache_write = 0
+output = 14
+
+[[usage.models]]
+match = "openai/gpt-5.3-codex-spark"
+exact = true
+context_window = 128000
+auto_compact = 80000
+input = 1.75
+cache_read = 0.175
+cache_write = 0
+output = 14
+
+[[usage.models]]
+match = "openai/gpt-5.4"
+exact = true
+context_window = 1050000
+auto_compact = 902000
+
+[[usage.models]]
+match = "openai/gpt-5.4-mini"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 0.75
+cache_read = 0.075
+cache_write = 0
+output = 4.5
+
+[[usage.models]]
+match = "openai/gpt-5.4-nano"
+exact = true
+context_window = 400000
+auto_compact = 252000
+input = 0.2
+cache_read = 0.02
+cache_write = 0
+output = 1.25
+
+[[usage.models]]
+match = "openai/gpt-5.4-pro"
+exact = true
+context_window = 1050000
+auto_compact = 902000
+
+[[usage.models]]
+match = "openai/gpt-5.5"
+exact = true
+context_window = 1050000
+auto_compact = 902000
+
+[[usage.models]]
+match = "openai/gpt-5.5-pro"
+exact = true
+context_window = 1050000
+auto_compact = 902000
+
+[[usage.models]]
+match = "openai/gpt-5.6"
+exact = true
+context_window = 1050000
+auto_compact = 902000
+
+[[usage.models]]
+match = "openai/gpt-5.6-luna"
+exact = true
+context_window = 1050000
+auto_compact = 902000
+
+[[usage.models]]
+match = "openai/gpt-5.6-sol"
+exact = true
+context_window = 1050000
+auto_compact = 902000
+
+[[usage.models]]
+match = "openai/gpt-5.6-terra"
+exact = true
+context_window = 1050000
+auto_compact = 902000
+
+[[usage.models]]
+match = "openai/gpt-6-astra"
+exact = true
+context_window = 1050000
+auto_compact = 902000
+
+[[usage.models]]
+match = "openai/o3"
+exact = true
+context_window = 200000
+auto_compact = 168000
+input = 2
+cache_read = 0.5
+cache_write = 0
+output = 8
+
+[[usage.models]]
+match = "openai/o3-pro"
+exact = true
+context_window = 200000
+auto_compact = 168000
+input = 20
+cache_read = 0
+cache_write = 0
+output = 80

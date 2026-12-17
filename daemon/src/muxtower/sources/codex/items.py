@@ -9,7 +9,7 @@ requests, not items: the source adds them (`prompt`, `resolve`).
 from typing import Any
 
 from muxtower.agent_text import truncate
-from muxtower.sessions.inline import with_files
+from muxtower.agents.codex.prompts import Prompts
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 
 MAX_ITEMS = 2000
@@ -19,24 +19,6 @@ TOOL_STATUS = {
     "failed": ItemStatus.ERROR,
     "declined": ItemStatus.ERROR,
 }
-
-
-def _text(content: Any) -> str:
-    if not isinstance(content, list):
-        return ""
-    return "\n".join(
-        str(c.get("text") or "") for c in content if isinstance(c, dict) and c.get("type") == "text"
-    ).strip()
-
-
-def _local_images(content: Any) -> list[str]:
-    if not isinstance(content, list):
-        return []
-    return [
-        str(c.get("path"))
-        for c in content
-        if isinstance(c, dict) and c.get("type") in ("localImage", "local_image") and c.get("path")
-    ]
 
 
 def _reasoning(item: dict[str, Any]) -> str:
@@ -79,6 +61,7 @@ class ThreadItems:
         self._seqs: dict[str, int] = {}  # item or request id → seq
         self._next = 0
         self._pending_thinking: list[str] = []
+        self._prompts = Prompts()
 
     def _take_thinking(self) -> str | None:
         if not self._pending_thinking:
@@ -121,15 +104,11 @@ class ThreadItems:
         """An item started or completed; None when nothing shows yet (empty start, buffered reasoning)."""
         kind, key = item.get("type"), str(item.get("id") or "")
         if kind == "userMessage":
-            text = _text(item.get("content"))
-            local = _local_images(item.get("content"))
-            if text or local:
-                self._pending_thinking.clear()
-                prompt = with_files(
-                    ConversationItem(seq=self._seq(key), kind=ConversationItemKind.PROMPT, text=text or None), local
-                )
-                return self._put(prompt)
-            return None
+            content = item.get("content")
+            if not completed and not content:
+                return None
+            self._pending_thinking.clear()
+            return self._put(self._prompts.item(self._seq(key), content))
         if kind == "reasoning":
             if (text := _reasoning(item)) and (not self._pending_thinking or self._pending_thinking[-1] != text):
                 self._pending_thinking.append(text)

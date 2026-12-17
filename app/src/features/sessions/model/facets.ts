@@ -74,6 +74,10 @@ function platformOf(cwd: string | undefined): string | null {
  *  null when neither is known. */
 export const deviceOf = (session: Session): string | null => session.machine || platformOf(session.cwd)
 
+/** The machine as the owner sees it: its label (Settings › Machines), else `deviceOf`. Only shown: filters,
+ *  places and links go by `deviceOf`, the machine's name. */
+export const machineShown = (session: Session): string | null => (session.machine && session.machine_label) || deviceOf(session)
+
 // --- folder -------------------------------------------------------------------------------------
 
 export const UNKNOWN_FOLDER = 'Unknown folder'
@@ -186,48 +190,83 @@ export function roleLabels(sessions: Session[]): Map<string, string> {
 
 export const SOURCES = ['muxtower', 'tmux', 'Headless', 'CLI', 'Desktop app', 'IDE', 'Mobile app', 'Web', 'SDK'] as const
 
-const ORIGINS: [RegExp, string][] = [
-  [/desktop/, 'Desktop app'],
-  [/android|ios|mobile/, 'Mobile app'],
-  [/vscode|jetbrains|ide\b/, 'IDE'],
-  [/sdk/, 'SDK'],
-  [/web|claude_ai/, 'Web'],
-  [/cli/, 'CLI'],
+/** A source's kind, as code tells them apart (its words, `sourceOf`, are for people and may change). */
+export type SourceKindId = 'launched' | 'adopted' | 'headless' | 'cli' | 'desktop' | 'ide' | 'mobile' | 'web' | 'sdk' | 'remote_control'
+
+/** How each kind is said (the list's source filter and grouping, the sidebar's Sources). */
+export const SOURCE_LABEL: Record<SourceKindId, string> = {
+  launched: 'muxtower',
+  adopted: 'tmux',
+  headless: 'Headless',
+  cli: 'CLI',
+  desktop: 'Desktop app',
+  ide: 'IDE',
+  mobile: 'Mobile app',
+  web: 'Web',
+  sdk: 'SDK',
+  remote_control: 'Remote Control',
+}
+
+/** The kind said as `label`, if it is one (the sidebar knows sources by their words). */
+export const kindOfLabel = (label: string): SourceKindId | null =>
+  (Object.keys(SOURCE_LABEL) as SourceKindId[]).find((k) => SOURCE_LABEL[k] === label) ?? null
+
+const ORIGINS: [RegExp, SourceKindId][] = [
+  [/desktop/, 'desktop'],
+  [/android|ios|mobile/, 'mobile'],
+  [/vscode|jetbrains|ide\b/, 'ide'],
+  [/sdk/, 'sdk'],
+  [/web|claude_ai/, 'web'],
+  [/cli/, 'cli'],
 ]
 
-/** How the session was started: by muxtower (in tmux, or headless: no terminal), found in tmux, or (Remote
- *  Control) from which app. A tmux session that also runs Remote Control counts as tmux: that is where
- *  you find it. */
-export function sourceOf(session: Session): string {
-  if (session.source === 'launched') return 'muxtower'
-  if (session.source === 'adopted') return 'tmux'
-  if (session.source === 'codex') return 'Headless'
+/** How the session was started, as a kind: by muxtower (in tmux, or headless: no terminal), found in tmux,
+ *  or (Remote Control) from which app. A tmux session that also runs Remote Control counts as tmux: that is
+ *  where you find it. Null: a Remote Control origin the app does not know yet (`sourceOf` says it as given). */
+export function sourceKindOf(session: Session): SourceKindId | null {
+  if (session.source === 'launched') return 'launched'
+  if (session.source === 'adopted') return 'adopted'
+  // Headless as its source says (`capabilities.headless`; the hub sets it for an older node's headless threads).
+  if (session.capabilities?.headless) return 'headless'
   const origin = session.origin?.toLowerCase()
-  const match = origin ? ORIGINS.find(([pattern]) => pattern.test(origin)) : undefined
-  return match?.[1] ?? origin ?? 'Remote Control'
+  if (!origin) return 'remote_control'
+  return ORIGINS.find(([pattern]) => pattern.test(origin))?.[1] ?? null
+}
+
+/** How the session was started, in words (`sourceKindOf`); an origin the app does not know, as given. */
+export function sourceOf(session: Session): string {
+  const kind = sourceKindOf(session)
+  return kind ? SOURCE_LABEL[kind] : session.origin!.toLowerCase()
 }
 
 // --- agent --------------------------------------------------------------------------------------
 
-/** The agents muxtower ships runtimes for, by runtime name, in the order they are listed. A runtime the
- *  owner defined goes by its own name, after these. */
-export const AGENTS: Record<string, string> = {
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  antigravity: 'Antigravity',
-  opencode: 'opencode',
+/** Which agent the session is (Claude Code, Codex…), as its runtime's TOML names it (`runtime_label`); an
+ *  older daemon sends none: the runtime's name. */
+export const agentOf = (session: Session): string => session.runtime_label || session.runtime
+
+/** Agents by name. */
+export const compareAgents = (a: string, b: string) => a.localeCompare(b)
+
+/** A runtime's mark (`RuntimeInfo.icon`, `Session.runtime_icon`) and the daemon that serves it. */
+export interface RuntimeMark {
+  runtime?: string
+  daemonId: string
+  id: string
 }
-const AGENT_ORDER = Object.values(AGENTS)
 
-/** The agent a runtime runs, as people call it. */
-export const agentName = (runtime: string) => AGENTS[runtime] ?? runtime
+/** The mark of a session's runtime, if its daemon has one. */
+export const markOf = (entry: SessionEntry): RuntimeMark | null =>
+  entry.session.runtime_icon ? { daemonId: entry.daemon.id, id: entry.session.runtime_icon, runtime: entry.session.runtime } : null
 
-/** Which agent the session is (Claude Code, Codex…): what it can do and how it asks follows from it. */
-export const agentOf = (session: Session): string => agentName(session.runtime)
-
-/** Known agents in their order, then the rest by name. */
-export const compareAgents = (a: string, b: string) =>
-  (AGENT_ORDER.indexOf(a) + 1 || 99) - (AGENT_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b)
+/** The mark of the first of these sessions that has one (they run one agent: a group or a filter of it). */
+export const markAmong = (entries: SessionEntry[]): RuntimeMark | null => {
+  for (const entry of entries) {
+    const mark = markOf(entry)
+    if (mark) return mark
+  }
+  return null
+}
 
 /** Whether agents are worth showing on every row: only when the sessions are not all the same agent. */
 export const agentsDiffer = (sessions: Session[]) => new Set(sessions.map((s) => s.runtime)).size > 1
@@ -252,7 +291,7 @@ export const isSettled = (session: Session) => !session.unread && !needsYou(sess
 export const inDesktopApp = (session: Session): boolean => session.source === 'remote_control' && sourceOf(session) === 'Desktop app'
 
 /** Where such a session's messages wait: "the Claude app on <machine>". */
-const claudeAppOn = (session: Session) => `the Claude app on ${deviceOf(session) ?? 'its computer'}`
+const claudeAppOn = (session: Session) => `the Claude app on ${machineShown(session) ?? 'its computer'}`
 
 /** Said under a message the agent has not taken in yet (a `pending` prompt). */
 export const waitingNote = (session: Session): string =>

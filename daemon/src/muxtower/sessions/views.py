@@ -11,6 +11,7 @@ from muxtower.sessions.naming import as_seen, chosen
 from muxtower.sessions.ports import SessionRecord, SessionSource
 
 if TYPE_CHECKING:
+    from muxtower.runtimes.spec import Runtime
     from muxtower.sessions.service import SessionService
 
 
@@ -26,6 +27,9 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     eff = svc.effective(record)
     if eff.pending is not None and runtime is not None and eff.pending.options:
         eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options)
+    pending = eff.pending
+    if pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:
+        pending = pending.model_copy(update={"note": live.trust_note})
     return Session(
         id=record.id,
         name=chosen(record, live.title, as_seen(record, live.title, live.title_origin))[0],
@@ -40,7 +44,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         tmux_socket=record.pane.socket,
         tmux_session=record.tmux_session,
         tmux_pane=record.pane.pane_id,
-        remote_id=live.remote_id,
+        remote_id=live.remote_id or live.linked_id,
         alt_screen=live.alt_screen,
         terminal_attached=live.attached,
         in_background=live.in_background,
@@ -49,27 +53,41 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         background_tasks=list(live.background_tasks),
         capabilities=Capabilities(
             screen=True,
-            conversation=live.transcript is not None,  # read from its transcript
+            # its transcript, or its server's (offered from its launch on: empty until its first message)
+            conversation=live.transcript is not None or live.linked_id is not None or _offered(svc, record, runtime),
             keys=[],
             resize=True,
             rename=True,
             terminate=record.source == SessionSource.LAUNCHED,
             archive=True,
             images=True,  # saved here and pasted in as their paths
-            holds_dialog_input=bool(runtime and runtime.has_dialogs and runtime.config.hold_dialog_input),
+            holds_dialog_input=bool(runtime and runtime.has_dialogs and runtime.holds_input(eff.matched_rule)),
             bang_commands=bool(runtime and runtime.config.bang_commands),
+            shell_prefixes=list(runtime.config.shell_prefixes) if runtime else [],
             left_backgrounds=bool(runtime and runtime.config.left_backgrounds),
             linked_thread=bool(runtime and runtime.config.linked_thread),
+            # bound to Remote Control (the monitor's id); a linked server's session is not
+            remote_control=live.remote_id is not None and not (runtime and runtime.config.linked_thread),
+            # its TOML steps, or a linked server's own abort while its link is up
+            interrupt=bool(runtime and (runtime.config.interrupt or (live.linked and runtime.config.server))),
+            fresh_start=bool(svc.fresh_starts and svc.fresh_starts.offered(record)),
             side_chat=bool(runtime and runtime.config.side_chat is not None),
         ),  # fmt: skip
+        fresh_start=svc.fresh_starts.phase(record.id) if svc.fresh_starts else None,
         state=eff.state,
         state_source=eff.source,
         matched_rule=eff.matched_rule,
         needs_attention=eff.state in ATTENTION_STATES,
-        pending=eff.pending,
+        pending=pending,
         last_message=live.last_message,
         auto_approve=record.auto_approve,
         can_auto_approve=bool(runtime and runtime.config.auto_approve_states),
         created_at=record.created_at,
         updated_at=live.updated_at,
+        conversed_at=record.conversed_at,
     )
+
+
+def _offered(svc: "SessionService", record: SessionRecord, runtime: "Runtime | None") -> bool:
+    """A pane whose runtime runs its own server ([server]) offers its conversation while linked or about to be."""
+    return bool(runtime and runtime.config.server and svc.linker and svc.linker.offers_conversation(record.id))

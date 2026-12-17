@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { createRef, useCallback, useRef, type Ref } from 'react'
 import { expect, it, vi } from 'vitest'
 import { Virtualizer } from '@tanstack/react-virtual'
@@ -380,9 +380,10 @@ it('reads measured sizes from the virtualiser under the rowsâ€™ keys (TanStackâ€
 
 const drawn = () => [...document.querySelectorAll<HTMLElement>('[data-row]')].map((el) => Number(el.dataset.row))
 
-it('draws a short list whole', () => {
+it('draws a short list whole once first painted, what is in view first', async () => {
   render(<List count={WHOLE_UNDER - 1} />)
-  expect(drawn()).toHaveLength(WHOLE_UNDER - 1)
+  expect(drawn().length).toBeLessThan(WHOLE_UNDER - 1)
+  await waitFor(() => expect(drawn()).toHaveLength(WHOLE_UNDER - 1))
 })
 
 it('draws a long one only around what is in view, and the rows it is asked to keep', () => {

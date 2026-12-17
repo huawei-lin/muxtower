@@ -1,7 +1,19 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { onFontsLoaded } from '@/lib/fonts'
+import { layoutWidth } from './layout-width'
 
 /** How long a toolbar control takes to come, go or change its width (`--ease-settle`). */
 export const PRESENCE_MS = 280
+
+/** Not displayed, and marked so (`data-gone`); `displayed` undoes both. */
+function gone(box: HTMLElement) {
+  box.style.display = 'none'
+  box.dataset.gone = ''
+}
+function displayed(box: HTMLElement) {
+  box.style.display = ''
+  delete box.dataset.gone
+}
 
 const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
@@ -9,7 +21,8 @@ const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(p
  * A box (`outer`) whose width follows its content's (`inner`'s) natural width, animated by a CSS transition,
  * so a change of what it holds (other words, controls coming or going) never makes it jump; and which comes
  * and goes (`present`) from nothing: its width from 0, fading in and scaling up from 0.96. Gone, it is not
- * displayed (no gap left in its row). A transition changed mid-way carries on from where it is. Reduced
+ * displayed (no gap left in its row) and marked `data-gone`, for a rule that looks at its neighbours (a sibling
+ * selector, unlike a flex gap, still sees it). A transition changed mid-way carries on from where it is. Reduced
  * motion: fades only (no scale, the width at once).
  *
  * Mounted present, it is simply there, unless `appear` (it was just asked for: Live just turned on); so a
@@ -39,7 +52,9 @@ export function usePresenceWidth(
       const { maxWidth, flexShrink } = content.style
       content.style.maxWidth = 'none'
       content.style.flexShrink = '0'
-      const width = content.offsetWidth
+      // Its laid-out width, unrounded (offsetWidth rounds: 149.08 px became 149 and "Live" read "Li…"), rounded
+      // up to a whole pixel so the words are never a fraction short; layout, not drawn (no scale).
+      const width = Math.ceil(layoutWidth(content))
       content.style.maxWidth = maxWidth
       content.style.flexShrink = flexShrink
       return width
@@ -47,7 +62,7 @@ export function usePresenceWidth(
     /** Where it is now, at once (no transition). */
     const place = (shown: boolean) => {
       box.style.transition = 'none'
-      box.style.display = ''
+      displayed(box)
       box.style.width = shown ? `${measure()}px` : '0px'
       box.style.opacity = shown ? '1' : '0'
       box.style.scale = shown || still ? '1' : '0.96'
@@ -61,9 +76,9 @@ export function usePresenceWidth(
       else if (box.style.display === 'none' || first) place(false) // from nothing
     } else if (!present && first) {
       place(false)
-      box.style.display = 'none'
+      gone(box)
     } else if (!present && was.current) {
-      hide.current = setTimeout(() => void (box.style.display = 'none'), PRESENCE_MS)
+      hide.current = setTimeout(() => gone(box), PRESENCE_MS)
     }
     was.current = present
     resize(box, present ? `${measure()}px` : '0px')
@@ -96,10 +111,17 @@ export function usePresenceWidth(
             resize(box, `${measure()}px`)
           })
     changes?.observe(content, { childList: true, subtree: true, characterData: true })
+    // A web font arriving (the first measure was in the fallback): the words widen inside a box whose width is
+    // fixed, so no child resizes and the observer above never hears of it. Measured again once it has.
+    const stop = onFontsLoaded(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => resize(box, `${measure()}px`))
+    })
     return () => {
       cancelAnimationFrame(frame)
       sizes?.disconnect()
       changes?.disconnect()
+      stop()
     }
   }, [present, appear, outer, inner])
   /** A new width, eased to; meanwhile the box says so (`data-easing`): its words clip rather than show an

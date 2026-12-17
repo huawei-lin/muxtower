@@ -7,6 +7,7 @@ import contextvars
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -16,6 +17,8 @@ from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import _token_of
 from tests.test_listing import sent as node_session
 from tests.test_teams import _tool
+
+pytestmark = pytest.mark.usefixtures("signed_in")  # automatic: a signed-in runtime that can host it
 
 MARK = "concierge (the owner's assistant)"
 

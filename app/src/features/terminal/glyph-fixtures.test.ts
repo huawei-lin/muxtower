@@ -39,3 +39,19 @@ describe('glyph fixtures', () => {
     }
   }
 })
+
+describe('painted glyphs copy as themselves', () => {
+  for (const fixture of FIXTURES) {
+    it(`${fixture.name}: a line's text, outside its painted layer, is the line's own characters (a frame's ┌──┐, a block's █)`, () => {
+      for (const line of fixture.lines(46)) {
+        const root = document.createElement('div')
+        root.innerHTML = ansiToLines(line)[0]!
+        root.querySelectorAll('.term-paint').forEach((paint) => {
+          expect(paint.textContent).toBe('') // shapes only: nothing of it is copied
+          paint.remove()
+        })
+        expect(root.textContent).toBe(line.replace(/\x1b\[[0-9;]*m/g, ''))
+      }
+    })
+  }
+})

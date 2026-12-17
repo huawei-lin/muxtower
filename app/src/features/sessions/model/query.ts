@@ -266,7 +266,7 @@ export function groupEntries(
   const pinned = sorted.filter((e) => !isAssistant(e.session) && e.session.pinned)
   const rest = sorted.filter((e) => !isAssistant(e.session) && !e.session.pinned)
   const groups: Group[] = [
-    ...(assistant.length ? [{ key: 'assistant', label: 'Assistant', entries: assistant, implies: {} }] : []),
+    ...(assistant.length ? [{ key: 'assistant', label: 'Concierge', entries: assistant, implies: {} }] : []),
     ...(pinned.length ? [{ key: 'pinned', label: 'Pinned', entries: pinned, implies: {} }] : []),
   ]
   if (!rest.length) return groups

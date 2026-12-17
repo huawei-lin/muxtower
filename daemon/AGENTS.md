@@ -29,7 +29,8 @@ src/muxtower/
               images.py / inline.py / media.py / media_reading.py / media_routes.py: the images and videos a
               conversation shows (paths it writes, images inside tool results), served by content, only those;
               marks.py: the owner's marks (unread, hidden, notify level); decorate.py: what the directory fills in; archive.py / archiving.py: archived sessions (ended, kept
-              to read); placement.py: where the owner says a session runs; merged.py: a tmux pane and its Remote Control session as one entry; turns.py: finished turns;
+              to read); finding.py: the conversation of a pane that never linked, found in its agent's store by its folder and time; placement.py: where the owner says a session runs; merged.py: a tmux pane and its Remote Control session as one entry;
+              archived_bridges.py: an archived pane's Remote Control sessions end with it (never listed on their own); turns.py: finished turns;
               former_bridges.py: Remote Control sessions on their own that a live session's conversation ran before, found by
               their first message and folded into it (a node's sessions too: the hub asks each node, `carries`)
   agents/     agent plugins beyond the terminal: which session a pane runs, its transcript format
@@ -38,7 +39,9 @@ src/muxtower/
               accounts.py: the account each agent here runs as
   sources/    other session sources, one folder each (remote_control: Anthropic's Remote Control API;
               codex: Codex threads run headless in muxtower's own Codex app-server, and, as shared.py,
-              the threads of the app-server Codex's own clients share on this machine: Remote Control for Codex)
+              the threads of the app-server Codex's own clients share on this machine: Remote Control for Codex;
+              opencode: the API a pane's own OpenCode serves, linked per pane by sessions/linking.py through
+              the LINKED_PROTOCOLS registry of linked.py, and its database read-only once the pane has ended)
   nodes/      other daemons joined to this one (hub and nodes): as a hub, hub.py (who joined, their last
               report), source.py (their sessions as one more source), directory.py (what else goes to a
               node), processes.py (where the hub's Remote Control sessions run), link.py; as a node,
@@ -59,9 +62,14 @@ src/muxtower/
   subscriptions/ plan usage: the Claude and Codex plans this machine's CLIs are signed into (Default and each configured
               account, `sources.py`), read from their providers (never signing in again), told to the hub (`plan_usage` event), kept there per account (`GET /v1/plan-usage`);
               not `usage/`, which is what the daemon process uses
+  tokens/     session token usage and context pressure, read from each agent's own logs by its runtime's `[usage]`
+              (readers keyed by format, model windows and estimated API prices as data, the auto-compact window from
+              the agent's settings); kept in SQLite; `Session.context`, `GET /v1/sessions/{id}/usage`, a node's over
+              the link (`session_usage`); never plan usage
   summaries/  short versions of long replies: a Summarizer port (claude/codex CLI adapters), SQLite cache, background loop
   asr/        speech to text for voice replies: a Transcriber port (OpenAI-compatible adapter: Groq, OpenAI)
-  concierge/  the owner's assistant: a Claude Code session kept running, its MCP config, watched sessions
+  concierge/  the owner's assistant: a session kept running on a runtime that can host it (launch.py: its confined command
+              line; lifecycle.py: started, and started again in place of one before), watched sessions
   chips/      the app's groups of projects (`service.py`), order of projects (`project_order.py`) and their colours
               (`project_colours.py`: given as the hub first lists a project, under a lock), kept on the hub;
               a node asks its hub (HUB_METHODS)
@@ -142,6 +150,12 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - One capture loop serves every consumer (list, stream, push, auto-approve) through a shared in-memory cache owned by `terminal/`; consumers never call tmux on their own cadence. A session source works the same way: one poll loop fills its cache, everything else reads it. A cache shared by a loop thread and request threads is guarded by a lock that is never held across I/O.
 - A source routes nothing itself: `sessions/directory.py` checks capabilities and dispatches; routes call the directory, never a source.
 - Anything that sends keys or answers a prompt re-reads live state immediately before sending.
+- Text the daemon types into a session, or starts one with, that the owner did not write opens with muxtower's
+  own head (`teams/heads.py`: a teammate's, an event's, a trigger's), so the conversation tells it from the
+  owner's words; a head the text brings is taken off first (`strip_brought`). `scripts/check-daemon-writes.py`
+  (in `make check`) finds each `SendInput(text=…)` and `prompt=` and fails unless
+  `scripts/daemon-writes-allowed.txt` names its head function, or why it has none (the owner's route, a slash
+  command, a node forwarding).
 - Adapters translate their client's failures into domain errors (`Unavailable` → 502 for an upstream failure); vendor or httpx exceptions never reach a route.
 
 ## Auth & security
@@ -151,6 +165,11 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - Tokens accepted as `Authorization: Bearer`, WS subprotocol `bearer.<token>`, or `?access_token=` (never `?token=`, which gates count as a guess); the access log filter redacts it. Every 401 the daemon sends carries `X-Muxtower-Auth`, so clients can tell a revoked token from a gate in front.
 - Pairing claim is rate-limited and single-use; failed token checks are rate-limited per client IP.
 - Never launch anything but a registered runtime binary (or the configured summarizer CLI); no shell strings from the API.
+- Text muxtower types into a session for anyone but the owner (an agent's send_message, send_task or start_session, a
+  trigger's, the Inbox's, a relay) is refused when a line of it would start with one of the session's runtime
+  `shell_prefixes` (`!`): the agent would run it as a shell command, outside its tools (`sessions/shell_prefix.py`).
+  The owner is a device caller (`Caller.is_owner`; a node's call only when the node says `owner`); their own input is
+  never checked. A new writer checks it too. A session name holds no control character (`sessions/name_rules.py`).
 - Text from agents is untrusted: a summarizer runs with no tools, settings or MCP servers, in an empty directory, and gets the text on stdin.
 - MCP tools act with the calling device's token and every call is audited (`mcp:<tool>`). The concierge gets its own token, minted at each start and written only into its 0600 MCP config.
 - Provider keys (speech to text) stay on the daemon; transcripts and recordings are never logged or stored.
@@ -160,8 +179,12 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 
 - pytest + httpx `AsyncClient` against an app built by the factory with a temp state dir.
 - tmux is replaced at the `TmuxPort` boundary by `tests/fakes.py`, Remote Control at `RemoteControlPort` by `tests/rc_fakes.py`, in unit tests; tests never call Anthropic. `tests/integration/` runs against a real tmux server on a throwaway socket (skipped when tmux is missing). Never touch the user's real tmux servers in tests.
+- Anything read off the screen as a prompt or a menu goes through `Runtime.dialog_lines` (with or without the panel's frame), never the whole screen: the conversation above the input box quotes dialogs and echoes past prompts ("❯ " and its wrapped lines) that line up like choices.
 - Screen rules are tested against screen samples in `tests/screens.py`, shaped like real captures (no side borders, full-width separators); a new rule or a rule fix adds a sample. Never commit a real capture: it contains someone's conversation.
 - A bug fixed gets a regression test.
+- A scheduled check (a look on a timer, as the update check's daily look) has one test from an empty store through
+  the schedule, nothing seeded: a test that seeds the store cannot see a schedule that waits too long
+  (`tests/test_hub_update.py`, the old look to the Update button).
 
 ## Forbidden
 

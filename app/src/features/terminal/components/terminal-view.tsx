@@ -2,6 +2,7 @@ import { ArrowDown, MoveHorizontal } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { countRender } from '@/lib/diagnostics'
 import { getTerminalScroll, setTerminalScroll } from '@/lib/session-scroll'
+import { onFontsLoaded } from '@/lib/fonts'
 import { TOUCH_QUERY } from '@/lib/use-media-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -178,7 +179,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(scrollBox)
-    document.fonts?.addEventListener('loadingdone', measure)
+    const stopFonts = onFontsLoaded(measure)
     // The frame changed on purpose: fit once it settles (the debounce above), never taken for a bounce.
     const unwatch = watchFrame((c) => {
       if (c === 'fullscreen') epoch++
@@ -189,9 +190,20 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
       clearTimeout(timer)
       unwatch()
       observer.disconnect()
-      document.fonts?.removeEventListener('loadingdone', measure)
+      stopFonts()
     }
   }, [onFit, fontSize])
+
+  // Wider than the view (offered a refit where this view does not fit itself): checked as lines are drawn, and
+  // again when the web font arrives, which widens the lines and not the box.
+  useEffect(
+    () =>
+      onFontsLoaded(() => {
+        const scrollBox = scroller.current
+        if (scrollBox) setTooWide(scrollBox.scrollWidth > scrollBox.clientWidth + 2)
+      }),
+    [],
+  )
 
   const onScroll = () => {
     const scrollBox = scroller.current!
@@ -234,7 +246,8 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
         <div ref={emojiProbe} aria-hidden className="pointer-events-none invisible absolute w-max">
           💗💗💗💗💗💗💗💗💗💗
         </div>
-        <div ref={body} />
+        {/* One div per line, written by the effect above. */}
+        <div ref={body} data-lines />
       </div>
       {stale ? (
         <Badge className="pointer-events-none absolute top-2 right-3" aria-live="polite">

@@ -350,11 +350,23 @@ def test_the_app_reads_the_notice_and_dismisses_it_for_every_device(
 ) -> None:
     app, phone, _ = wired
     assert TestClient(app).get("/v1/update").status_code == 401
-    assert phone.get("/v1/update").json() == {"enabled": True, "notice": None}  # not asked yet
+    assert phone.get("/v1/update").json() == {
+        "enabled": True,
+        "notice": None,
+        "available": None,
+        "run": None,
+        "asked_at": None,
+        "answered_at": None,
+        "stale": True,
+    }  # not asked yet
     app.state.update_check.tick()
     shown = phone.get("/v1/update").json()
     assert shown["notice"]["latest"] == "0.1.201" and shown["notice"]["install"] == "pipx"
-    assert phone.post("/v1/update/dismiss").json() == {"enabled": True, "notice": None}
+    asked = NOW.isoformat().replace("+00:00", "Z")
+    assert phone.post("/v1/update/dismiss").json() == {
+        "enabled": True, "notice": None, "available": None, "run": None, "asked_at": asked, "answered_at": asked,
+        "stale": False,
+    }  # fmt: skip
     _, other = app.state.tokens.create("laptop")
     assert TestClient(app, headers={"Authorization": f"Bearer {other}"}).get("/v1/update").json()["notice"] is None
 
@@ -367,7 +379,10 @@ def test_the_setting_turns_it_off_from_the_app(wired: tuple[FastAPI, TestClient,
     assert (view["hub_only"], view["value"], view["default"]) == (True, False, True)
     app.state.update_check.tick()
     assert fake.asked == []
-    assert phone.get("/v1/update").json() == {"enabled": False, "notice": None}
+    assert phone.get("/v1/update").json() == {
+        "enabled": False, "notice": None, "available": None, "run": None, "asked_at": None, "answered_at": None,
+        "stale": False,
+    }  # fmt: skip
 
 
 def test_a_source_checkout_or_a_node_never_looks(make_app: Callable[..., FastAPI]) -> None:
@@ -378,8 +393,8 @@ def test_a_source_checkout_or_a_node_never_looks(make_app: Callable[..., FastAPI
 
 def test_the_store_keeps_everything(store: SqliteKnownStore) -> None:
     known = Known(
-        asked_at=NOW, releases={"0.1.1": NOW}, important={"0.1.1": "security"}, dismissed_at=NOW,
-        dismissed_latest="0.1.1",
+        asked_at=NOW, answered_at=NOW - timedelta(days=1), releases={"0.1.1": NOW}, important={"0.1.1": "security"},
+        dismissed_at=NOW, dismissed_latest="0.1.1",
     )  # fmt: skip
     store.save(known)
     assert store.load() == known

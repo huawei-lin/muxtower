@@ -2,7 +2,7 @@ import { shortenHome } from '@/lib/folder-paths'
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import { OTHER } from './belongs'
-import { NO_ENVIRONMENT, UNKNOWN_ACCOUNT, UNKNOWN_FOLDER, agentName, type SessionEntry } from './facets'
+import { NO_ENVIRONMENT, UNKNOWN_ACCOUNT, UNKNOWN_FOLDER, type SessionEntry } from './facets'
 import { looseIn } from './workspaces'
 import { facetsOf, folderSuggestions } from './counts'
 import {
@@ -233,10 +233,10 @@ describe('presetForQuery (context-aware new session from sidebar & chips)', () =
 
   it('prefills agent runtime for all supported and custom agents', () => {
     const entries = [
-      entry(hub({ id: 's1', runtime: 'claude-code' })),
-      entry(hub({ id: 's2', runtime: 'codex' })),
-      entry(hub({ id: 's3', runtime: 'antigravity' })),
-      entry(hub({ id: 's4', runtime: 'opencode' })),
+      entry(hub({ id: 's1', runtime: 'claude-code', runtime_label: 'Claude Code' })),
+      entry(hub({ id: 's2', runtime: 'codex', runtime_label: 'Codex' })),
+      entry(hub({ id: 's3', runtime: 'antigravity', runtime_label: 'Antigravity' })),
+      entry(hub({ id: 's4', runtime: 'opencode', runtime_label: 'OpenCode' })),
       entry(hub({ id: 's5', runtime: 'my-agent' })),
     ]
     expect(presetForQuery(entries, NODES, baseQuery({ agent: 'Claude Code' }))).toEqual({
@@ -247,14 +247,13 @@ describe('presetForQuery (context-aware new session from sidebar & chips)', () =
       preset: { daemonId: '', node: null, cwd: '', runtime: 'codex' },
       label: 'New Codex session',
     })
-    const agyLabel = agentName('antigravity')
-    expect(presetForQuery(entries, NODES, baseQuery({ agent: agyLabel }))).toEqual({
+    expect(presetForQuery(entries, NODES, baseQuery({ agent: 'Antigravity' }))).toEqual({
       preset: { daemonId: '', node: null, cwd: '', runtime: 'antigravity' },
-      label: `New ${agyLabel} session`,
+      label: 'New Antigravity session',
     })
-    expect(presetForQuery(entries, NODES, baseQuery({ agent: 'opencode' }))).toEqual({
+    expect(presetForQuery(entries, NODES, baseQuery({ agent: 'OpenCode' }))).toEqual({
       preset: { daemonId: '', node: null, cwd: '', runtime: 'opencode' },
-      label: 'New opencode session',
+      label: 'New OpenCode session',
     })
     expect(presetForQuery(entries, NODES, baseQuery({ agent: 'my-agent' }))).toEqual({
       preset: { daemonId: '', node: null, cwd: '', runtime: 'my-agent' },
@@ -264,7 +263,15 @@ describe('presetForQuery (context-aware new session from sidebar & chips)', () =
 
   it('prefills account (with inferred machine and runtime) and Headless source', () => {
     const entries = [
-      entry(nodeTmux({ id: 'mac~a1', runtime: 'codex', account: 'Work', source: 'codex' })),
+      entry(
+        nodeTmux({
+          id: 'mac~a1',
+          runtime: 'codex',
+          account: 'Work',
+          source: 'codex',
+          capabilities: { headless: true } as Session['capabilities'],
+        }),
+      ),
       entry(hub({ id: 'h1', runtime: 'claude-code', account: 'Personal', source: 'launched' })),
     ]
     expect(presetForQuery(entries, NODES, baseQuery({ account: 'Work' }))).toEqual({

@@ -1,6 +1,7 @@
+import { APP_LAYOUT } from '@/features/settings/model/app-layout'
 import { useMatch, useNavigate } from '@tanstack/react-router'
 import { chordMatches, overlayOpen, paletteKeys, SHORTCUTS } from '@/lib/shortcuts'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CommandPalette, type PaletteItem, type PaletteSection } from '@/components/ui/command-palette'
 import { ink, look } from '@/components/ui/intents'
 import { ProjectTag } from '@/components/ui/project-hue'
@@ -11,14 +12,14 @@ import { SessionActions, type SessionAction } from '@/features/sessions/componen
 import { belongingsOf, type Belonging } from '@/features/sessions/model/belongs'
 import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
 import { chipMembers } from '@/features/sessions/model/chip-groups'
-import { deviceOf, entryKey, isAssistant, roleNameOf, type SessionEntry } from '@/features/sessions/model/facets'
+import { entryKey, isAssistant, machineShown, roleNameOf, type SessionEntry } from '@/features/sessions/model/facets'
 import { presetForQuery, presetForSession } from '@/features/sessions/model/new-here'
 import { parseListSearch, toQuery, type ListSearch } from '@/features/sessions/model/search'
-import { useListPrefs, useNewSessionRequest, useSessionViews } from '@/features/sessions/store'
+import { shownView, useListPrefs, useNewSessionRequest, useSessionViews } from '@/features/sessions/store'
+import { usePairedDaemons } from '@/lib/daemons/store'
 import { toggleLive } from '@/features/voice/live/engine'
 import { LAYOUT_LABEL, layoutsFor, useLayoutPrefs } from '@/lib/layout-prefs'
 import { SIDEBAR_QUERY, SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
-import { usePairedDaemons } from '@/lib/daemons/store'
 import { useAttachPickers } from '@/lib/attach-picker'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { ago } from '@/lib/time'
@@ -68,10 +69,15 @@ export function PaletteHost() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  // The palette (and the open session's actions it offers) is made when first opened, not with every page:
+  // closed, it showed nothing, yet drew again with every change to any session. Kept after, for its close.
+  const open = usePalette((s) => s.open)
+  const [made, setMade] = useState(open)
+  if (open && !made) setMade(true)
   return (
     <>
       <ShortcutSheet />
-      {current ? (
+      {!made ? null : current ? (
         <SessionActions daemonId={current.daemon.id} session={current.session} open>
           {(actions) => <Palette entries={entries} current={current} actions={actions} />}
         </SessionActions>
@@ -95,7 +101,7 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
   const toggleSessionOnly = useLayoutPrefs((s) => s.toggleSessionOnly)
   const layouts = layoutsFor({ dock: useMediaQuery(SIDEBAR_QUERY), split: useMediaQuery(SPLIT_QUERY) })
   const setView = useSessionViews((s) => s.setView)
-  const chosenView = useSessionViews((s) => (current ? (s.views[current.key] ?? s.last) : undefined))
+  const chosenView = useSessionViews((s) => (current ? s.views[current.key] : undefined))
   const hub = usePairedDaemons()[0]
   const search =
     useMatch({
@@ -164,18 +170,17 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
   if (current) {
     const { screen, conversation } = current.session.capabilities
     if (screen && conversation) {
-      const to = chosenView === 'conversation' ? 'terminal' : 'conversation'
+      const to = shownView(chosenView, { screen, conversation }) === 'conversation' ? 'terminal' : 'conversation'
       commands.push({ id: 'view', label: `Switch to the ${to}`, run: () => setView(current.key, to) })
     }
   }
   commands.push({ id: 'shortcuts', label: 'Keyboard shortcuts', keys: paletteKeys('cheatSheet'), run: () => openSheet(true) })
-  commands.push({ id: 'daemons', label: 'Open Daemons', run: () => void navigate({ to: '/daemons' }) })
-  const settingsOf = current?.daemon.id ?? hub?.id
-  if (settingsOf)
+  commands.push({ id: 'settings', label: 'Open Settings', run: () => void navigate({ to: '/settings' }) })
+  for (const c of APP_LAYOUT.categories)
     commands.push({
-      id: 'settings',
-      label: 'Open Settings',
-      run: () => void navigate({ to: '/daemons/$daemonId/settings', params: { daemonId: settingsOf } }),
+      id: `settings-${c.id}`,
+      label: `Settings: ${c.title}`,
+      run: () => void navigate({ to: '/settings/$category', params: { category: c.id } }),
     })
 
   const openSession = (e: SessionEntry) =>
@@ -287,7 +292,7 @@ function SessionItem({ session, place }: { session: Session; place: Belonging })
               {project}
             </ProjectTag>
           ) : null}
-          <span className={`${look.tag} shrink-0`}>{deviceOf(session) ?? '—'}</span>
+          <span className={`${look.tag} shrink-0`}>{machineShown(session) ?? '—'}</span>
           <span className={`${ink.meta} ${ink.count} shrink-0`}>{ago(session.updated_at)}</span>
         </div>
         {where ? <div className={`${ink.meta} truncate`}>{where}</div> : null}

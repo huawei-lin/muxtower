@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from muxtower.errors import Unavailable
+from muxtower.errors import Invalid, Unavailable
 from muxtower.mcp import reach
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.session_tools import SessionTools, StartArgs
@@ -23,6 +23,10 @@ class Hub:
         self.slow = slow
         self.made: dict[str, Session] = {}
         self.audit: list[tuple[str, str, str | None, str | None]] = []
+        self.local = self  # its runtimes, for the shell-prefix check on a prompt: none known here
+
+    def resolve_runtime(self, name: str) -> Any:
+        raise Invalid(f"unknown runtime {name!r}")
 
     def create(self, request: CreateSession) -> Session:
         time.sleep(self.slow)
@@ -32,6 +36,9 @@ class Hub:
 
     def get(self, session_id: str) -> Session:
         return self.made[session_id]
+
+    def find(self, session_id: str) -> Session | None:  # who a caller is, for the head on its prompt
+        return self.made.get(session_id)
 
     def update(self, session_id: str, patch: Any) -> Session:
         self.made[session_id].name = patch.name
@@ -159,6 +166,33 @@ def test_a_role_too_long_for_one_is_the_role_and_its_note() -> None:
     short = Teams()
     Hub().tools(short).start_session(ASKED.model_copy(update={"role": "x " * 90 + "end"}))
     assert short.role == (("x " * 90 + "end"), None)  # 183 characters: a role as it is
+
+
+def test_a_note_comes_with_the_role_and_before_a_long_roles_rest() -> None:
+    from muxtower.teams.service import NOTE_CHARS, ROLE_CHARS
+
+    teams = Teams()
+    Hub().tools(teams).start_session(ASKED.model_copy(update={"role": "g2 worker", "note": "builds the  glasses app"}))
+    assert teams.role == ("g2 worker", "builds the glasses app")
+    both = Teams()
+    long = "crawler worker — " + "moves the crawler to the new queue " * 6
+    text = Hub().tools(both).start_session(ASKED.model_copy(update={"role": long, "note": "reports to the lead"}))
+    assert both.role is not None and both.role[0] == "crawler worker"
+    assert (both.role[1] or "").startswith("reports to the lead; moves the crawler to the new queue")
+    assert f"its role was longer than {ROLE_CHARS} characters" in text and "after the note given" in text
+    cut = Teams()
+    text = Hub().tools(cut).start_session(ASKED.model_copy(update={"role": long, "note": "n " * 200}))
+    assert cut.role is not None and len(cut.role[1] or "") == NOTE_CHARS and (cut.role[1] or "").endswith("…")
+    assert f"its note was cut to {NOTE_CHARS} characters" in text
+    alone = Teams()
+    alone.role = ("crawler worker", None)  # a resumed session's role, kept
+    Hub().tools(alone).start_session(ASKED.model_copy(update={"note": "moves the crawler"}))
+    assert alone.role == ("crawler worker", "moves the crawler")
+    bare = Teams()  # a fresh session: a note alone is kept, and the start says it shows only with a role
+    text = Hub().tools(bare).start_session(ASKED.model_copy(update={"note": "moves the crawler"}))
+    assert bare.role == ("", "moves the crawler")
+    assert "a note shows only with a role: give it one (set_role)" in text and "note was cut" not in text
+    assert "note was cut" not in Hub().tools(Teams()).start_session(ASKED.model_copy(update={"role": "dev"}))
 
 
 def test_a_node_asks_again_when_the_hubs_answer_is_lost_and_gets_the_same_session(

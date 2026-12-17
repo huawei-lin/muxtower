@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from muxtower.errors import Conflict
+from muxtower.errors import Conflict, Unavailable
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.sessions.models import Capabilities, Conversation, ConversationItem, ResumeBlock, Session, StateSource
 from muxtower.sessions.ports import ArchiveRecord, ArchiveRepository
@@ -76,9 +76,12 @@ class SessionArchive:
         self.repo = repo
         self.hide_after_days = hide_after_days
         self.transcripts = transcripts
+        self.transcript_key: Callable[[str], str | None] = lambda _: None  # a runtime's transcript format (app)
+        self.deleted: Callable[[str], None] | None = None  # set by the app: what else goes with its copy
         self._lock = threading.Lock()
         self._records = {r.session_id: r for r in repo.list()}
         self.judge: Judge | None = None  # set by the recovery service, which starts them again
+        self.on_kept: Callable[[str], None] | None = None  # set by the recovery service: archived (again) here
         # Each record's view, read once: kept while the record is the same object (a change replaces it)
         # and so is whether it can be started again. Listed sessions are never changed in place.
         self._kept: dict[str, tuple[ArchiveRecord, Session, ResumeBlock | None, Session]] = {}
@@ -109,10 +112,17 @@ class SessionArchive:
         with self._lock:
             return {i for r in self._records.values() for i in (r.session_id, r.remote_id) if i}
 
-    def revive(self, listed: Iterable[Session]) -> None:
-        """Out of the archive: each archived session a source lists again, used since it was archived."""
+    def ids(self) -> set[str]:
+        """Every archived session's id, listed or not (`hide_after_days`)."""
         with self._lock:
-            by_id = {i: r for r in self._records.values() for i in (r.session_id, r.remote_id) if i}
+            return set(self._records)
+
+    def revive(self, listed: Iterable[Session]) -> None:
+        """Out of the archive: each archived session a source lists again, used since it was archived. By its
+        own id only: a tmux pane's Remote Control session listed again (its log written to once the pane had
+        closed) brings back no pane, and the pane's archived entry is its history: it stays."""
+        with self._lock:
+            by_id = dict(self._records)
             used = {
                 record.session_id
                 for session in listed
@@ -163,13 +173,39 @@ class SessionArchive:
         with self._lock:
             return self._records.get(session_id)
 
+    def records(self) -> list[ArchiveRecord]:
+        """Every archived session's record, listed or not."""
+        with self._lock:
+            return list(self._records.values())
+
+    def found(self, record: ArchiveRecord, transcript: str | None, relaunch: str) -> bool:
+        """Its conversation looked for since it was archived (`finding.py`): kept with what resumes it (and that it
+        was looked for), and where to read it when found, unless the record changed meanwhile (resumed, deleted,
+        archived again). Whether it was."""
+        with self._lock:
+            if self._records.get(record.session_id) is not record:
+                return False
+            changed = replace(record, transcript=transcript or record.transcript, relaunch=relaunch)
+            self.repo.add(changed)
+            self._records[record.session_id] = changed
+            return True
+
     def conversation(self, session_id: str, after: int, limit: int) -> Conversation:
         with self._lock:
             record = self._records.get(session_id)
         if record is None:
             raise Conflict("this session is not archived")
         if record.transcript and self.transcripts:
-            return self.transcripts.conversation(session_id, record.transcript, after, limit)
+            key = self.transcript_key(Session.model_validate_json(record.session).runtime)
+            try:
+                said = self.transcripts.conversation(session_id, record.transcript, after, limit, key)
+            except Unavailable:
+                if record.items is None:
+                    raise
+            else:
+                if said.latest_seq > 0 or record.items is None:
+                    return said
+            # Its agent's store cannot be read or no longer holds it (deleted there): the items kept beside it.
         items = [ConversationItem.model_validate(i) for i in json.loads(record.items or "[]")]
         newer = [i for i in items if i.seq > after]
         page = newer[-limit:] if after == 0 else newer[:limit]
@@ -181,8 +217,12 @@ class SessionArchive:
     ) -> None:  # fmt: skip
         """Keeps an ended session: its view, and its transcript or else its conversation items; `relaunch`,
         what starts it again (`recovery/`)."""
+        # Its held messages are not kept: an archived session takes no input, and one resumed runs a new turn of its
+        # agent, where text meant for a dialog of the old one would be sent blindly. The owner is told how many.
         if session.held_inputs and session.pending and session.pending.login:
             session = session.model_copy(update={"login_input_notice_id": uuid4().hex})
+        elif session.held_inputs:
+            session = session.model_copy(update={"held_not_sent": len(session.held_inputs)})
         if session.held_inputs:
             session = session.model_copy(update={"held_inputs": []})
         record = ArchiveRecord(
@@ -190,15 +230,36 @@ class SessionArchive:
             remote_id=session.remote_id,
             session=session.model_dump_json(),
             transcript=transcript,
-            items=None if transcript or items is None else json.dumps([i.model_dump(mode="json") for i in items]),
+            # its items: where it has no transcript, or beside one in its agent's store (the caller's choice)
+            items=None if items is None else json.dumps([i.model_dump(mode="json") for i in items]),
             archived_at=datetime.now(UTC),
             relaunch=relaunch,
         )
         self.repo.add(record)
         with self._lock:
             self._records[session.id] = record
+        if self.on_kept is not None:
+            self.on_kept(session.id)  # archived since it was started again: no longer a start to put back
+
+    def take_out(self, session_id: str, started_at: datetime) -> None:
+        """Out of Archived because it runs again (`recovery/`): held in `resuming` until proven; what else
+        muxtower kept of it stays with it."""
+        self.repo.take_out(session_id, started_at)
+        with self._lock:
+            self._records.pop(session_id, None)
+
+    def put_back(self, record: ArchiveRecord) -> bool:
+        """Archived again as it was (its start failed: `recovery/`), unless it was archived again meanwhile (a
+        newer record, never replaced); whether it was."""
+        with self._lock:
+            if record.session_id in self._records or not self.repo.add(record, replace=False):
+                return False
+            self._records[record.session_id] = record
+            return True
 
     def delete(self, session_id: str) -> None:
         self.repo.delete(session_id)
+        if self.deleted is not None:
+            self.deleted(session_id)  # what else muxtower kept of it (`tokens/`)
         with self._lock:
             self._records.pop(session_id, None)
