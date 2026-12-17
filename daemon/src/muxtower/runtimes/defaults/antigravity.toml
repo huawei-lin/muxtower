@@ -20,6 +20,8 @@ prompt_args = ["--prompt-interactive={prompt}"]
 interrupt = [{ key = "Escape" }]
 shell_prefixes = ["!"]
 slash_via_terminal = true
+# Pasting an image path attaches it above the divider, leaving the text box empty so Enter is ignored.
+image_only_text = "[Image]"
 option_values = [
   "--add-dir", "--agent", "--conversation", "--effort", "-i", "--input-format", "--json-schema",
   "--log-file", "--mode", "--model", "--output-format", "--print-timeout", "--project",

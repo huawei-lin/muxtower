@@ -97,10 +97,15 @@ export const useOutbox = create<Outbox>()((set) => ({
 }))
 
 // How a prompt may be recorded otherwise than typed: Claude Code wraps pasted text in tags (older versions
-// kept only a placeholder for it), and spacing changes.
+// kept only a placeholder for it), spacing changes, and agents may strip invisible format/control characters
+// (e.g. U+200B zero-width spaces copied from KaTeX struts) or normalize Unicode.
 const PASTED = /<\/?pasted_content\b[^>]*>/g
 const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+[^\]]*\]/g
-const keyOf = (text: string | null | undefined) => (text ?? '').replace(PASTED, '').replace(/\s+/g, '')
+const keyOf = (text: string | null | undefined) =>
+  (text ?? '')
+    .replace(PASTED, '')
+    .replace(/[\s\p{Cf}\p{Cc}]+/gu, '')
+    .normalize('NFC')
 const same = (sent: string, recorded: string) => {
   const a = keyOf(sent)
   const b = keyOf(recorded)

@@ -56,6 +56,14 @@ describe('confirmed', () => {
     const sent = [{ ...message('a', 'hi', 1), seq: 2 }, message('b', 'again', 1)]
     expect(confirmed(sent, [prompt(1, 'hi'), prompt(2, 'hi')])).toEqual(new Map())
   })
+
+  it('confirms a prompt even when the agent strips invisible format/control characters or normalizes Unicode', () => {
+    const quotedWithStrut = '> 左半边用正向（\n> 𝑧\n> 𝑡\n> \u200b\n> 往后连跳\n\n所以这里是要做多次 flow？'
+    const recordedClean = '> 左半边用正向（\n> 𝑧\n> 𝑡\n> \n> 往后连跳\n\n所以这里是要做多次 flow？'
+    expect(confirmed([message('a', quotedWithStrut, 0)], [prompt(1, recordedClean)])).toEqual(new Map([['a', 1]]))
+    // BOM / zero-width joiners / NFD vs NFC normalization
+    expect(confirmed([message('b', '\ufeffcafe\u0301\u200c', 0)], [prompt(2, 'caf\u00e9')])).toEqual(new Map([['b', 2]]))
+  })
 })
 
 it('is queued while the agent works, and not delivered a moment after it stopped without it', () => {

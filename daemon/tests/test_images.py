@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.attachments.routes import FILENAME_HEADER
 from muxtower.sources.remote_control.adapter import AnthropicRemoteControl
 from muxtower.terminal import service as terminal_service
 from muxtower.terminal.models import ImageInput
@@ -59,3 +60,63 @@ def test_remote_control_gets_the_images_inside_the_message() -> None:
     content = event["message"]["content"]
     assert sid == "cse_1" and [b["type"] for b in content] == ["image", "text"]
     assert content[0]["source"] == {"type": "base64", **IMAGE} and content[1]["text"] == "what is this?"
+
+
+def test_image_only_fallback_text_for_runtimes_that_detach_pasted_images(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(terminal_service, "PASTE_SECONDS", 0)
+    agy_pane = tmux.add_pane("default", "agy-work", "agy")
+    codex_pane = tmux.add_pane("default", "codex-work", "codex")
+    app.state.monitor.tick()
+    by_runtime = {s["runtime"]: s["id"] for s in client.get("/v1/sessions", headers=auth).json()}
+    agy_id, codex_id = by_runtime["antigravity"], by_runtime["codex"]
+
+    # Antigravity: image-only (empty or whitespace text) injects runtime image_only_text before Enter.
+    for empty_text in ("", "   \t "):
+        agy_pane.sent.clear()
+        res = client.post(
+            f"/v1/sessions/{agy_id}/input", json={"text": empty_text, "enter": True, "images": [IMAGE]}, headers=auth
+        )
+        assert res.status_code == 204
+        assert [k for k, _ in agy_pane.sent] == ["paste", "text", "key"]
+        assert agy_pane.sent[1:] == [("text", "[Image]"), ("key", "Enter")]
+
+    # Antigravity: non-empty text or enter=False never injects fallback text.
+    agy_pane.sent.clear()
+    res = client.post(
+        f"/v1/sessions/{agy_id}/input", json={"text": "look at this", "enter": True, "images": [IMAGE]}, headers=auth
+    )
+    assert res.status_code == 204
+    assert agy_pane.sent[1:] == [("text", "look at this"), ("key", "Enter")]
+
+    agy_pane.sent.clear()
+    res = client.post(
+        f"/v1/sessions/{agy_id}/input", json={"text": "", "enter": False, "images": [IMAGE]}, headers=auth
+    )
+    assert res.status_code == 204
+    assert [k for k, _ in agy_pane.sent] == ["paste"]
+
+    # Antigravity: image + file attachment already populates the box with the file path; no fallback needed.
+    agy_pane.sent.clear()
+    up = client.post(
+        f"/v1/sessions/{agy_id}/attachments",
+        content=b"hello",
+        headers={**auth, FILENAME_HEADER: "notes.txt", "Content-Type": "text/plain"},
+    )
+    assert up.status_code == 201
+    res = client.post(
+        f"/v1/sessions/{agy_id}/input",
+        json={"text": "", "enter": True, "images": [IMAGE], "attachments": [up.json()["id"]]},
+        headers=auth,
+    )
+    assert res.status_code == 204
+    assert [k for k, _ in agy_pane.sent] == ["paste", "paste", "key"]
+
+    # Codex (like Claude Code): no fallback text configured, submits image-only directly.
+    codex_pane.sent.clear()
+    res = client.post(
+        f"/v1/sessions/{codex_id}/input", json={"text": "", "enter": True, "images": [IMAGE]}, headers=auth
+    )
+    assert res.status_code == 204
+    assert [k for k, _ in codex_pane.sent] == ["paste", "key"]
