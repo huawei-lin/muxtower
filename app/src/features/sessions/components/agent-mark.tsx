@@ -29,10 +29,8 @@ export function AgentMark({
   return (
     <span {...named} className={cn('inline-flex size-3.5 shrink-0', className)}>
       {icon.data ? (
-        colour ? (
+        (colour && !icon.data.currentColorOnly) || icon.data.colored ? (
           <img alt="" className={cn('size-full', look.vendorLogo)} src={icon.data.url} />
-        ) : icon.data.colored ? (
-          <img alt="" className="size-full object-contain" src={icon.data.url} />
         ) : (
           <MaskIcon url={icon.data.url} className="size-full" />
         )

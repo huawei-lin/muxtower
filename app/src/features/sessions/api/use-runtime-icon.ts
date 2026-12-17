@@ -10,6 +10,7 @@ export const ICON_AGAIN_MS = 60_000
 export interface RuntimeIconData {
   url: string
   colored: boolean
+  currentColorOnly: boolean
 }
 
 const IGNORED_PAINTS = new Set(['none', 'transparent', 'currentcolor', 'inherit', 'initial', 'unset', 'context-fill', 'context-stroke'])
@@ -56,14 +57,19 @@ function classifyPaint(raw: string): { chromatic: boolean; tone: number } | null
   return { chromatic: true, tone: -1 }
 }
 
-/** Whether an SVG mark carries its own colour palette (a brand colour, gradient, or multiple distinct tones)
- *  rather than being a single-colour monochrome shape meant to be tinted via `currentColor` mask. */
-export function isColoredSvg(svg: string): boolean {
-  if (typeof DOMParser === 'undefined') return false
+/** Inspect an SVG mark's paint palette: whether it carries brand colours/gradients/multiple tones (`colored`)
+ *  and whether it explicitly paints only with `currentColor` (`currentColorOnly`, so even a downloaded vendor
+ *  mark adapts to the light and dark themes via CSS mask). */
+export function inspectSvg(svg: string): { colored: boolean; currentColorOnly: boolean } {
+  if (typeof DOMParser === 'undefined') return { colored: false, currentColorOnly: false }
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
   const root = doc.documentElement
-  if (!root || root.localName.toLowerCase() !== 'svg' || doc.getElementsByTagName('parsererror').length > 0) return false
+  if (!root || root.localName.toLowerCase() !== 'svg' || doc.getElementsByTagName('parsererror').length > 0) {
+    return { colored: false, currentColorOnly: false }
+  }
   const achromatic = new Set<number>()
+  let usesCurrentColor = false
+  let hasNonCurrentPaint = false
   const inspect = (el: Element): boolean => {
     const tag = el.localName.toLowerCase()
     if (SKIP_SUBTREES.has(tag)) return false
@@ -83,8 +89,13 @@ export function isColoredSvg(svg: string): boolean {
       }
     }
     for (const raw of paints) {
+      if (raw.trim().toLowerCase() === 'currentcolor') {
+        usesCurrentColor = true
+        continue
+      }
       const info = classifyPaint(raw)
       if (!info) continue
+      hasNonCurrentPaint = true
       if (info.chromatic) return true
       achromatic.add(info.tone)
       if (achromatic.size >= 2) return true
@@ -94,7 +105,14 @@ export function isColoredSvg(svg: string): boolean {
     }
     return false
   }
-  return inspect(root)
+  const colored = inspect(root)
+  return { colored, currentColorOnly: !colored && usesCurrentColor && !hasNonCurrentPaint }
+}
+
+/** Whether an SVG mark carries its own colour palette (a brand colour, gradient, or multiple distinct tones)
+ *  rather than being a single-colour monochrome shape meant to be tinted via `currentColor` mask. */
+export function isColoredSvg(svg: string): boolean {
+  return inspectSvg(svg).colored
 }
 
 /** A runtime's mark (`RuntimeInfo.icon`, `Session.runtime_icon`) as a blob: URL to draw, fetched with the
@@ -115,7 +133,7 @@ export function useRuntimeIcon(daemonId: string | undefined, iconId: string | nu
         await client!.GET('/v1/runtimes/icons/{icon_id}', { params: { path: { icon_id: iconId! } }, parseAs: 'blob' }),
       ) as Blob
       const text = await blob.text()
-      return { url: URL.createObjectURL(blob), colored: isColoredSvg(text) }
+      return { url: URL.createObjectURL(blob), ...inspectSvg(text) }
     },
   })
 }

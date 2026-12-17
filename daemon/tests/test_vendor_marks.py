@@ -26,6 +26,8 @@ SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="5" fill="#123456"/><p
         b'<path style="fill:url(x)"/>',
         b'<path href="#x"/>',
         b'<path fill="url(https://example.com)"/>',
+        b'<g mask="url(https://example.com)"/>',
+        b'<g filter="url(https://example.com)"/>',
         b'<path xmlns:x="urn:x" x:href="x"/>',
         b'<?xml-stylesheet href="x"?>',
         b"<image/>",
@@ -38,8 +40,36 @@ def test_only_static_shapes(content: bytes) -> None:
         static_icon(SVG.replace(b"</svg>", content + b"</svg>"))
 
 
+def test_static_icon_accepts_gradients_masks_and_filters() -> None:
+    lobe_svg = (
+        b'<svg height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" '
+        b'xmlns="http://www.w3.org/2000/svg"><title>Sample</title>'
+        b'<mask id="m0" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">'
+        b'<path d="M0 0h24v24H0z" fill="#fff"/></mask>'
+        b'<g mask="url(#m0)"><g filter="url(#f0)">'
+        b'<path d="M0 0h24v24H0z" fill="url(#g0)" fill-rule="evenodd" clip-rule="evenodd"/></g></g>'
+        b'<defs><linearGradient id="g0" gradientUnits="userSpaceOnUse" x1="12" y1="0" x2="12" y2="24">'
+        b'<stop stop-color="#B1A7FF"/><stop offset="1" stop-color="#3941FF"/></linearGradient>'
+        b'<filter id="f0" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" '
+        b'x="0" y="0" width="24" height="24"><feFlood flood-opacity="0" result="bg"/>'
+        b'<feBlend in="SourceGraphic" in2="bg" result="shape"/>'
+        b'<feGaussianBlur stdDeviation="1.5" result="blur"/></filter></defs></svg>'
+    )
+    assert static_icon(lobe_svg).svg == lobe_svg
+    current_color_svg = (
+        b'<svg fill="currentColor" fill-rule="evenodd" height="1em" style="flex:none;line-height:1" '
+        b'viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><path d="M0 0h24v24H0z"/></svg>'
+    )
+    assert static_icon(current_color_svg).svg == current_color_svg
+
+
 def test_source_and_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
-    for url in ["http://example.com", "https://example.com"]:
+    for url in [
+        "http://example.com",
+        "https://example.com",
+        "https://www.niftybuttons.com/assets/icons/claude-code.svg",
+        "https://cdn.jsdelivr.net/npm/other-pkg/icon.svg",
+    ]:
         with pytest.raises(ValueError):
             download(url)
     from muxtower.runtimes import marks_client
