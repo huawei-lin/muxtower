@@ -182,8 +182,10 @@ class Monitor(Reconciler):
                     if at and at <= (record.activity_at or record.created_at):
                         at = None
                     svc.repo.save_hook_state(record.id, live.hook.dump(), at)
-                    if at:
+                    if at and (live.updated_at is None or at > live.updated_at):
                         live.advance(at)
+                        # A later tool event can move a busy session without changing its state.
+                        result.sessions_changed = True
                 live.event_offset = offset
                 self._captured[record.id] = (wall, now)
                 if ansi is not None and (previous is None or previous.ansi != ansi):
