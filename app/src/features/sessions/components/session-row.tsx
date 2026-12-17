@@ -43,7 +43,7 @@ export interface RowContext {
   showAccount?: boolean
   /** Listed under the session it was forked from: the tree already says it is a fork. */
   nested?: boolean
-  /** Sessions picked by role (every project's PM): each row says which project, as a tag. */
+  /** Only rows under a role heading show a compact project label. */
   projectTag?: boolean
   /** Where each session belongs, among every known one (`belongingsOf`): what the project tag says. */
   places?: Belongings
@@ -99,6 +99,15 @@ export function SessionRow({
   const source = sourceOf(session)
   const kind = sourceKind(sourceKindOf(session), source)
   const marks = marksOf(session, context)
+  // Cap the tag against the space left after the marks, even in a narrow docked list.
+  const project = context.projectTag && context.places?.(entry).name
+  // When several projects share an owner, keep the repository visible before its prefix.
+  const split = project ? project.lastIndexOf('/') + 1 : 0
+  const name = (
+    <span data-row-name className={cn('min-w-0 flex-1 truncate', session.unread || needsYou(session) ? ink.emphasis : ink.strong)}>
+      {session.name}
+    </span>
+  )
   const device = context.hideDevice ? null : (machineShown(session) ?? NO_ENVIRONMENT)
 
   return (
@@ -129,12 +138,17 @@ export function SessionRow({
         </AvatarTile>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div data-row-line="name" className="relative flex h-5 items-center gap-1">
-            <span data-row-name className={cn('min-w-0 flex-1 truncate', session.unread || needsYou(session) ? ink.emphasis : ink.strong)}>
-              {session.name}
-            </span>
-            {context.projectTag && context.places ? (
-              <span className={`${look.tag} max-w-40 shrink-0 truncate`}>{context.places(entry).name}</span>
-            ) : null}
+            {project ? (
+              <span className="flex min-w-0 flex-1 items-center gap-1">
+                {name}
+                <span className={`${look.tag} flex min-w-0 max-w-[min(40%,10rem)]`} title={project}>
+                  <span className="truncate">{project.slice(0, split)}</span>
+                  <span className="max-w-full shrink-0 truncate">{project.slice(split)}</span>
+                </span>
+              </span>
+            ) : (
+              name
+            )}
             <MarkStrip
               focused={focused}
               items={[...marks, ...(device ? [{ icon: Monitor, label: `Machine: ${device}` }] : []), ...(context.hideSource ? [] : [kind])]}

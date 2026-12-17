@@ -34,8 +34,7 @@ import { foldSideChats } from '@/features/sessions/model/side-chats'
 import { parseListSearch, toQuery } from '@/features/sessions/model/search'
 import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
 import { useProjectOrder, useSaveProjectOrder } from '@/features/sessions/api/use-project-order'
-import { byRole, chipMembers } from '@/features/sessions/model/chip-groups'
-import { searchTerms } from '@/features/sessions/model/filter'
+import { chipMembers } from '@/features/sessions/model/chip-groups'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
 import { cn } from '@/lib/cn'
@@ -215,7 +214,6 @@ function SessionsLayout() {
                     hideFolder: Boolean(query.folder),
                     hideSource: Boolean(query.source),
                     showAccount: facets.accounts.length > 0 && !query.account,
-                    projectTag: byRole(query.chip) || searchTerms(query.q ?? '').roles.length > 0,
                     places,
                     replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
                   }}

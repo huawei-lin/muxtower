@@ -4,6 +4,7 @@
 // a time. The layouts' rules themselves (which a width offers, Alt+F, the saved one kept, the drawer's history,
 // the page a push drawer moved put back) are vitest's: lib/layout-prefs, lib/layout-drawer, ui/push-drawer.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
+import type { Session } from '../src/lib/api/types'
 import { DEMO } from './demo'
 
 async function start(browser: Browser, width: number, height: number, touch = false) {
@@ -396,4 +397,49 @@ test('phone 412: the hub machine page keeps each label clear of its control', as
   const box = (await agentRow.boundingBox())!
   expect(control.x + control.width, 'its control inside the row').toBeLessThanOrEqual(box.x + box.width + 0.5)
   await agentRow.screenshot({ path: test.info().outputPath('machine-page-agent-started-row.png') })
+})
+
+test('a role row gives the name more room than a long project tag after its marks', async ({ page }) => {
+  await page.setViewportSize({ width: 368, height: 844 })
+  await page.goto(`${DEMO}?clip`)
+  await page.getByRole('button', { name: 'List options' }).click({ timeout: 20_000 })
+  await page.getByRole('menuitemradio', { name: 'Role', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'PM', exact: true })).toBeVisible({ timeout: 20_000 })
+  const project = 'acme/customer-tools'
+  await page.evaluate((project) => {
+    const clip = (window as unknown as { muxtowerClip: { add: (fields: Partial<Session>) => void } }).muxtowerClip
+    clip.add({ id: 'map', name: 'Map event names', team_role: 'worker', project })
+    clip.add({
+      id: 'metrics',
+      name: 'Metrics migration',
+      team_role: 'PM',
+      project,
+      project_source: 'set',
+      cwd: '/home/dev/code/metrics',
+      machine: 'laptop',
+      notify: 'needs',
+      auto_read: true,
+    })
+  }, project)
+  const row = page.locator('[data-row-link]').filter({ hasText: 'Metrics migration' })
+  const tag = row.getByTitle(project)
+  await expect(tag).toHaveText(project)
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  for (const width of [368, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    const name = (await row.locator('[data-row-name]').boundingBox())!
+    const label = (await tag.boundingBox())!
+    const marks = (await row.locator('[data-mark-strip]').boundingBox())!
+    expect(name.width).toBeGreaterThan(label.width)
+    expect(label.width).toBeGreaterThan(0)
+    expect(label.x + label.width).toBeLessThanOrEqual(marks.x)
+  }
+  await page.getByRole('button', { name: 'List options' }).click()
+  await page.getByRole('menuitemradio', { name: 'Status', exact: true }).click()
+  const other = page.locator('[data-row-link]').filter({ hasText: 'Map event names' })
+  await expect(other).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Search sessions' }).fill('role:pm')
+  await expect(other).toHaveCount(0)
+  await expect(row).toBeVisible()
+  await expect(tag).toHaveCount(0)
 })

@@ -354,7 +354,7 @@ export function SessionList({
       hideFolder: context.hideFolder || group.implies.folder,
       hideSource: context.hideSource || group.implies.source,
       showAccount: context.showAccount && !group.implies.account,
-      projectTag: context.projectTag || group.implies.role,
+      projectTag: group.implies.role,
     },
   })
   const lone = (group: GroupNode) => Boolean(ordering) && !sortable.length && group.placeKind === 'project'
