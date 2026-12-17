@@ -360,10 +360,12 @@ detail = [
 detail_chars = 500
 
 [suggestion]
-# The prompt Claude Code suggests after a turn, drawn faint in its empty input line ("❯ yes, create it"):
-# → takes it into the line, Enter sends it. Text typed there is drawn plain, so it is not one.
+# The prompt Claude Code suggests after a turn, drawn faint in its empty input line ("❯ yes, create it") —
+# either faint from the first character (`\x1b[2m`) or with an inverse-video cursor on its first character
+# followed by faint text (`\x1b[7mX\x1b[0;2m…`, 2.1.347+): → takes it into the line, Enter sends it. Text
+# typed there is drawn plain, so it is not one.
 prompt_line = '^❯[ \t\u00a0]+(\S.*?)[ \t\u00a0]*$'
-style = '\x1b\[2m'
+style = '^(?:\x1b\[[0-9;]*m)*❯(?:\x1b\[[0-9;]*m)*[ \t\u00a0]+(?P<faint>\x1b\[.*)$'
 
 [send_queued]
 # A message typed while it works waits under "Queued · ctrl+x ctrl+s to send now" (2.1.335; "Queued ·" goes in
@@ -383,9 +385,10 @@ keys = [{ key = "C-x" }, { key = "C-s" }]
 # The box: its text from "❯" to the rule under it (continued lines indented), then only lines that are no rule.
 box = '^─{8,}[^\n]*\n❯[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}[^\n]*(?:\n(?!─{8,})[^\n]*)*\Z'
 image = '\[Image #\d+\]'
-# Empty, it shows a faint placeholder (or a suggestion) right after its glyph, or with messages queued its own
-# hint; what is typed is drawn plain.
-placeholder = '^(?:\x1b\[[0-9;]*m)*❯(?:\x1b\[[0-9;]*m)*[ \t\u00a0]*(?:\x1b\[2m|(?:\x1b\[[0-9;]*m)*Press up to edit queued messages)'
+# Empty, it shows a faint placeholder or suggestion right after its glyph (either faint from the first character
+# or with an inverse-video cursor on its first character followed by faint text, e.g. `\x1b[7mX\x1b[0;2m…`),
+# or with messages queued its own hint; what is typed is drawn plain.
+placeholder = '^(?:\x1b\[[0-9;]*m)*❯(?:(?:\x1b\[[0-9;]*m)*[ \t\u00a0]+)?(?:(?:\x1b\[[0-9;]*m)*Press up to edit queued messages(?:\x1b\[[0-9;]*m)*[ \t]*|(?P<faint>\x1b\[.*))$'
 hook_events = ["UserPromptSubmit"]
 retry_after = 1.5
 give_up_after = 2.0

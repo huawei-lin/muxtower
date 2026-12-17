@@ -27,6 +27,7 @@ from muxtower.runtimes.concierge_config import (
     checked_concierge,
     within_own_host_tools,
 )
+from muxtower.runtimes.faint import is_faint
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
@@ -886,14 +887,24 @@ class Runtime:
         """The suggestion on a screen with its colours: the input line's text, drawn in its style."""
         if self.suggestion_line is None or self.suggestion_style is None:
             return None
-        plain_lines = [ANSI.sub("", line) for line in ansi.rstrip().splitlines()]
+        raw = ansi.rstrip().splitlines()
+        plain_lines = [ANSI.sub("", line) for line in raw]
         box = self.box_at(plain_lines)
         if not isinstance(box, int):
             return None
-        raw = ansi.rstrip().splitlines()
         for i in range(box, min(len(raw), box + self.config.prompt_last_lines)):
-            if (found := self.suggestion_line.match(plain_lines[i])) and self.suggestion_style.search(raw[i]):
-                return found.group(1).strip() or None
+            found = self.suggestion_line.match(plain_lines[i])
+            if not found or not (style := self.suggestion_style.search(raw[i])):
+                continue
+            text = found.group(1).strip()
+            if "faint" in style.groupdict():
+                if self.submit_box is not None:
+                    matched = self._typed_match(plain_lines)
+                    if matched is None or matched[1] != i or matched[0].strip() != text:
+                        return None
+                if not self._hint(style, text):
+                    return None
+            return text or None
         return None
 
     def queue_of(self, screen: str) -> Queue:
@@ -910,27 +921,51 @@ class Runtime:
             return Queue.NONE
         return Queue.READY if self.queued_box_empty.match("\n".join(lines[box:])) else Queue.DRAFT
 
+    def _hint(self, style: re.Match[str], typed: str) -> bool:
+        """A rule with a named 'faint' group checks the attributes of its span. Another
+        branch may match a literal hint. Neither can hide more lines or a pasted image."""
+        if "\n" in typed.rstrip():
+            return False
+        if self.submit_image and self.submit_image.search(typed) is not None:
+            return False
+        span = style.group("faint")
+        return span is None or is_faint(span)
+
+    def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
+        """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;
+        None when the box does not show, or that is not known."""
+        if self.config.submit is None or self.submit_box is None:
+            return None
+        tail = lines[-self.config.submit.last_lines :]
+        found = self.submit_box.search("\n".join(tail))
+        if found is None or found is TIMED_OUT:
+            return None
+        offset = len(lines) - len(tail)
+        pos = found.start(1) if found.start(1) >= 0 else found.start()
+        at = offset + found.string.count("\n", 0, pos)
+        return found.group(1) or "", at
+
     def typed_in(self, screen: str) -> str | None:
         """What is typed in the input box at the bottom (`SubmitConfig.box`, group 1); None when the box does not
         show, or that is not known."""
-        if self.config.submit is None or self.submit_box is None:
-            return None
-        lines = screen.rstrip().splitlines()[-self.config.submit.last_lines :]
-        found = self.submit_box.search("\n".join(lines))
-        return None if found is None or found is TIMED_OUT else found.group(1) or ""
+        matched = self._typed_match(screen.rstrip().splitlines())
+        return None if matched is None else matched[0]
 
     def typed_text(self, ansi: str) -> str | None:
         """What is typed in the input box, read on a capture with colours: "" when it holds nothing, or only a
         placeholder or a suggestion (`SubmitConfig.placeholder`); None when no box shows."""
         raw = ansi.rstrip().splitlines()
         plain = [ANSI.sub("", line) for line in raw]
-        typed = self.typed_in("\n".join(plain))
-        if typed is None or not typed.strip():
-            return None if typed is None else ""
-        first = typed.strip().splitlines()[0].strip()
-        if self.submit_placeholder is not None:
-            at = next((i for i in range(len(plain) - 1, -1, -1) if first in plain[i]), None)
-            if at is not None and self.submit_placeholder.search(raw[at]):
+        while plain and not plain[-1].strip():
+            plain.pop()
+        matched = self._typed_match(plain)
+        if matched is None:
+            return None
+        typed, at = matched
+        if not typed.strip():
+            return ""
+        if self.submit_placeholder and (style := self.submit_placeholder.search(raw[at])):
+            if "faint" not in style.groupdict() or self._hint(style, typed):
                 return ""
         return typed
 
