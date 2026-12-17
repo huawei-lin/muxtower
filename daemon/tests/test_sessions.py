@@ -148,10 +148,15 @@ def test_last_activity_survives_a_restart(app: FastAPI) -> None:
     sessions = app.state.sessions
     created = sessions.create(CreateSession(runtime="claude", cwd="/tmp"))  # noqa: S108
     hook = HookState(AgentState.IDLE, at=_time.monotonic() - 3600, last_message="done")
-    sessions.repo.save_hook_state(created.id, hook.dump())
+    # The hook age drives state expiry. The separate activity time includes daemon downtime.
+    at = datetime(2024, 1, 1, tzinfo=UTC)
+    with sessions.repo.db.connect() as conn:
+        conn.execute("UPDATE sessions SET created_at = ? WHERE id = ?", ("2023-12-31T23:00:00+00:00", created.id))
+    sessions.repo.save_hook_state(created.id, hook.dump(), at)
     sessions.live.clear()  # as after a restart
-    age = datetime.now(UTC) - sessions.get(created.id).updated_at
-    assert 3590 < age.total_seconds() < 3700
+    restored = sessions.get(created.id)
+    assert restored.updated_at == at
+    assert restored.last_message == "done"
 
 
 def test_codex_gets_a_pause_between_text_and_its_enter(app: FastAPI, client: TestClient, auth: dict[str, str],

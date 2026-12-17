@@ -15,7 +15,7 @@ from typing import Any
 
 from muxtower.agents.home import AgentHome
 from muxtower.hooks.events import apply_event
-from muxtower.hooks.file_events import FILE_HOOKS, read_events
+from muxtower.hooks.file_events import FILE_HOOKS, FileEvent, read_events
 from muxtower.infra.bus import EventBus
 from muxtower.infra.pane_reads import process_snapshot
 from muxtower.runtimes.models import AgentState, Queue
@@ -148,21 +148,12 @@ class Monitor(Reconciler):
             text = svc.tmux.capture(record.pane)
             if text is None:
                 continue  # gone; the next reconcile drops it
-            self._captured[record.id] = (wall, now)
             live = svc.live_of(record.id)
-            first_sight = live.screen is None
-            before = svc.effective(record)
-
+            offset = live.event_offset
+            events: list[FileEvent] = []
             if local:
-                live.event_offset, events = read_events(svc.hook_files / f"{record.id}.events", live.event_offset)
-                for event in events:
-                    if svc.helper_transcript(record, event.transcript_path):
-                        continue
-                    if event.transcript_path:
-                        live.hook_transcript = event.transcript_path
-                    live.hook = apply_event(live.hook, event)
-                if events and live.hook:
-                    svc.repo.save_hook_state(record.id, live.hook.dump())
+                offset, events = read_events(svc.hook_files / f"{record.id}.events", offset)
+                events = [e for e in events if not svc.helper_transcript(record, e.transcript_path)]
             classification = runtime.classify(text) if runtime else Classification(AgentState.UNKNOWN, None)
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])
@@ -172,9 +163,54 @@ class Monitor(Reconciler):
             wanted = self._viewers.get(record.id)
             if wanted:
                 ansi = svc.tmux.capture(record.pane, ansi=True, history=max(wanted))
+            # Commit the screen and file cursor together. A hook writer never stalls the loop,
+            # and a deferred pane is captured again even if its window has gone quiet.
+            if not live.writing.acquire(blocking=False):
+                self._captured.pop(record.id, None)
+                continue
+            try:
+                before = svc.effective(record)
+                activity = 0.0
+                for event in events:
+                    if event.transcript_path:
+                        live.hook_transcript = event.transcript_path
+                    live.hook = apply_event(live.hook, event)
+                    if event.hook_event_name != "SessionStart" and event.written:
+                        activity = max(activity, event.written)
+                if events and live.hook:
+                    at = datetime.fromtimestamp(activity, UTC) if activity else None
+                    if at and at <= (record.activity_at or record.created_at):
+                        at = None
+                    svc.repo.save_hook_state(record.id, live.hook.dump(), at)
+                    if at:
+                        live.advance(at)
+                live.event_offset = offset
+                self._captured[record.id] = (wall, now)
                 if ansi is not None and (previous is None or previous.ansi != ansi):
                     result.screens[record.id] = ansi
-            live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
+                live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
+                entered = svc.refresh(record, live, before.state)
+                after = live.effective
+                # First capture, redraws and changes of evidence alone are not turn activity.
+                # A real screen transition can be the only signal for a pane without hooks.
+                if (
+                    previous is not None
+                    and previous.classification.state != classification.state
+                    and after is not None
+                    and after.state == classification.state
+                    and after.state != before.state
+                    and AgentState.UNKNOWN not in (before.state, after.state)
+                    and not events
+                ):
+                    at = datetime.fromtimestamp(wall, UTC)
+                    svc.repo.screen_activity(record.id, at)
+                    live.advance(at)
+            finally:
+                live.writing.release()
+            if after != before:
+                result.sessions_changed = True
+            if entered:
+                result.attention.append(record.id)
             if runtime is not None and self._suggest(record, live, runtime, classification, text, ansi):
                 result.sessions_changed = True
             queue = runtime.queue_of(text) if runtime else Queue.NONE
@@ -241,16 +277,6 @@ class Monitor(Reconciler):
                 live.remote_id, live.transcript, live.title, live.alt_screen, live.attached, live.in_background = seen
                 result.sessions_changed = True
 
-            entered = svc.refresh(record, live, before.state)
-            if first_sight and live.hook is None and pane and pane.activity:
-                # Without hooks, the window's last output is the best guess at when it was last active
-                # (after refresh, which stamps a first state as changed now).
-                live.updated_at = datetime.fromtimestamp(pane.activity, UTC)
-            after = live.effective
-            if after != before:
-                result.sessions_changed = True
-            if entered:
-                result.attention.append(record.id)
         self.cwds.forget({t for live in svc.live.values() if (t := live.transcript)})
         self.timings.append(TickTiming(now, time.perf_counter() - started, slowest))
         for then in self.after_tick:

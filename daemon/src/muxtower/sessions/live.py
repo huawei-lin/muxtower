@@ -14,7 +14,7 @@ import json
 import threading
 import time
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 
 from muxtower.runtimes.models import (
     APPROVABLE_STATES,
@@ -113,7 +113,11 @@ class LiveSession:
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)
     queue: Queue = Queue.NONE  # whether a message waits in its queue, as its screen shows it (`queued.py`)
     trust_note: str | None = None  # why team trust left its trust dialog to the owner (`teamtrust/`)
-    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime | None = None
+
+    def advance(self, at: datetime) -> None:
+        if self.updated_at is None or at > self.updated_at:
+            self.updated_at = at
 
 
 def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
