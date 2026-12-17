@@ -128,6 +128,15 @@ CODEX_WORKING = """\
 › Ask Codex to do anything
 """
 
+# A draft quoting numbered choices. The cursor is part of the text being edited.
+CODEX_QUOTED_CHOICES = """\
+  Would you like to run the following command?
+  › 1. Yes, proceed
+    2. No
+
+  default
+"""
+
 CODEX_IMAGE_DRAFT = """\
 ────────────────────────────────────────────────────────────
 › [Image #1] 请检查图表

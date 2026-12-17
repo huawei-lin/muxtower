@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator, model_valida
 
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.agents.plugins import PROCESS_PLUGINS
-from muxtower.matching import TIMED_OUT, Unfinished
+from muxtower.matching import TIMED_OUT, Found, Unfinished
 from muxtower.runtimes.concierge_config import (
     OWN_HOST_TOOLS,
     ConciergeConfig,
@@ -801,8 +801,39 @@ class Runtime:
             return None
         top = self._panel_top(lines, box)
         if box is None:
-            return lines
+            # A tall draft can start above the prompt window. A composer match or timeout
+            # rules out reading the draft as a dialog, even on a fresh approval capture.
+            return self._unframed_dialog(lines)
         return lines[top + (0 if with_frame else 1) : box] if top is not None else None
+
+    def _unframed_dialog(self, lines: list[str]) -> list[str] | None:
+        if self.submit_box is None:
+            return lines
+        if self._submit_match(lines) is not None:  # includes timeout
+            return None
+        if self.prompt is None:
+            return lines
+        # A quoted cursor can break the submit grammar, or the opener can be above
+        # its window. Look for prompt evidence throughout the visible capture.
+        prompt = self.prompt.search("\n".join(lines))
+        if prompt is None:
+            return lines
+        if prompt is TIMED_OUT:
+            return None
+        # Only consider a new block after separate flush-left output. A footer
+        # below a draft must never make its quoted choices eligible again.
+        menu = self.config.menu
+        cursors = (menu.cursor, *menu.other_cursors)
+        first = prompt.string.count("\n", 0, prompt.end())
+        for i in range(len(lines) - 2, first, -1):
+            line = lines[i]
+            if not line or line[0].isspace() or line.startswith(cursors):
+                continue
+            if lines[i - 1].strip() or lines[i + 1].strip() or not any(c.isalnum() for c in line):
+                continue
+            tail = lines[i + 2 :]
+            return tail if self.prompt.search("\n".join(tail)) is None else None
+        return None
 
     def _panel_top(self, lines: list[str], box: int | None | Unfinished) -> int | None:
         """The rule line that frames the panel right above the input box, while the box shows."""
@@ -931,16 +962,18 @@ class Runtime:
         span = style.group("faint")
         return span is None or is_faint(span)
 
+    def _submit_match(self, lines: list[str]) -> Found:
+        if self.config.submit is None or self.submit_box is None:
+            return None
+        return self.submit_box.search("\n".join(lines[-self.config.submit.last_lines :]))
+
     def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
         """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;
         None when the box does not show, or that is not known."""
-        if self.config.submit is None or self.submit_box is None:
+        found = self._submit_match(lines)
+        if found is None or found is TIMED_OUT or self.config.submit is None:
             return None
-        tail = lines[-self.config.submit.last_lines :]
-        found = self.submit_box.search("\n".join(tail))
-        if found is None or found is TIMED_OUT:
-            return None
-        offset = len(lines) - len(tail)
+        offset = max(0, len(lines) - self.config.submit.last_lines)
         pos = found.start(1) if found.start(1) >= 0 else found.start()
         at = offset + found.string.count("\n", 0, pos)
         return found.group(1) or "", at
