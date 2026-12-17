@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { Markdown } from './markdown'
 
@@ -26,4 +26,13 @@ it('parses a text once, however often it is drawn', () => {
   expect(parses.count).toBe(1)
   render(<Markdown>{'Another *text*.'}</Markdown>)
   expect(parses.count).toBe(2)
+})
+
+it('renders aligned rows and inline math with the original delimited sources for copying', async () => {
+  const inline = '\\(\\frac{a}{b}\\)'
+  const aligned = '\\[\n\\begin{aligned}\nx &= 1 \\\\\ny &= 2\n\\end{aligned}\n\\]'
+  const { container } = render(<Markdown>{'比例为' + inline + '。\n\n' + aligned}</Markdown>)
+  await waitFor(() => expect(container.querySelectorAll('.katex')).toHaveLength(2))
+  expect(container.querySelectorAll('.katex-display')).toHaveLength(1)
+  expect([...container.querySelectorAll('.select-all')].map((node) => node.textContent)).toEqual([inline, aligned])
 })

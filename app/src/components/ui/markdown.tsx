@@ -4,6 +4,8 @@ import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
+import { remarkFormulas } from './markdown-math'
+import { MathFormula } from './math-formula'
 
 type Tag = 'h3' | 'h4' | 'h5' | 'p' | 'ul' | 'ol' | 'li' | 'blockquote' | 'th' | 'td'
 
@@ -41,6 +43,13 @@ const components: Components = {
   code: ({ node: _node, className, children }) => (
     <code className={cn('rounded bg-surface-muted px-1 py-0.5 font-mono', className)}>{children}</code>
   ),
+  span: ({ node, ...props }) => {
+    const source = node?.properties.dataFormula
+    if (typeof source !== 'string') return <span {...props} />
+    const display = source.startsWith('$$') || source.startsWith('\\[')
+    const width = source.startsWith('$') && !display ? 1 : 2
+    return <MathFormula source={source} tex={source.slice(width, -width)} display={display} />
+  },
   hr: () => <hr className="border-border" />,
   table: ({ node: _node, children }) => (
     <div className="overflow-x-auto">
@@ -68,7 +77,10 @@ const kept = new Map<string, ReactElement>()
 function parsed(text: string): ReactElement {
   let elements = kept.get(text)
   if (elements) kept.delete(text)
-  else elements = ReactMarkdown({ children: text, remarkPlugins: PLUGINS, components })
+  else {
+    const math = text.includes('$') || text.includes('\\(') || text.includes('\\[')
+    elements = ReactMarkdown({ children: text, remarkPlugins: math ? [...PLUGINS, [remarkFormulas, text]] : PLUGINS, components })
+  }
   kept.set(text, elements)
   if (kept.size > KEEP) kept.delete(kept.keys().next().value!)
   return elements
