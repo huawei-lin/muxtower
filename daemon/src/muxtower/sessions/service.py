@@ -471,6 +471,9 @@ class SessionService:
         """Ends the agent: muxtower's own tmux session, or the pane it was found running in. A runtime that
         escalates (`[stop]`) then has what the pane ran signalled in the background (`stopping.py`)."""
         record = self.record(session_id)
+        if record.interrupted_at:  # its old pane id or session name may now belong to someone else
+            self.forget(record.id)
+            return
         closing = self._closing(record)
         if record.source == SessionSource.LAUNCHED:
             self.tmux.kill_session(record.pane.socket, record.tmux_session)
@@ -487,7 +490,12 @@ class SessionService:
         if self.stopping is None or stop is None or not stop.escalate:
             return None
         pane_pid = next(
-            (p.pid for p in self.tmux.list_panes(record.pane.socket) if p.pane_id == record.pane.pane_id), 0
+            (
+                p.pid
+                for p in self.tmux.list_panes(record.pane.socket)
+                if not p.dead and p.pane_id == record.pane.pane_id
+            ),
+            0,
         )
         binary = runtime.config.binary if runtime else ""
         return self.stopping.before_close(record.id, record.runtime, stop, pane_pid, binary)

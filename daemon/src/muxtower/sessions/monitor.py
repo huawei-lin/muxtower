@@ -77,6 +77,9 @@ class Monitor(Reconciler):
         self._captured: dict[str, tuple[float, float]] = {}  # session id -> when last read (wall, monotonic)
         self._seen_servers: dict[str, str] = {}  # socket -> the tmux server seen alive there this run
         self._skipped: dict[tuple[str, str, int, str, str], float] = {}  # mxt- panes left alone: when
+        self._deferred = set()
+        self.input_lock = lambda _: threading.Lock()  # wired to the archive lock by the app
+        self._protected: set[tuple[str, str, int]] = set()  # launched panes with `remain-on-exit failed` set
         self._loop: asyncio.AbstractEventLoop | None = None
         self._woken: asyncio.Event | None = None
         self._sessions_changed = threading.Event()
@@ -135,7 +138,7 @@ class Monitor(Reconciler):
         now = time.monotonic()
         wall = time.time()
         for record in svc.repo.list():
-            if record.interrupted_at:
+            if record.interrupted_at or record.id in self._deferred:
                 continue
             pane = self._panes.get((record.pane.socket, record.pane.pane_id))
             runtime = svc.runtime_of(record)

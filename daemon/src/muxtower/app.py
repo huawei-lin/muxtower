@@ -300,6 +300,7 @@ def create_app(
         sessions, terminal, approvals, every_source, summaries, daemon_name, processes,
         marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
+    monitor.input_lock = directory.input_lock
     directory.load_held(SqliteHeldInputs(db))  # the owner's held messages, read back before anything sends
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions

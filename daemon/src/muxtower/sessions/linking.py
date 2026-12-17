@@ -419,7 +419,7 @@ class Linker:
             panes = self.tmux.list_panes(record.pane.socket)
         except Exception:  # noqa: BLE001 - no tmux answer: no pane to link
             return 0
-        return next((p.pid for p in panes if p.pane_id == record.pane.pane_id), 0)
+        return next((p.pid for p in panes if not p.dead and p.pane_id == record.pane.pane_id), 0)
 
     def _run(self, work: Callable[[], None], name: str) -> None:
         if not self.threads:

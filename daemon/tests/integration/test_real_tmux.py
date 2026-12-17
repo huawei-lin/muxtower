@@ -242,11 +242,12 @@ def test_a_long_first_prompt_arrives_whole_and_an_agent_that_exits_at_once_is_an
     socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
     tmux = TmuxCli()
     try:
-        pane = tmux.new_session(socket, "prompt", str(tmp_path), ["python3", "-c", write, "--", prompt], {}, 120, 40)
+        env = {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f"}
+        pane = tmux.new_session(socket, "prompt", str(tmp_path), ["python3", "-c", write, "--", prompt], env, 120, 40)
         assert tmux.started(pane) is None
         assert json.loads(out.read_text()) == ["--", prompt]
         failing = ["sh", "-c", "sleep 0.2; echo 'Error: Invalid MCP configuration'; exit 1"]
-        pane = tmux.new_session(socket, "fails", str(tmp_path), failing, {}, 120, 40)
+        pane = tmux.new_session(socket, "fails", str(tmp_path), failing, env, 120, 40)
         assert tmux.started(pane) == "Error: Invalid MCP configuration"
         assert all(p.session_name != "fails" for p in tmux.list_panes(socket))  # closed
     finally:
@@ -343,4 +344,110 @@ def test_a_child_that_ignores_the_hangup_and_sigterm_is_ended_by_escalation(tmp_
     finally:
         if pid and started is not None and alive(pid) and started_at(pid) == started:
             os.kill(pid, signal.SIGKILL)  # the very process this test started: never another
+        _drop(socket)
+
+
+def test_sigkilled_session_is_kept_interrupted_and_clean_exit_is_dropped(tmp_path: Path) -> None:
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "agent.toml").write_text('name = "agent"\nbinary = "sh"\n')
+    settings = load_settings(
+        config_file=tmp_path / "none.toml",
+        env={},
+        overrides={
+            "state_dir": tmp_path / "state",
+            "config_dir": tmp_path / "config",
+            "tmux_socket": socket,
+            "adopt_sockets": [],
+            "serve_ui": False,
+        },
+    )
+    app = create_app(settings, run_loops=False)
+    app.state.monitor.processes = None  # only the test shells, no agent discovery
+    client = TestClient(app)
+    _, token = app.state.tokens.create("test")
+    auth = {"Authorization": f"Bearer {token}"}
+    try:
+        killed = client.post("/v1/sessions", json={"runtime": "agent", "cwd": str(tmp_path)}, headers=auth).json()
+        clean = client.post("/v1/sessions", json={"runtime": "agent", "cwd": str(tmp_path)}, headers=auth).json()
+        app.state.monitor.tick()
+
+        # Verify remain-on-exit failed was applied on the launched pane.
+        opt = subprocess.run(
+            ["tmux", "-L", socket, "show-options", "-p", "-v", "-t", killed["tmux_pane"], "remain-on-exit"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()  # fmt: skip
+        assert opt == "failed"
+
+        # Simulate OOM SIGKILL on the first session and normal exit 0 on the second.
+        client.post(f"/v1/sessions/{killed['id']}/input", json={"text": "kill -9 $$", "enter": True}, headers=auth)
+        client.post(f"/v1/sessions/{clean['id']}/input", json={"text": "exit 0", "enter": True}, headers=auth)
+
+        deadline = time.monotonic() + 5
+        while True:
+            app.state.monitor.tick()
+            kept_rec = app.state.sessions.repo.get(killed["id"])
+            clean_rec = app.state.sessions.repo.get(clean["id"])
+            if kept_rec is not None and kept_rec.interrupted_at is not None and clean_rec is None:
+                break
+            assert time.monotonic() < deadline, "expected killed session interrupted and clean session gone"
+            time.sleep(0.1)
+
+        assert app.state.sessions.tmux.list_panes(socket) == []  # dead pane cleaned up
+        assert [s.id for s in app.state.recovery.interrupted()] == [killed["id"]]
+    finally:
+        _drop(socket)
+
+
+def test_dead_pane_cleanup_checks_inside_tmux_after_a_respawn(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from muxtower.infra.tmux import TmuxCli
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        env = {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f"}
+        ref = tmux.new_session(socket, "mxt-0a1b2c3d", str(tmp_path), ["sh"], env, 80, 24)
+        live = tmux.pane_info(ref)
+        assert live and not live.dead
+        tmux.keep_failed(live)
+        tmux.send_text(ref, "exit 1")
+        tmux.send_key(ref, "Enter")
+        deadline = time.monotonic() + 5
+        while not ((dead := tmux.pane_info(ref)) and dead.dead):
+            assert time.monotonic() < deadline, "exit not retained"
+            time.sleep(0.05)
+        assert dead.dead_status == 1
+        for stale in (replace(dead, server_id="1:2"), replace(dead, session_id="other"), replace(dead, pid=1)):
+            tmux.discard_dead(stale)
+            assert tmux.pane_info(ref) == dead
+        subprocess.run(["tmux", "-L", socket, "respawn-pane", "-t", ref.pane_id, "sleep", "30"], check=True)
+        tmux.discard_dead(dead)
+        replacement = tmux.pane_info(ref)
+        assert replacement and not replacement.dead
+    finally:
+        _drop(socket)
+
+
+def test_startup_cannot_close_unmarked_or_replaced_panes(tmp_path: Path) -> None:
+    from muxtower.infra.tmux import TmuxCli
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        for name, mark in (("unmarked", ""), ("replaced", "0a1b2c3d4e5f")):
+            ref = tmux.new_session(socket, name, str(tmp_path), ["sh"], {"MUXTOWER_SESSION_ID": mark}, 80, 24)
+            if mark:
+                subprocess.run(["tmux", "-L", socket, "respawn-pane", "-k", "-t", ref.pane_id, "sh"], check=True)
+            tmux.send_text(ref, "exit 1")
+            tmux.send_key(ref, "Enter")
+            deadline = time.monotonic() + 5
+            while not ((dead := tmux.pane_info(ref)) and dead.dead):
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+            assert tmux.started(ref) is not None
+            assert tmux.pane_info(ref) == dead
+    finally:
         _drop(socket)

@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -16,6 +16,12 @@ class PaneInfo:
     activity: int = 0  # when the window last had output (epoch seconds), 0 if unknown
     alternate: bool = False  # a full-screen program draws on the alternate screen: tmux keeps no scrollback
     attached: bool = False  # a terminal is attached to its tmux session
+    server_id: str = ""  # tmux pid and start time, sampled with the pane
+    session_id: str = ""  # muxtower launch mark, empty for an unmarked pane
+    remain: str = ""  # remain-on-exit as reported by tmux
+    dead: bool = False  # the pane's command exited while `remain-on-exit` kept the pane
+    dead_status: int | None = None  # exit code when `dead` and the process exited normally
+    dead_signal: int | None = None  # terminating signal (e.g. 9 for OOM SIGKILL) when `dead`
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,8 @@ class PaneRef:
 
     socket: str
     pane_id: str
+    # Only on the new-session result, while checking its startup. A reference is still socket + pane id.
+    launch_identity: tuple[str, int, str] | None = field(default=None, compare=False, repr=False)
 
 
 class TmuxPort(Protocol):
@@ -117,5 +125,17 @@ class TmuxPort(Protocol):
     def send_key(self, pane: PaneRef, key: str) -> None: ...
     def resize(self, pane: PaneRef, cols: int, rows: int) -> None: ...
     def release_size(self, pane: PaneRef) -> None: ...
+    def pane_info(self, pane: PaneRef) -> PaneInfo | None:
+        """The exact pane, asked directly, including its exit status when dead."""
+        ...
+
+    def discard_dead(self, pane: PaneInfo) -> None:
+        """Remove only this same dead, marked pane, checked again by tmux."""
+        ...
+
+    def keep_failed(self, pane: PaneInfo) -> None:
+        """Keep the pane on abnormal exit (`remain-on-exit failed`) so reconcile can tell crashes from /exit."""
+        ...
+
     def kill_session(self, socket: str, name: str) -> None: ...
     def kill_pane(self, pane: PaneRef) -> None: ...

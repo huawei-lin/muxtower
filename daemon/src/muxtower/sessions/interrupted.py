@@ -11,6 +11,7 @@ from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.models import Capabilities, Session, StateSource
 from muxtower.sessions.ports import SessionRecord
+from muxtower.terminal.ports import PaneInfo
 
 # Nothing runs: it can only be resumed (`/v1/recovery`) or removed (terminate).
 # Nothing runs: it can be started again, or archived (its history kept: a recovery that failed is no reason
@@ -59,6 +60,16 @@ def gone(record: SessionRecord, server: str | None, seen: str | None) -> str:
         return "ended" if server == record.server_id else "interrupted"  # closed, or a new server
     # No server: the last pane of its server closed (the server went with it), or the machine restarted.
     return "ended" if seen == record.server_id else "interrupted"
+
+
+def abnormal_exit(pane: PaneInfo, *, resumable: bool) -> bool:
+    """Whether a dead pane ended abnormally (killed by a signal such as OOM SIGKILL, or a resumable agent
+    exiting with a non-zero status), rather than a normal exit."""
+    if not pane.dead:
+        return False
+    if pane.dead_signal is not None:
+        return True
+    return pane.dead_status is not None and pane.dead_status != 0 and resumable
 
 
 def interrupted_view(record: SessionRecord) -> Session:

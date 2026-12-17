@@ -21,7 +21,8 @@ SECRET_ENV = Path(secret_env.__file__)  # the launch wrapper, run by path with -
 TIMEOUT_SECONDS = 3.0
 _FIELDS = (
     "#{pane_id}\t#{session_name}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{socket_path}"
-    "\t#{window_activity}\t#{alternate_on}\t#{session_attached}"
+    "\t#{window_activity}\t#{alternate_on}\t#{session_attached}\t#{pane_dead}\t#{pane_dead_status}\t#{pane_dead_signal}"
+    "\t#{pid}:#{start_time}\t#{MUXTOWER_SESSION_ID}\t#{remain-on-exit}"
 )
 # What marks a process as running inside a Claude Code session (its id, its Remote Control bridge, "child
 # session"). A daemon started from one inherits it, and so would a tmux server it starts: an agent launched
@@ -136,6 +137,22 @@ def own_scope(cgroup: Path = Path("/proc/self/cgroup")) -> list[str]:
 STARTUP_SECONDS = 1.5  # an agent that exits within this of starting failed to start (`started`)
 
 
+def _pane_info(socket: str, line: str) -> PaneInfo | None:
+    parts = line.split("\t")
+    if len(parts) != 15:
+        return None
+    dead = parts[9] == "1"
+    return PaneInfo(
+        socket, parts[0], parts[1], parts[2], parts[3],
+        pid=int(parts[4]) if parts[4].isdecimal() else 0,
+        server=parts[5], activity=int(parts[6]) if parts[6].isdecimal() else 0,
+        alternate=parts[7] == "1", attached=parts[8] not in ("", "0"),
+        dead=dead, dead_status=int(parts[10]) if dead and parts[10].isdecimal() else None,
+        dead_signal=int(parts[11]) if dead and parts[11].isdecimal() else None,
+        server_id=parts[12], session_id=parts[13], remain=parts[14],
+    )  # fmt: skip
+
+
 class TmuxCli:
     def __init__(self, binary: str = "tmux") -> None:
         self.binary = binary
@@ -185,11 +202,16 @@ class TmuxCli:
         command = [literal(arg) for arg in command]
         new = [
             "new-session", "-d", "-s", name, "-c", cwd, "-x", str(cols), "-y", str(rows),
-            *[literal(arg) for arg in env_args], "-P", "-F", "#{pane_id}", "--", *command,
+            *[literal(arg) for arg in env_args], "-P", "-F", "#{pane_id}\t#{pid}:#{start_time}\t#{pane_pid}",
+            "--", *command,
             ";", "set-option", "-w", "-t", f"={name}:", "remain-on-exit", "on",
         ]  # fmt: skip
         result = self._start_server(socket, new) if self.server_id(socket) is None else self._run(socket, *new)
-        return PaneRef(socket=socket, pane_id=result.stdout.strip().splitlines()[0])
+        fields = result.stdout.splitlines()[0].split("\t")
+        identity = None
+        if len(fields) == 3 and fields[2].isdecimal():
+            identity = (fields[1], int(fields[2]), env.get("MUXTOWER_SESSION_ID", ""))
+        return PaneRef(socket, fields[0], identity)
 
     def _start_server(self, socket: str, new: list[str]) -> subprocess.CompletedProcess[str]:
         """A new session that starts its tmux server too: outside this daemon's service where systemd can."""
@@ -208,20 +230,24 @@ class TmuxCli:
         """None once what runs in a new pane has run for `seconds`; else its last lines (what it said as it
         exited), and the pane is closed."""
         deadline = time.monotonic() + seconds
+        configured = False
         while True:
-            shown = self._run(pane.socket, "display-message", "-p", "-t", pane.pane_id, "#{pane_dead}", check=False)
-            dead = shown.returncode != 0 or shown.stdout.strip() == "1"
-            if dead or time.monotonic() >= deadline:
+            current = self.pane_info(pane)
+            if not current or pane.launch_identity != (current.server_id, current.pid, current.session_id):
+                return "its pane disappeared or changed"
+            if current.dead:
                 break
-            time.sleep(0.1)
-        if not dead:
-            self._run(pane.socket, "set-option", "-w", "-t", pane.pane_id, "remain-on-exit", "off", check=False)
-            shown = self._run(pane.socket, "display-message", "-p", "-t", pane.pane_id, "#{pane_dead}", check=False)
-            dead = shown.returncode != 0 or shown.stdout.strip() == "1"  # it ended just then
-            if not dead:
+            if configured:
                 return None
-        said = self._run(pane.socket, "capture-pane", "-p", "-S", "-200", "-t", pane.pane_id, check=False).stdout
-        self.kill_pane(pane)
+            if time.monotonic() >= deadline:
+                # Leave the startup window option off even on older tmux without "failed".
+                self.keep_failed(current)
+                self._if_same(current, f"set-option -w -t {pane.pane_id} remain-on-exit off")
+                configured = True
+            else:
+                time.sleep(0.1)
+        said = self._if_same(current, f"capture-pane -p -S -200 -t {pane.pane_id}")
+        self.discard_dead(current)
         lines = [line.rstrip() for line in said.splitlines() if line.strip() and not line.startswith("Pane is dead")]
         return "\n".join(lines[-8:]) or "it said nothing"
 
@@ -291,17 +317,12 @@ class TmuxCli:
         result = self._run(socket, "list-panes", "-a", "-F", _FIELDS, check=False)
         if result.returncode != 0:
             return []  # no server running on this socket
-        panes = []
-        for line in result.stdout.splitlines():
-            parts = line.split("\t")
-            if len(parts) == 9:
-                pid = int(parts[4]) if parts[4].isdigit() else 0
-                activity = int(parts[6]) if parts[6].isdigit() else 0
-                alternate, attached = parts[7] == "1", parts[8] not in ("", "0")
-                pane_id, session, command, cwd, server = parts[0], parts[1], parts[2], parts[3], parts[5]
-                info = PaneInfo(socket, pane_id, session, command, cwd, pid, server, activity, alternate, attached)
-                panes.append(info)
-        return panes
+        return [pane for line in result.stdout.splitlines() if (pane := _pane_info(socket, line))]
+
+    def pane_info(self, pane: PaneRef) -> PaneInfo | None:
+        shown = self._run(pane.socket, "display-message", "-p", "-t", pane.pane_id, _FIELDS, check=False)
+        info = _pane_info(pane.socket, shown.stdout.rstrip("\n")) if shown.returncode == 0 else None
+        return info if info and info.pane_id == pane.pane_id else None
 
     def launch_marks(self, pane: PaneRef) -> LaunchMarks | None:
         shown = self._run(
@@ -395,6 +416,39 @@ class TmuxCli:
         if attached not in ("", "0"):
             self._run(pane.socket, "resize-window", "-A", "-t", pane.pane_id, check=False)
         self._run(pane.socket, "set-option", "-w", "-u", "-t", pane.pane_id, "window-size", check=False)
+
+    def keep_failed(self, pane: PaneInfo) -> None:
+        self._if_same(pane, f"set-option -p -t {pane.pane_id} remain-on-exit failed")
+
+    def discard_dead(self, pane: PaneInfo) -> None:
+        if pane.dead:
+            self._if_same(pane, f"kill-pane -t {pane.pane_id}")
+
+    def _if_same(self, pane: PaneInfo, command: str) -> str:
+        # A socket or pane number can have been reused, or the pane respawned. Check inside tmux.
+        # Only validated identifiers enter the format and the tmux command, never arbitrary pane text.
+        server, _, started = pane.server_id.partition(":")
+        if not (
+            server.isdecimal()
+            and started.isdecimal()
+            and pane.pid
+            and pane.session_id.isalnum()
+            and pane.pane_id.startswith("%")
+            and pane.pane_id[1:].isdecimal()
+        ):
+            return ""
+        actual = "#{pid}:#{start_time}/#{pane_id}/#{pane_pid}/#{pane_dead}/#{MUXTOWER_SESSION_ID}"
+        expected = f"{pane.server_id}/{pane.pane_id}/{pane.pid}/{int(pane.dead)}/{pane.session_id}"
+        return self._run(
+            pane.socket,
+            "if-shell",
+            "-F",
+            "-t",
+            pane.pane_id,
+            "#{==:" + actual + "," + expected + "}",
+            command,
+            check=False,
+        ).stdout
 
     def kill_session(self, socket: str, name: str) -> None:
         self._run(socket, "kill-session", "-t", f"={name}", check=False)

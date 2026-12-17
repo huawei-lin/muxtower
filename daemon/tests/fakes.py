@@ -2,7 +2,7 @@ import json
 import re
 import stat
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
@@ -37,6 +37,7 @@ class FakeTmux:
         self.exits_with: str | None = None  # the next session started exits at once, saying this
         self.unlisted: set[str] = set()  # pane ids left out of `list_panes` although they live (a bad listing)
         self.wrapper_runs = True  # False: a new pane dies before its wrapper reads the launch file
+        self.kept_failed: list[PaneRef] = []  # panes on which `keep_failed` was called
 
     def add_pane(self, socket: str, session: str, command: str, cwd: str = "/tmp") -> FakePane:  # noqa: S108
         self._next += 1
@@ -93,11 +94,24 @@ class FakeTmux:
         return binary not in self.missing
 
     def list_panes(self, socket: str) -> list[PaneInfo]:
-        return [p.info for (s, _), p in self.panes.items() if s == socket and p.info.pane_id not in self.unlisted]
+        return [
+            self._info(p) for (s, _), p in self.panes.items() if s == socket and p.info.pane_id not in self.unlisted
+        ]
+
+    def _info(self, found: FakePane) -> PaneInfo:
+        return replace(
+            found.info,
+            server_id=self.server_id(found.info.socket) or "",
+            session_id=found.tmux_env.get("MUXTOWER_SESSION_ID", ""),
+        )
+
+    def pane_info(self, pane: PaneRef) -> PaneInfo | None:
+        found = self.panes.get((pane.socket, pane.pane_id))
+        return self._info(found) if found else None
 
     def launch_marks(self, pane: PaneRef) -> LaunchMarks | None:
         found = self.panes.get((pane.socket, pane.pane_id))
-        if found is None:
+        if found is None or found.info.dead:
             return None
         env = {k: v for k, v in found.tmux_env.items() if k.startswith("MUXTOWER_")}
         return LaunchMarks(found.info.session_name, " ".join(found.command or found.argv), env, 1700000000.0)
@@ -128,6 +142,19 @@ class FakeTmux:
 
     def release_size(self, pane: PaneRef) -> None:
         self.pane(pane).sent.append(("release", ""))
+
+    def keep_failed(self, pane: PaneInfo) -> None:
+        self.kept_failed.append(PaneRef(pane.socket, pane.pane_id))
+
+    def discard_dead(self, pane: PaneInfo) -> None:
+        ref = PaneRef(pane.socket, pane.pane_id)
+        if pane.dead and self.pane_info(ref) == pane:
+            self.kill_pane(ref)
+
+    def die(self, pane: PaneRef, *, status: int | None = None, signal: int | None = None) -> None:
+        """Mark a pane dead with the given exit status or signal (what `remain-on-exit failed` leaves behind)."""
+        found = self.pane(pane)
+        found.info = replace(found.info, dead=True, dead_status=status, dead_signal=signal)
 
     def kill_session(self, socket: str, name: str) -> None:
         for key, pane in list(self.panes.items()):
