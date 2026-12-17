@@ -9,6 +9,7 @@ import logging
 import re
 import time
 import tomllib
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -182,6 +183,9 @@ class ApproveConfig(BaseModel):
     up_key: str = "Up"
     down_key: str = "Down"
     confirm_key: str = "Enter"
+    # Key that toggles a multi-select option when it differs from `confirm_key` (e.g. "Space" in TUIs where
+    # `confirm_key` submits the question immediately without a separate Next/Submit row). None: `confirm_key` toggles.
+    toggle_key: str | None = None
 
 
 class DenyConfig(BaseModel):
@@ -640,6 +644,19 @@ class Classification:
 
 
 _NUMBERED = re.compile(r"^(\d+)\.\s+(.*)$")
+_CHOICE_OPENER = re.compile(
+    r"^(?:\[.\]|[◯◉☐☒☑✔⚠▸]|(?:Yes|No|Allow|Deny|Accept|Reject|Approve|Cancel|Continue|Skip|Run|Use|Deliver|Keep|Switch)\b)"
+)
+
+
+def _is_wide(ch: str) -> bool:
+    return unicodedata.east_asian_width(ch) in ("W", "F")
+
+
+def _display_width(text: str) -> int:
+    return sum(2 if _is_wide(ch) else 1 for ch in text)
+
+
 _BOX_TOP = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭]─")
 _BOX_BOTTOM = re.compile(r"(?:^|(?<!\s)\s{2,})[└╰]─")
 _BOX_EDGE = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭│└╰├]")
@@ -831,10 +848,12 @@ class Runtime:
             if slowest is None or took > slowest[1]:
                 slowest = (rule.name, took)
             if found:
-                # Choices only for a rule that asks something: an error, idle or busy screen carries none.
-                reads_menu = rule.state in APPROVABLE_STATES and not rule.takes_text and rule.kind != PANEL
-                menu = self.parse_menu(screen, rule.menu_notes) if reads_menu else None
                 if rule.state in APPROVABLE_STATES and dialog is not None:
+                    # A panel is read with the rule that frames it, as a dialog that took the whole screen is.
+                    top = self._panel_top(lines, box)
+                    framed = lines[top:box] if top is not None and isinstance(box, int) else dialog
+                    reads_menu = not rule.takes_text and rule.kind != PANEL
+                    menu = self._parse_menu_lines(framed, rule.menu_notes) if reads_menu else None
                     if rule.takes_text or rule.login:
                         # A text field can echo credentials. Its contents are never dialog detail.
                         return Classification(
@@ -846,9 +865,6 @@ class Runtime:
                             takes_text=rule.takes_text,
                             login=rule.login,
                         )
-                    # A panel is read with the rule that frames it, as a dialog that took the whole screen is.
-                    top = self._panel_top(lines, box)
-                    framed = lines[top:box] if top is not None and isinstance(box, int) else dialog
                     tool, detail = self.context_of(framed, self.details.get(rule.name))
                     sender = None
                     if (said := self.senders.get(rule.name)) and (who := said.search("\n".join(dialog))):
@@ -865,7 +881,7 @@ class Runtime:
                         deliver_after=rule.deliver_after,
                         box_missing=missing,
                     )
-                return Classification(rule.state, rule.name, menu, slowest, kind=rule.kind, box_missing=missing)
+                return Classification(rule.state, rule.name, None, slowest, kind=rule.kind, box_missing=missing)
         return Classification(self.config.default_state, None, None, slowest, box_missing=missing)
 
     def suggestion_line_of(self, screen: str) -> str | None:
@@ -966,11 +982,15 @@ class Runtime:
         return tool, None
 
     def parse_menu(self, screen: str, notes: bool = False) -> Menu | None:
-        """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input. With
-        `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice."""
+        """The lowest block of 2+ choices around a cursor line in the dialog area. A lone cursor line or
+        multi-line input box is not a menu. With `notes` (a rule's `menu_notes`: a list of settings), a line
+        without a value is a note, not a choice."""
         shown = screen.rstrip().splitlines()
-        where = self.dialog_lines(shown, self.box_at(shown), with_frame=True) or []
-        lines = left_of_preview(where[-self.config.menu.search_last_lines :])
+        where = self.dialog_lines(shown, self.box_at(shown), with_frame=True)
+        return self._parse_menu_lines(where, notes) if where is not None else None
+
+    def _parse_menu_lines(self, dialog: list[str], notes: bool = False) -> Menu | None:
+        lines = left_of_preview(dialog[-self.config.menu.search_last_lines :])
         for cursor in (self.config.menu.cursor, *self.config.menu.other_cursors):
             for at in range(len(lines) - 1, -1, -1):
                 if lines[at].lstrip().startswith(cursor):
@@ -990,8 +1010,10 @@ class Runtime:
             column += len(CHOSEN) + len(rest) - len(rest.lstrip())
 
         numbered_menu = bool(_NUMBERED.match(cursor_line.lstrip()[len(cursor) :].strip()))
+        cursors = (self.config.menu.cursor, *self.config.menu.other_cursors)
+        screen_width = max((_display_width(line.rstrip()) for line in lines), default=0)
 
-        def kind(line: str) -> str | None:
+        def base_kind(line: str) -> str | None:
             """ "choice" (text starts exactly at `column`), "more" (a wrapped label or a choice's description,
             indented deeper), "gap" (a blank line between numbered choices, as Codex spaces them)."""
             head, body = line[:column], line[column:]
@@ -1007,19 +1029,55 @@ class Runtime:
             # on the line right above its choices, in the same column.
             return "choice" if not numbered_menu or _NUMBERED.match(body.strip()) else None
 
+        def wrap_candidate(line: str) -> bool:
+            """A line soft-wrapped by the terminal to the left of `column` inside a numbered menu (e.g. a long CJK
+            or prose option wrapped to column 0, or starting with a wrapped space before `column`)."""
+            stripped = line.strip()
+            return (
+                numbered_menu
+                and bool(stripped)
+                and len(line) - len(line.lstrip()) < column
+                and bool(stripped.strip(_FRAME))
+                and not any(stripped.startswith(c) for c in cursors)
+                and not _NUMBERED.match(stripped)
+            )
+
+        def kind_at(idx: int) -> str | None:
+            k = base_kind(lines[idx])
+            if k is not None or not wrap_candidate(lines[idx]):
+                return k
+            # Must follow a numbered choice (or indented description) without an intervening blank line.
+            up = idx - 1
+            while up >= 0 and base_kind(lines[up]) is None and wrap_candidate(lines[up]):
+                up -= 1
+            if up < 0 or base_kind(lines[up]) not in ("choice", "more"):
+                return None
+            # Either bounded below by another numbered choice, or genuinely wrapped off a full-width line.
+            down = idx + 1
+            while down < len(lines) and base_kind(lines[down]) is None and wrap_candidate(lines[down]):
+                down += 1
+            if down < len(lines) and base_kind(lines[down]) == "choice":
+                return "wrap"
+            prev_w = _display_width(lines[idx - 1].rstrip())
+            first_word = lines[idx].strip().split(None, 1)[0]
+            lead_w = 2 if _is_wide(first_word[0]) else _display_width(first_word)
+            if screen_width >= 40 and prev_w >= screen_width // 2 and prev_w + 1 + lead_w > screen_width:
+                return "wrap"
+            return None
+
         first = at
-        while first > 0 and kind(lines[first - 1]) is not None:
+        while first > 0 and kind_at(first - 1) is not None:
             first -= 1
-        while kind(lines[first]) in ("more", "gap"):  # a block cannot start with a continuation
+        while kind_at(first) in ("more", "wrap", "gap"):  # a block cannot start with a continuation
             first += 1
         last = at
-        while last + 1 < len(lines) and kind(lines[last + 1]) is not None:
+        while last + 1 < len(lines) and kind_at(last + 1) is not None:
             last += 1
-        while kind(lines[last]) == "gap":
+        while kind_at(last) == "gap":
             last -= 1
-        spaced = any(kind(lines[i]) == "gap" for i in range(first, last + 1))
+        spaced = any(kind_at(i) == "gap" for i in range(first, last + 1))
         block = range(first, last + 1)
-        dropped = _notes(lines, block, at, column, lambda i: kind(lines[i]) == "choice") if notes else set()
+        dropped = _notes(lines, block, at, column, lambda i: kind_at(i) == "choice") if notes else set()
 
         # TUIs wrap at spaces and split a word only when it is longer than a whole line (long paths). So a
         # continuation joins without a space only after a full-width line that is one unbroken token. The
@@ -1027,17 +1085,55 @@ class Runtime:
         # menu spaced by blank lines the deeper lines are each choice's description.
         outside = [len(line.rstrip()) for j, line in enumerate(lines) if not first <= j <= last]
         width = max(outside, default=0)
+        wrap_width = width
+        if not numbered_menu:
+            block_lengths = [len(lines[j].rstrip()) for j in range(first, last + 1)]
+            peak = max(block_lengths, default=0)
+            if peak >= 75 and sum(length >= peak - 15 for length in block_lengths) >= 2:
+                wrap_width = min(width, peak) if width >= 40 else peak
         labels: list[str] = []
         cursor_index = 0
         for i in range(first, last + 1):
-            if kind(lines[i]) == "gap" or i in dropped:
+            k = kind_at(i)
+            if k == "gap" or i in dropped:
+                continue
+            if k == "wrap" and labels:
+                text = lines[i].strip()
+                previous = lines[i - 1].rstrip()
+                one_token = " " not in previous.strip()
+                cut = (one_token and abs(_display_width(previous) - screen_width) <= 1) or (
+                    bool(previous) and _is_wide(previous[-1]) and _is_wide(text[0])
+                )
+                labels[-1] += ("" if cut else " ") + text
                 continue
             text = lines[i][column:].strip()
-            if kind(lines[i]) == "more" and labels:
+            if k == "more" and labels:
                 previous = lines[i - 1]
                 one_token = " " not in previous.strip()
                 cut = one_token and abs(len(previous.rstrip()) - width) <= 1
                 labels[-1] += " · " + text if spaced and labels[-1].count(" · ") == 0 else ("" if cut else " ") + text
+                continue
+            # A multi-line wrapped user prompt (`> line 1\n  line 2...`) aligns every wrapped line at
+            # `column`, looking like an unnumbered list; merge lines that clearly word-wrapped off `previous`.
+            prev_len = len(lines[i - 1].rstrip()) if labels else 0
+            if (
+                not numbered_menu
+                and labels
+                and i != at
+                and not _CHOICE_OPENER.match(text)
+                and (
+                    (
+                        wrap_width >= 40
+                        and prev_len >= wrap_width // 2
+                        and prev_len + 1 + len(text.split(None, 1)[0]) > wrap_width
+                    )
+                    or (prev_len >= 60 and text[:1].islower())
+                )
+            ):
+                previous = lines[i - 1]
+                one_token = " " not in previous.strip()
+                cut = one_token and wrap_width > 0 and abs(prev_len - wrap_width) <= 1
+                labels[-1] += ("" if cut else " ") + text
                 continue
             if i == at:
                 cursor_index = len(labels)
