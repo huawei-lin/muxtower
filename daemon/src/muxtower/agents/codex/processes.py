@@ -24,6 +24,7 @@ from pathlib import Path
 
 from muxtower.agents.codex.metadata import rollout_parent
 from muxtower.agents.home import within
+from muxtower.infra.pane_reads import once_per_pane
 from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
 from muxtower.sessions.claude_processes import ClaudeProcess
 
@@ -77,6 +78,7 @@ class CodexProcesses:
         except (OSError, RuntimeError, ValueError):
             return None
 
+    @once_per_pane
     def _rollout(self, pane_pid: int) -> str | None:
         """The rollout file the pane's Codex holds open, if it runs one."""
         pids = list(family(pane_pid, Children(self.proc), SEARCH_DEPTH))

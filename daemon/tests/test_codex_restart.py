@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.agents.codex import processes
 from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.mcp.service import ReadArgs
 from muxtower.sessions.models import CreateSession
@@ -55,8 +56,18 @@ def test_a_quiet_pane_recovers_its_conversation_through_a_linked_home(
     original.state.monitor.tick()
     assert original.state.sessions.repo.get(sid).agent_id == THREAD
 
+    scans = 0
+    original_files = processes.open_files
+
+    def count_files(pids: list[int], proc: Path) -> list[str]:
+        nonlocal scans
+        scans += 1
+        return original_files(pids, proc)
+
+    monkeypatch.setattr(processes, "open_files", count_files)
     restarted = daemon()
     restarted.state.monitor.tick()
+    assert scans == 1  # remote, transcript and title share one descriptor walk
     assert restarted.state.sessions.live_of(sid).hook_transcript is None
     assert restarted.state.directory.get(sid).capabilities.conversation
     report = restarted.state.mcp.read_session(ReadArgs(session_id=sid))
