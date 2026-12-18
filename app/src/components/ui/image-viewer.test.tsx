@@ -129,3 +129,51 @@ it('leaves taps and drags on its controls to the player: no capture, no zoom, no
   expect(screen.getByText('1 / 2')).toBeInTheDocument()
   vi.restoreAllMocks()
 })
+
+it('zooms on trackpad pinch (ctrl+wheel) and blocks native Safari gesture zoom, only within the image stage', () => {
+  render(<Viewer />)
+  const stage = screen.getByTestId('image-stage')
+  const inner = stage.firstElementChild as HTMLElement
+
+  expect(fireEvent(stage, new WheelEvent('wheel', { deltaY: -80, cancelable: true }))).toBe(true)
+  expect(fireEvent(screen.getByRole('dialog'), new Event('gesturestart', { cancelable: true }))).toBe(true)
+  expect(inner.style.transform).toBe('')
+  const wheel = new WheelEvent('wheel', { deltaY: -80, ctrlKey: true, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, wheel)
+  expect(wheel.defaultPrevented).toBe(true)
+  expect(inner.style.transform).toContain('scale(')
+
+  const touches = [1, 2].map((identifier) => ({ identifier, clientX: identifier * 100, clientY: 100, target: stage }))
+  fireEvent.touchStart(stage, { touches, changedTouches: touches, targetTouches: touches })
+  const gesture = new Event('gesturestart', { cancelable: true })
+  fireEvent(stage, gesture)
+  expect(gesture.defaultPrevented).toBe(true)
+})
+
+it.each([1, 2])('leaves the whole video slide native, including letterbox and player keys (lift %i first)', (first) => {
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  render(<VideoViewer />)
+  const video = placeVideo()
+  const stage = screen.getByTestId('image-stage')
+  const inner = stage.firstElementChild as HTMLElement
+  stage.setPointerCapture = vi.fn()
+  expect(fireEvent.keyDown(video, { key: 'ArrowRight' })).toBe(true)
+  expect(fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight', altKey: true })).toBe(true)
+  for (const target of [video, inner, stage]) {
+    expect(fireEvent(target, new WheelEvent('wheel', { ctrlKey: true, deltaY: -80, cancelable: true }))).toBe(true)
+    expect(fireEvent(target, new Event('gesturechange', { cancelable: true }))).toBe(true)
+    for (let i = 0; i < 2; i++) {
+      fireEvent.pointerDown(target, { clientX: 150, clientY: 100, pointerId: 1 })
+      fireEvent.pointerUp(target, { clientX: 150, clientY: 100, pointerId: 1 })
+    }
+    fireEvent.pointerDown(target, { clientX: 150, clientY: 100, pointerId: 1 })
+    fireEvent.pointerDown(target, { clientX: 250, clientY: 100, pointerId: 2 })
+    fireEvent.pointerUp(target, { clientX: 200, clientY: 100, pointerId: first })
+    fireEvent.pointerMove(target, { clientX: 20, clientY: 100, pointerId: 3 - first })
+    fireEvent.pointerUp(target, { clientX: 20, clientY: 100, pointerId: 3 - first })
+    expect(inner.style.transform).toBe('')
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
+  }
+  expect(stage.setPointerCapture).not.toHaveBeenCalled()
+  vi.restoreAllMocks()
+})
