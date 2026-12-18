@@ -26,8 +26,12 @@ interface NavigateMessage {
  *  navigate a page it does not control), and the app goes, without reloading, and says so on the port the
  *  message came with (else the worker falls back: `lib/push-click.ts`). Both sides' records of the click
  *  are posted to the daemon: the worker's from IndexedDB, at start and after a click. */
-export function useNotificationClicks() {
+export function useNotificationClicks(onNavigate?: (url: string) => void) {
   const router = useRouter()
+  const latestOnNavigate = useRef(onNavigate)
+  useEffect(() => {
+    latestOnNavigate.current = onNavigate
+  }, [onNavigate])
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
     const workers = navigator.serviceWorker
@@ -37,6 +41,7 @@ export function useNotificationClicks() {
       const data = e.data as NavigateMessage | null
       if (data?.type !== 'navigate' || typeof data.url !== 'string') return
       const from = location.pathname
+      latestOnNavigate.current?.(data.url)
       router.history.push(data.url)
       e.ports[0]?.postMessage({ type: 'navigated' })
       if (data.click) void postClicks([appRecord(data.click, from, import.meta.env.BASE_URL)], data.url)

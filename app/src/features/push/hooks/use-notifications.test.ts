@@ -6,7 +6,8 @@ import { noteTags } from '@/lib/shown-tags'
 import { DONE_CLOSE_GRACE_MS, useCloseSettledNotifications, useNotificationClicks, settledIn, settledTags } from './use-notifications'
 
 const push = vi.fn()
-vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ history: { push } }) }))
+const router = { history: { push } }
+vi.mock('@tanstack/react-router', () => ({ useRouter: () => router }))
 const posted = vi.hoisted(() => [] as { records: unknown[]; url?: string }[])
 const kept = vi.hoisted(() => ({ records: [] as unknown[] }))
 vi.mock('../api/report-clicks', async (actual) => ({
@@ -63,6 +64,27 @@ describe('useNotificationClicks', () => {
     container.dispatchEvent(navigate({ type: 'other' }))
     expect(push.mock.calls).toEqual([['/d/nas/s/s2']])
     expect(port.postMessage).toHaveBeenCalledWith({ type: 'navigated' })
+    expect(push.mock.invocationCallOrder[0]).toBeLessThan(port.postMessage.mock.invocationCallOrder[0]!)
+  })
+
+  it('invokes the latest onNavigate callback before pushing history, without re-subscribing', () => {
+    push.mockClear()
+    const container = browser([])
+    const addSpy = vi.spyOn(container, 'addEventListener')
+    const first = vi.fn()
+    const second = vi.fn()
+    const { rerender } = renderHook(({ cb }: { cb: (url: string) => void }) => useNotificationClicks(cb), {
+      initialProps: { cb: first },
+    })
+    rerender({ cb: second })
+    expect(addSpy).toHaveBeenCalledTimes(1)
+
+    const port = { postMessage: vi.fn() }
+    container.dispatchEvent(navigate({ type: 'navigate', url: '/d/nas/s/s3' }, port))
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledWith('/d/nas/s/s3')
+    expect(push).toHaveBeenCalledWith('/d/nas/s/s3')
+    expect(second.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]!)
     expect(push.mock.invocationCallOrder[0]).toBeLessThan(port.postMessage.mock.invocationCallOrder[0]!)
   })
 
