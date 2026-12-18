@@ -42,7 +42,7 @@ export const WHOLE_UNDER = 40
 export interface VirtualRowsHandle {
   /** Brings a row into view: once it and the rows it lands among are drawn and measured (off screen, at
    *  first), written once at their real sizes. */
-  scrollToIndex: (index: number, align?: 'start' | 'center' | 'end') => void
+  scrollToIndex: (index: number, align?: Align) => void
   followEnd: (beforeScroll?: () => void) => boolean
   scrollToEnd: () => void
 }
@@ -145,6 +145,9 @@ export function VirtualRows({
   // What the virtualiser's writes add since it was last told the position (see `useScrollFollow`).
   const extra = useRef(0)
   const virtualizer = useVirtualizer({
+    // Folding measures rows during the layout effect. React already commits those updates
+    // before paint, so the virtualizer must not nest a flushSync inside this commit.
+    useFlushSync: !jump || jump.landed || typeof jump.align === 'string',
     count,
     getScrollElement: () => scroller.current,
     estimateSize: estimate,
@@ -221,9 +224,14 @@ export function VirtualRows({
       // An absolute target: nothing the reader did before it is to be added.
       if (scroller.current) acknowledge(scroller.current, 'told')
       extra.current = 0
-      virtualizer.scrollToIndex(index, { align })
+      if (typeof align === 'string') return virtualizer.scrollToIndex(index, { align })
+      const row = virtualizer.getVirtualItems().find((item) => item.index === index)
+      if (!row) return
+      stopFollowing()
+      virtualizer.scrollToOffset(row.end - align.bottom)
+      align.onLand?.()
     },
-    [virtualizer, scroller, acknowledge],
+    [virtualizer, scroller, acknowledge, stopFollowing],
   )
   // Rows drawn for a jump are measured as they mount (or by the resize observer, while scrolling): once all
   // are, it is written; measured taller or shorter, the view it lands in may reach rows not drawn yet. After
@@ -235,9 +243,23 @@ export function VirtualRows({
     if (!jump || jump.landed) return
     const index = indexOfKey(jump.key)
     if (index < 0) return setJump(null)
+    // During scrolling the observer normally measures newly mounted rows later.
+    // A fold removes the viewport itself: measure the landing before the first paint.
+    if (typeof jump.align !== 'string') {
+      for (const row of virtualizer.getVirtualItems()) {
+        const element = virtualizer.elementsCache.get(row.key)
+        if (element && (row.index === index || !measuredKeys.current.has(keyOf(row.index)))) {
+          // The header keeps its key but changes height. The default measurement can return its cached open size.
+          const height = row.index === index ? (element as HTMLElement).offsetHeight : 0
+          virtualizer.resizeItem(row.index, height || virtualizer.options.measureElement(element, undefined, virtualizer))
+          measuredKeys.current.add(keyOf(row.index))
+        }
+      }
+    }
     const rows = jumpRows(index)
     // Its row moved: the rows around it now.
-    const wider: [number, number] = index === jump.at ? [Math.min(rows[0], jump.rows[0]), Math.max(rows[1], jump.rows[1])] : rows
+    const wider: [number, number] =
+      index === jump.at ? [Math.min(rows[0], jump.rows[0]), Math.min(count - 1, Math.max(rows[1], jump.rows[1]))] : rows
     if (measured(wider) || jump.rounds >= JUMP_ROUNDS || jump.due) {
       land(index, jump.align)
       setJump({ ...jump, at: index, landed: true })
@@ -269,7 +291,8 @@ export function VirtualRows({
         stopFollowing()
         if (index < 0 || index >= count) return
         const rows = jumpRows(index)
-        if ((count < WHOLE_UNDER && settled) || measured(rows)) land(index, align)
+        // A fold must wait for the new list even if the old rows have already been measured.
+        if (typeof align === 'string' && ((count < WHOLE_UNDER && settled) || measured(rows))) land(index, align)
         else setJump({ id: ++jumps.current, key: keyOf(index), at: index, align, rows, rounds: 0, due: false, landed: false })
       },
       followEnd: (beforeScroll) => scroller.current !== null && followEnd(scroller.current, 'content', beforeScroll),
@@ -299,7 +322,8 @@ export function VirtualRows({
   )
 }
 
-type Align = 'start' | 'center' | 'end'
+// A fold targets the bottom of the replacement row at the old bottom's viewport position.
+type Align = 'start' | 'center' | 'end' | { bottom: number; onLand?: () => void }
 interface Jump {
   /** Which jump (a new one restarts the wait). */
   id: number
