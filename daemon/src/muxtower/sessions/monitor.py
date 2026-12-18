@@ -28,7 +28,7 @@ from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, SessionS
 from muxtower.sessions.reconcile import Reconciler
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_cwd import TranscriptCwds
-from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.terminal.ports import PaneInfo
 
@@ -293,14 +293,14 @@ class Monitor(Reconciler):
             if live.main_thread and hint != live.hook_transcript:
                 self._captured.pop(record.id, None)
                 continue
-            transcript: str | None
-            if hook_transcript and live.main_thread:
-                # A later write to a previous root cannot undo a verified /new or resume.
-                transcript = newest(hook_transcript)
-                if named != transcript:
-                    title, origin = None, None
-            else:
-                transcript = newest(hook_transcript, named)
+            if live.main_thread:
+                # A verified root survives restart even when its hook path does not.
+                # An older standalone rollout can still be open after /new or resume.
+                if agent_id_of(named, key) != live.main_thread:
+                    named, title, origin, remote_id = None, None, None, None
+                if agent_id_of(hook_transcript, key) != live.main_thread:
+                    hook_transcript = None
+            transcript = newest(hook_transcript, named)
             if transcript != live.transcript and named and transcript != named:
                 logger.info("session %s: following %s, written to since %s", record.id, transcript, named)
             if origin != live.title_origin:
@@ -312,7 +312,9 @@ class Monitor(Reconciler):
                 svc.repo.upsert(record)
                 result.sessions_changed = True
             alt_screen, attached = bool(pane and pane.alternate), bool(pane and pane.attached)
-            if transcript:
+            if live.main_thread:
+                svc.remember_agent(record, live.main_thread)
+            elif transcript:
                 svc.know_agent(record, transcript)
             if (works_in := self.cwds.latest(transcript, key) if transcript else None) != live.works_in:
                 live.works_in, result.sessions_changed = works_in, True

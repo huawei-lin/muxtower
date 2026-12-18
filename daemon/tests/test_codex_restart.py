@@ -81,6 +81,12 @@ def test_a_quiet_pane_recovers_its_conversation_through_a_linked_home(
     other.write_text(rec("session_meta", id=OTHER))
     fd.symlink_to(other.resolve())
     restarted.state.monitor.tick()
+    assert restarted.state.sessions.repo.get(sid).agent_id == THREAD
+    assert not restarted.state.directory.get(sid).capabilities.conversation
+    # A different open file alone cannot undo the root verified before restart.
+    body = {"hook_event_name": "SessionStart", "session_id": OTHER, "transcript_path": str(other)}
+    assert TestClient(restarted).post("/v1/hooks/codex", headers=headers, json=body).status_code == 200
+    restarted.state.monitor.tick()
     assert restarted.state.sessions.repo.get(sid).agent_id == OTHER
 
 

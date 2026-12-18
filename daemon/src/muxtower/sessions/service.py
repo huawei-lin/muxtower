@@ -534,6 +534,11 @@ class SessionService:
         if (agent := agent_id_of(transcript, self.transcript_key(record.runtime))) and agent != record.agent_id:
             if self.helper_transcript(record, transcript):
                 return
+            self.remember_agent(record, agent)
+
+    def remember_agent(self, record: SessionRecord, agent: str) -> None:
+        """Keep the verified main id even when the rollout is temporarily unavailable."""
+        if record.agent_id != agent:
             replaced, record.agent_id = record.agent_id, agent
             self.repo.upsert(record)
             # Each conversation it had stays the session's (a /clear, typed or Fresh start's): the one it replaces too.

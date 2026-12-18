@@ -210,3 +210,34 @@ def test_no_retry_or_screen_confirmation_in_a_shared_pane(pane: Pane) -> None:
     checks.clock = lambda: 100
     checks.check()
     assert checks.outcome(p.sid, mark, 0) is None and not p.pane.sent
+
+
+@pytest.mark.parametrize("attached", [False, True])
+def test_restart_while_previous_rollout_stays_open(
+    pane: Pane, make_app: Callable[..., FastAPI], attached: bool
+) -> None:
+    p = pane
+    p.hook("SessionStart")
+    p.capture(screens.CODEX_IDLE)
+    p.hook("SessionStart", OTHER)
+    p.hook("UserPromptSubmit", OTHER)
+    if attached:
+        p.hook("SessionStart", SIDE)
+    p.capture(screens.CODEX_WORKING)
+    previous = p.sessions.get(p.sid)
+    (p.fds / "3").symlink_to(p.path(THREAD))
+    p.path(THREAD).touch()
+    p.path(OTHER).unlink()  # neither the path nor an index available after restart
+    p.start(make_app)
+    p.capture(screens.CODEX_WORKING)
+    live = p.sessions.live_of(p.sid)
+    assert live.main_thread == p.sessions.record(p.sid).agent_id == OTHER
+    assert live.transcript is None and live.multiple_threads is attached
+    current = p.sessions.get(p.sid)
+    assert current.state == previous.state == "busy"
+    assert current.updated_at == previous.updated_at and current.last_message == previous.last_message
+    p.file(OTHER)
+    (p.fds / "3").unlink()
+    (p.fds / "4").symlink_to(p.path(OTHER))
+    p.capture(screens.CODEX_WORKING)
+    assert live.transcript == str(p.path(OTHER))
