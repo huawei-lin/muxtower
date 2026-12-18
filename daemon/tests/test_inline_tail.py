@@ -14,6 +14,7 @@ from muxtower.agents.codex.rollout import RolloutBuilder
 from muxtower.errors import Invalid, NotFound
 from muxtower.nodes.media import media_step, node_read, node_stat
 from muxtower.sessions import media_reading, transcript_reads
+from muxtower.sessions.media import decoded
 from muxtower.sessions.media_reading import MediaAsk
 from muxtower.sessions.models import ConversationItem
 from muxtower.sessions.monitor import Monitor
@@ -109,7 +110,7 @@ def test_append_during_resolution_and_between_node_chunks(
         return original(self, lines)
 
     monkeypatch.setattr(RolloutBuilder, "feed_lines", active)
-    with patch.object(media_reading, "decoded", wraps=media_reading.decoded) as decode:
+    with patch.object(media_reading, "decoded", wraps=decoded) as decode:
         assert node_stat(node, sid, ask).size == len(picture)
         data = bytearray()
         while len(data) < len(picture):
