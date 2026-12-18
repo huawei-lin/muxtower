@@ -142,6 +142,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         archive: SessionArchive | None = None,
         accounts: Callable[[Session], str | None] | None = None,
     ) -> None:
+        self.side_chat_clear: Callable[[str], None] | None = None
         self.local = local
         self.terminal = terminal
         self.approvals = approvals
@@ -555,6 +556,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         """Stops it; an archived session is deleted from the archive instead."""
         if self.archive_store and self.archive_store.get(session_id):
             self.archive_store.delete(session_id)
+            if self.side_chat_clear:
+                self.side_chat_clear(session_id)
             self.forget_input(session_id)
             return
         if self.source_of(session_id) is not None:

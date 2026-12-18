@@ -113,7 +113,10 @@ class NodeSource(PaneInputSource):
         elif node.link is not None and not supports(node.link.protocol_version, "fresh_start"):
             # A node below protocol 8 cannot be asked to start one fresh, whatever its list says.
             update["capabilities"] = session.capabilities.model_copy(update={"fresh_start": False})
-        return session.model_copy(update=update)
+        view = session.model_copy(update=update)
+        if view.capabilities.side_chat and (node.link is None or not supports(node.link.protocol_version, "side_chat")):
+            return view.model_copy(update={"capabilities": view.capabilities.model_copy(update={"side_chat": None})})
+        return view
 
     def listed_as(self, name: str, session: Session) -> str | None:
         found = self._resolve(hub_id(name, session))
@@ -307,6 +310,9 @@ class NodeSource(PaneInputSource):
             raise NotFound("that held message is no longer waiting")
         params = {"session_id": session.id, "input_id": input_id, "type_now": type_now}
         self._call_link(link, "resolve_held_input", params, CALL_SECONDS)
+
+    def side_chat(self, session_id: str, params: dict[str, Any]) -> Any:
+        return self._call(session_id, "side_chat", params, timeout=135.0)
 
     def upload_step(self, session_id: str, params: dict[str, Any]) -> Any:
         """One step of a file's upload to its node (`attachments.py`)."""

@@ -203,6 +203,10 @@ class Capabilities(BaseModel):
         description="a Remote Control session only (the Claude app's, claude.ai's) that can be continued in a "
         "muxtower terminal on its machine (POST /continue); when not now, `Session.continue_blocked` says why",
     )
+    side_chat: str | None = Field(
+        default=None,
+        description="Opaque current thread key for /side-chat, absent if unavailable",
+    )
 
 
 class ResumeBlock(BaseModel):

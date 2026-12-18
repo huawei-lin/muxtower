@@ -131,6 +131,9 @@ from muxtower.sessions.turns import TurnWatcher
 from muxtower.sessions.watches import SessionWatches
 from muxtower.settings.service import SettingsService
 from muxtower.shared.store import SharedStore
+from muxtower.side_chat.cli import CliSideChatRunner
+from muxtower.side_chat.repository import SqliteSideChatStore
+from muxtower.side_chat.service import SideChatService
 from muxtower.slash.key import SlashKey
 from muxtower.slash.service import SlashMemory
 from muxtower.slash.store import SlashCommandStore
@@ -325,7 +328,10 @@ def create_app(
         daemon_name, settings.usage, lambda: list(monitor.timings),
         lambda sid: session.name if (session := directory.find(sid)) else None,
     )  # fmt: skip
+    side_chat = SideChatService(directory, SqliteSideChatStore(db), CliSideChatRunner(), node_sessions.side_chat)
+    directory.side_chat_clear = side_chat.store.clear
     node_api = NodeApi(directory, launcher, archiver, placements, audit, processes)
+    node_api.side_chat = side_chat.local
     node_api.account_logins = account_logins
     node_api.usage_now = lambda: usage.current
     node_api.recover = recovery.recover
@@ -749,6 +755,7 @@ def create_app(
         team_marks=team_marks, team_trust=team_trust,
         project_colours=project_colours, runtime_icons=runtime_icons, vendor_marks=vendor_marks,
         inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
+        side_chat=side_chat,
         slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service,

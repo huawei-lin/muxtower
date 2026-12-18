@@ -53,6 +53,7 @@ class NodeApi:
         self, directory: SessionDirectory, launcher: Launcher, archiver: Archiver, placements: Placements,
         audit: AuditLog, processes: ClaudeProcessPort,
     ) -> None:  # fmt: skip
+        self.side_chat: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None
         self.processes = processes
         self.account_logins: AccountLogins | None = None
         self.usage_now: Callable[[], MachineUsage] | None = None  # set once the usage sampler runs
@@ -192,6 +193,10 @@ class NodeApi:
                 if not isinstance(changes, dict):
                     raise Invalid("values: a table of settings")
                 return [_json(s) for s in self.settings.change(changes, f"hub ({params.get('actor') or 'owner'})")]
+            case "side_chat":
+                if self.side_chat is None:
+                    raise Invalid("side chat is unavailable")
+                return self.side_chat(sid, params)
             case "default_folder":
                 return self.settings.settings.sessions.folder() if self.settings else None
             case "session_usage":  # protocol 7

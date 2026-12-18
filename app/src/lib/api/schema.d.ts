@@ -1684,6 +1684,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/side-chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Side Chat
+         * @description Returns the persisted side-chat messages for this session.
+         */
+        get: operations["get_side_chat_v1_sessions__session_id__side_chat_get"];
+        put?: never;
+        /**
+         * Ask Side Chat
+         * @description Asks an out-of-band side-chat question using the session's runtime CLI and recent context.
+         */
+        post: operations["ask_side_chat_v1_sessions__session_id__side_chat_post"];
+        /**
+         * Clear Side Chat
+         * @description Clears the persisted side-chat history for this session.
+         */
+        delete: operations["clear_side_chat_v1_sessions__session_id__side_chat_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/spoken": {
         parameters: {
             query?: never;
@@ -2452,6 +2480,21 @@ export interface components {
              */
             content: string;
         };
+        /**
+         * AskSideChat
+         * @description One question sent to a session's side chat, optionally anchored to selected text.
+         */
+        AskSideChat: {
+            /**
+             * Excerpt
+             * @default false
+             */
+            excerpt: boolean;
+            /** Question */
+            question: string;
+            /** Quote */
+            quote?: string | null;
+        };
         /** Attachment */
         Attachment: {
             /**
@@ -2711,6 +2754,11 @@ export interface components {
              * @description what its prompt runs as a shell command when input starts with it (`!`): muxtower refuses such text from anyone but the owner
              */
             shell_prefixes?: string[];
+            /**
+             * Side Chat
+             * @description Opaque current thread key for /side-chat, absent if unavailable
+             */
+            side_chat?: string | null;
             /**
              * Terminate
              * @description it can be stopped (DELETE); for an archived one: deleted from the archive
@@ -5454,6 +5502,54 @@ export interface components {
              * @description bytes
              */
             size: number;
+        };
+        /**
+         * SideChatMessage
+         * @description One turn in a session's side chat.
+         */
+        SideChatMessage: {
+            /** Content */
+            content: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Quote
+             * @description selected text from the session attached to this question
+             */
+            quote?: string | null;
+            role: components["schemas"]["SideChatRole"];
+        };
+        /**
+         * SideChatReply
+         * @description The newly appended user question, assistant answer, and updated thread.
+         */
+        SideChatReply: {
+            assistant_message: components["schemas"]["SideChatMessage"];
+            /** Messages */
+            messages: components["schemas"]["SideChatMessage"][];
+            user_message: components["schemas"]["SideChatMessage"];
+        };
+        /**
+         * SideChatRole
+         * @enum {string}
+         */
+        SideChatRole: "user" | "assistant";
+        /**
+         * SideChatThread
+         * @description Persisted side chat history for one session, plus any in-flight question.
+         */
+        SideChatThread: {
+            /** Messages */
+            messages: components["schemas"]["SideChatMessage"][];
+            /** @description question currently being answered for this session, if any */
+            pending?: components["schemas"]["AskSideChat"] | null;
+            /** Session Id */
+            session_id: string;
         };
         /** SlashCommand */
         SlashCommand: {
@@ -9770,6 +9866,107 @@ export interface operations {
             };
             /** @description a range outside the file */
             416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_side_chat_v1_sessions__session_id__side_chat_get: {
+        parameters: {
+            query: {
+                thread: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SideChatThread"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_side_chat_v1_sessions__session_id__side_chat_post: {
+        parameters: {
+            query: {
+                thread: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskSideChat"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SideChatReply"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_side_chat_v1_sessions__session_id__side_chat_delete: {
+        parameters: {
+            query: {
+                thread: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

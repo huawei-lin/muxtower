@@ -1,3 +1,8 @@
+import { MessageSquarePlus } from 'lucide-react'
+import { SideChatButton } from '@/features/side-chat/components/side-chat-button'
+import { SideChatPanel } from '@/features/side-chat/components/side-chat-panel'
+import { useSideChatStore } from '@/features/side-chat/store'
+import { quoteOf } from '@/features/terminal/quotes'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { BookPlus, History, Info, MessagesSquare, Reply, SquareTerminal, Unplug } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
@@ -252,6 +257,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // the menu); how large its controls are follows the pointer (40 px for a finger).
   const phone = useMediaQuery(PHONE_QUERY)
   const controlSize = useControlSize()
+  const side = writable && !session.fresh_start && session.capabilities.side_chat
+  const openSideChat = useSideChatStore((s) => s.open)
   const play = { daemonId, sessionId: session.id, reply: session.last_message, name: session.name }
   const playItem = phone && !!session.last_message
   // The header grid: with the list in the drawer, the header's lead zone holds what shows it (a back
@@ -267,6 +274,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           <>
             {/* The session alone on screen (no sidebar, no list): the page's one plan-usage chip is here. */}
             {readingIn === 'session' ? <PlanUsageChip density="compact" /> : null}
+            {side ? <SideChatButton daemonId={daemonId} sessionId={session.id} sessionKey={side} size={controlSize} /> : null}
             {phone ? null : <PlayButton {...play} size={controlSize} />}
             {screen && hasConversation ? (
               <Segmented
@@ -423,7 +431,10 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
             label="Reply"
             icon={Reply}
             onAction={(text) => addQuote(draftKey(daemonId, session.id), text)}
-            more={liveOn && dictation.available ? { label: 'Add to dictionary', icon: BookPlus, onAction: setDictionaryWord } : null}
+            more={[
+              side ? { label: 'Side chat', icon: MessageSquarePlus, onAction: (text) => openSideChat(side, quoteOf(text)) } : null,
+              liveOn && dictation.available ? { label: 'Add to dictionary', icon: BookPlus, onAction: setDictionaryWord } : null,
+            ]}
           />
           <FooterBar>
             {dictation.error ? (
@@ -491,6 +502,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           </FooterBar>
         </>
       ) : null}
+      {side ? <SideChatPanel key={side} daemonId={daemonId} sessionId={session.id} sessionKey={side} enabled /> : null}
     </Pane>
   )
 }

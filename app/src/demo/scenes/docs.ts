@@ -43,6 +43,7 @@ export function docs(): Scene {
       tmux_socket: 'default',
       tmux_session: 'docs',
       capabilities: {
+        side_chat: 'demo-docs',
         screen: true,
         conversation: false,
         keys: [],
