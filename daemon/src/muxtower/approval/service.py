@@ -11,6 +11,7 @@ from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
 from muxtower.runtimes.spec import Runtime, Step
 from muxtower.sessions.live import ScreenState, merge
 from muxtower.sessions.models import StateSource
+from muxtower.sessions.pane_threads import TERMINAL_NOTE
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
 from muxtower.terminal.ports import PaneRef, TmuxPort
@@ -36,6 +37,8 @@ class ApprovalService:
         self.sessions = sessions
 
     def _fresh(self, record: SessionRecord, runtime: Runtime) -> tuple[AgentState, ScreenState, StateSource]:
+        if self.sessions.live_of(record.id).multiple_threads:
+            raise Conflict(TERMINAL_NOTE)
         text = self.sessions.tmux.capture(record.pane)
         if text is None:
             raise Conflict("pane is gone")
@@ -73,6 +76,8 @@ class ApprovalService:
         return state, screen
 
     def _send(self, record: SessionRecord, steps: list[Step]) -> None:
+        if self.sessions.live_of(record.id).multiple_threads:
+            raise Conflict(TERMINAL_NOTE)
         send_steps(self.sessions.tmux, record.pane, steps)
 
     def pane_folder(self, record: SessionRecord) -> str | None:

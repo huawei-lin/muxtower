@@ -175,6 +175,9 @@ class Monitor(Reconciler):
                 self._captured.pop(record.id, None)
                 continue
             try:
+                if live.attached_id and live.attached_id == record.agent_id:
+                    svc.discard_attachment(record, live)
+                    result.sessions_changed = True
                 before = svc.effective(record)
                 activity = 0.0
                 # An HTTP report can arrive between the file read and taking the writer lock.
@@ -204,6 +207,8 @@ class Monitor(Reconciler):
                 self._captured[record.id] = (wall, now)
                 if ansi is not None and (previous is None or previous.ansi != ansi):
                     result.screens[record.id] = ansi
+                if live.multiple_threads:
+                    classification = Classification(AgentState.UNKNOWN, None)
                 live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
                 entered = svc.refresh(record, live, before.state)
                 after = live.effective
@@ -229,7 +234,7 @@ class Monitor(Reconciler):
                 result.attention.append(record.id)
             if runtime is not None and self._suggest(record, live, runtime, classification, text, ansi):
                 result.sessions_changed = True
-            queue = runtime.queue_of(text) if runtime else Queue.NONE
+            queue = runtime.queue_of(text) if runtime and not live.multiple_threads else Queue.NONE
             if queue != live.queue:
                 live.queue, result.sessions_changed = queue, True
             pid = pane.pid if pane else 0
@@ -254,7 +259,7 @@ class Monitor(Reconciler):
             if scoped and (account is not None or home is not None or not scoped.matches_home(record.launch_home)):
                 processes = None
             lookup = processes if isinstance(processes, PaneAgentLookup) else None
-            hook_transcript = live.hook_transcript
+            hint = hook_transcript = live.hook_transcript
             with process_snapshot():
                 remote_id = processes.remote_id(pid, text) if home is None and processes and pid else None
                 named = processes.transcript(pid, text) if processes and pid else None
@@ -281,8 +286,21 @@ class Monitor(Reconciler):
                 if hook_transcript and (account is None or not home.contains(hook_transcript)):
                     hook_transcript = None
             if svc.helper_transcript(record, hook_transcript):
-                live.hook_transcript = hook_transcript = None
-            transcript = newest(hook_transcript, named)
+                with live.writing:
+                    if live.hook_transcript == hook_transcript:
+                        live.hook_transcript = None
+                hook_transcript = None
+            if live.main_thread and hint != live.hook_transcript:
+                self._captured.pop(record.id, None)
+                continue
+            transcript: str | None
+            if hook_transcript and live.main_thread:
+                # A later write to a previous root cannot undo a verified /new or resume.
+                transcript = newest(hook_transcript)
+                if named != transcript:
+                    title, origin = None, None
+            else:
+                transcript = newest(hook_transcript, named)
             if transcript != live.transcript and named and transcript != named:
                 logger.info("session %s: following %s, written to since %s", record.id, transcript, named)
             if origin != live.title_origin:
@@ -327,7 +345,11 @@ class Monitor(Reconciler):
     def _suggest(self, record: Any, live: Any, runtime: Any, c: Classification, text: str, ansi: str | None) -> bool:
         """The prompt its agent suggests, while it waits at its prompt: the input line's text, read in colour
         once per text (typed text is drawn plain). True when it changed."""
-        line = runtime.suggestion_line_of(text) if c.state in (AgentState.IDLE, AgentState.UNKNOWN) else None
+        line = (
+            runtime.suggestion_line_of(text)
+            if not live.multiple_threads and c.state in (AgentState.IDLE, AgentState.UNKNOWN)
+            else None
+        )
         if line is None:
             changed = live.suggestion is not None
             live.suggestion = live.suggestion_seen = None

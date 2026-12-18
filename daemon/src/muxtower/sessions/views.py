@@ -8,6 +8,7 @@ from muxtower.sessions.launch import mode_of
 from muxtower.sessions.merged import deeper
 from muxtower.sessions.models import Capabilities, Session
 from muxtower.sessions.naming import as_seen, chosen
+from muxtower.sessions.pane_threads import TERMINAL_NOTE
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.side_chat.adapters import ADAPTERS
 from muxtower.side_chat.identity import side_key
@@ -30,7 +31,9 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     if eff.pending is not None and runtime is not None and eff.pending.options:
         eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options)
     pending = eff.pending
-    if pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:
+    if pending is not None and live.multiple_threads:
+        pending = pending.model_copy(update={"note": TERMINAL_NOTE})
+    elif pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:
         pending = pending.model_copy(update={"note": live.trust_note})
     activity = record.activity_at or record.created_at
     return Session(
@@ -83,7 +86,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         pending=pending,
         last_message=live.last_message,
         auto_approve=record.auto_approve,
-        can_auto_approve=bool(runtime and runtime.config.auto_approve_states),
+        can_auto_approve=not live.multiple_threads and bool(runtime and runtime.config.auto_approve_states),
         created_at=record.created_at,
         updated_at=max(activity, live.updated_at or activity),
         conversed_at=record.conversed_at,

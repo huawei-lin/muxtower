@@ -46,6 +46,10 @@ class HookState:
     request_id: str | None = None  # a linked server's id of the request it waits on
     interrupted: bool = False  # idle because the owner stopped the turn (a linked server said so): no "finished"
 
+    main_thread: str | None = None
+    multiple_threads: bool = False
+    launch: str | None = None
+
     def dump(self) -> str:
         """JSON for storage; the monotonic time is stored as an age so it survives a restart."""
         age = time.monotonic() - self.at
@@ -53,6 +57,8 @@ class HookState:
                 "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions],
                 "interrupted": self.interrupted, "options": [o.model_dump() for o in self.options],
                 "request_id": self.request_id}  # fmt: skip
+        if self.launch:
+            data.update(launch=self.launch, main_thread=self.main_thread, multiple_threads=self.multiple_threads)
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
@@ -68,6 +74,9 @@ class HookState:
             interrupted=bool(data.get("interrupted")),
             options=[Option.model_validate(o) for o in data.get("options") or []],
             request_id=data.get("request_id"),
+            launch=data.get("launch"),
+            main_thread=data.get("main_thread"),
+            multiple_threads=data.get("multiple_threads", False),
         )
 
 
@@ -114,6 +123,9 @@ class LiveSession:
     queue: Queue = Queue.NONE  # whether a message waits in its queue, as its screen shows it (`queued.py`)
     trust_note: str | None = None  # why team trust left its trust dialog to the owner (`teamtrust/`)
     updated_at: datetime | None = None
+    main_thread: str | None = None
+    multiple_threads: bool = False
+    attached_id: str | None = None  # pre-upgrade binding to discard on reconciliation
 
     def advance(self, at: datetime) -> None:
         if self.updated_at is None or at > self.updated_at:

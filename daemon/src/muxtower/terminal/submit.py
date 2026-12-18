@@ -139,8 +139,14 @@ class SubmitChecks:
         if record is None or runtime is None or config is None or record.pane != typed.pane:
             self._drop(session_id, typed)
             return
+        live = self.sessions.live.get(session_id)
+        if live and live.multiple_threads:
+            # Only a main-thread submit hook proves delivery. The visible box may
+            # belong to a side chat. Never retry Enter there.
+            if self.clock() - typed.since >= config.give_up_after:
+                self._drop(session_id, typed, verdict=None)
+            return
         if typed.unsent is not None:
-            live = self.sessions.live.get(session_id)
             screen = live.screen if live else None
             if screen is not None and screen is not typed.seen and self._holds(runtime, screen.text, typed) is not True:
                 self._drop(session_id, typed)  # sent from the terminal, or changed there: no longer ours to say
@@ -156,6 +162,8 @@ class SubmitChecks:
                     return  # sent again, proved or let go meanwhile
             screen_text = self.sessions.tmux.capture(record.pane)
             holds = self._holds(runtime, screen_text, typed) if screen_text is not None else None
+            if live and live.multiple_threads:
+                return
             if holds is not True:
                 # Gone from the box (sent), something else in it, or no box to read (a dialog came up): never
                 # touched. Logged without the text.
@@ -210,13 +218,13 @@ class SubmitChecks:
 
     # --- helpers ---------------------------------------------------------------------------------------------
 
-    def _drop(self, session_id: str, typed: Typed | None = None) -> None:
+    def _drop(self, session_id: str, typed: Typed | None = None, *, verdict: bool | None = True) -> None:
         with self._lock:
             current = self._typed.get(session_id)
             if current is None or (typed is not None and current is not typed):
                 return
             del self._typed[session_id]
-        self._tell(current, True)  # proved, gone from the box, or let go (an unsent one was told already)
+        self._tell(current, verdict)  # proved, gone from the box, or let go (an unsent one was told already)
         if current.unsent is not None:
             self.monitor.sessions_changed()
 

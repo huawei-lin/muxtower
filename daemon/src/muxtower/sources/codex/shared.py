@@ -50,6 +50,7 @@ class SharedCodexSource(CodexSource):
         super().__init__(port, NoThreads())  # type: ignore[arg-type]
         self._looked = 0.0
         self._failed: dict[str, float] = {}
+        self._excluded: set[str] = set()
         self._heard: set[str] = set()  # threads heard of that are not joined yet
 
     def _connect(self) -> bool:
@@ -58,6 +59,7 @@ class SharedCodexSource(CodexSource):
             return False
         if not self._connected:
             with self._lock:
+                self._excluded.clear()
                 self.threads.clear()  # a new connection hears nothing of the old subscriptions
             self._looked = 0.0
             self._connected = True
@@ -76,7 +78,13 @@ class SharedCodexSource(CodexSource):
     @staticmethod
     def _ours(raw: dict[str, Any]) -> bool:
         """Not a helper of another thread (sub-agents, throwaway ones)."""
-        return not (raw.get("parentThreadId") or raw.get("ephemeral") or isinstance(raw.get("source"), dict))
+        return (
+            raw.get("ephemeral") is False
+            and isinstance(raw.get("source"), str)
+            and raw.get("parentThreadId") is None
+            and raw.get("attachedToThreadId") is None
+            and raw.get("threadSource") != "tui_side_chat"
+        )
 
     def apply(self, message: Message) -> Applied:
         params = message.params
@@ -104,17 +112,27 @@ class SharedCodexSource(CodexSource):
         with self._lock:
             known = set(self.threads)
         changed = False
-        for thread_id in sorted(loaded - known):
+        self._excluded.intersection_update(loaded)
+        for thread_id in sorted(loaded - known - self._excluded):
             if now - self._failed.get(thread_id, -RETRY_FAILED_SECONDS) < RETRY_FAILED_SECONDS:
                 continue
             try:
+                # Resume subscribes, which keeps even an idle side thread loaded.
+                info = self.port.request("thread/read", {"threadId": thread_id, "includeTurns": False}).get("thread")
+                if not isinstance(info, dict) or info.get("id") != thread_id:
+                    self._failed[thread_id] = now
+                    continue
+                if not self._ours(info):
+                    self._excluded.add(thread_id)
+                    continue
                 resumed = self.port.request("thread/resume", {"threadId": thread_id})
+                raw = resumed.get("thread")
+                if not isinstance(raw, dict) or raw.get("id") != thread_id or not self._ours(raw):
+                    self._failed[thread_id] = now
+                    self.port.request("thread/unsubscribe", {"threadId": thread_id})
+                    continue
             except (Conflict, Unavailable) as exc:  # no rollout yet, or the app-server was slow with this one
                 logger.debug("codex thread %s cannot be joined yet: %s", thread_id, exc)
-                self._failed[thread_id] = now
-                continue
-            raw = resumed.get("thread")
-            if not isinstance(raw, dict) or not self._ours(raw):
                 self._failed[thread_id] = now
                 continue
             with self._lock:

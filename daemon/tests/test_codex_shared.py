@@ -46,10 +46,12 @@ class FakeShared:
         self.calls.append((method, params))
         if method == "thread/loaded/list":
             return {"data": [*self.loaded, FRESH], "nextCursor": None}
-        if method == "thread/resume":
+        if method in ("thread/read", "thread/resume"):
             found = self.loaded.get(params["threadId"])
             if found is None:
                 raise Conflict("no rollout found for thread id")
+            if method == "thread/read":
+                return {"thread": dict(found)}
             turn = {"id": "t0", "status": "completed", "items": [
                 {"type": "userMessage", "id": "u0", "content": [{"type": "text", "text": "earlier"}]},
                 {"type": "agentMessage", "id": "a0", "text": "earlier reply"},

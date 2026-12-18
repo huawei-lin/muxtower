@@ -6,6 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +21,8 @@ from muxtower.sessions.models import CreateSession
 from muxtower.sessions.service import SessionService
 from tests import screens
 from tests.fakes import FakeTmux
+from tests.test_codex import THREAD
+from tests.test_codex_hooks import bound_rollout
 
 OLD = datetime(2024, 1, 1, tzinfo=UTC)
 RECENT = datetime(2024, 2, 1, tzinfo=UTC)
@@ -103,15 +106,16 @@ def test_passive_events_and_link_resync_are_not_new_activity(app: FastAPI, tmux:
     sessions = app.state.sessions
     sid = _create(app, tmp_path, "linked")
     token = tmux.pane(sessions.record(sid).pane).env[HOOK_TOKEN_ENV]
-    sessions.apply_hook(sid, token, HookEvent(hook_event_name="SessionStart", source="resume"))
-    sessions.apply_hook(sid, token, HookEvent(hook_event_name="Notification", notification_type="idle_prompt"))
+    event = partial(HookEvent, session_id=THREAD, transcript_path=str(bound_rollout(app, sid, tmp_path)))
+    sessions.apply_hook(sid, token, event(hook_event_name="SessionStart", source="resume"))
+    sessions.apply_hook(sid, token, event(hook_event_name="Notification", notification_type="idle_prompt"))
     sessions.apply_linked(sid, LinkedEvent(LinkedKind.TURN_STARTED), resync=True)
     sessions.apply_linked(sid, None)
     assert sessions.get(sid).updated_at == OLD
-    sessions.apply_hook(sid, token, HookEvent(hook_event_name="UserPromptSubmit"))
+    sessions.apply_hook(sid, token, event(hook_event_name="UserPromptSubmit"))
     started = sessions.get(sid).updated_at
     assert started > OLD
-    sessions.apply_hook(sid, token, HookEvent(hook_event_name="Stop", last_assistant_message="Done"))
+    sessions.apply_hook(sid, token, event(hook_event_name="Stop", last_assistant_message="Done"))
     stopped = sessions.get(sid).updated_at
     sessions.live.clear()
     assert sessions.get(sid).updated_at == stopped > started

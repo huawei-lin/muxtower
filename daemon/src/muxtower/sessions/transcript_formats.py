@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, Protocol
 
 from muxtower.agents.agy import AgyTranscript, conversation_id, working_dir
 from muxtower.agents.agy_files import open_public, public_file
-from muxtower.agents.codex.metadata import rollout_parent
+from muxtower.agents.codex.metadata import identify, indexed, rollout_parent
 
 if TYPE_CHECKING:
     from muxtower.sessions.models import ConversationItem
@@ -68,6 +68,8 @@ class TranscriptKind:
     cwd: Callable[[Any], str | None] | None = None
     index_by_builder: bool = False
     located_images: bool = False
+    identify: Callable[[str, str], tuple[str, bool, bool] | None] | None = None
+    indexed: Callable[[str, str], str | None] | None = None
 
     def open(self, path: str) -> BinaryIO:
         return self.opener(path) if self.opener else open(path, "rb")
@@ -151,7 +153,14 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
     ),
     "claude-jsonl": TranscriptKind("claude-jsonl", _claude, uuid_at_end, by_line=True, names=_claude_names),
     "codex-rollout": TranscriptKind(
-        "codex-rollout", _rollout, uuid_at_end, by_line=False, parent=rollout_parent, located_images=True
+        "codex-rollout",
+        _rollout,
+        uuid_at_end,
+        by_line=False,
+        parent=rollout_parent,
+        located_images=True,
+        identify=identify,
+        indexed=indexed,
     ),
     "opencode-db": TranscriptKind(
         "opencode-db",

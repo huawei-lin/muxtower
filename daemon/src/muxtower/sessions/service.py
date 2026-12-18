@@ -35,12 +35,13 @@ from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
+from muxtower.sessions import pane_threads
 from muxtower.sessions.interrupted import stored_options
 from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.linking import Linker
-from muxtower.sessions.live import Effective, HookState, LiveSession, merge
+from muxtower.sessions.live import Effective, LiveSession, merge
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
@@ -174,9 +175,8 @@ class SessionService:
         if live is None:
             fresh = LiveSession()
             raw = self.repo.load_hook_state(session_id)
-            if raw:
-                fresh.hook = HookState.load(raw)
-                fresh.last_message = fresh.hook.last_message
+            if record := self.repo.get(session_id):
+                pane_threads.restore(fresh, record, self.transcript_key(record.runtime), raw)
             # One per session even when two threads ask at once (a hook, a link): its `writing` lock is shared.
             live = self.live.setdefault(session_id, fresh)
         return live
@@ -188,6 +188,8 @@ class SessionService:
         return live.effective
 
     def _merge(self, record: SessionRecord, live: LiveSession) -> Effective:
+        if live.multiple_threads:
+            return merge(live.hook, None, time.monotonic())
         runtime = self.runtime_of(record)
         if runtime is None:
             return merge(live.hook, live.screen, time.monotonic(), linked=live.linked)
@@ -613,12 +615,12 @@ class SessionService:
             return False
         return secrets.compare_digest(record.hook_token_hash, _hash(hook_token))
 
-    def apply_hook(self, session_id: str, hook_token: str, event: HookEvent) -> bool:
+    def apply_hook(self, session_id: str, hook_token: str, event: HookEvent) -> bool | None:
         """Returns True when the session entered an attention state."""
         record = self.repo.get(session_id)
         if record is None or record.hook_token_hash is None:
             raise NotFound("unknown session")
-        if not self.holds_token(session_id, hook_token):
+        if record.interrupted_at is not None or not secrets.compare_digest(record.hook_token_hash, _hash(hook_token)):
             raise Unauthorized("bad hook token")
         runtime = self.runtime_of(record)
         key = runtime.config.hooks if runtime else None
@@ -630,18 +632,25 @@ class SessionService:
                 raise Unauthorized("wrong hook harness")
         elif key in FILE_HOOKS:
             raise Unauthorized("wrong hook harness")
-        if self.helper_transcript(record, event.transcript_path):
-            return False
         live = self.live_of(session_id)
-        if event.transcript_path:
-            live.hook_transcript = event.transcript_path
         hooks = harness(key)
-        if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
-            self.prompt_submitted(session_id)
-        if event.hook_event_name == "SessionStart" and self.fresh_starts is not None:
-            self.fresh_starts.session_started(session_id, event)
         with live.writing:
+            if not self.holds_token(session_id, hook_token) or self.live.get(session_id) is not live:
+                raise Unauthorized("expired hook session")
             before = self.effective(record).state
+            guarded = live.multiple_threads
+            if not pane_threads.accept(live, record, self.transcript_key(record.runtime), event):
+                if live.multiple_threads != guarded:
+                    pane_threads.stamp(live, record)
+                    self._save_hook(session_id, live, False)
+                    self.refresh(record, live, before)
+                return None
+            if event.transcript_path:
+                live.hook_transcript = event.transcript_path
+            if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
+                self.prompt_submitted(session_id)
+            if event.hook_event_name == "SessionStart" and self.fresh_starts is not None:
+                self.fresh_starts.session_started(session_id, event)
             if isinstance(event, LocalReport) and record.account is None and record.launch_home is None:
                 live.hook_transcript = event.remember(self.hook_files / f"{record.id}.events", live.hook_transcript)
             previous = live.hook
@@ -653,8 +662,17 @@ class SessionService:
                 and event.hook_event_name not in ("SessionStart", "SessionEnd")
                 and not (event.hook_event_name == "Notification" and event.notification_type == "idle_prompt")
             )
+            pane_threads.stamp(live, record)
             self._save_hook(session_id, live, active)
             return self.refresh(record, live, before)
+
+    def discard_attachment(self, record: SessionRecord, live: LiveSession) -> None:
+        """During reconciliation, retire an old side binding without recording it as a former main."""
+        pane_threads.stamp(live, record)
+        self._save_hook(record.id, live, False)
+        record.agent_id = None
+        self.repo.upsert(record)
+        live.attached_id = None
 
     def _save_hook(self, session_id: str, live: LiveSession, active: bool) -> None:
         at = datetime.now(UTC) if active else None

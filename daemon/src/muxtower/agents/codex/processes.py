@@ -22,7 +22,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from muxtower.agents.codex.metadata import rollout_parent
+from muxtower.agents.codex.metadata import rollout_parent, standalone
 from muxtower.agents.home import within
 from muxtower.infra.pane_reads import once_per_pane
 from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
@@ -86,10 +86,7 @@ class CodexProcesses:
             (
                 f
                 for f in open_files(pids, self.proc)
-                if f.endswith(".jsonl")
-                and THREAD_ID.search(f)
-                and self._session_file(f) is not None
-                and rollout_parent(f) is None
+                if f.endswith(".jsonl") and THREAD_ID.search(f) and self._session_file(f) is not None and standalone(f)
             ),
             None,
         )
@@ -154,7 +151,7 @@ class CodexProcesses:
                 if rows
                 and os.path.isfile(str(rows[0][1]))
                 and within(self.home, str(rows[0][1]))
-                and rollout_parent(str(rows[0][1])) is None
+                and standalone(str(rows[0][1]))
                 else None
             )
         started = started_at(pid, self.proc) or 0.0
@@ -168,9 +165,7 @@ class CodexProcesses:
         rows = [
             r
             for r in rows
-            if (target := self._session_file(str(r[1]))) is not None
-            and target not in held
-            and rollout_parent(str(r[1])) is None
+            if (target := self._session_file(str(r[1]))) is not None and target not in held and standalone(str(r[1]))
         ]
         seen = " ".join(screen.split()).lower()
         shown = [r for r in rows if (first := " ".join(str(r[2]).split()).lower()[:SEEN_CHARS]) and first in seen]
