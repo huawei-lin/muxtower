@@ -24,6 +24,12 @@ muxtower lets coding agents running in tmux on a remote machine (and, optionally
 - A Remote Control session has no screen. Its state comes from the worker's own status and the unanswered permission prompt in its event log; its conversation (`GET /v1/sessions/{id}/conversation`, stream topic `conversation`) is built from the log as typed items (prompt, reply, tool, approval, question, result) that are re-sent with the same `seq` when their status changes; Anthropic's per-turn summary becomes `Session.summary`. A poll lists active sessions every few seconds and fetches events only for sessions whose fingerprint changed; answering re-reads the log first. Approve, deny, messages and interrupt (`Escape`) go back through the same API.
 - Registry, device tokens, push subscriptions and the audit log live in one SQLite file under `$XDG_STATE_HOME/muxtower/` (default `~/.local/state/muxtower/`). Config lives in `$XDG_CONFIG_HOME/muxtower/config.toml`, every key overridable by a `MUXTOWER_*` env var.
 
+### Side chat (design decision)
+
+For a side question, use the CLI’s own fork capability in a separate process with its own input and output. Start from the main thread’s context and keep follow-ups in the fork. Offer this only where the runtime supports it. If the fork fails, tell the user before offering a shorter excerpt as context.
+
+In Codex CLI 0.177.3, a native `/btw` thread had `thread_source: tui_side_chat` and a `forked_from_id` pointing to the main thread. Hooks and transcript metadata identified which thread produced an answer. They could not guarantee which thread would receive the next keystroke. Focus can change between a screen check and a send, so a team task meant for the main thread could land in the side chat. A separate process leaves the main pane’s focus alone. Revisit this choice if the CLI can address input to a specific thread directly.
+
 ## State detection: runtime adapters
 
 Each agent runtime is an adapter implementing one port:
