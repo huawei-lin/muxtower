@@ -7,12 +7,12 @@ import { isGone } from './use-shared-file'
 
 /** A picture or video an item shows (`ConversationItem.media`): a file it names, by its path as written, or
  *  an image inside a tool's result, by its item and place. */
-export type MediaTarget = { from: 'file'; path: string } | { from: 'inline'; seq: number; index: number }
+export type MediaTarget = { from: 'file'; path: string } | { from: 'inline'; seq: number; index: number; inlineId?: string }
 
 export const mediaKey = (daemonId: string, sessionId: string, t: MediaTarget) =>
   t.from === 'file'
     ? daemonKey(daemonId, 'media', sessionId, 'file', t.path)
-    : daemonKey(daemonId, 'media', sessionId, 'inline', t.seq, t.index)
+    : daemonKey(daemonId, 'media', sessionId, 'inline', t.seq, t.index, ...(t.inlineId === undefined ? [] : [t.inlineId]))
 
 /**
  * Its bytes, fetched with the daemon's token as a blob (an <img> or <video> could not send it), for an object
@@ -35,10 +35,15 @@ export function useSessionMedia(daemonId: string, sessionId: string, target: Med
               params: { path: { session_id: sessionId }, query: { path: target!.path } },
               parseAs: 'blob',
             })
-          : await client!.GET('/v1/sessions/{session_id}/items/{seq}/media/{index}', {
-              params: { path: { session_id: sessionId, seq: target!.seq, index: target!.index } },
-              parseAs: 'blob',
-            }),
+          : target!.inlineId !== undefined
+            ? await client!.GET('/v1/sessions/{session_id}/items/{seq}/media/{index}/identified/{inline_id}', {
+                params: { path: { session_id: sessionId, seq: target!.seq, index: target!.index, inline_id: target!.inlineId } },
+                parseAs: 'blob',
+              })
+            : await client!.GET('/v1/sessions/{session_id}/items/{seq}/media/{index}', {
+                params: { path: { session_id: sessionId, seq: target!.seq, index: target!.index } },
+                parseAs: 'blob',
+              }),
       ),
   })
 }
@@ -56,7 +61,8 @@ export function useUnshownMedia(daemonId: string, sessionId: string): ReadonlySe
       const [, , what, session, ...rest] = q.queryKey as unknown[]
       if (session !== sessionId || !q.state.error) continue
       if (what === 'media' && rest[0] === 'file') keys.push(`file:${String(rest[1])}`)
-      else if (what === 'media' && rest[0] === 'inline') keys.push(`inline:${String(rest[1])}:${String(rest[2])}`)
+      else if (what === 'media' && rest[0] === 'inline')
+        keys.push(`inline:${String(rest[1])}:${String(rest[2])}${rest[3] === undefined ? '' : ':' + String(rest[3])}`)
       else if (what === 'image') keys.push(String(rest[0]))
       else if (what === 'shared' && isGone(q.state.error)) keys.push(`shared:${String(rest[0])}`)
     }

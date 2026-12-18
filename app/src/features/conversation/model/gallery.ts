@@ -10,7 +10,7 @@ import type { Row } from './rows'
 export type GalleryMedia = { key: string; kind: MediaKind; name: string; description?: string } & (
   | { from: 'path'; path: string }
   | { from: 'file'; path: string }
-  | { from: 'inline'; seq: number; index: number }
+  | { from: 'inline'; seq: number; index: number; inlineId?: string }
   | { from: 'shared'; file: SharedFile }
 )
 
@@ -32,7 +32,8 @@ export function refMedia(seq: number, ref: MediaRef): GalleryMedia | null {
     return { key: `file:${ref.path}`, from: 'file', path: ref.path, kind, name: baseName(ref.path), description: ref.path }
   if (ref.source === 'inline' && typeof ref.index === 'number')
     return {
-      key: `inline:${seq}:${ref.index}`,
+      key: `inline:${seq}:${ref.index}${ref.inline_id == null ? '' : ':' + ref.inline_id}`,
+      inlineId: ref.inline_id ?? undefined,
       from: 'inline',
       seq,
       index: ref.index,

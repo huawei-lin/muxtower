@@ -3420,6 +3420,18 @@
             "description": "inline: its place among the item's inline images, from 0",
             "title": "Index"
           },
+          "inline_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When present, use the identified inline media route with this opaque ID, never the index alone.",
+            "title": "Inline Id"
+          },
           "kind": {
             "$ref": "#/components/schemas/MediaKind",
             "description": "file: by its name (what it is, the content decides when served); inline: as the content says"
@@ -12690,6 +12702,99 @@
           }
         },
         "summary": "Get Inline Media",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/items/{seq}/media/{index}/identified/{inline_id}": {
+      "get": {
+        "description": "Read a specific inline image. Never fall back to a sequence-only lookup on failure.",
+        "operationId": "get_identified_media_v1_sessions__session_id__items__seq__media__index__identified__inline_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "title": "Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "inline_id",
+            "required": true,
+            "schema": {
+              "title": "Inline Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/avif": {},
+              "image/gif": {},
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {},
+              "video/mp4": {},
+              "video/webm": {}
+            },
+            "description": "the image, typed by its content"
+          },
+          "206": {
+            "description": "the part a single `Range: bytes=\u2026` asked for"
+          },
+          "404": {
+            "description": "the conversation shows no such image or video"
+          },
+          "409": {
+            "description": "the session's machine cannot be reached now (a node whose link is down)"
+          },
+          "410": {
+            "description": "it was there and is no longer (deleted since): show it as gone, quietly"
+          },
+          "413": {
+            "description": "larger than 25 MB"
+          },
+          "415": {
+            "description": "not an image or a video by its content (whatever its name says), or not a regular file"
+          },
+          "416": {
+            "description": "a range outside the image"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Identified Media",
         "tags": [
           "sessions"
         ]

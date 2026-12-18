@@ -21,7 +21,8 @@ from muxtower.agent_text import describe_tool_input, truncate
 from muxtower.agents.codex.metadata import child_of
 from muxtower.agents.codex.prompts import Prompts
 from muxtower.matching import DOTALL, BoundedPattern
-from muxtower.sessions.inline import Finding, inline_images
+from muxtower.sessions.inline import inline_images
+from muxtower.sessions.inline_identity import LocatedImages
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 from muxtower.shared.items import as_shared
 
@@ -110,11 +111,12 @@ def tool_of(payload: dict[str, Any]) -> tuple[str, str | None]:
     return name, truncate(str(args)) if args else None
 
 
-class RolloutBuilder(Finding):
+class RolloutBuilder(LocatedImages):
     """Rollout lines → conversation items, in the order written; a tool call's item is sent again once
     its output tells how it ended."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.items: dict[int, ConversationItem] = {}
         self._calls: dict[str, int] = {}  # call_id → its item's seq
         self._seq = 0
@@ -136,16 +138,27 @@ class RolloutBuilder(Finding):
         touched: dict[int, ConversationItem] = {}
         for line in lines:
             self._seq += 1
+            offset = self.byte_offset
+            if offset is not None:
+                self.byte_offset = offset + len(line) + 1
             try:
                 record = json.loads(line)
             except ValueError:
                 continue
             if isinstance(record, dict) and isinstance(record.get("payload"), dict):
+                sub = record["payload"].get("type")
+                if offset is not None and sub == "item_completed":
+                    self.remember(self._seq, offset, line)
                 for item in self._apply(str(record.get("type")), record["payload"], _at(record.get("timestamp"))):
+                    if offset is not None and item.seq == self._seq and item.kind == ConversationItemKind.TOOL:
+                        self.remember(item.seq, offset, line)
                     self.items[item.seq] = item
                     touched[item.seq] = item
+                if sub == "item_completed":
+                    self.origins.pop(self._seq, None)
         for seq in sorted(self.items)[:-MAX_ITEMS]:
             del self.items[seq]
+            self.origins.pop(seq, None)
         return [touched[s] for s in sorted(touched)]
 
     def _item(self, kind: ConversationItemKind, at: datetime | None, **fields: Any) -> ConversationItem:

@@ -1421,6 +1421,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/items/{seq}/media/{index}/identified/{inline_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Identified Media
+         * @description Read a specific inline image. Never fall back to a sequence-only lookup on failure.
+         */
+        get: operations["get_identified_media_v1_sessions__session_id__items__seq__media__index__identified__inline_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/media": {
         parameters: {
             query?: never;
@@ -3964,6 +3984,11 @@ export interface components {
              * @description inline: its place among the item's inline images, from 0
              */
             index?: number | null;
+            /**
+             * Inline Id
+             * @description When present, use the identified inline media route with this opaque ID, never the index alone.
+             */
+            inline_id?: string | null;
             /** @description file: by its name (what it is, the content decides when served); inline: as the content says */
             kind: components["schemas"]["MediaKind"];
             /**
@@ -9181,6 +9206,95 @@ export interface operations {
                 session_id: string;
                 seq: number;
                 index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the image, typed by its content */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/avif": unknown;
+                    "image/gif": unknown;
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/webp": unknown;
+                    "video/mp4": unknown;
+                    "video/webm": unknown;
+                };
+            };
+            /** @description the part a single `Range: bytes=…` asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the conversation shows no such image or video */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the session's machine cannot be reached now (a node whose link is down) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description it was there and is no longer (deleted since): show it as gone, quietly */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description larger than 25 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not an image or a video by its content (whatever its name says), or not a regular file */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a range outside the image */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_identified_media_v1_sessions__session_id__items__seq__media__index__identified__inline_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                seq: number;
+                index: number;
+                inline_id: string;
             };
             cookie?: never;
         };
