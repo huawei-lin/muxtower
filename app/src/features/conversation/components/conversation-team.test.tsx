@@ -39,7 +39,7 @@ it('folds team traffic by default and keeps the last reply in full', () => {
 
 it('opens in order, the teammate named, and closes again from the same row; kept per session', () => {
   const { unmount } = render(<ConversationView items={items} />)
-  fireEvent.click(screen.getByRole('button', { name: /1 message/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^1 message/ }))
   const inside = [...document.querySelectorAll('[data-in-group]')].map((e) => e.textContent)
   expect(inside[0]).toMatch(/^docs →Review the draft/)
   expect(inside.slice(1).join('|')).toMatch(/make check|Ran make check/)
@@ -48,8 +48,8 @@ it('opens in order, the teammate named, and closes again from the same row; kept
   expect(screen.getByText('Reviewed: two fixes, sent back.').closest('[data-in-group]')).toBeNull()
   unmount()
   render(<ConversationView items={items} />) // opened again: as left
-  expect(screen.getByRole('button', { name: /1 message/ })).toHaveAttribute('aria-expanded', 'true')
-  fireEvent.click(screen.getByRole('button', { name: /1 message/ }))
+  expect(screen.getByRole('button', { name: /^1 message/ })).toHaveAttribute('aria-expanded', 'true')
+  fireEvent.click(screen.getByRole('button', { name: /^1 message/ }))
   expect(document.querySelector('[data-in-group]')).toBeNull()
 })
 
@@ -70,22 +70,45 @@ it('a search into a closed group opens it at once, lands on the item, and the re
   expect(found.closest('[data-in-group]')).not.toBeNull()
   expect(found.innerHTML).toMatch(/ring-accent/)
   expect(useTeamOpen.getState().open).toEqual(['d1/s1/g3'])
-  act(() => void fireEvent.click(screen.getByRole('button', { name: /1 message/ })))
+  act(() => void fireEvent.click(screen.getByRole('button', { name: /^1 message/ })))
   expect(document.querySelector('[data-seq="5"]')).toBeNull()
 })
 
 it("is kept by the agent's conversation: after a /clear, a group at the same seq starts closed", () => {
   threads.set('d1/s1', 'first')
   const { unmount } = render(<ConversationView items={items} source={source} />, { wrapper: wrapper() })
-  fireEvent.click(screen.getByRole('button', { name: /1 message/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^1 message/ }))
   expect(useTeamOpen.getState().open).toEqual(['d1/s1/first/g3'])
   unmount()
   threads.set('d1/s1', 'second') // /clear: a new transcript, its seqs from 1 again
   const again = items.map((i) => ({ ...i }))
   const view = render(<ConversationView items={again} source={source} />, { wrapper: wrapper() })
-  expect(screen.getByRole('button', { name: /1 message/ })).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByRole('button', { name: /^1 message/ })).toHaveAttribute('aria-expanded', 'false')
   view.unmount()
   threads.delete('d1/s1') // a source without threads: no thread in the key
   render(<ConversationView items={items} source={source} focus={5} />, { wrapper: wrapper() })
   expect(useTeamOpen.getState().open).toContain('d1/s1/g3')
+})
+
+it('closes only the chosen group from its last row and moves keyboard focus to the header', () => {
+  const both = [...items, { seq: 7, kind: 'prompt' as const, text: 'Next' }, task(8, 'build', 'Check the package')]
+  render(<ConversationView items={both} focus={5} />)
+  fireEvent.click(screen.getByRole('button', { name: /^1 message · build/ }))
+  const button = screen.getByRole('button', { name: 'Collapse 1 message · docs' })
+  expect(button.closest('[data-in-group]')).toBe(screen.getByText('Checking the links first.').closest('[data-in-group]'))
+  fireEvent.click(button)
+  expect(screen.getByRole('button', { name: /^1 message · docs/ })).toHaveFocus()
+  expect(screen.queryByText('Checking the links first.')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Collapse 1 message · build' })).toBeInTheDocument()
+})
+
+it('moves the single bottom control to the new last message of a growing group', () => {
+  const current = items.slice(0, 4)
+  const { rerender } = render(<ConversationView items={current} working />)
+  fireEvent.click(screen.getByRole('button', { name: /^1 message · docs/ }))
+  expect(screen.getByRole('button', { name: 'Collapse 1 message · docs' })).toBeInTheDocument()
+  rerender(<ConversationView items={[...current, task(5, 'build', 'Ready for review')]} working />)
+  const [button] = screen.getAllByRole('button', { name: /^Collapse / })
+  expect(screen.getAllByRole('button', { name: /^Collapse / })).toHaveLength(1)
+  expect(button?.closest('[data-in-group]')).toContainElement(screen.getByText('Ready for review'))
 })

@@ -10,10 +10,10 @@ import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
 import { NextStepCard } from './next-step-card'
-import { TeamGroupRow, TeamPrompt } from './team-group'
+import { TeamCardPart, TeamGroupRow, TeamPrompt } from './team-group'
 import { groupHas, senderOf, teamKey } from '../model/team'
 import { useTeamOpen } from '../team-open'
-import { groupCard, ink, look } from '@/components/ui/intents'
+import { ink, look } from '@/components/ui/intents'
 import { cn } from '@/lib/cn'
 import { Banner } from '@/components/ui/banner'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -156,6 +156,19 @@ export function ConversationView({
   }, [focus, focusAt >= 0]) // eslint-disable-line react-hooks/exhaustive-deps -- once per search, not as items come
   const keep = useMemo(() => (focusAt >= 0 && focused !== undefined ? [focusAt] : undefined), [focusAt, focused])
 
+  const collapse = (key: string, bottom: number, keyboard: boolean) => {
+    const el = scroller.current
+    if (el)
+      list.current?.scrollToIndex(
+        entries.findIndex((entry) => entryKey(entry) === key),
+        {
+          bottom: bottom - el.getBoundingClientRect().top,
+          onLand: keyboard ? () => el.querySelector<HTMLElement>(`[data-team-group="${key}"]`)?.focus({ preventScroll: true }) : undefined,
+        },
+      )
+    setGroupOpen(groupPrefix + key, false)
+  }
+
   // The view follows the end while the reader is there, not led here by a search, nor selecting.
   const following = useCallback(() => focus === undefined && !holding(), [focus, holding])
   const reachedEnd = useCallback(() => setBehind(false), [])
@@ -195,9 +208,9 @@ export function ConversationView({
       // An open group's row: a part of its card, the last one closing it.
       const last = next?.kind !== 'row' || next.group !== entry.group
       return (
-        <div className={last ? 'pb-1' : undefined} data-in-group={entry.group}>
-          <div className={cn(groupCard(last ? 'bottom' : 'middle'), 'flex flex-col gap-3 px-3', last && 'pb-3')}>{body}</div>
-        </div>
+        <TeamCardPart group={entry.group} last={last} collapse={collapse}>
+          {body}
+        </TeamCardPart>
       )
     }
     // A group's card stands a little apart from its neighbours (open, its last row closes it).
