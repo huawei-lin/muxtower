@@ -594,6 +594,10 @@ class MediaRef(BaseModel):
         description="file: as the conversation wrote it (absolute, ~/…, or relative to the session's folder); "
         "sent back as is",
     )
+    inline_id: str | None = Field(
+        default=None,
+        description="When present, use the identified inline media route with this opaque ID, never the index alone.",
+    )
     index: int | None = Field(default=None, description="inline: its place among the item's inline images, from 0")
     media_type: str | None = Field(default=None, description="inline: as the content says, e.g. image/png")
 

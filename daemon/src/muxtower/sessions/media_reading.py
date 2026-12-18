@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from muxtower.errors import Conflict, NotFound
+from muxtower.sessions.inline_identity import compatible
 from muxtower.sessions.media import MediaInfo, decoded, file_info, read_file, where
 from muxtower.sessions.models import Conversation, MediaSource, Session
 
@@ -29,12 +30,24 @@ class MediaAsk:
     path: str | None = None
     seq: int | None = None
     index: int | None = None
+    inline_id: str | None = None
 
     def params(self) -> dict[str, Any]:
+        if self.inline_id is not None:
+            return {"seq": self.seq, "index": self.index, "inline_id": self.inline_id}
         return {"path": self.path} if self.path is not None else {"seq": self.seq, "index": self.index}
 
     @classmethod
     def of(cls, params: dict[str, Any]) -> "MediaAsk":
+        if "inline_id" in params:
+            if (
+                not isinstance(params["inline_id"], str)
+                or "path" in params
+                or type(params.get("seq")) is not int
+                or type(params.get("index")) is not int
+            ):
+                raise NotFound("invalid inline image reference")
+            return cls(seq=int(params["seq"]), index=int(params["index"]), inline_id=params["inline_id"])
         if isinstance(params.get("path"), str):
             return cls(path=params["path"])
         return cls(seq=int(params.get("seq") or 0), index=int(params.get("index") or 0))
@@ -43,7 +56,7 @@ class MediaAsk:
 class MediaReading:
     home: Path = Path.home()
     _inline_lock: threading.Lock
-    _inline_kept: "OrderedDict[tuple[str, int, int], tuple[MediaInfo, bytes]]"
+    _inline_kept: "OrderedDict[tuple[str, MediaAsk], tuple[object, tuple[MediaInfo, bytes]]]"
     _shown: "OrderedDict[tuple[str, str], float]"  # (session, path) → until when it counts as shown
 
     def _media_init(self) -> None:
@@ -62,7 +75,10 @@ class MediaReading:
     def conversation(self, session_id: str, after: int, limit: int, around: int | None = None) -> Conversation:
         raise NotImplementedError
 
-    def _inline_data(self, session_id: str, seq: int, index: int) -> str:
+    def _inline_version(self, session_id: str) -> object:
+        return self.get(session_id).id
+
+    def _inline_data(self, session_id: str, seq: int, index: int, inline_id: str | None = None) -> str:
         raise NotImplementedError
 
     def media_info(self, session_id: str, ask: MediaAsk) -> MediaInfo:
@@ -103,15 +119,19 @@ class MediaReading:
         return True
 
     def _decoded(self, session_id: str, ask: MediaAsk) -> tuple[MediaInfo, bytes]:
-        key = (self.get(session_id).id, ask.seq or 0, ask.index or 0)
+        version = self._inline_version(session_id)
+        key = (session_id, ask)
         cache = self._inline_kept
         with self._inline_lock:
-            if (kept := cache.get(key)) is not None:
-                cache.move_to_end(key)
-                return kept
-        found = decoded(self._inline_data(session_id, *key[1:]))
+            if (kept := cache.pop(key, None)) is not None and compatible(kept[0], version, ask.inline_id):
+                cache[key] = version, kept[1]
+                return kept[1]
+        found = decoded(self._inline_data(session_id, ask.seq or 0, ask.index or 0, ask.inline_id))
+        current = self._inline_version(session_id)
+        if not compatible(version, current, ask.inline_id):
+            raise NotFound("the transcript changed")
         with self._inline_lock:
-            cache[key] = found
+            cache[key] = current, found
             while len(cache) > KEPT_INLINE:
                 cache.popitem(last=False)
         return found

@@ -71,6 +71,25 @@ async def get_inline_media(
     return await _served(directory, session_id, MediaAsk(seq=seq, index=index), request.headers.get("range"))
 
 
+@router.get(
+    "/sessions/{session_id}/items/{seq}/media/{index}/identified/{inline_id}",
+    response_class=Response,
+    responses={
+        200: {"content": MEDIA_TYPES, "description": "the image, typed by its content"},
+        206: {"description": "the part a single `Range: bytes=…` asked for"},
+        416: {"description": "a range outside the image"},
+        **_ANSWERS,
+    },
+)
+async def get_identified_media(
+    session_id: str, seq: int, index: int, inline_id: str, _: CurrentDevice, directory: Directory, request: Request
+) -> Response:
+    """Read a specific inline image. Never fall back to a sequence-only lookup on failure."""
+    return await _served(
+        directory, session_id, MediaAsk(seq=seq, index=index, inline_id=inline_id), request.headers.get("range")
+    )
+
+
 async def _served(directory: SessionDirectory, session_id: str, ask: MediaAsk, range_header: str | None) -> Response:
     info = await asyncio.to_thread(directory.media_info, session_id, ask)
     headers = {**SAFE_HEADERS, "Accept-Ranges": "bytes", "Content-Disposition": "inline"}

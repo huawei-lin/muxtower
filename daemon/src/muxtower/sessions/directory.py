@@ -514,13 +514,22 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         key = self.local.transcript_key(session.runtime)
         return bool(path and self.transcripts and self.transcripts.shows(path, written, key))
 
-    def _inline_data(self, session_id: str, seq: int, index: int) -> str:
+    def _inline_version(self, session_id: str) -> object:
+        session = self.require(session_id, "conversation")
+        path = self._transcript_of(session)
+        if path and self.transcripts:
+            return self.transcripts.version(path, self.local.transcript_key(session.runtime))
+        return session.runtime, session.remote_id
+
+    def _inline_data(self, session_id: str, seq: int, index: int, inline_id: str | None = None) -> str:
         """The base64 of an image inside a tool's result, read again where the conversation is: its transcript (a
         pane's, or an archived session's), else its source's log (Remote Control)."""
         session = self.require(session_id, "conversation")
         path = self._transcript_of(session)
         if path and self.transcripts:
-            return self.transcripts.inline(path, seq, index, self.local.transcript_key(session.runtime))
+            return self.transcripts.inline(path, seq, index, self.local.transcript_key(session.runtime), inline_id)
+        if inline_id is not None:
+            raise NotFound("the conversation shows no such image")
         linker = self.local.linker
         if linker is not None and (data := linker.image(session_id, seq, index)) is not None:
             return data  # a linked pane's, from its server's conversation

@@ -16,7 +16,7 @@ const targetOf = (media: GalleryMedia): MediaTarget | undefined =>
   media.from === 'file'
     ? { from: 'file', path: media.path }
     : media.from === 'inline'
-      ? { from: 'inline', seq: media.seq, index: media.index }
+      ? { from: 'inline', seq: media.seq, index: media.index, inlineId: media.inlineId }
       : undefined
 
 /** The gallery keys that once showed on this page: a 404 for one of them later means it is gone, not that it

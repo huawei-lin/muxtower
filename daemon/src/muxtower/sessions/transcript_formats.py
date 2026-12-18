@@ -67,6 +67,7 @@ class TranscriptKind:
     opener: Callable[[str], BinaryIO] | None = None
     cwd: Callable[[Any], str | None] | None = None
     index_by_builder: bool = False
+    located_images: bool = False
 
     def open(self, path: str) -> BinaryIO:
         return self.opener(path) if self.opener else open(path, "rb")
@@ -149,7 +150,9 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
         index_by_builder=True,
     ),
     "claude-jsonl": TranscriptKind("claude-jsonl", _claude, uuid_at_end, by_line=True, names=_claude_names),
-    "codex-rollout": TranscriptKind("codex-rollout", _rollout, uuid_at_end, by_line=False, parent=rollout_parent),
+    "codex-rollout": TranscriptKind(
+        "codex-rollout", _rollout, uuid_at_end, by_line=False, parent=rollout_parent, located_images=True
+    ),
     "opencode-db": TranscriptKind(
         "opencode-db",
         _no_lines,

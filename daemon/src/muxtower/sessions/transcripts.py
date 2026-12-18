@@ -22,27 +22,21 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from muxtower.claude_conversation import SLOTS, ConversationBuilder, RawEvent
-from muxtower.errors import NotFound
+from muxtower.claude_conversation import ConversationBuilder, RawEvent
 from muxtower.infra.bus import EventBus
 from muxtower.sessions.inline import Inline
-from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, MediaSource
+from muxtower.sessions.inline_identity import FileVersion, LocatedImages
+from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, kind_of
+from muxtower.sessions.transcript_reads import TAILS as TAILS
+from muxtower.sessions.transcript_reads import TranscriptReads
 
 logger = logging.getLogger("muxtower.transcripts")
 WARN_EVERY = 3600.0  # seconds: a transcript that stays unreadable is told of once an hour, not each read
 
-# A first read takes the end of the transcript, growing until it holds enough of the conversation
-# (tool output and images make some transcripts tens of megabytes).
-TAILS = (4_000_000, 16_000_000, 64_000_000)
 FIRST_ITEMS = 150
 POLL_SECONDS = 1.5
 KINDS = {"user", "assistant"}
-
-
-INLINE_BATCH = 50  # lines read at a time looking for a tool's result
-INLINE_LINES = 5000  # how far after its call a tool's result is looked for
-WINDOW_BEFORE = 40  # lines read before a searched-for item: the tool calls it answers, if any
 
 
 class TranscriptFormat(Protocol):
@@ -76,7 +70,7 @@ class _Followed:
     key: str | None  # its format (`transcript_formats.py`), as its session's runtime names it
     offset: int = 0
     partial: bytes = b""
-    version: tuple[int, int, int] | None = None
+    version: FileVersion | None = None
     warned: float = -WARN_EVERY  # monotonic: when it was last told it could not be read
     builder: TranscriptFormat = field(init=False)
 
@@ -132,7 +126,7 @@ class ClaudeTranscript(ConversationBuilder):
         return self.feed(events)
 
 
-class Transcripts:
+class Transcripts(TranscriptReads):
     def __init__(self) -> None:
         self._followed: dict[str, _Followed] = {}
         self._lock = threading.Lock()
@@ -147,8 +141,8 @@ class Transcripts:
             st = os.stat(followed.path)
             size = st.st_size
             old = followed.version
-            followed.version = (st.st_ino, st.st_mtime_ns, size)
-            rewritten = kind.public and old and (old[0] != st.st_ino or old[2] == size and old[1] != st.st_mtime_ns)
+            followed.version = FileVersion.of(followed.path, st)
+            rewritten = (kind.public or kind.located_images) and old and not old.continues(followed.version)
             if rewritten or size < followed.offset:  # rewritten: start over
                 followed.offset, followed.partial, followed.builder = 0, b"", builder_for(followed.path, followed.key)
             if size == followed.offset:
@@ -187,6 +181,8 @@ class Transcripts:
 
     def _feed(self, followed: _Followed, chunk: bytes) -> list[ConversationItem]:
         *lines, followed.partial = chunk.split(b"\n")
+        if isinstance(followed.builder, LocatedImages):
+            followed.builder.byte_offset = followed.offset - len(chunk)
         return followed.builder.feed_lines(lines)
 
     def conversation(self, session_id: str, path: str, after: int, limit: int, key: str | None) -> Conversation:
@@ -205,85 +201,6 @@ class Transcripts:
             items = followed.builder.after(after, limit)
             latest = max(followed.builder.items, default=0)
         return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path))
-
-    def window(self, session_id: str, path: str, seq: int, limit: int, key: str | None) -> Conversation:
-        """The items from `seq` on, read from the transcript where they are (a search led there, further
-        back than the latest kept): where its format's seq says its line (`by_line`), only a few lines before
-        it and `limit` after are read; another is read on from its start."""
-        kind = kind_of(key, path)
-        if kind.store is not None:
-            return Conversation(session_id=session_id, items=kind.store(path).after(seq - 1, limit), latest_seq=0)
-        if kind.public and not kind.public(path):
-            return Conversation(session_id=session_id, items=[], latest_seq=0)
-        if not kind.by_line:
-            builder = kind.builder()
-            with kind.open(path) as f:
-                builder.feed_lines(f.read().splitlines())
-            return Conversation(session_id=session_id, items=builder.after(seq - 1, limit), latest_seq=0)
-        line = max(1, seq // SLOTS)
-        start = max(1, line - WINDOW_BEFORE)
-        lines: list[bytes] = []
-        with kind.open(path) as f:
-            for n, raw in enumerate(f, 1):
-                if n >= start:
-                    lines.append(raw)
-                if n >= line + limit * 2:
-                    break
-        builder = kind.builder()
-        builder._seq = start - 1
-        builder.feed_lines(lines)
-        return Conversation(session_id=session_id, items=builder.after(seq - 1, limit), latest_seq=0)
-
-    def shows(self, path: str, written: str, key: str | None) -> bool:
-        """Blocking: whether an item of the whole transcript shows the file `written` (`ConversationItem.media`), by
-        the same rules as the items kept: each line naming it is read as the conversation reads it. For a path named
-        further back than the items kept in memory (MAX_ITEMS)."""
-        kind = kind_of(key, path)
-        needles = {written.encode(), json.dumps(written)[1:-1].encode()}
-        try:
-            with kind.open(path) as f:
-                for n, raw in enumerate(f, 1):
-                    if not any(needle in raw for needle in needles):
-                        continue
-                    builder = builder_for(path, key)
-                    builder._seq = n - 1
-                    items = builder.feed_lines([raw])
-                    if any(m.source == MediaSource.FILE and m.path == written for i in items for m in i.media):
-                        return True
-        except OSError:
-            return False
-        return False
-
-    def inline(self, path: str, seq: int, index: int, key: str | None) -> str:
-        """Blocking: the base64 of the `index`th image in the result of the tool call `seq` (`sessions/inline.py`),
-        read again from the transcript: from that call's line on, until its result. NotFound when there is none."""
-        kind = kind_of(key, path)
-        if kind.store is not None:
-            if (data := kind.store(path).image(seq, index)) is None:
-                raise NotFound("the conversation shows no such image")
-            return data
-        line = seq // SLOTS if kind.by_line else seq
-        builder = kind.builder()
-        builder._seq, builder.inline_for = line - 1, seq
-        batch: list[bytes] = []
-        try:
-            with kind.open(path) as f:
-                for n, raw in enumerate(f, 1):
-                    if n < line:
-                        continue
-                    batch.append(raw)
-                    if len(batch) >= INLINE_BATCH or n >= line + INLINE_LINES:
-                        builder.feed_lines(batch)
-                        batch = []
-                        if builder.inline_found is not None or n >= line + INLINE_LINES:
-                            break
-                builder.feed_lines(batch)
-        except OSError as exc:
-            raise NotFound("the transcript cannot be read") from exc
-        found = builder.inline_found or []
-        if not 0 <= index < len(found):
-            raise NotFound("the conversation shows no such image")
-        return found[index][1]
 
     def poll(self, paths: dict[str, str]) -> dict[str, list[ConversationItem]]:
         """Blocking. New items of the transcripts being followed (`paths`: session id → its transcript now); stops

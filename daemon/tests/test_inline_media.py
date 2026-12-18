@@ -26,7 +26,7 @@ def test_an_item_lists_its_media_as_references_never_bytes() -> None:
     inline = MediaRef(source=MediaSource.INLINE, kind=MediaKind.IMAGE, index=0, media_type="image/png")
     sent = ConversationItem(seq=2, kind=ConversationItemKind.TOOL, tool_name="Read", media=[inline])
     assert sent.model_dump(mode="json")["media"] == [
-        {"source": "inline", "kind": "image", "path": None, "index": 0, "media_type": "image/png"}
+        {"source": "inline", "kind": "image", "path": None, "inline_id": None, "index": 0, "media_type": "image/png"}
     ]
 
 
@@ -55,8 +55,9 @@ def test_the_media_routes_serve_only_what_the_conversation_shows(tmp_path: Path)
     (listed,) = client.get("/v1/sessions").json()
     sid = listed["id"]
     items = client.get(f"/v1/sessions/{sid}/conversation").json()["items"]
-    assert items[-1]["media"] == [{"source": "file", "kind": "image", "path": str(shot), "index": None,
-                                   "media_type": None}]  # fmt: skip
+    assert items[-1]["media"] == [
+        {"source": "file", "kind": "image", "path": str(shot), "inline_id": None, "index": None, "media_type": None}
+    ]
 
     got = client.get(f"/v1/sessions/{sid}/media", params={"path": str(shot)})
     assert got.status_code == 200 and got.content == PNG and got.headers["content-type"] == "image/png"
