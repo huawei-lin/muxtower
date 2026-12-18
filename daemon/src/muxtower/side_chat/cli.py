@@ -14,23 +14,10 @@ from typing import BinaryIO
 from muxtower.agents.home import shipped_spec
 from muxtower.errors import Unavailable
 from muxtower.runtimes.spec import RuntimeConfig
+from muxtower.side_chat.adapters import ADAPTERS
 
 TIMEOUT = 120
 MAX_OUTPUT = 2 * 1024 * 1024
-DISABLED = (
-    "hooks",
-    "apps",
-    "plugins",
-    "shell_snapshot",
-    "skill_mcp_dependency_install",
-    "view_image",
-    "goals",
-    "image_generation",
-    "computer_use",
-    "browser_use",
-    "shell_tool",
-    "multi_agent",
-)
 
 
 def _run(argv: list[str], env: dict[str, str], cwd: Path, stdin: BinaryIO, timeout: int) -> bytes:
@@ -73,12 +60,17 @@ class CliSideChatRunner:
         spec = shipped_spec(runtime.name)
         if (
             not spec
-            or not spec.side_fork
+            or runtime.side_fork != spec.side_fork
+            or spec.side_fork not in ADAPTERS
+            or runtime.account_home_env != spec.account_home_env
+            or runtime.login_check != spec.login_check
+            or runtime.auth_overrides != spec.auth_overrides
             or runtime.binary != spec.binary
             or not spec.account_home_env
             or not home.is_absolute()
         ):
             raise Unavailable("Side chat is not supported by this runtime.")
+        adapter = ADAPTERS[spec.side_fork]
         binary = shutil.which(spec.binary, path=os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p)))
         if not binary:
             raise Unavailable("Side chat CLI is unavailable.")
@@ -92,28 +84,13 @@ class CliSideChatRunner:
                     "LANG": "C.UTF-8",
                     "CI": "1",
                 }
-                if _run([binary, "--version"], env, cwd, stdin, 5).strip() != b"codex-cli 0.177.3":
-                    raise Unavailable("Side chat requires a verified CLI version (0.177.3).")
-                args = [binary, "exec", "-s", "read-only"]
-                if parent:
-                    args.extend(["fork", parent])
-                args.extend(
-                    [
-                        "--ephemeral",
-                        "--skip-git-repo-check",
-                        "--ignore-user-config",
-                        "--ignore-rules",
-                        "-c",
-                        'approval_policy="never"',
-                        "-c",
-                        'web_search="disabled"',
-                    ]
-                )
-                for feature in DISABLED:
-                    args.extend(["--disable", feature])
+                version = _run([binary, *adapter.version_args], env, cwd, stdin, 5)
+                if version.strip() != adapter.verified.encode():
+                    raise Unavailable(f"Side chat requires {adapter.verified}.")
+                args = [binary, *adapter.arguments(parent, "reply.txt")]
                 stdin.write(payload.encode())
                 stdin.seek(0)
-                _run([*args, "-o", "reply.txt", "-"], env, cwd, stdin, TIMEOUT)
+                _run(args, env, cwd, stdin, TIMEOUT)
                 with (cwd / "reply.txt").open("rb") as output:
                     answer = output.read(96001).decode().strip()
                 if not answer or len(answer) > 24000:

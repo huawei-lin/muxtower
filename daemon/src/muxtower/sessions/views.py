@@ -9,6 +9,7 @@ from muxtower.sessions.merged import deeper
 from muxtower.sessions.models import Capabilities, Session
 from muxtower.sessions.naming import as_seen, chosen
 from muxtower.sessions.ports import SessionRecord, SessionSource
+from muxtower.side_chat.adapters import ADAPTERS
 from muxtower.side_chat.identity import side_key
 
 if TYPE_CHECKING:
@@ -71,7 +72,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             remote_control=live.remote_id is not None and not (runtime and runtime.config.linked_thread),
             # its TOML steps, or a linked server's own abort while its link is up
             interrupt=bool(runtime and (runtime.config.interrupt or (live.linked and runtime.config.server))),
-            side_chat=side_key(record) if runtime and runtime.config.side_fork else None,
+            side_chat=side_key(record) if runtime and runtime.config.side_fork in ADAPTERS else None,
             fresh_start=bool(svc.fresh_starts and svc.fresh_starts.offered(record)),
         ),  # fmt: skip
         fresh_start=svc.fresh_starts.phase(record.id) if svc.fresh_starts else None,

@@ -569,7 +569,7 @@ class RuntimeConfig(BaseModel):
     # A pane of it also linked to a thread (`Session.remote_id`) is a thread of the agent's own shared server
     # (Codex): messages go to that thread whole, and archiving closes only the pane. Otherwise the link is
     # Remote Control, which would hand an owner's message over as another session's: the pane is typed into.
-    side_fork: Annotated[StrictBool, SHIPPED] = False
+    side_fork: Annotated[str, SHIPPED] = ""
     linked_thread: Annotated[StrictBool, SHIPPED] = False
     # Where its conversation went on is looked up from its transcripts (Claude Code moves to a new file on
     # /clear, /compact or a resume), and the lookups kept (`recovery/resumable.py`).
