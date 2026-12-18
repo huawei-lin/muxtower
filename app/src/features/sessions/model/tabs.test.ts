@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { closeTabInList, makeSessionTab, openTabInList, reorderTabList, sanitizeTabs, syncTabNames, togglePinTabInList } from './tabs'
-import { useSessionTabs } from '../tabs-store'
+import {
+  closeTabInList,
+  makeSessionTab,
+  openTabInList,
+  parseSessionRoute,
+  reorderTabList,
+  sanitizeTabs,
+  syncTabNames,
+  togglePinTabInList,
+} from './tabs'
+import { openSessionTabForUrl, useSessionTabs } from '../tabs-store'
 
 describe('session tabs model', () => {
   const a = makeSessionTab('d1', 's1', 'Alpha')
@@ -106,5 +115,43 @@ describe('useSessionTabs store', () => {
     }
     expect(stored.state?.enabled).toBe(false)
     expect(stored.state?.tabs).toEqual([a, b])
+  })
+
+  it('parses session routes across root, subpath, full URLs, and encoded IDs, rejecting non-session URLs', () => {
+    expect(parseSessionRoute('/d/hub/s/agent-vm~5a6b')).toEqual({ daemonId: 'hub', sessionId: 'agent-vm~5a6b' })
+    expect(parseSessionRoute('/d/hub/s/s1/')).toEqual({ daemonId: 'hub', sessionId: 's1' })
+    expect(parseSessionRoute('/d/hub%201/s/my%20session?view=all#top')).toEqual({ daemonId: 'hub 1', sessionId: 'my session' })
+    expect(parseSessionRoute('/app/d/hub/s/codex~1', '/app/')).toEqual({ daemonId: 'hub', sessionId: 'codex~1' })
+    expect(parseSessionRoute('https://tower.example/app/d/hub/s/ag~2', '/app')).toEqual({ daemonId: 'hub', sessionId: 'ag~2' })
+    expect(parseSessionRoute('/d/hub/s/s1', '/app/')).toBeNull()
+    expect(parseSessionRoute('/inbox?item=12')).toBeNull()
+    expect(parseSessionRoute('/settings/notifications?focus=notifications.plan_usage')).toBeNull()
+    expect(parseSessionRoute('/')).toBeNull()
+    expect(parseSessionRoute('/d/hub/s/s1/extra')).toBeNull()
+    expect(parseSessionRoute('/d/hub/s/%E0%A4%A')).toBeNull()
+  })
+
+  it('opens a new tab or jumps to an existing tab for notification URLs without replacing the active tab', () => {
+    const claude = makeSessionTab('hub', 'claude-1', 'Claude')
+    const codex = { ...makeSessionTab('hub', 'codex-2', 'Codex'), pinned: true }
+    useSessionTabs.setState({ enabled: true, tabs: [claude, codex], activeKey: claude.key })
+
+    // Notification for an already-open tab switches to it while keeping order, name, and pin state intact.
+    expect(openSessionTabForUrl('/d/hub/s/codex-2', true, '/')).toBe(true)
+    expect(useSessionTabs.getState().tabs).toEqual([claude, codex])
+    expect(useSessionTabs.getState().activeKey).toBe(codex.key)
+
+    // Back on an unpinned tab, a notification for a session not yet open appends a new tab instead of overwriting it.
+    useSessionTabs.setState({ activeKey: claude.key })
+    expect(openSessionTabForUrl('/d/hub/s/ag~3', true, '/')).toBe(true)
+    expect(useSessionTabs.getState().tabs).toEqual([claude, codex, makeSessionTab('hub', 'ag~3')])
+    expect(useSessionTabs.getState().activeKey).toBe('hub/ag~3')
+
+    // Non-session URLs, phone layouts (split=false), and disabled tabs leave tabs untouched.
+    expect(openSessionTabForUrl('/inbox?item=7', true, '/')).toBe(false)
+    expect(openSessionTabForUrl('/d/hub/s/other-4', false, '/')).toBe(false)
+    useSessionTabs.getState().setEnabled(false)
+    expect(openSessionTabForUrl('/d/hub/s/other-5', true, '/')).toBe(false)
+    expect(useSessionTabs.getState().tabs).toEqual([claude, codex, makeSessionTab('hub', 'ag~3')])
   })
 })

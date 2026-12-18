@@ -32,6 +32,29 @@ export function makeSessionTab(daemonId: string, sessionId: string, name?: strin
   return { key: entryKey(daemonId, sessionId), daemonId, sessionId, ...(name ? { name } : {}) }
 }
 
+/** Extracts `{ daemonId, sessionId }` from an app session URL (e.g. a tapped notification), or `null`. */
+export function parseSessionRoute(url: string, base = '/'): { daemonId: string; sessionId: string } | null {
+  let pathname: string
+  try {
+    pathname = new URL(url, 'http://muxtower.local').pathname
+  } catch {
+    return null
+  }
+  const prefix = base.replace(/\/?$/, '/')
+  if (!pathname.startsWith(prefix)) return null
+  const parts = pathname.slice(prefix.length).split('/')
+  if (parts.length === 5 && parts[4] === '') parts.pop()
+  if (parts.length !== 4 || parts[0] !== 'd' || parts[2] !== 's' || !parts[1] || !parts[3]) return null
+  try {
+    const daemonId = decodeURIComponent(parts[1])
+    const sessionId = decodeURIComponent(parts[3])
+    if (!daemonId || !sessionId) return null
+    return { daemonId, sessionId }
+  } catch {
+    return null
+  }
+}
+
 /** Validates persisted tab entries from storage, dropping malformed or duplicate items. */
 export function sanitizeTabs(raw: unknown): SessionTab[] {
   if (!Array.isArray(raw)) return []

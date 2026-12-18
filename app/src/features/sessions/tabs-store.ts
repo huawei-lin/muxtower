@@ -5,7 +5,9 @@ import { safeJSONStorage } from '@/lib/safe-storage'
 import { clearAllSessionScroll, clearSessionScroll } from '@/lib/session-scroll'
 import {
   closeTabInList,
+  makeSessionTab,
   openTabInList,
+  parseSessionRoute,
   reorderTabList,
   sanitizeTabs,
   syncTabNames,
@@ -108,3 +110,13 @@ export const useSessionTabs = create<SessionTabsState>()(
     },
   ),
 )
+
+/** Opens or activates the session tab matching `url` (e.g. from a tapped notification) without replacing the active tab. */
+export function openSessionTabForUrl(url: string, split: boolean, base = import.meta.env.BASE_URL): boolean {
+  const state = useSessionTabs.getState()
+  if (!split || !state.enabled) return false
+  const target = parseSessionRoute(url, base)
+  if (!target) return false
+  state.openTab(makeSessionTab(target.daemonId, target.sessionId), { mode: 'new' })
+  return true
+}
