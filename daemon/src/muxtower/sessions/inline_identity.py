@@ -1,31 +1,11 @@
 """Bind an inline image to its source record independently of where a transcript tail began."""
 
-import os
-from dataclasses import dataclass
 from hashlib import sha256
 
 from muxtower.errors import NotFound
+from muxtower.infra.file_version import FileVersion as FileVersion
 from muxtower.sessions.inline import Finding, Inline
 from muxtower.sessions.models import ConversationItem
-
-
-@dataclass(frozen=True)
-class FileVersion:
-    path: str
-    device: int
-    inode: int
-    size: int
-    modified: int
-    changed: int
-
-    @classmethod
-    def of(cls, path: str, st: os.stat_result) -> "FileVersion":
-        return cls(path, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-
-    def continues(self, new: "FileVersion") -> bool:
-        return self == new or (
-            (self.path, self.device, self.inode) == (new.path, new.device, new.inode) and self.size < new.size
-        )
 
 
 def compatible(old: object, new: object, identity: str | None) -> bool:

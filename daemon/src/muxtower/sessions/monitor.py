@@ -11,6 +11,7 @@ from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any
 
 from muxtower.agents.home import AgentHome
@@ -18,17 +19,18 @@ from muxtower.agents.processes import AgentProcesses
 from muxtower.hooks.events import apply_event
 from muxtower.hooks.file_events import FILE_HOOKS, TRANSCRIPT, FileEvent, read_events
 from muxtower.infra.bus import EventBus
+from muxtower.infra.file_version import FileVersion
 from muxtower.infra.pane_reads import process_snapshot
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.live import ScreenState
 from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
-from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, SessionSource
+from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, PaneThreads, SessionSource
 from muxtower.sessions.reconcile import Reconciler
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_cwd import TranscriptCwds
-from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, TranscriptKind, agent_id_of
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.terminal.ports import PaneInfo
 
@@ -46,6 +48,12 @@ class TickResult:
     sessions_changed: bool = False
     screens: dict[str, str] = field(default_factory=dict)  # session id -> new ansi screen
     attention: list[str] = field(default_factory=list)  # session ids that entered an attention state
+
+
+def _main_hint(kind: TranscriptKind, home: str, version: FileVersion) -> str | None:
+    """Verify a hook-only path again when replaced, including when no process holds it open."""
+    origin = kind.identify(home, version.path) if kind.identify else None
+    return origin[0] if origin and not origin[1] else None
 
 
 def newest(*paths: str | None) -> str | None:
@@ -88,6 +96,7 @@ class Monitor(Reconciler):
         # Set by the app: what runs after each tick (messages held for a prompt go in, typed ones checked as sent).
         self.after_tick: list[Callable[[], None]] = []
         self.screen_feed = ScreenFeed()  # shared with the hub's node screens (app.py)
+        self._main_hint = lru_cache(maxsize=256)(_main_hint)
         self.cwds = TranscriptCwds()  # where each agent works now, read once per version of its transcript
 
     @property
@@ -169,6 +178,41 @@ class Monitor(Reconciler):
             wanted = self._viewers.get(record.id)
             if wanted:
                 ansi = svc.tmux.capture(record.pane, ansi=True, history=max(wanted))
+            pid = pane.pid if pane else 0
+            processes = self.processes
+            scoped = processes.scoped.get(record.runtime) if isinstance(processes, AgentProcesses) else None
+            if scoped:
+                processes = scoped
+            account = record.account
+            home = None
+            if readers := svc.account_readers:
+                if account is None and runtime and pid and record.source == SessionSource.ADOPTED:
+                    home, account = readers.adopted(runtime.config, pid)
+                    if account is not None:
+                        record.account = account
+                        svc.repo.upsert(record)
+                        result.sessions_changed = True
+                if account is not None:
+                    home = AgentHome(account.runtime, account.root)
+                    processes = readers.processes(home)
+                elif home is not None:
+                    processes = None
+            if scoped and (account is not None or home is not None or not scoped.matches_home(record.launch_home)):
+                processes = None
+            lookup = processes if isinstance(processes, PaneAgentLookup) else None
+            key = svc.transcript_key(record.runtime)
+            kind = TRANSCRIPT_FORMATS.get(key or "")
+            mains: tuple[str, ...] = ()
+            side = False
+            with process_snapshot():
+                remote_id = processes.remote_id(pid, text) if home is None and processes and pid else None
+                named = processes.transcript(pid, text) if processes and pid else None
+                title = processes.name(pid, text) if processes and pid else None
+                origin = lookup.name_origin(pid, text) if lookup and pid and title else None
+                in_background = bool(lookup and pid and lookup.moved(pid, text))
+                if pid and kind and kind.identify and isinstance(processes, PaneThreads):
+                    mains, side = processes.open_threads(pid)
+                accept = scoped.accepts_hint(pid) if scoped and processes and prior_hint else False
             # Commit the screen and file cursor together. A hook writer never stalls the loop,
             # and a deferred pane is captured again even if its window has gone quiet.
             if not live.writing.acquire(blocking=False):
@@ -177,6 +221,9 @@ class Monitor(Reconciler):
             try:
                 if live.attached_id and live.attached_id == record.agent_id:
                     svc.discard_attachment(record, live)
+                    result.sessions_changed = True
+                if side and not live.multiple_threads:
+                    svc.guard_pane(record, live)
                     result.sessions_changed = True
                 before = svc.effective(record)
                 activity = 0.0
@@ -237,47 +284,17 @@ class Monitor(Reconciler):
             queue = runtime.queue_of(text) if runtime and not live.multiple_threads else Queue.NONE
             if queue != live.queue:
                 live.queue, result.sessions_changed = queue, True
-            pid = pane.pid if pane else 0
-            processes = self.processes
-            scoped = processes.scoped.get(record.runtime) if isinstance(processes, AgentProcesses) else None
-            if scoped:
-                processes = scoped
-            account = record.account
-            home = None
-            if readers := svc.account_readers:
-                if account is None and runtime and pid and record.source == SessionSource.ADOPTED:
-                    home, account = readers.adopted(runtime.config, pid)
-                    if account is not None:
-                        record.account = account
-                        svc.repo.upsert(record)
-                        result.sessions_changed = True
-                if account is not None:
-                    home = AgentHome(account.runtime, account.root)
-                    processes = readers.processes(home)
-                elif home is not None:
-                    processes = None
-            if scoped and (account is not None or home is not None or not scoped.matches_home(record.launch_home)):
-                processes = None
-            lookup = processes if isinstance(processes, PaneAgentLookup) else None
             hint = hook_transcript = live.hook_transcript
-            with process_snapshot():
-                remote_id = processes.remote_id(pid, text) if home is None and processes and pid else None
-                named = processes.transcript(pid, text) if processes and pid else None
-                title = processes.name(pid, text) if processes and pid else None
-                origin = lookup.name_origin(pid, text) if lookup and pid and title else None
-                in_background = bool(lookup and pid and lookup.moved(pid, text))
-                accept = scoped.accepts_hint(pid) if scoped and processes and hook_transcript else False
-                if scoped and hook_transcript and not accept:
-                    # Supersede an old hint without clearing a concurrent hook writer's new one.
-                    if accept is False and live.writing.acquire(blocking=False):
-                        try:
-                            if live.hook_transcript == hook_transcript:
-                                live.hook_transcript = None
-                        finally:
-                            live.writing.release()
-                    hook_transcript = None
-            key = svc.transcript_key(record.runtime)
-            if hook_transcript and (kind := TRANSCRIPT_FORMATS.get(key or "")) and kind.public:
+            if scoped and hook_transcript and hook_transcript == prior_hint and not accept:
+                # Supersede an old hint without clearing a concurrent hook writer's new one.
+                if accept is False and live.writing.acquire(blocking=False):
+                    try:
+                        if live.hook_transcript == hook_transcript:
+                            live.hook_transcript = None
+                    finally:
+                        live.writing.release()
+                hook_transcript = None
+            if hook_transcript and kind and kind.public:
                 if account is not None or not kind.public(hook_transcript):
                     hook_transcript = None  # its public file may still be on the way
             if home is not None:
@@ -285,7 +302,15 @@ class Monitor(Reconciler):
                     named = None
                 if hook_transcript and (account is None or not home.contains(hook_transcript)):
                     hook_transcript = None
-            if svc.helper_transcript(record, hook_transcript):
+            if hook_transcript and live.main_thread and kind and record.launch_home:
+                if hook_transcript not in mains:
+                    try:
+                        version = FileVersion.of(hook_transcript, os.stat(hook_transcript))
+                        if self._main_hint(kind, record.launch_home, version) != live.main_thread:
+                            hook_transcript = None
+                    except OSError:
+                        hook_transcript = None
+            elif svc.helper_transcript(record, hook_transcript):
                 with live.writing:
                     if live.hook_transcript == hook_transcript:
                         live.hook_transcript = None
@@ -297,7 +322,8 @@ class Monitor(Reconciler):
                 # A verified root survives restart even when its hook path does not.
                 # An older standalone rollout can still be open after /new or resume.
                 if agent_id_of(named, key) != live.main_thread:
-                    named, title, origin, remote_id = None, None, None, None
+                    named = next((path for path in mains if agent_id_of(path, key) == live.main_thread), None)
+                    title, origin, remote_id = None, None, None
                 if agent_id_of(hook_transcript, key) != live.main_thread:
                     hook_transcript = None
             transcript = newest(hook_transcript, named)
@@ -314,6 +340,8 @@ class Monitor(Reconciler):
             alt_screen, attached = bool(pane and pane.alternate), bool(pane and pane.attached)
             if live.main_thread:
                 svc.remember_agent(record, live.main_thread)
+            elif transcript in mains and (agent := agent_id_of(transcript, key)):
+                svc.remember_agent(record, agent)
             elif transcript:
                 svc.know_agent(record, transcript)
             if (works_in := self.cwds.latest(transcript, key) if transcript else None) != live.works_in:

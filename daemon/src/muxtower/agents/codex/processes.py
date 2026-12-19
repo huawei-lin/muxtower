@@ -17,13 +17,13 @@ recently active. Two Codex in one folder that have scrolled their first messages
 
 import os
 import re
-import sqlite3
 import time
-from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 
-from muxtower.agents.codex.metadata import rollout_parent, standalone
+from muxtower.agents.codex.metadata import classify, indexed, query, rollout_parent
 from muxtower.agents.home import within
+from muxtower.infra.file_version import FileVersion
 from muxtower.infra.pane_reads import once_per_pane
 from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
 from muxtower.sessions.claude_processes import ClaudeProcess
@@ -31,7 +31,6 @@ from muxtower.sessions.claude_processes import ClaudeProcess
 SEARCH_DEPTH = 3
 THREAD_ID = re.compile(r"rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-STATE_DB = "state_5.sqlite"
 SHARED_TTL_SECONDS = 3.0  # an answer is kept this long when no thread was found, FOUND_TTL_SECONDS when one was
 FOUND_TTL_SECONDS = 10.0
 FORGET_SECONDS = 120.0  # an answer for a pane nobody has asked about for this long is dropped
@@ -58,6 +57,7 @@ def runs_embedded(argv: list[str]) -> bool:
 
 class CodexProcesses:
     def __init__(self, codex_home: Path, proc: Path = Path("/proc"), shared: bool = True, *, binary: str) -> None:
+        self._cached = lru_cache(maxsize=256)(classify)
         self.binary = binary  # the runtime's executable (`RuntimeConfig.binary`): which processes are its clients
         self.home = codex_home  # the Codex runtime's home (`agents/home.py` runtime_home)
         self.proc = proc
@@ -78,30 +78,33 @@ class CodexProcesses:
         except (OSError, RuntimeError, ValueError):
             return None
 
+    def _classification(self, path: str) -> tuple[str | None, bool]:
+        try:
+            return self._cached(FileVersion.of(path, os.stat(path)))
+        except (OSError, ValueError):
+            return None, False
+
     @once_per_pane
-    def _rollout(self, pane_pid: int) -> str | None:
-        """The rollout file the pane's Codex holds open, if it runs one."""
+    def open_threads(self, pane_pid: int) -> tuple[tuple[str, ...], bool]:
+        """An attachment may be open after the first main file and before its first hook."""
         pids = list(family(pane_pid, Children(self.proc), SEARCH_DEPTH))
-        return next(
-            (
-                f
-                for f in open_files(pids, self.proc)
-                if f.endswith(".jsonl") and THREAD_ID.search(f) and self._session_file(f) is not None and standalone(f)
-            ),
-            None,
-        )
+        mains = []
+        side = False
+        for path in open_files(pids, self.proc):
+            if not path.endswith(".jsonl") or not THREAD_ID.search(path) or not self._session_file(path):
+                continue
+            main, attachment = self._classification(path)
+            if main:
+                mains.append(path)
+            side |= attachment
+        return tuple(mains), side
+
+    def _rollout(self, pane_pid: int) -> str | None:
+        mains, _ = self.open_threads(pane_pid)
+        return mains[0] if mains else None
 
     def _query(self, sql: str, args: tuple[object, ...]) -> list[tuple[object, ...]]:
-        database = self.home / STATE_DB
-        if not within(self.home, database):
-            return []
-        try:
-            # closed here: `with` on a connection only ends its transaction, and each one left to the garbage
-            # collector keeps the database and its WAL open (macOS gives a process 256 files)
-            with closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=1)) as db:
-                return db.execute(sql, args).fetchall()
-        except sqlite3.Error:
-            return []
+        return query(self.home, sql, args)
 
     def _tui(self, pane_pid: int) -> int | None:
         """The pane's interactive `codex` process (not an app-server or a hook relay)."""
@@ -151,7 +154,7 @@ class CodexProcesses:
                 if rows
                 and os.path.isfile(str(rows[0][1]))
                 and within(self.home, str(rows[0][1]))
-                and standalone(str(rows[0][1]))
+                and self._classification(str(rows[0][1]))[0] == named
                 else None
             )
         started = started_at(pid, self.proc) or 0.0
@@ -165,7 +168,9 @@ class CodexProcesses:
         rows = [
             r
             for r in rows
-            if (target := self._session_file(str(r[1]))) is not None and target not in held and standalone(str(r[1]))
+            if (target := self._session_file(str(r[1]))) is not None
+            and target not in held
+            and self._classification(str(r[1]))[0] == r[0]
         ]
         seen = " ".join(screen.split()).lower()
         shown = [r for r in rows if (first := " ".join(str(r[2]).split()).lower()[:SEEN_CHARS]) and first in seen]
@@ -221,9 +226,8 @@ class CodexProcesses:
     def _path(self, agent_id: str) -> str | None:
         if not UUID.fullmatch(agent_id):
             return None
-        rows = self._query("SELECT rollout_path FROM threads WHERE id = ?", (agent_id,))
-        for (raw,) in rows:
-            path = Path(str(raw))
+        if raw := indexed(str(self.home), agent_id, timeout=1):
+            path = Path(raw)
             if path.is_file() and path.resolve().is_relative_to(self.home.resolve()):
                 return str(path)
         for directory in ("sessions", "archived_sessions"):

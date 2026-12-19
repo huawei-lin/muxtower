@@ -59,26 +59,37 @@ def accept(live: LiveSession, record: SessionRecord, key: str | None, event: Hoo
     kind = TRANSCRIPT_FORMATS.get(key or "")
     if not kind or not kind.identify:
         return True
-    path = event.transcript_path
-    if not path:
-        if live.main_thread and event.session_id == live.main_thread:
-            return True
-        # Missing path: the index may prove attachment, never a main-thread transition.
-        if event.session_id and record.launch_home and kind.indexed:
-            path = kind.indexed(record.launch_home, event.session_id)
-    origin = kind.identify(record.launch_home, path) if path and record.launch_home else None
-    if origin is None:
-        return False
-    thread, helper, attached = origin
-    if attached:
+    path, reported = event.transcript_path, event.session_id
+    if not path and live.main_thread and reported == live.main_thread:
+        return True
+    home = record.launch_home
+    origin = kind.identify(home, path) if path and home else None
+    if origin and origin[2]:
         live.multiple_threads = True
-    if not event.transcript_path or helper or (event.session_id is not None and event.session_id != thread):
+    if not origin or (reported is not None and origin[0] != reported):
+        # A stale or contradictory path can hide an attachment. The index can only
+        # establish the guard, never authorize a report or a main-thread switch.
+        if not live.multiple_threads and home and reported and kind.indexed:
+            other = kind.indexed(home, reported)
+            if other and other != path:
+                indexed = kind.identify(home, other)
+                if indexed and indexed[0] == reported and indexed[2]:
+                    live.multiple_threads = True
+        if not origin and path and reported and event.hook_event_name == "SessionStart":
+            # /new can run before the first record is flushed. Keep no event content.
+            live.pending_start = (reported, path)
         return False
+    thread, helper, _ = origin
+    if helper:
+        return False
+    started = event.hook_event_name == "SessionStart" or live.pending_start == (thread, path)
+    if started:
+        live.pending_start = None
     current = live.main_thread or agent_id_of(live.transcript, key)
     if current and current != thread:
         # Only a verified main SessionStart can replace a still active main. Late Stop,
         # SessionEnd and tool reports from the previous root must not switch it back.
-        if event.hook_event_name != "SessionStart":
+        if not started:
             return False
         live.hook = None
         live.last_message = None

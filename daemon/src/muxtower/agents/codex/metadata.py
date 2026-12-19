@@ -9,6 +9,9 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from muxtower.agents.home import within
+from muxtower.infra.file_version import FileVersion
+
 
 def attached(payload: dict[str, Any]) -> bool:
     return (
@@ -54,23 +57,45 @@ def rollout_parent(path: str) -> str | None:
     return child_of(payload) if payload is not None else None
 
 
-def standalone(path: str) -> bool:
-    payload = metadata(path)
-    return payload is not None and child_of(payload) is None
-
-
-def indexed(home: str, thread: str) -> str | None:
-    """Resolve a pathless report or pre-upgrade binding without scanning the home."""
+def _thread_id(path: str, payload: dict[str, Any]) -> str | None:
+    thread = payload.get("id")
     try:
-        root = Path(home).resolve(strict=True)
-        db = root / "state_5.sqlite"
-        if not db.is_file() or db.is_symlink() or str(UUID(thread)) != thread:
-            return None
-        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0)) as conn:
-            row = conn.execute("SELECT rollout_path FROM threads WHERE id = ?", (thread,)).fetchone()
-        return row[0] if row and isinstance(row[0], str) else None
-    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+        if isinstance(thread, str) and str(UUID(thread)) == thread and path.endswith(f"-{thread}.jsonl"):
+            return thread
+    except ValueError:
         return None
+    return None
+
+
+def classify(version: FileVersion) -> tuple[str | None, bool]:
+    """Standalone thread id and attachment evidence. Neither for helpers and incomplete files."""
+    payload = metadata(version.path)
+    if not payload or child_of(payload) is not None:
+        return None, bool(payload and attached(payload))
+    return _thread_id(version.path, payload), False
+
+
+def query(home: Path, sql: str, args: tuple[object, ...], *, timeout: int = 1) -> list[tuple[Any, ...]]:
+    """Read the account index. Closing a transaction alone would leave its WAL open."""
+    try:
+        db = (home / "state_5.sqlite").resolve(strict=True)
+        if not db.is_file() or not within(home, db):
+            return []
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=timeout)) as conn:
+            return conn.execute(sql, args).fetchall()
+    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+        return []
+
+
+def indexed(home: str, thread: str, *, timeout: int = 0) -> str | None:
+    """Resolve a thread without scanning the home or waiting for a lock on a hook."""
+    try:
+        if str(UUID(thread)) != thread:
+            return None
+    except ValueError:
+        return None
+    rows = query(Path(home), "SELECT rollout_path FROM threads WHERE id = ?", (thread,), timeout=timeout)
+    return rows[0][0] if rows and isinstance(rows[0][0], str) else None
 
 
 def identify(home: str, path: str) -> tuple[str, bool, bool] | None:
@@ -88,8 +113,7 @@ def identify(home: str, path: str) -> tuple[str, bool, bool] | None:
         payload = metadata(path)
         if not payload:
             return None
-        thread = payload.get("id")
-        if not isinstance(thread, str) or str(UUID(thread)) != thread or not file.name.endswith(f"-{thread}.jsonl"):
+        if not (thread := _thread_id(path, payload)):
             return None
         return thread, child_of(payload) is not None, attached(payload)
     except (OSError, RuntimeError, ValueError):

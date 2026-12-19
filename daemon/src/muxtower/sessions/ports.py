@@ -122,6 +122,13 @@ class ClaudeProcessPort(Protocol):
 
 
 @runtime_checkable
+class PaneThreads(Protocol):
+    """Standalone transcripts open in the pane and whether an attachment is open too."""
+
+    def open_threads(self, pane_pid: int) -> tuple[tuple[str, ...], bool]: ...
+
+
+@runtime_checkable
 class PaneAgentLookup(Protocol):
     """More about the agent in a pane, from an agent plugin that knows it (Claude Code's)."""
 

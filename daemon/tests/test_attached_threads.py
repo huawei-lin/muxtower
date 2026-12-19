@@ -42,3 +42,27 @@ def test_resume_recheck(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert source._connect() and source.refresh()
     assert not source.owns(DESKTOP)
     assert ("thread/unsubscribe", {"threadId": DESKTOP}) in server.calls
+
+
+@pytest.mark.parametrize("phase", ["thread/read", "thread/resume"])
+def test_incomplete_metadata_retries_without_retaining_a_subscription(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    server = FakeShared()
+    _, source, _ = _client(tmp_path, server)
+    request = server.request
+
+    def incomplete(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        result = request(method, params)
+        if method == phase and params["threadId"] == DESKTOP:
+            result["thread"].pop("source")
+        return result
+
+    monkeypatch.setattr(server, "request", incomplete)
+    assert source._connect() and source.refresh()
+    assert not source.owns(DESKTOP)
+    methods = [m for m, p in server.calls if p.get("threadId") == DESKTOP]
+    assert methods == (["thread/read"] if phase == "thread/read" else ["thread/read", phase, "thread/unsubscribe"])
+    monkeypatch.setattr(server, "request", request)
+    source.apply(Message("thread/started", {"threadId": DESKTOP}))
+    assert source.refresh() and source.owns(DESKTOP)

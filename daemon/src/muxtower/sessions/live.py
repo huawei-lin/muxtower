@@ -125,6 +125,7 @@ class LiveSession:
     updated_at: datetime | None = None
     main_thread: str | None = None
     multiple_threads: bool = False
+    pending_start: tuple[str, str] | None = None  # id and path awaiting a complete first record
     attached_id: str | None = None  # pre-upgrade binding to discard on reconciliation
 
     def advance(self, at: datetime) -> None:

@@ -23,7 +23,7 @@ from muxtower.agents.home import AgentHome
 from muxtower.concierge.store import CONCIERGE_FILES
 from muxtower.continuing.login import check_login
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
-from muxtower.hooks.events import HookEvent, apply_event
+from muxtower.hooks.events import HookEvent, HookResult, apply_event
 from muxtower.hooks.file_events import FILE_HOOKS, LocalReport
 from muxtower.hooks.guard_file import guard_file, guard_text, read_guard
 from muxtower.hooks.harnesses import harness
@@ -620,8 +620,8 @@ class SessionService:
             return False
         return secrets.compare_digest(record.hook_token_hash, _hash(hook_token))
 
-    def apply_hook(self, session_id: str, hook_token: str, event: HookEvent) -> bool | None:
-        """Returns True when the session entered an attention state."""
+    def apply_hook(self, session_id: str, hook_token: str, event: HookEvent) -> HookResult | None:
+        """None for an ignored report that changed nothing."""
         record = self.repo.get(session_id)
         if record is None or record.hook_token_hash is None:
             raise NotFound("unknown session")
@@ -646,9 +646,9 @@ class SessionService:
             guarded = live.multiple_threads
             if not pane_threads.accept(live, record, self.transcript_key(record.runtime), event):
                 if live.multiple_threads != guarded:
-                    pane_threads.stamp(live, record)
-                    self._save_hook(session_id, live, False)
+                    self.guard_pane(record, live)
                     self.refresh(record, live, before)
+                    return HookResult.GUARD_CHANGED
                 return None
             if event.transcript_path:
                 live.hook_transcript = event.transcript_path
@@ -669,7 +669,13 @@ class SessionService:
             )
             pane_threads.stamp(live, record)
             self._save_hook(session_id, live, active)
-            return self.refresh(record, live, before)
+            return HookResult.ATTENTION if self.refresh(record, live, before) else HookResult.APPLIED
+
+    def guard_pane(self, record: SessionRecord, live: LiveSession) -> None:
+        """Persist a newly observed attachment without advancing activity, under the writer lock."""
+        live.multiple_threads = True
+        pane_threads.stamp(live, record)
+        self._save_hook(record.id, live, False)
 
     def discard_attachment(self, record: SessionRecord, live: LiveSession) -> None:
         """During reconciliation, retire an old side binding without recording it as a former main."""

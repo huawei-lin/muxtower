@@ -76,15 +76,19 @@ class SharedCodexSource(CodexSource):
                 return found
 
     @staticmethod
-    def _ours(raw: dict[str, Any]) -> bool:
-        """Not a helper of another thread (sub-agents, throwaway ones)."""
-        return (
-            raw.get("ephemeral") is False
-            and isinstance(raw.get("source"), str)
-            and raw.get("parentThreadId") is None
-            and raw.get("attachedToThreadId") is None
-            and raw.get("threadSource") != "tui_side_chat"
-        )
+    def _ours(raw: dict[str, Any]) -> bool | None:
+        """Only confirmed helpers are excluded for their entire loaded lifetime."""
+        if (
+            raw.get("ephemeral") is True
+            or isinstance(raw.get("source"), dict)
+            or raw.get("parentThreadId") is not None
+            or raw.get("attachedToThreadId") is not None
+            or raw.get("threadSource") == "tui_side_chat"
+        ):
+            return False
+        if raw.get("ephemeral") is False and isinstance(raw.get("source"), str) and raw["source"]:
+            return True
+        return None
 
     def apply(self, message: Message) -> Applied:
         params = message.params
@@ -119,10 +123,11 @@ class SharedCodexSource(CodexSource):
             try:
                 # Resume subscribes, which keeps even an idle side thread loaded.
                 info = self.port.request("thread/read", {"threadId": thread_id, "includeTurns": False}).get("thread")
-                if not isinstance(info, dict) or info.get("id") != thread_id:
+                ours = self._ours(info) if isinstance(info, dict) and info.get("id") == thread_id else None
+                if ours is None:
                     self._failed[thread_id] = now
                     continue
-                if not self._ours(info):
+                if not ours:
                     self._excluded.add(thread_id)
                     continue
                 resumed = self.port.request("thread/resume", {"threadId": thread_id})

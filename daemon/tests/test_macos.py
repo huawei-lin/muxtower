@@ -80,7 +80,8 @@ def test_a_plain_codex_is_found_without_proc_through_ps_and_lsof(
     import sqlite3
     import time
 
-    from muxtower.agents.codex.processes import CodexProcesses
+    from muxtower.agents.codex.processes import SHARED_TTL_SECONDS, CodexProcesses
+    from tests.test_codex import rec
 
     thread = "01a17a59-dab8-7653-8913-a86ab262d3c2"
     home = tmp_path / "codex"
@@ -117,5 +118,11 @@ def test_a_plain_codex_is_found_without_proc_through_ps_and_lsof(
 
     monkeypatch.setattr(procfs.subprocess, "run", tools)
     codex = CodexProcesses(home, proc=tmp_path / "no-proc", binary="codex")
+    now = 100.0
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    assert codex.transcript(100) is None and codex.remote_id(100) is None
+    rollout.write_text(rec("session_meta", id=thread))
+    assert codex.transcript(100) is None  # the previous miss is cached
+    now += SHARED_TTL_SECONDS
     assert codex.transcript(100) == str(rollout) and codex.name(100) == "Fix it"
     assert codex.remote_id(100) == thread  # shared with the app-server: where it can be driven from

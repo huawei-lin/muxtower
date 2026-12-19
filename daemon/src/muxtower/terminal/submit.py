@@ -28,6 +28,7 @@ from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.live import ScreenState
 from muxtower.sessions.models import UnsentInput
 from muxtower.sessions.monitor import Monitor
+from muxtower.sessions.pane_threads import TERMINAL_NOTE
 from muxtower.sessions.service import SessionService
 from muxtower.terminal.ports import PaneRef
 
@@ -203,6 +204,9 @@ class SubmitChecks:
         runtime = self.sessions.runtime_of(record)
         config = runtime.config.submit if runtime else None
         screen = self.sessions.tmux.capture(record.pane)
+        if self.sessions.live_of(session_id).multiple_threads:
+            self._drop(session_id, typed, verdict=None)
+            raise Conflict(TERMINAL_NOTE)
         if runtime is None or config is None or screen is None or self._holds(runtime, screen, typed) is not True:
             self._drop(session_id, typed)
             raise Conflict(GONE)

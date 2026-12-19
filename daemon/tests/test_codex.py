@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from muxtower.agents.codex import processes
 from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.codex.rollout import RolloutBuilder
 from muxtower.agents.processes import AgentProcesses
@@ -156,8 +155,9 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
             "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,"
             " originator TEXT, cwd TEXT, archived INTEGER, name TEXT, title TEXT, first_user_message TEXT)"
         )
-        own = day / "rollout-2026-10-28T01-00-00-01a17a60-0000-7000-8000-00000000000b.jsonl"
-        own.write_text(ROLLOUT)
+        own_id = "01a17a60-0000-7000-8000-00000000000b"
+        own = day / f"rollout-2026-10-28T01-00-00-{own_id}.jsonl"
+        own.write_text(ROLLOUT.replace(THREAD, own_id))
         child = day / "rollout-helper.jsonl"
         child.write_text(rec("session_meta", source={"subagent": "review"}))
         web = "/srv/web"
@@ -166,7 +166,7 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
             ("helper", str(child), 1_000_040, 1_000_099, "codex-tui", web, 0, "helper", "t", "run the tests"),
             ("a-older-one", str(rollout), 900_000, 900_100, "codex-tui", web, 0, "old", "t", "old"),
             ("a-headless-one", str(rollout), 1_000_030, 1_000_095, "muxtower", web, 0, "headless", "t", "x"),
-            ("a-launched-one", str(own), 1_000_040, 1_000_098, "codex-tui", web, 0, "launched", "t", "fix the login"),
+            (own_id, str(own), 1_000_040, 1_000_098, "codex-tui", web, 0, "launched", "t", "fix the login"),
         ]  # fmt: skip
         db.executemany("INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
     proc = tmp_path / "proc"
@@ -222,8 +222,8 @@ def test_two_codex_in_one_folder_are_told_apart_by_what_their_panes_show(tmp_pat
     day.mkdir(parents=True)
     other = "01a17a60-0000-7000-8000-000000000001"
     rollouts = {t: day / f"rollout-2026-10-28T01-00-00-{t}.jsonl" for t in (THREAD, other)}
-    for path in rollouts.values():
-        path.write_text(ROLLOUT)
+    for thread, path in rollouts.items():
+        path.write_text(ROLLOUT.replace(THREAD, thread))
     web = "/srv/web"
     with sqlite3.connect(home / "state_5.sqlite") as db:
         db.execute(
@@ -281,7 +281,7 @@ def test_the_state_database_is_closed_after_each_look(tmp_path: Path, monkeypatc
         opened.append(real(*args, **kwargs))
         return opened[-1]
 
-    monkeypatch.setattr(processes.sqlite3, "connect", spy)
+    monkeypatch.setattr(sqlite3, "connect", spy)
     codex = CodexProcesses(home, proc=tmp_path / "proc", binary="codex")
     for _ in range(3):
         assert codex._query("SELECT id FROM threads", ()) == []

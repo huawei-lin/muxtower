@@ -6,6 +6,7 @@ and `apply_event` turns it into the session's hook state. Fields a harness does 
 
 import time
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -15,6 +16,12 @@ from muxtower.runtimes.models import AgentState
 from muxtower.sessions.live import HookState
 
 SESSION_HEADER = "X-Muxtower-Session"
+
+
+class HookResult(Enum):
+    GUARD_CHANGED = auto()
+    APPLIED = auto()
+    ATTENTION = auto()
 
 
 class HookEvent(BaseModel):
