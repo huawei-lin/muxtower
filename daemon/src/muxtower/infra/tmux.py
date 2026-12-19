@@ -119,6 +119,14 @@ def literal(arg: str) -> str:
     return arg[:-1] + "\\;" if arg.endswith(";") else arg
 
 
+def safe_paste(text: str) -> str:
+    """Strip bracketed-paste framing sequences so pasted text cannot break out of tmux's `-p` wrapper."""
+    cleaned = text
+    while "\x1b[200~" in cleaned or "\x1b[201~" in cleaned:
+        cleaned = cleaned.replace("\x1b[200~", "").replace("\x1b[201~", "")
+    return cleaned
+
+
 def own_scope(cgroup: Path = Path("/proc/self/cgroup")) -> list[str]:
     """What starts a command in a systemd scope of its own, when this daemon runs as a user service; else nothing.
     A tmux server it starts would live in the service's cgroup, and end with every session in it when the service
@@ -379,7 +387,7 @@ class TmuxCli:
         """As a paste (bracketed, when the app asked for it): Claude Code takes a pasted image path for the
         image itself."""
         buffer = f"mxt-{pane.pane_id.lstrip('%')}"
-        self._run(pane.socket, "load-buffer", "-b", buffer, "-", stdin=text)
+        self._run(pane.socket, "load-buffer", "-b", buffer, "-", stdin=safe_paste(text))
         self._run(pane.socket, "paste-buffer", "-p", "-d", "-b", buffer, "-t", pane.pane_id)
 
     def send_key(self, pane: PaneRef, key: str) -> None:

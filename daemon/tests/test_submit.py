@@ -89,7 +89,7 @@ def test_a_long_message_whose_enter_was_taken_gets_nothing_more(
     pane.screen = box("")  # sent: the box is empty again
     for _ in range(5):
         after(app, clock, 1.0)
-    assert pane.sent == [("text", text), ("key", "Enter")]
+    assert pane.sent == [("paste" if text is CJK else "text", text), ("key", "Enter")]
     assert unsent(client, auth, sid) is None
 
 
@@ -102,7 +102,7 @@ def test_the_agents_hook_is_proof_enough(
     hook = {"Authorization": f"Bearer {pane.env['MUXTOWER_HOOK_TOKEN']}", "X-Muxtower-Session": sid}
     assert client.post("/v1/hooks/claude-code", json={"hook_event_name": "UserPromptSubmit"}, headers=hook).is_success
     after(app, clock, 5.0)
-    assert pane.sent == [("text", CJK), ("key", "Enter")]
+    assert pane.sent == [("paste", CJK), ("key", "Enter")]
 
 
 @pytest.mark.parametrize("text", [CJK, ASCII])
@@ -113,10 +113,11 @@ def test_a_swallowed_enter_is_pressed_once_more(
     send(client, auth, sid, text)
     # The Enter came in the same read as the text: taken for a paste, a new line in the box (wrapped, indented).
     pane.screen = box(*wrapped(text, 44), "")
+    kind = "paste" if text is CJK else "text"
     after(app, clock, 1.0)
-    assert pane.sent == [("text", text), ("key", "Enter")]  # not yet: proof may still come
+    assert pane.sent == [(kind, text), ("key", "Enter")]  # not yet: proof may still come
     after(app, clock, 0.6)
-    assert pane.sent == [("text", text), ("key", "Enter"), ("key", "Enter")]
+    assert pane.sent == [(kind, text), ("key", "Enter"), ("key", "Enter")]
     pane.screen = box("")
     for _ in range(4):
         after(app, clock, 1.0)
@@ -137,7 +138,7 @@ def test_a_box_holding_anything_else_is_left_alone(
     pane.screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel\n"  # no box: a dialog came up
     for _ in range(6):
         after(app, clock, 1.0)
-    assert pane.sent[2:] == [("text", CJK), ("key", "Enter")] and unsent(client, auth, sid) is None
+    assert pane.sent[2:] == [("paste", CJK), ("key", "Enter")] and unsent(client, auth, sid) is None
 
 
 def test_nothing_is_typed_into_a_box_that_holds_text(
@@ -164,7 +165,7 @@ def test_nothing_is_typed_into_a_box_that_holds_text(
     for faint in faint_lines:
         pane.ansi = f"● Done.\n\n{RULE}\n{faint}\n{RULE}\n  ⏵⏵ auto mode on (shift+tab to cycle)\n"
         send(client, auth, sid, CJK)
-    assert pane.sent[1:] == [("text", CJK), ("key", "Enter")] * len(faint_lines)
+    assert pane.sent[1:] == [("paste", CJK), ("key", "Enter")] * len(faint_lines)
     # Typed text, even with an inverse cursor on its first character, extended colour codes containing "2", or a
     # trailing faint hint after typed words, is never treated as an empty box.
     typed_lines = (
@@ -209,7 +210,7 @@ def test_still_there_it_is_typed_but_not_sent_and_send_presses_enter_alone(
     said = unsent(client, auth, sid)
     assert said is not None and said["id"]
     after(app, clock, 30.0)
-    assert pane.sent == [("text", CJK), ("key", "Enter"), ("key", "Enter")]  # nothing more on its own
+    assert pane.sent == [("paste", CJK), ("key", "Enter"), ("key", "Enter")]  # nothing more on its own
 
     url = f"/v1/sessions/{sid}/unsent"
     assert client.post(f"{url}/not-that-one/send", headers=auth).status_code == 404

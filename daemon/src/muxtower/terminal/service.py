@@ -16,8 +16,18 @@ MIN_ROWS = 40
 
 
 PASTE_SECONDS = 0.3  # for the agent to take a paste in before what follows
-TYPE_UP_TO = 200  # characters of a single line typed as keys; longer, or several lines, is pasted
+TYPE_UP_TO = 200  # characters of a single printable ASCII line typed as keys; other text is pasted
 BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
+
+
+def _needs_paste(text: str) -> bool:
+    """Whether `text` must go as a bracketed paste rather than individual key presses.
+
+    Multi-line, long, non-printable, or non-ASCII text cannot safely be typed key-by-key: newlines act as
+    Enter, control bytes trigger terminal shortcuts, and TUI runtimes map macOS Option-key Unicode characters
+    (such as U+201C ``“`` for Option+[, U+2018 ``‘`` for Option+], and U+00B5 ``µ`` for Option+m) to Alt
+    shortcuts when received as raw keystrokes instead of a bracketed paste."""
+    return len(text) > TYPE_UP_TO or not (text.isascii() and text.isprintable())
 
 
 class TerminalService:
@@ -52,9 +62,9 @@ class TerminalService:
             tmux.paste(record.pane, as_pasted(path))
             time.sleep(PASTE_SECONDS)
         if body.text is not None:
-            # Typed, a newline is a key press (Claude Code kept only the last lines of a long message);
-            # pasted, the text arrives whole and the agent takes it as one paste.
-            pasted = "\n" in body.text or len(body.text) > TYPE_UP_TO
+            # Typed, newlines, control bytes, and Option-mapped Unicode characters (e.g. U+201C “ -> Option+[)
+            # are taken as keystrokes or shortcuts; pasted, the text arrives whole as literal input.
+            pasted = _needs_paste(body.text)
             if pasted:
                 tmux.paste(record.pane, body.text)
             elif body.text:
