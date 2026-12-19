@@ -1,12 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ConversationItem } from './api/types'
-import { CONFIRM_MS, GRACE_MS, confirmed, newestSeq, stateOf, useOutbox, type Outgoing, type ShownOutgoing } from './outbox'
+import {
+  CONFIRM_MS,
+  GRACE_MS,
+  confirmed,
+  newestSeq,
+  stateOf,
+  useOutbox,
+  type Outgoing,
+  type OutgoingAttachments,
+  type ShownOutgoing,
+} from './outbox'
 
 const NONE: Outgoing[] = []
 
 /** What a message box sends, told to the outbox: `sent` once its request went through, `failed` (and why)
  *  if it did not: it stays at the conversation's end, said not sent, with Retry. */
-export type Track = (text: string) => { sent: (result?: { held: boolean }) => void; failed: (error: Error) => void }
+export type Track = (
+  text: string,
+  attached?: OutgoingAttachments,
+) => { sent: (result?: { held: boolean }) => void; failed: (error: Error) => void }
 
 /** Why a message was not sent, as said under it: the daemon's reason, or that nothing answered. */
 export const whyNotSent = (error: Error) => (error instanceof TypeError ? 'No answer from the daemon' : error.message)
@@ -60,8 +73,8 @@ export function useOutgoing(daemonId: string, sessionId: string, items: Conversa
 
   const pending: ShownOutgoing[] = open.map((m) => ({ ...m, state: stateOf(m, now, idleSince, atPrompt) }))
   const track = useCallback<Track>(
-    (text) => {
-      const id = add(key, text, newestSeq(items), busy.current)
+    (text, attached) => {
+      const id = add(key, text, newestSeq(items), busy.current, attached)
       return { sent: (result) => (result?.held ? remove(key, [id]) : settle(key, id)), failed: (error) => fail(key, id, whyNotSent(error)) }
     },
     [add, key, items, fail, remove, settle],

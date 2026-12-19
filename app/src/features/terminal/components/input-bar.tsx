@@ -205,12 +205,25 @@ export function InputBar({
       pictures.restore(taken)
       files.restore(takenFiles)
     }
+    const ids = takenFiles.flatMap((f) => (f.attachment ? [f.attachment.id] : []))
+    const tracked = track?.(message, {
+      ...(taken.length ? { images: taken.map(({ id, blob, type }) => ({ id, blob, type })) } : {}),
+      ...(takenFiles.length ? { files: takenFiles.map((f) => f.file.name) } : {}),
+      ...(ids.length ? { attachments: ids } : {}),
+    })
     try {
       const encoded = await Promise.all(taken.map(async (a) => ({ media_type: a.type, data: await base64(a.blob) })))
-      const ids = takenFiles.flatMap((f) => (f.attachment ? [f.attachment.id] : []))
+      if (tracked) {
+        sendTracked.mutate(
+          { text: message, enter: true, images: encoded, ...(ids.length ? { attachments: ids } : {}) },
+          { onSuccess: tracked.sent, onError: tracked.failed },
+        )
+        return
+      }
       send.mutate({ text: message, enter: true, images: encoded, ...(ids.length ? { attachments: ids } : {}) }, { onError: back })
-    } catch {
-      back()
+    } catch (error) {
+      if (tracked) tracked.failed(error instanceof Error ? error : new Error('Could not read that picture.'))
+      else back()
     }
   }
 

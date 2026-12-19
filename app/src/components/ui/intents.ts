@@ -76,6 +76,8 @@ export const look = {
   vendorLogo: 'object-contain',
   /** Set off from the page, quietly: a card inside a card, a placeholder, a tab strip's ground. */
   panel: surface.muted,
+  /** A panel on its way (an outgoing picture or attachment waiting to enter the conversation). */
+  pendingPanel: cn(surface.muted, box({ faded: 'half' })),
   /** Outlined, on the ground around it. */
   frame: surface.outlined,
   /** An outlined list of rows, ruled between them. */
