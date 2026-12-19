@@ -361,11 +361,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </div>
       ) : null}
 
-      <div ref={views} className="contents">
+      <div ref={views} className={hidden ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col'}>
         <CodeActionContext.Provider value={runAsCommand}>
           {viewsReady ? (
             <Pager
-              className={hidden ? 'hidden' : 'flex-1'}
+              className="flex-1"
               label="Session views"
               index={both && view === 'terminal' ? 1 : 0}
               onIndexChange={(page) => both && setView(page === 1 ? 'terminal' : 'conversation')}
@@ -415,7 +415,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               ) : null}
             </Pager>
           ) : (
-            <div className={hidden ? 'hidden' : 'flex-1'} />
+            <div className="flex-1" />
           )}
         </CodeActionContext.Provider>
       </div>

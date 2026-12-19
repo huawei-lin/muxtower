@@ -18,6 +18,7 @@ import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
 import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
 import { useConfiguredDaemons } from '@/lib/runtime-config'
 import { forgetEndedAttachments } from '@/lib/attachment-drafts'
+import { useAppViewport } from '@/lib/use-app-viewport'
 import { useColorScheme } from '@/lib/use-color-scheme'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
@@ -75,6 +76,7 @@ const NO_PROJECTS: InboxProject[] = []
  */
 function RootLayout() {
   useColorScheme()
+  useAppViewport()
   useConfiguredDaemons()
   useDaemonStreams()
   useHubFallback()
@@ -113,7 +115,7 @@ function RootLayout() {
   }, [kind, setOpen])
 
   return (
-    <div className="flex h-dvh overflow-hidden pt-[env(safe-area-inset-top)]">
+    <div className="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] overflow-hidden pt-[env(safe-area-inset-top)]">
       <NewSessionHost />
       <PaletteHost />
       <QuickAdd />
@@ -161,7 +163,7 @@ function RootLayout() {
       ) : null}
 
       {/* Pushed aside by the sidebar drawer, never resized (a terminal keeps its size): out of reach meanwhile. */}
-      <div ref={content} className="flex min-w-0 flex-1 flex-col" inert={pushed} aria-hidden={pushed || undefined}>
+      <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col" inert={pushed} aria-hidden={pushed || undefined}>
         <AppUpdateBanner />
         <main className="flex min-h-0 flex-1">
           <Outlet />

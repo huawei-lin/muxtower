@@ -131,7 +131,7 @@ function SessionsLayout() {
   const counted = `${count} session${count === 1 ? '' : 's'}`
 
   return (
-    <div ref={splitContainer} className="flex min-w-0 flex-1">
+    <div ref={splitContainer} className="flex min-h-0 min-w-0 flex-1">
       <Drawer drawer={asDrawer} open={drawerOpen} onOpenChange={setDrawer} onPull={setPull} wide={withSidebar} label="Sessions">
         {withSidebar ? (
           <div ref={setSidebarSlot} className={`${look.bar.side} flex w-56 shrink-0 flex-col pt-[env(safe-area-inset-top)]`} />
@@ -141,7 +141,7 @@ function SessionsLayout() {
         <Pane
           ref={listPane}
           ruled
-          className={asDrawer ? 'flex min-w-0 flex-1' : 'relative flex w-full md:w-80 md:shrink-0 xl:w-96'}
+          className={asDrawer ? 'flex min-w-0 flex-1 pt-[env(safe-area-inset-top)]' : 'relative flex w-full md:w-80 md:shrink-0 xl:w-96'}
           style={dockedList ? paneStyle(listWidth, MAIN_MIN_WIDTH) : undefined}
           aria-label="Sessions"
           data-component="session list"
@@ -275,7 +275,7 @@ function SessionsLayout() {
           ) : null}
         </Pane>
       </Drawer>
-      <div className={cn('min-w-0 flex-1', open ? 'flex' : 'hidden md:flex')}>
+      <div className={cn('min-h-0 min-w-0 flex-1', open ? 'flex' : 'hidden md:flex')}>
         <Outlet />
       </div>
     </div>

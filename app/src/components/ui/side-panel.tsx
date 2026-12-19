@@ -24,7 +24,7 @@ export function SidePanel({
             if (escapeForPopup(e.target)) e.preventDefault()
           }}
           data-component="side-chat"
-          className="fixed inset-y-0 right-0 z-[80] flex w-full flex-col border-l border-border bg-bg shadow-card sm:max-w-md"
+          className="fixed inset-y-0 right-0 z-[80] flex w-full flex-col border-l border-border bg-bg pt-[env(safe-area-inset-top)] shadow-card sm:max-w-md"
         >
           <Dialog.Title className="sr-only">{label}</Dialog.Title>
           {children}

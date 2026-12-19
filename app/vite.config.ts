@@ -95,8 +95,8 @@ export default defineConfig(({ mode }) => ({
             description: 'Approve and drive coding agents from your phone.',
             display: 'standalone',
             // The app's light background (tokens.css --color-bg); index.html sets the bars per color scheme.
-            background_color: '#f8f9fa',
-            theme_color: '#f8f9fa',
+            background_color: '#f9fafb',
+            theme_color: '#f9fafb',
             start_url: base,
             scope: base,
             // PNGs from `npm run icons`: Android installs the app (and shows its notifications as the app's,
