@@ -1,8 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { expect, it, vi } from 'vitest'
 import { ImageViewer } from './image-viewer'
 import { VideoPlayer } from './video'
+
+function touch(stage: HTMLElement, id: number, x: number, y = 200) {
+  return { identifier: id, clientX: x, clientY: y, target: stage }
+}
 
 function Viewer({ onPage }: { onPage?: () => void }) {
   const [index, setIndex] = useState<number | null>(1)
@@ -205,5 +209,84 @@ it('never pinch-zooms a video slide', () => {
   fireEvent.pointerUp(video, { clientX: 350, clientY: 100, pointerId: 2, pointerType: 'touch' })
   fireEvent.pointerUp(video, { clientX: 50, clientY: 100, pointerId: 1, pointerType: 'touch' })
   expect(inner.style.transform).toBe('')
+  vi.restoreAllMocks()
+})
+
+it('zooms strictly in on two-finger spread and out on pinch together via TouchEvent even after lost capture', () => {
+  render(<Viewer />)
+  const stage = screen.getByTestId('image-stage')
+  const inner = stage.firstElementChild as HTMLElement
+
+  fireEvent.pointerDown(stage, { clientX: 40, clientY: 200, pointerId: 9, pointerType: 'touch' })
+  fireEvent.lostPointerCapture(stage, { pointerId: 9, pointerType: 'touch' })
+
+  const t1Start = touch(stage, 1, 150)
+  const t2Start = touch(stage, 2, 250)
+  fireEvent.touchStart(stage, { touches: [t1Start], changedTouches: [t1Start], targetTouches: [t1Start] })
+  fireEvent.touchStart(stage, { touches: [t1Start, t2Start], changedTouches: [t2Start], targetTouches: [t1Start, t2Start] })
+
+  // Spread apart (100px -> 300px): zoom IN to 3x
+  const t1Wide = touch(stage, 1, 50)
+  const t2Wide = touch(stage, 2, 350)
+  fireEvent.touchMove(stage, { touches: [t1Wide, t2Wide], changedTouches: [t1Wide, t2Wide], targetTouches: [t1Wide, t2Wide] })
+  expect(inner.style.transform).toContain('scale(3)')
+
+  // Pinch together (300px -> 150px): zoom OUT to 1.5x
+  const t1Narrow = touch(stage, 1, 125)
+  const t2Narrow = touch(stage, 2, 275)
+  fireEvent.touchMove(stage, { touches: [t1Narrow, t2Narrow], changedTouches: [t1Narrow, t2Narrow], targetTouches: [t1Narrow, t2Narrow] })
+  expect(inner.style.transform).toContain('scale(1.5)')
+
+  fireEvent.touchEnd(stage, { touches: [], changedTouches: [t1Narrow, t2Narrow], targetTouches: [] })
+})
+
+it('opens a save menu on touch long-press and downloads the image on Save image', async () => {
+  vi.useFakeTimers()
+  class FakePointerEvent extends MouseEvent {
+    pointerId: number
+    pointerType: string
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init)
+      this.pointerId = init.pointerId ?? 1
+      this.pointerType = init.pointerType ?? 'mouse'
+    }
+  }
+  vi.stubGlobal('PointerEvent', FakePointerEvent)
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ blob: async () => new Blob(['png'], { type: 'image/png' }) }))
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  URL.createObjectURL = vi.fn(() => 'blob:saved')
+  URL.revokeObjectURL = vi.fn()
+
+  function SrcViewer() {
+    const [index, setIndex] = useState<number | null>(0)
+    return (
+      <ImageViewer
+        count={1}
+        index={index}
+        onIndexChange={setIndex}
+        onClose={() => setIndex(null)}
+        title={() => 'Screenshot'}
+        slide={() => <img src="blob:shot" alt="Screenshot" />}
+      />
+    )
+  }
+
+  render(<SrcViewer />)
+  const stage = screen.getByTestId('image-stage')
+  fireEvent(stage, new FakePointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100, pointerId: 1, pointerType: 'touch' }))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(460)
+  })
+  fireEvent(stage, new FakePointerEvent('pointerup', { bubbles: true, clientX: 100, clientY: 100, pointerId: 1, pointerType: 'touch' }))
+  expect(screen.getByRole('menu', { name: 'Image actions' })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save image' }))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(click).toHaveBeenCalledTimes(1)
+
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })

@@ -1,12 +1,12 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Button } from './button'
 import { Dialog, DialogContent } from './dialog'
+import { prepareStageImage, savePreparedImage, type PreparedImage } from './image-save'
 import {
   clampPan,
   DOUBLE_TAP_ZOOM,
-  guardStageGestures,
   IDENTITY_ZOOM,
   measureStage,
   MIN_ZOOM,
@@ -20,6 +20,7 @@ const SWIPE_PX = 50 // a sideways move this far, let go: the next or the previou
 const TAP_SLOP_PX = 10
 const DOUBLE_TAP_MS = 300
 const DOUBLE_TAP_DIST_PX = 48
+const LONG_PRESS_MS = 450
 const CONTROLS_PX = 56 // the foot of a video, where the browser draws its controls: a drag there scrubs
 
 /** Where a pointer went down on a video (`VideoPlayer`): on its controls, or on its picture. */
@@ -50,10 +51,11 @@ interface PinchGesture {
  * Pictures and videos shown large, one at a time, in a dialog: `count` of them, `index` the one shown, each
  * drawn by `slide(i)` (an <img>, or a `VideoPlayer`). ←/→ (and the arrows on screen with a mouse) or a swipe
  * go to the previous or next, "3 / 7" says where; a two-finger pinch, trackpad pinch, or double tap (or
- * double click) zooms a picture in, and the zoomed picture follows a drag; Esc or a tap outside closes. A
- * video is the browser's own player: a tap on it is the player's (never captured, never a zoom), a drag
- * along its controls scrubs rather than swipes, and it pauses when the viewer moves on or closes. Its pointer
- * events stay in it: a swipe here never turns the page's views or goes back.
+ * double click) zooms a picture in, and the zoomed picture follows a drag; a touch long-press offers to save
+ * the picture; Esc or a tap outside closes. A video is the browser's own player: a tap on it is the player's
+ * (never captured, never a zoom), a drag along its controls scrubs rather than swipes, and it pauses when the
+ * viewer moves on or closes. Its pointer events stay in it: a swipe here never turns the page's views or goes
+ * back.
  */
 export function ImageViewer({
   count,
@@ -76,6 +78,7 @@ export function ImageViewer({
   const at = Math.min(Math.max(index ?? 0, 0), Math.max(count - 1, 0))
   const [transform, setTransform] = useState<ZoomTransform>(IDENTITY_ZOOM)
   const [interacting, setInteracting] = useState(false)
+  const [saveOpen, setSaveOpen] = useState(false)
   const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null)
   const transformRef = useRef<ZoomTransform>(IDENTITY_ZOOM)
   const stage = useRef<HTMLDivElement | null>(null)
@@ -83,7 +86,11 @@ export function ImageViewer({
   const pointers = useRef<Map<number, { x: number; y: number }>>(new Map())
   const single = useRef<SingleGesture | null>(null)
   const pinch = useRef<PinchGesture | null>(null)
+  const touchPinch = useRef<PinchGesture | null>(null)
   const lastTap = useRef({ time: Number.NEGATIVE_INFINITY, x: 0, y: 0 })
+  const holdTimer = useRef<number | undefined>(undefined)
+  const held = useRef(false)
+  const prepared = useRef<PreparedImage | null>(null)
 
   const setStageRef = useCallback((node: HTMLDivElement | null) => {
     stage.current = node
@@ -95,15 +102,26 @@ export function ImageViewer({
     setTransform(next)
   }, [])
 
+  const clearHold = useCallback(() => {
+    if (holdTimer.current === undefined) return
+    window.clearTimeout(holdTimer.current)
+    holdTimer.current = undefined
+  }, [])
+
   const resetPointers = useCallback(() => {
+    clearHold()
+    held.current = false
     pointers.current.clear()
     single.current = null
     pinch.current = null
+    touchPinch.current = null
     setInteracting(false)
-  }, [])
+  }, [clearHold])
 
   const resetZoom = useCallback(() => {
     resetPointers()
+    setSaveOpen(false)
+    prepared.current = null
     applyTransform(IDENTITY_ZOOM)
   }, [applyTransform, resetPointers])
 
@@ -111,21 +129,121 @@ export function ImageViewer({
     resetZoom()
   }, [open, at, resetZoom])
 
+  useEffect(() => clearHold, [clearHold])
+
   useEffect(() => {
     if (!stageEl) return
-    return guardStageGestures(stageEl, {
-      isZoomed: () => transformRef.current.scale > MIN_ZOOM,
-      isVideoTarget: (target) => target instanceof HTMLVideoElement,
-      onWheelZoom: (factor, clientX, clientY) => {
-        if (stage.current?.querySelector('video')) return
+    const isVideoSlide = (target: EventTarget | null) =>
+      target instanceof HTMLVideoElement || Boolean(stage.current?.querySelector('video'))
+    const snapshotTouches = (e: TouchEvent) => {
+      const t0 = e.touches[0]
+      const t1 = e.touches[1]
+      if (!t0 || !t1) return
+      touchPinch.current = {
+        startDist: Math.max(Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY), 1),
+        startMid: { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 },
+        start: transformRef.current,
+      }
+      pinch.current = null
+      single.current = null
+      pointers.current.clear()
+      lastTap.current.time = Number.NEGATIVE_INFINITY
+      clearHold()
+      setInteracting(true)
+    }
+    const onTouchStart = (e: TouchEvent) => {
+      if (isVideoSlide(e.target)) return
+      if (e.touches.length === 1) {
+        pointers.current.clear()
+        touchPinch.current = null
+      } else if (e.touches.length >= 2) {
+        snapshotTouches(e)
+      }
+    }
+    const onTouchMove = (e: TouchEvent) => {
+      if (isVideoSlide(e.target)) return
+      if (e.touches.length >= 2) {
+        if (e.cancelable) e.preventDefault()
+        clearHold()
+        if (!touchPinch.current) return void snapshotTouches(e)
+        const t0 = e.touches[0]!
+        const t1 = e.touches[1]!
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
+        const mid = { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 }
+        const nextScale = touchPinch.current.start.scale * (dist / touchPinch.current.startDist)
+        applyTransform(
+          zoomAtPoint(touchPinch.current.start, nextScale, touchPinch.current.startMid, mid, measureStage(stage.current, content.current)),
+        )
+        return
+      }
+      if (transformRef.current.scale > MIN_ZOOM && e.cancelable) e.preventDefault()
+    }
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length !== 1) clearHold()
+      if (e.touches.length >= 2) {
+        if (touchPinch.current) snapshotTouches(e)
+        return
+      }
+      if (e.touches.length === 1 && touchPinch.current) {
+        touchPinch.current = null
+        if (transformRef.current.scale <= ZOOM_RESET_EPSILON) applyTransform(IDENTITY_ZOOM)
+        const t = e.touches[0]!
         const cur = transformRef.current
-        const nextScale = cur.scale * factor
-        if (nextScale <= ZOOM_RESET_EPSILON) return void applyTransform(IDENTITY_ZOOM)
-        const focal = { x: clientX, y: clientY }
-        applyTransform(zoomAtPoint(cur, nextScale, focal, focal, measureStage(stage.current, content.current)))
-      },
-    })
-  }, [stageEl, applyTransform])
+        single.current = {
+          pointerId: -1,
+          x: t.clientX,
+          y: t.clientY,
+          dx: 0,
+          dy: 0,
+          from: { x: cur.x, y: cur.y },
+          wasPinch: true,
+          onVideo: false,
+        }
+        setInteracting(cur.scale > MIN_ZOOM)
+        return
+      }
+      if (e.touches.length === 0) {
+        const hadPinch = touchPinch.current !== null
+        touchPinch.current = null
+        pinch.current = null
+        if (hadPinch || e.type === 'touchcancel') {
+          single.current = null
+          pointers.current.clear()
+          setInteracting(false)
+          if (transformRef.current.scale <= ZOOM_RESET_EPSILON) applyTransform(IDENTITY_ZOOM)
+        }
+      }
+    }
+    const onGesture = (e: Event) => {
+      if (isVideoSlide(e.target)) return
+      if (e.cancelable) e.preventDefault()
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey || isVideoSlide(e.target)) return
+      e.preventDefault()
+      const cur = transformRef.current
+      const nextScale = cur.scale * Math.exp(-e.deltaY * 0.01)
+      if (nextScale <= ZOOM_RESET_EPSILON) return void applyTransform(IDENTITY_ZOOM)
+      const focal = { x: e.clientX, y: e.clientY }
+      applyTransform(zoomAtPoint(cur, nextScale, focal, focal, measureStage(stage.current, content.current)))
+    }
+    stageEl.addEventListener('touchstart', onTouchStart, { passive: true })
+    stageEl.addEventListener('touchmove', onTouchMove, { passive: false })
+    stageEl.addEventListener('touchend', onTouchEnd, { passive: true })
+    stageEl.addEventListener('touchcancel', onTouchEnd, { passive: true })
+    stageEl.addEventListener('gesturestart', onGesture, { passive: false })
+    stageEl.addEventListener('gesturechange', onGesture, { passive: false })
+    stageEl.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      stageEl.removeEventListener('touchstart', onTouchStart)
+      stageEl.removeEventListener('touchmove', onTouchMove)
+      stageEl.removeEventListener('touchend', onTouchEnd)
+      stageEl.removeEventListener('touchcancel', onTouchEnd)
+      stageEl.removeEventListener('gesturestart', onGesture)
+      stageEl.removeEventListener('gesturechange', onGesture)
+      stageEl.removeEventListener('wheel', onWheel)
+    }
+  }, [stageEl, applyTransform, clearHold])
 
   const pause = () => stage.current?.querySelectorAll('video').forEach((v) => v.pause())
 
@@ -137,33 +255,34 @@ export function ImageViewer({
     onIndexChange(next)
   }
 
-  const beginPinch = () => {
+  const beginPointerPinch = () => {
     const pts = Array.from(pointers.current.values())
-    const p1 = pts[0]
-    const p2 = pts[1]
-    if (!p1 || !p2) return
+    if (!pts[0] || !pts[1]) return
     pinch.current = {
-      startDist: Math.max(Math.hypot(p2.x - p1.x, p2.y - p1.y), 1),
-      startMid: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 },
+      startDist: Math.max(Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), 1),
+      startMid: { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 },
       start: transformRef.current,
     }
     single.current = null
+    clearHold()
     lastTap.current.time = Number.NEGATIVE_INFINITY
     setInteracting(true)
   }
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation()
+    if (touchPinch.current) return
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const video = onVideo(e)
     if (video === 'controls') return void resetPointers()
-    if (!video) e.currentTarget.setPointerCapture?.(e.pointerId)
+    if (!video && e.pointerType !== 'touch') e.currentTarget.setPointerCapture?.(e.pointerId)
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (pointers.current.size >= 2) {
-      if (!video && !stage.current?.querySelector('video')) beginPinch()
+      if (!video && !stage.current?.querySelector('video')) beginPointerPinch()
       return
     }
     const cur = transformRef.current
+    held.current = false
     single.current = {
       pointerId: e.pointerId,
       x: e.clientX,
@@ -175,28 +294,50 @@ export function ImageViewer({
       onVideo: video !== null,
     }
     if (cur.scale > MIN_ZOOM) setInteracting(true)
+    if (e.pointerType === 'touch' && !video && !stage.current?.querySelector('video') && stage.current?.querySelector('img, svg')) {
+      clearHold()
+      holdTimer.current = window.setTimeout(() => {
+        holdTimer.current = undefined
+        held.current = true
+        single.current = null
+        pointers.current.clear()
+        setInteracting(false)
+        navigator.vibrate?.(10)
+        prepared.current = null
+        void prepareStageImage(stage.current, title(at)).then((item) => (prepared.current = item))
+        setSaveOpen(true)
+      }, LONG_PRESS_MS)
+    }
   }
 
   const moveTo = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation()
-    if (!pointers.current.has(e.pointerId)) return
+    if (touchPinch.current) return
+    if (!pointers.current.has(e.pointerId)) {
+      const g = single.current
+      if (g && g.pointerId === -1 && transformRef.current.scale > MIN_ZOOM) {
+        g.dx = e.clientX - g.x
+        g.dy = e.clientY - g.y
+        const clamped = clampPan(transformRef.current.scale, g.from.x + g.dx, g.from.y + g.dy, measureStage(stage.current, content.current))
+        applyTransform({ scale: transformRef.current.scale, x: clamped.x, y: clamped.y })
+      }
+      return
+    }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const activePinch = pinch.current
     if (activePinch && pointers.current.size >= 2) {
       const pts = Array.from(pointers.current.values())
-      const p1 = pts[0]!
-      const p2 = pts[1]!
-      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y)
-      const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }
+      const dist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y)
+      const mid = { x: (pts[0]!.x + pts[1]!.x) / 2, y: (pts[0]!.y + pts[1]!.y) / 2 }
       const nextScale = activePinch.start.scale * (dist / activePinch.startDist)
-      const metrics = measureStage(stage.current, content.current)
-      applyTransform(zoomAtPoint(activePinch.start, nextScale, activePinch.startMid, mid, metrics))
+      applyTransform(zoomAtPoint(activePinch.start, nextScale, activePinch.startMid, mid, measureStage(stage.current, content.current)))
       return
     }
     const g = single.current
     if (!g || g.pointerId !== e.pointerId) return
     g.dx = e.clientX - g.x
     g.dy = e.clientY - g.y
+    if (Math.hypot(g.dx, g.dy) >= TAP_SLOP_PX) clearHold()
     const cur = transformRef.current
     if (cur.scale > MIN_ZOOM) {
       const clamped = clampPan(cur.scale, g.from.x + g.dx, g.from.y + g.dy, measureStage(stage.current, content.current))
@@ -206,11 +347,23 @@ export function ImageViewer({
 
   const finishPointer = (e: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
     e.stopPropagation()
-    if (!pointers.current.has(e.pointerId)) return
-    pointers.current.delete(e.pointerId)
+    clearHold()
+    if (held.current) {
+      held.current = false
+      pointers.current.delete(e.pointerId)
+      return
+    }
+    if (touchPinch.current) return
+    if (!pointers.current.delete(e.pointerId)) {
+      if (single.current?.pointerId === -1) {
+        single.current = null
+        setInteracting(false)
+      }
+      return
+    }
 
     if (pointers.current.size >= 2) {
-      if (pinch.current) beginPinch()
+      if (pinch.current) beginPointerPinch()
       return
     }
 
@@ -248,22 +401,24 @@ export function ImageViewer({
       const now = Date.now()
       const dist = Math.hypot(e.clientX - lastTap.current.x, e.clientY - lastTap.current.y)
       if (now - lastTap.current.time < DOUBLE_TAP_MS && dist < DOUBLE_TAP_DIST_PX) {
-        if (transformRef.current.scale > MIN_ZOOM) {
-          applyTransform(IDENTITY_ZOOM)
-        } else {
+        if (transformRef.current.scale > MIN_ZOOM) applyTransform(IDENTITY_ZOOM)
+        else {
           const pt = { x: e.clientX, y: e.clientY }
           applyTransform(zoomAtPoint(IDENTITY_ZOOM, DOUBLE_TAP_ZOOM, pt, pt, measureStage(stage.current, content.current)))
         }
         lastTap.current.time = Number.NEGATIVE_INFINITY
-      } else {
-        lastTap.current = { time: now, x: e.clientX, y: e.clientY }
-      }
+      } else lastTap.current = { time: now, x: e.clientX, y: e.clientY }
       return
     }
 
-    if (transformRef.current.scale <= MIN_ZOOM && Math.abs(g.dx) > SWIPE_PX && Math.abs(g.dx) > Math.abs(g.dy)) {
-      go(g.dx < 0 ? 1 : -1)
-    }
+    if (transformRef.current.scale <= MIN_ZOOM && Math.abs(g.dx) > SWIPE_PX && Math.abs(g.dx) > Math.abs(g.dy)) go(g.dx < 0 ? 1 : -1)
+  }
+
+  const saveCurrent = () => {
+    setSaveOpen(false)
+    const ready = prepared.current
+    if (ready) return void savePreparedImage(ready)
+    void prepareStageImage(stage.current, title(at)).then((item) => (item ? savePreparedImage(item) : undefined))
   }
 
   return (
@@ -273,6 +428,11 @@ export function ImageViewer({
           title={title(at)}
           description={description?.(at)}
           className="sm:max-w-5xl"
+          onEscapeKeyDown={(e) => {
+            if (!saveOpen) return
+            e.preventDefault()
+            setSaveOpen(false)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowRight') (e.preventDefault(), go(1))
             else if (e.key === 'ArrowLeft') (e.preventDefault(), go(-1))
@@ -283,15 +443,19 @@ export function ImageViewer({
               ref={setStageRef}
               data-testid="image-stage"
               className="flex max-h-[70dvh] min-h-[55dvh] w-full touch-none items-center justify-center overflow-hidden select-none sm:min-h-[40dvh]"
+              onContextMenu={(e) => {
+                if (holdTimer.current !== undefined || held.current) e.preventDefault()
+              }}
               onPointerDown={down}
               onPointerMove={moveTo}
               onPointerUp={(e) => finishPointer(e, false)}
               onPointerCancel={(e) => finishPointer(e, true)}
+              onLostPointerCapture={(e) => finishPointer(e, true)}
             >
               <div
                 ref={content}
                 className={cn(
-                  'flex max-h-[70dvh] max-w-full items-center justify-center [&_img]:max-h-[70dvh] [&_img]:max-w-full [&_img]:object-contain',
+                  'flex max-h-[70dvh] max-w-full items-center justify-center [&_img]:max-h-[70dvh] [&_img]:max-w-full [&_img]:object-contain [&_img]:[-webkit-touch-callout:none]',
                   !interacting && 'transition-transform duration-150 motion-reduce:transition-none',
                 )}
                 style={
@@ -303,6 +467,27 @@ export function ImageViewer({
                 {slide(at)}
               </div>
             </div>
+            {saveOpen ? (
+              <div
+                role="menu"
+                aria-label="Image actions"
+                className="absolute inset-0 z-20 flex items-end justify-center rounded-md bg-overlay p-4"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (e.target === e.currentTarget) setSaveOpen(false)
+                }}
+              >
+                <div className="flex w-full max-w-xs flex-col gap-2 rounded-lg border border-border bg-surface p-2 shadow-card">
+                  <Button variant="primary" className="w-full" onClick={saveCurrent}>
+                    <Download aria-hidden /> Save image
+                  </Button>
+                  <Button variant="secondary" className="w-full" onClick={() => setSaveOpen(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             {count > 1 ? (
               <>
                 <Button
