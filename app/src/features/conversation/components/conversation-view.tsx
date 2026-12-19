@@ -1,6 +1,7 @@
 import { ArrowDown, MessagesSquare } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { MarkdownLinkContext, type MarkdownLinkHandler, type MarkdownLinkTarget } from '@/components/ui/markdown-link'
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
@@ -9,6 +10,8 @@ import { conversationEntries, entryKey, estimateEntry, type Entry } from '../mod
 import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
+import { FilePreviewDialog } from './file-preview-dialog'
+import { filePreviewKey, useFilePreviewStore } from '../file-preview-store'
 import { NextStepCard } from './next-step-card'
 import { TeamCardPart, TeamGroupRow, TeamPrompt } from './team-group'
 import { groupHas, senderOf, teamKey } from '../model/team'
@@ -64,6 +67,7 @@ export function ConversationView({
   working = false,
   loaded = true,
   onShowTerminal,
+  onOpenFile,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -90,11 +94,21 @@ export function ConversationView({
   /** The session has a terminal too: an empty conversation offers it (an agent stuck on its start screen shows
    *  why there, a model picker or a sign-in error). */
   onShowTerminal?: () => void
+  /** Optional host handler for local file links (lets the session page dock the preview beside the whole pane). */
+  onOpenFile?: (target: MarkdownLinkTarget) => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
   const [focused, setFocused] = useState<number | undefined>(undefined)
   const [behind, setBehind] = useState(false)
+  const previewKey = source ? filePreviewKey(source.daemonId, source.sessionId) : ''
+  const previewPath = useFilePreviewStore((s) => (previewKey ? (s.byKey[previewKey]?.path ?? null) : null))
+  const openStoredFile = useFilePreviewStore((s) => s.open)
+  const closeStoredFile = useFilePreviewStore((s) => s.close)
+  const openFile = useCallback<MarkdownLinkHandler>(
+    (target) => (onOpenFile ? onOpenFile(target) : previewKey ? openStoredFile(previewKey, target) : undefined),
+    [onOpenFile, previewKey, openStoredFile],
+  )
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
   // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
   const today = useToday()
@@ -329,9 +343,25 @@ export function ConversationView({
     </div>
   )
   return source ? (
-    <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
-      {view}
-    </ConversationGallery>
+    <MarkdownLinkContext.Provider value={openFile}>
+      {onOpenFile ? (
+        <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
+          {view}
+        </ConversationGallery>
+      ) : (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
+            {view}
+          </ConversationGallery>
+          <FilePreviewDialog
+            daemonId={source.daemonId}
+            sessionId={source.sessionId}
+            path={previewPath}
+            onClose={() => previewKey && closeStoredFile(previewKey)}
+          />
+        </div>
+      )}
+    </MarkdownLinkContext.Provider>
   ) : (
     view
   )

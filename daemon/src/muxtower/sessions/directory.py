@@ -27,6 +27,7 @@ from muxtower.sessions.anchors import ProjectAnchors
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archived_bridges import archived_owners, bridges_of, duplicate
 from muxtower.sessions.decorate import decorate
+from muxtower.sessions.file_reading import FileReading
 from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
 from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role, without_playbook
@@ -127,7 +128,7 @@ def at_prompt(session: Session) -> bool:
     return session.state in PROMPT_STATES or bool(session.pending and session.pending.kind == PANEL)
 
 
-class SessionDirectory(OwnerMarks, Sharing, MediaReading):
+class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
     def __init__(
         self,
         local: SessionService,
@@ -156,6 +157,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         # Set by the app: a never-linked session's conversation, looked for in its agent's store (`finding.py`).
         self.stored_finder: StoredFinder | None = None
         self._media_init()
+        self._file_init()
         self.anchors = ProjectAnchors()
         self.folder_paths = FolderPaths()
         self._folder_spelling: FolderSpelling | None = None
@@ -513,6 +515,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         path = self._transcript_of(session)
         key = self.local.transcript_key(session.runtime)
         return bool(path and self.transcripts and self.transcripts.shows(path, written, key))
+
+    def _linked_earlier(self, session_id: str, target: str) -> bool:
+        session = self.get(session_id)
+        path = self._transcript_of(session)
+        key = self.local.transcript_key(session.runtime)
+        return bool(path and self.transcripts and self.transcripts.links(path, target, key))
 
     def _inline_version(self, session_id: str) -> object:
         session = self.require(session_id, "conversation")

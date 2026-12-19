@@ -43,12 +43,14 @@ def image_block(data: bytes, media_type: str = "image/png") -> dict[str, Any]:
     }
 
 
-def session_app(root: Path, transcript: str, folder: Path, name: str = "box", port: int | None = None) -> FastAPI:
-    """An app with one Claude Code pane in `folder`, whose transcript is `transcript`."""
+def session_app(
+    root: Path, transcript: str, folder: Path, name: str = "box", port: int | None = None, command: str = "claude"
+) -> FastAPI:
+    """An app with one pane running `command` in `folder`, whose transcript is `transcript`."""
     path = root / f"{name}.jsonl"
     path.write_text(transcript)
     tmux = FakeTmux()
-    pane = tmux.add_pane("default", "work", "claude", cwd=str(folder))
+    pane = tmux.add_pane("default", "work", command, cwd=str(folder))
     pane.info = dataclasses.replace(pane.info, pid=4242)
     overrides: dict[str, Any] = {"state_dir": root / f"{name}-s", "config_dir": root / f"{name}-c", "serve_ui": False}
     if port is not None:

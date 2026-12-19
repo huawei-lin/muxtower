@@ -21,6 +21,8 @@ import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
+import { FilePreviewDialog } from '@/features/conversation/components/file-preview-dialog'
+import { useFilePreviewStore } from '@/features/conversation/file-preview-store'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
@@ -251,6 +253,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // conversation's Markdown), come in a render of their own right after, which React does in the
   // background: the click that opened the session paints first, and a quick click on to another session
   // is not held up by this one's views. Their room is kept meanwhile, so nothing moves.
+  const previewPath = useFilePreviewStore((s) => s.byKey[key]?.path ?? null)
+  const openPreviewFile = useFilePreviewStore((s) => s.open)
+  const closePreviewFile = useFilePreviewStore((s) => s.close)
   const viewsReady = useDeferredValue(true, false)
   const fullScreen = canFullScreen()
   // What the header shows follows the width (a phone's keeps the view switch and the menu; read aloud goes into
@@ -265,244 +270,253 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // chevron on a phone), and the strips under the header line up with it (`header-grid.tsx`).
   const grid = headerGridScope(listInDrawer)
   return (
-    <Pane className={`flex-1 ${grid.className}`} data-lead-zone={grid['data-lead-zone']} aria-label={session.name} data-component="session">
-      <SessionHeader
-        daemonId={daemonId}
-        session={session}
-        zone={listInDrawer ? <ShowPanes list variant={phone ? 'back' : 'panel'} size="md" /> : null}
-        actions={
-          <>
-            {/* The session alone on screen (no sidebar, no list): the page's one plan-usage chip is here. */}
-            {readingIn === 'session' ? <PlanUsageChip density="compact" /> : null}
-            {side ? <SideChatButton daemonId={daemonId} sessionId={session.id} sessionKey={side} size={controlSize} /> : null}
-            {phone ? null : <PlayButton {...play} size={controlSize} />}
-            {screen && hasConversation ? (
-              <Segmented
-                aria-label="Show"
+    <div className="flex min-h-0 flex-1 overflow-hidden">
+      <Pane
+        className={`flex-1 ${grid.className}`}
+        data-lead-zone={grid['data-lead-zone']}
+        aria-label={session.name}
+        data-component="session"
+      >
+        <SessionHeader
+          daemonId={daemonId}
+          session={session}
+          zone={listInDrawer ? <ShowPanes list variant={phone ? 'back' : 'panel'} size="md" /> : null}
+          actions={
+            <>
+              {/* The session alone on screen (no sidebar, no list): the page's one plan-usage chip is here. */}
+              {readingIn === 'session' ? <PlanUsageChip density="compact" /> : null}
+              {side ? <SideChatButton daemonId={daemonId} sessionId={session.id} sessionKey={side} size={controlSize} /> : null}
+              {phone ? null : <PlayButton {...play} size={controlSize} />}
+              {screen && hasConversation ? (
+                <Segmented
+                  aria-label="Show"
+                  size={controlSize}
+                  value={view}
+                  onChange={setView}
+                  options={[
+                    {
+                      value: 'conversation',
+                      label: <MessagesSquare aria-label="Conversation" className="size-4" />,
+                      title: withKeys('Conversation', 'view'),
+                    },
+                    {
+                      value: 'terminal',
+                      label: <SquareTerminal aria-label="Terminal" className="size-4" />,
+                      title: withKeys('Terminal', 'view'),
+                    },
+                  ]}
+                />
+              ) : null}
+              <SessionActionsMenu
+                daemonId={daemonId}
+                session={session}
                 size={controlSize}
-                value={view}
-                onChange={setView}
-                options={[
-                  {
-                    value: 'conversation',
-                    label: <MessagesSquare aria-label="Conversation" className="size-4" />,
-                    title: withKeys('Conversation', 'view'),
-                  },
-                  {
-                    value: 'terminal',
-                    label: <SquareTerminal aria-label="Terminal" className="size-4" />,
-                    title: withKeys('Terminal', 'view'),
-                  },
-                ]}
+                items={
+                  termItems || fullScreen || playItem ? (
+                    <>
+                      {playItem ? <PlayMenuItem {...play} /> : null}
+                      {termItems ? <TerminalMenuItems sessionId={session.id} fit={terminal.fit} /> : null}
+                      {fullScreen ? <FullScreenItem /> : null}
+                    </>
+                  ) : undefined
+                }
               />
+            </>
+          }
+        />
+
+        {(session.needs_attention && session.pending) || session.trigger_approvals?.length ? (
+          // What it waits on the owner for, over both its views: its agent's prompt, and triggers its agent made.
+          <div className={`${look.bar.bottom} flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3 sm:px-4`}>
+            {session.needs_attention && session.pending ? (
+              <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} agent={runtimeLabel(session)} />
             ) : null}
-            <SessionActionsMenu
-              daemonId={daemonId}
-              session={session}
-              size={controlSize}
-              items={
-                termItems || fullScreen || playItem ? (
+            {session.trigger_approvals?.length ? <SessionTriggerApprovals daemonId={daemonId} session={session} /> : null}
+          </div>
+        ) : null}
+
+        {session.held_inputs?.length || session.login_input_notice_id || session.held_not_sent ? (
+          <HeldInputControls daemonId={daemonId} session={session} />
+        ) : null}
+
+        {!session.needs_attention && session.pending?.kind === PANEL_KIND ? (
+          // The agent's own panel the owner opened (/config…): nothing asked, only a way to close it.
+          <PanelStrip daemonId={daemonId} sessionId={session.id} pending={session.pending} />
+        ) : null}
+
+        {session.in_background ? (
+          // The agent moved the conversation to a process of its own (`left_backgrounds`): it runs on there, listed here.
+          <HeaderStrip icon={<Info />} wrap>
+            {runtimeLabel(session)} moved this conversation to the background. It goes on there; Enter in the terminal shows it again.
+          </HeaderStrip>
+        ) : null}
+
+        {session.interrupted_at ? (
+          <InterruptedState daemonId={daemonId} session={session} compact={hasConversation && !keptGone} gone={keptGone} />
+        ) : null}
+
+        {session.archived_at && !screen && !hasConversation && !session.offline ? (
+          // Archived with no conversation kept: it never had one. Said, not left blank.
+          <div className="flex-1 p-4">
+            <EmptyState icon={<MessagesSquare />} title="No conversation yet">
+              Nothing was said in this session.
+            </EmptyState>
+          </div>
+        ) : null}
+
+        {session.offline ? (
+          <div className="flex-1 p-4">
+            <EmptyState icon={<Unplug />} title={`${session.node ?? 'Its computer'} is offline`}>
+              This is how it was when it was last connected. It comes back here, live, when that computer is on again.
+            </EmptyState>
+          </div>
+        ) : null}
+
+        <div ref={views} className="contents">
+          <CodeActionContext.Provider value={runAsCommand}>
+            {viewsReady ? (
+              <Pager
+                className={hidden ? 'hidden' : 'flex-1'}
+                label="Session views"
+                index={both && view === 'terminal' ? 1 : 0}
+                onIndexChange={(page) => both && setView(page === 1 ? 'terminal' : 'conversation')}
+                pastStart={pullDrawer ?? undefined}
+              >
+                {hasConversation ? (
                   <>
-                    {playItem ? <PlayMenuItem {...play} /> : null}
-                    {termItems ? <TerminalMenuItems sessionId={session.id} fit={terminal.fit} /> : null}
-                    {fullScreen ? <FullScreenItem /> : null}
+                    {conversation.error && !keptGone ? <Banner tone="error">{conversation.error.message}</Banner> : null}
+                    <ConversationView
+                      sessionName={session.name}
+                      items={earlier.data && jump !== null && !inLatest ? earlier.data : (conversation.data ?? [])}
+                      focus={jump ?? undefined}
+                      earlier={earlier.data && jump !== null && !inLatest ? clearJump : undefined}
+                      pending={outgoing.pending}
+                      onDismiss={outgoing.dismiss}
+                      onResend={resend}
+                      onReply={writable ? reply : undefined}
+                      waiting={waitingNote(session)}
+                      onSendAgain={writable ? reply : undefined}
+                      queued={{ note: now.note, action: nowAction, detail: nowLine }}
+                      source={{ daemonId, sessionId: session.id }}
+                      working={session.state === 'busy'}
+                      loaded={conversation.data !== undefined && conversation.error === null} // an error: its banner alone
+                      onShowTerminal={screen ? () => setView('terminal') : undefined} // remembered, as the switch's
+                      onOpenFile={(target) => openPreviewFile(key, target)}
+                    />
                   </>
-                ) : undefined
-              }
+                ) : null}
+                {screen ? (
+                  <>
+                    {terminal.error ? <Banner tone="error">{terminal.error.message}</Banner> : null}
+                    {session.alt_screen && hasConversation ? (
+                      // A full-screen agent (Claude Code's fullscreen TUI) leaves tmux no scrollback to scroll.
+                      <HeaderStrip icon={<History />} action="Show" onClick={() => setView('conversation')}>
+                        Full-screen app: earlier output is in the conversation
+                      </HeaderStrip>
+                    ) : null}
+                    <TerminalView
+                      ansi={terminal.ansi}
+                      stale={terminal.stale}
+                      fontSize={terminal.fontSize}
+                      onNeedMore={terminal.loadMore}
+                      loadingMore={terminal.loadingMore}
+                      onFit={terminal.fit ? terminal.onFit : undefined}
+                      onFitRequest={() => setFit(session.id, true)}
+                    />
+                  </>
+                ) : null}
+              </Pager>
+            ) : (
+              <div className={hidden ? 'hidden' : 'flex-1'} />
+            )}
+          </CodeActionContext.Provider>
+        </div>
+
+        {/* What is read aloud (Play, Live's Read aloud) floats above the footer. */}
+        <ReadAloudDock />
+
+        {writable ? (
+          <>
+            {/* Select what the agent wrote, then Reply: it waits above the message box as a quote. */}
+            <SelectionAction
+              within={views}
+              label="Reply"
+              icon={Reply}
+              onAction={(text) => addQuote(draftKey(daemonId, session.id), text)}
+              more={[
+                side ? { label: 'Side chat', icon: MessageSquarePlus, onAction: (text) => openSideChat(side, quoteOf(text)) } : null,
+                liveOn && dictation.available ? { label: 'Add to dictionary', icon: BookPlus, onAction: setDictionaryWord } : null,
+              ]}
             />
+            <FooterBar>
+              {dictation.error ? (
+                <Banner tone="error" aligned>
+                  {dictation.error}
+                </Banner>
+              ) : null}
+              {dictation.available ? (
+                <LiveBar daemonId={daemonId} sessionId={session.id} reply={session.last_message} name={session.name} />
+              ) : null}
+              <UnansweredNotice session={session} onRetry={writable ? reply : undefined} />
+              {dictionaryWord !== null ? (
+                <DictionaryQuickAdd daemonId={daemonId} word={dictionaryWord} onClose={() => setDictionaryWord(null)} />
+              ) : null}
+              <InputBar
+                daemonId={daemonId}
+                sessionId={session.id}
+                keys={session.capabilities.keys}
+                images={session.capabilities.images}
+                key={textDialog?.rule}
+                textDialog={textDialog}
+                track={textDialog ? undefined : outgoing.track} // a code typed into a dialog is never shown as a message
+                suggestion={dialogShown ? null : session.suggestion}
+                keySends={!liveOn || !liveBusyNow} // Live busy with speech: ⌘↵ sends that; idle: it takes the suggestion
+                chips={
+                  // Only while one shows (Live on; a message queued, not shown under its message): the box is two rows then.
+                  liveChip || nowChip ? (
+                    <>
+                      {liveChip ? <LiveChip /> : null}
+                      {nowChip ? <SendNowChip now={now} short={phone} /> : null}
+                    </>
+                  ) : null
+                }
+                above={
+                  <>
+                    {!queuedShown && now.note ? (
+                      <Banner tone="warning" aligned>
+                        {now.note}
+                      </Banner>
+                    ) : null}
+                    <UnsentNotice daemonId={daemonId} session={session} writable={writable} />
+                  </>
+                }
+                extra={
+                  dictation.available ? (
+                    <>
+                      <MicButton dictation={dictation} />
+                      <LiveButton />
+                    </>
+                  ) : null
+                }
+                cover={
+                  session.fresh_start ? (
+                    <StartingFresh session={session} />
+                  ) : !textDialog && dictation.active ? (
+                    <VoiceBar dictation={dictation} />
+                  ) : null
+                }
+                mention={textDialog ? undefined : mention}
+                commands={commands}
+                guard={guardKey}
+                note={composerNote(session)}
+                noteAction={<ContinueLink daemonId={daemonId} session={session} />}
+              />
+            </FooterBar>
           </>
-        }
-      />
-
-      {(session.needs_attention && session.pending) || session.trigger_approvals?.length ? (
-        // What it waits on the owner for, over both its views: its agent's prompt, and triggers its agent made.
-        <div className={`${look.bar.bottom} flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3 sm:px-4`}>
-          {session.needs_attention && session.pending ? (
-            <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} agent={runtimeLabel(session)} />
-          ) : null}
-          {session.trigger_approvals?.length ? <SessionTriggerApprovals daemonId={daemonId} session={session} /> : null}
-        </div>
-      ) : null}
-
-      {session.held_inputs?.length || session.login_input_notice_id || session.held_not_sent ? (
-        <HeldInputControls daemonId={daemonId} session={session} />
-      ) : null}
-
-      {!session.needs_attention && session.pending?.kind === PANEL_KIND ? (
-        // The agent's own panel the owner opened (/config…): nothing asked, only a way to close it.
-        <PanelStrip daemonId={daemonId} sessionId={session.id} pending={session.pending} />
-      ) : null}
-
-      {session.in_background ? (
-        // The agent moved the conversation to a process of its own (`left_backgrounds`): it runs on there, listed here.
-        <HeaderStrip icon={<Info />} wrap>
-          {runtimeLabel(session)} moved this conversation to the background. It goes on there; Enter in the terminal shows it again.
-        </HeaderStrip>
-      ) : null}
-
-      {session.interrupted_at ? (
-        <InterruptedState daemonId={daemonId} session={session} compact={hasConversation && !keptGone} gone={keptGone} />
-      ) : null}
-
-      {session.archived_at && !screen && !hasConversation && !session.offline ? (
-        // Archived with no conversation kept: it never had one. Said, not left blank.
-        <div className="flex-1 p-4">
-          <EmptyState icon={<MessagesSquare />} title="No conversation yet">
-            Nothing was said in this session.
-          </EmptyState>
-        </div>
-      ) : null}
-
-      {session.offline ? (
-        <div className="flex-1 p-4">
-          <EmptyState icon={<Unplug />} title={`${session.node ?? 'Its computer'} is offline`}>
-            This is how it was when it was last connected. It comes back here, live, when that computer is on again.
-          </EmptyState>
-        </div>
-      ) : null}
-
-      <div ref={views} className="contents">
-        <CodeActionContext.Provider value={runAsCommand}>
-          {viewsReady ? (
-            <Pager
-              className={hidden ? 'hidden' : 'flex-1'}
-              label="Session views"
-              index={both && view === 'terminal' ? 1 : 0}
-              onIndexChange={(page) => both && setView(page === 1 ? 'terminal' : 'conversation')}
-              pastStart={pullDrawer ?? undefined}
-            >
-              {hasConversation ? (
-                <>
-                  {conversation.error && !keptGone ? <Banner tone="error">{conversation.error.message}</Banner> : null}
-                  <ConversationView
-                    sessionName={session.name}
-                    items={earlier.data && jump !== null && !inLatest ? earlier.data : (conversation.data ?? [])}
-                    focus={jump ?? undefined}
-                    earlier={earlier.data && jump !== null && !inLatest ? clearJump : undefined}
-                    pending={outgoing.pending}
-                    onDismiss={outgoing.dismiss}
-                    onResend={resend}
-                    onReply={writable ? reply : undefined}
-                    waiting={waitingNote(session)}
-                    onSendAgain={writable ? reply : undefined}
-                    queued={{ note: now.note, action: nowAction, detail: nowLine }}
-                    source={{ daemonId, sessionId: session.id }}
-                    working={session.state === 'busy'}
-                    loaded={conversation.data !== undefined && conversation.error === null} // an error: its banner alone
-                    onShowTerminal={screen ? () => setView('terminal') : undefined} // remembered, as the switch's
-                  />
-                </>
-              ) : null}
-              {screen ? (
-                <>
-                  {terminal.error ? <Banner tone="error">{terminal.error.message}</Banner> : null}
-                  {session.alt_screen && hasConversation ? (
-                    // A full-screen agent (Claude Code's fullscreen TUI) leaves tmux no scrollback to scroll.
-                    <HeaderStrip icon={<History />} action="Show" onClick={() => setView('conversation')}>
-                      Full-screen app: earlier output is in the conversation
-                    </HeaderStrip>
-                  ) : null}
-                  <TerminalView
-                    ansi={terminal.ansi}
-                    stale={terminal.stale}
-                    fontSize={terminal.fontSize}
-                    onNeedMore={terminal.loadMore}
-                    loadingMore={terminal.loadingMore}
-                    onFit={terminal.fit ? terminal.onFit : undefined}
-                    onFitRequest={() => setFit(session.id, true)}
-                  />
-                </>
-              ) : null}
-            </Pager>
-          ) : (
-            <div className={hidden ? 'hidden' : 'flex-1'} />
-          )}
-        </CodeActionContext.Provider>
-      </div>
-
-      {/* What is read aloud (Play, Live's Read aloud) floats above the footer. */}
-      <ReadAloudDock />
-
-      {writable ? (
-        <>
-          {/* Select what the agent wrote, then Reply: it waits above the message box as a quote. */}
-          <SelectionAction
-            within={views}
-            label="Reply"
-            icon={Reply}
-            onAction={(text) => addQuote(draftKey(daemonId, session.id), text)}
-            more={[
-              side ? { label: 'Side chat', icon: MessageSquarePlus, onAction: (text) => openSideChat(side, quoteOf(text)) } : null,
-              liveOn && dictation.available ? { label: 'Add to dictionary', icon: BookPlus, onAction: setDictionaryWord } : null,
-            ]}
-          />
-          <FooterBar>
-            {dictation.error ? (
-              <Banner tone="error" aligned>
-                {dictation.error}
-              </Banner>
-            ) : null}
-            {dictation.available ? (
-              <LiveBar daemonId={daemonId} sessionId={session.id} reply={session.last_message} name={session.name} />
-            ) : null}
-            <UnansweredNotice session={session} onRetry={writable ? reply : undefined} />
-            {dictionaryWord !== null ? (
-              <DictionaryQuickAdd daemonId={daemonId} word={dictionaryWord} onClose={() => setDictionaryWord(null)} />
-            ) : null}
-            <InputBar
-              daemonId={daemonId}
-              sessionId={session.id}
-              keys={session.capabilities.keys}
-              images={session.capabilities.images}
-              key={textDialog?.rule}
-              textDialog={textDialog}
-              track={textDialog ? undefined : outgoing.track} // a code typed into a dialog is never shown as a message
-              suggestion={dialogShown ? null : session.suggestion}
-              keySends={!liveOn || !liveBusyNow} // Live busy with speech: ⌘↵ sends that; idle: it takes the suggestion
-              chips={
-                // Only while one shows (Live on; a message queued, not shown under its message): the box is two rows then.
-                liveChip || nowChip ? (
-                  <>
-                    {liveChip ? <LiveChip /> : null}
-                    {nowChip ? <SendNowChip now={now} short={phone} /> : null}
-                  </>
-                ) : null
-              }
-              above={
-                <>
-                  {!queuedShown && now.note ? (
-                    <Banner tone="warning" aligned>
-                      {now.note}
-                    </Banner>
-                  ) : null}
-                  <UnsentNotice daemonId={daemonId} session={session} writable={writable} />
-                </>
-              }
-              extra={
-                dictation.available ? (
-                  <>
-                    <MicButton dictation={dictation} />
-                    <LiveButton />
-                  </>
-                ) : null
-              }
-              cover={
-                session.fresh_start ? (
-                  <StartingFresh session={session} />
-                ) : !textDialog && dictation.active ? (
-                  <VoiceBar dictation={dictation} />
-                ) : null
-              }
-              mention={textDialog ? undefined : mention}
-              commands={commands}
-              guard={guardKey}
-              note={composerNote(session)}
-              noteAction={<ContinueLink daemonId={daemonId} session={session} />}
-            />
-          </FooterBar>
-        </>
-      ) : null}
-      {side ? <SideChatPanel key={side} daemonId={daemonId} sessionId={session.id} sessionKey={side} enabled /> : null}
-    </Pane>
+        ) : null}
+        {side ? <SideChatPanel key={side} daemonId={daemonId} sessionId={session.id} sessionKey={side} enabled /> : null}
+      </Pane>
+      <FilePreviewDialog daemonId={daemonId} sessionId={session.id} path={previewPath} onClose={() => closePreviewFile(key)} />
+    </div>
   )
 }
