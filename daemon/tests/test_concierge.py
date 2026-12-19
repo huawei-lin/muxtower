@@ -142,7 +142,7 @@ def test_a_busy_concierge_gets_its_updates_after_a_while(
     clock = time.monotonic() + HOLD_SECONDS
     monkeypatch.setattr("muxtower.concierge.service.time.monotonic", lambda: clock)
     concierge.deliver()
-    assert ("text", "[muxtower event #1 · …] one") in concierge_pane.sent
+    assert ("paste", "[muxtower event #1 · …] one") in concierge_pane.sent
 
 
 def test_an_ended_session_is_told_by_the_name_it_was_watched_as(
