@@ -679,9 +679,9 @@ it('defaults model and effort per machine and runtime, and switches defaults whe
   expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('sonnet')
   expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveValue('low')
 
-  // Picking Agent's default explicitly sends "" so the backend clears the saved preference
-  fireEvent.change(screen.getByRole('combobox', { name: 'Effort' }), { target: { value: '' } })
+  // Changing effort to a concrete level sends both explicit model and effort
+  fireEvent.change(screen.getByRole('combobox', { name: 'Effort' }), { target: { value: 'high' } })
   fireEvent.click(screen.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(sent).toHaveLength(1))
-  expect(sent[0]).toMatchObject({ node: 'gpu-node', runtime: 'claude-code', model: 'sonnet', effort: '' })
+  expect(sent[0]).toMatchObject({ node: 'gpu-node', runtime: 'claude-code', model: 'sonnet', effort: 'high' })
 })

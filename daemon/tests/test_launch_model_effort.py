@@ -24,6 +24,7 @@ from muxtower.runtimes.model_discovery import (
     parse_cli_lines,
     parse_cli_table,
     parse_models_cache_json,
+    read_cli_defaults,
 )
 from muxtower.runtimes.models import ModelInfo, RuntimeInfo
 from muxtower.runtimes.spec import load_runtimes
@@ -263,15 +264,14 @@ class TestLaunchPrefsPersistenceAndApi:
         assert "--model" in argv2 and argv2[argv2.index("--model") + 1] == "gpt-5.4"
         assert "model_reasoning_effort=xhigh" in argv2
 
-        # GET /v1/runtimes reflects each runtime's own remembered defaults
+        # GET /v1/runtimes reflects each runtime's own remembered defaults (and concrete fallbacks for others)
         by_name = {r["name"]: r for r in client.get("/v1/runtimes", headers=_auth(token)).json()}
         assert by_name["claude-code"]["default_model"] == "opus"
         assert by_name["claude-code"]["default_effort"] == "high"
         assert by_name["claude-code"]["supports_model"] is True
         assert by_name["codex"]["default_model"] == "gpt-5.4"
         assert by_name["codex"]["default_effort"] == "xhigh"
-        assert by_name["antigravity"]["default_model"] is None
-        assert by_name["antigravity"]["default_effort"] is None
+        assert by_name["antigravity"]["default_effort"] == "high"
 
         # CLI token (`muxtower run`) must NOT overwrite the owner's remembered defaults
         cli_token = (tmp_path / "state" / "cli-token").read_text(encoding="utf-8").strip()
@@ -285,7 +285,7 @@ class TestLaunchPrefsPersistenceAndApi:
         assert by_name_after_cli["claude-code"]["default_model"] == "opus"
         assert by_name_after_cli["claude-code"]["default_effort"] == "high"
 
-        # Owner explicitly resetting back to Agent's default ("") clears remembered choice
+        # Owner explicitly clearing saved preference falls back to concrete runtime default (never None)
         res_reset = client.post(
             "/v1/sessions",
             json={"runtime": "claude-code", "cwd": str(work), "model": "", "effort": ""},
@@ -293,8 +293,35 @@ class TestLaunchPrefsPersistenceAndApi:
         )
         assert res_reset.status_code == 201
         by_name_after_reset = {r["name"]: r for r in client.get("/v1/runtimes", headers=_auth(token)).json()}
-        assert by_name_after_reset["claude-code"]["default_model"] is None
-        assert by_name_after_reset["claude-code"]["default_effort"] is None
+        assert by_name_after_reset["claude-code"]["default_model"] == "sonnet"
+        assert by_name_after_reset["claude-code"]["default_effort"] == "high"
+
+    def test_reads_concrete_defaults_from_cli_config_files_before_first_launch(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HOME", str(tmp_path))
+        codex_dir = tmp_path / "codex-home"
+        codex_dir.mkdir()
+        monkeypatch.setenv("CODEX_HOME", str(codex_dir))
+        (codex_dir / "config.toml").write_text(
+            'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "xhigh"\n', encoding="utf-8"
+        )
+        claude_dir = tmp_path / "claude-home"
+        claude_dir.mkdir()
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
+        (claude_dir / "settings.json").write_text(
+            json.dumps({"model": "opus", "effortLevel": "medium"}), encoding="utf-8"
+        )
+
+        assert read_cli_defaults(RUNTIMES["codex"].config, home=tmp_path) == ("gpt-6.1-sol", "xhigh")
+        assert read_cli_defaults(RUNTIMES["claude-code"].config, home=tmp_path) == ("opus", "medium")
+
+        client, token, _ = _client(tmp_path, monkeypatch)
+        by_name = {r["name"]: r for r in client.get("/v1/runtimes", headers=_auth(token)).json()}
+        assert by_name["codex"]["default_model"] == "gpt-6.1-sol"
+        assert by_name["codex"]["default_effort"] == "xhigh"
+        assert by_name["claude-code"]["default_model"] == "opus"
+        assert by_name["claude-code"]["default_effort"] == "medium"
 
     def test_mcp_start_session_passes_model_and_effort_without_clobbering_owner_prefs(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

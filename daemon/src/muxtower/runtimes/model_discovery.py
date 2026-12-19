@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import threading
 import time
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -161,6 +162,36 @@ MODEL_DISCOVERERS: dict[str, Discoverer] = {
     "cli-lines": _discover_cli_lines,
     "models-cache-json": _discover_models_cache_json,
 }
+
+
+def read_cli_defaults(config: RuntimeConfig, *, home: Path | None = None) -> tuple[str | None, str | None]:
+    """Reads the runtime's own CLI default (model, effort) from its `launch_defaults` file under `agent_home`."""
+    spec = config.launch_defaults
+    if spec is None:
+        return None, None
+    root = agent_home(config, home=home)
+    if root is None:
+        return None, None
+    path = root / spec.file
+    try:
+        if not path.is_file():
+            return None, None
+        raw = path.read_text(encoding="utf-8")
+        data = tomllib.loads(raw) if spec.format == "toml" else json.loads(raw)
+    except (OSError, ValueError):
+        return None, None
+    if not isinstance(data, dict):
+        return None, None
+
+    def _pick(key: str | None) -> str | None:
+        if not key:
+            return None
+        val = data.get(key)
+        if isinstance(val, str) and (cleaned := val.strip()):
+            return cleaned
+        return None
+
+    return _pick(spec.model_key), _pick(spec.effort_key)
 
 
 def merge_models(discovered: list[ModelInfo], static: list[ModelInfo]) -> list[ModelInfo]:

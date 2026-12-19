@@ -5,6 +5,7 @@ import shutil
 from typing import Protocol
 
 from muxtower.errors import Conflict, ConflictCode, Invalid
+from muxtower.runtimes.model_discovery import read_cli_defaults
 from muxtower.runtimes.models import EffortInfo, ModeInfo, ModelInfo, RuntimeInfo
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.folders import complete_folders
@@ -51,7 +52,26 @@ class Launcher:
             )
             efforts = [EffortInfo(id=e.id, label=e.label) for e in rt.config.effort_levels]
             effort_ids = {e.id for e in efforts}
-            default_effort = pref.effort if pref and pref.effort and pref.effort in effort_ids else None
+            cli_model, cli_effort = read_cli_defaults(rt.config, home=catalog.home if catalog is not None else None)
+            default_model = (
+                (pref.model if pref and pref.model else None)
+                or cli_model
+                or rt.config.default_model
+                or (models[0].id if models else None)
+            )
+            default_effort = next(
+                (
+                    candidate
+                    for candidate in (
+                        pref.effort if pref and pref.effort else None,
+                        cli_effort,
+                        rt.config.default_effort,
+                        efforts[0].id if efforts else None,
+                    )
+                    if candidate and candidate in effort_ids
+                ),
+                None,
+            )
             out.append(
                 RuntimeInfo(
                     name=rt.name,
@@ -67,7 +87,7 @@ class Launcher:
                     default_mode=local.launch_defaults(rt.name)[0],
                     supports_model=bool(rt.config.model_args) or rt.name in self.starters,
                     models=models,
-                    default_model=(pref.model or None) if pref else None,
+                    default_model=default_model,
                     effort_levels=efforts,
                     default_effort=default_effort,
                 )

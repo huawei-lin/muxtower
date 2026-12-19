@@ -33,6 +33,7 @@ model_discovery = "cli-table"
 models_command = ["models"]
 effort_args = ["--effort", "{effort}"]
 effort_options = ["--effort"]
+default_effort = "high"
 # Its input box between two full-width rules (`> ` inside horizontal borders), or a bare `>\n───\n? for shortcuts`.
 # While it shows, no dialog is up: Antigravity dialogs replace the input box, so words quoted in the conversation,
 # typed into a multi-line input box, or shown in an inline slash/mention autocomplete popup ("tab Complete") below

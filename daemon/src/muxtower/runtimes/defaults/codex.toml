@@ -62,6 +62,7 @@ model_options = ["-m", "--model"]
 model_discovery = "models-cache-json"
 effort_args = ["-c", "model_reasoning_effort={effort}"]
 effort_options = ["model_reasoning_effort"]
+default_effort = "high"
 # Its composer ("› " and what is typed, including wrapped lines, not a "› 1." choice). While it shows, no dialog is up.
 prompt = '^›(?!\s*\d+\.)[^\n]*(?:\n(?:[ \t]*$|(?![ \t]*[›>•■])[ \t]+\S[^\n]*))*\Z'
 prompt_last_lines = 25
@@ -298,6 +299,12 @@ label = "High"
 [[effort_levels]]
 id = "xhigh"
 label = "XHigh"
+
+[launch_defaults]
+file = "config.toml"
+format = "toml"
+model_key = "model"
+effort_key = "model_reasoning_effort"
 
 [submit]
 # Its composer: "› " and what is typed, continued lines indented two spaces, then at most its footer: no later "›"

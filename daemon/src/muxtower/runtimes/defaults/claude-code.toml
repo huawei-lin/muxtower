@@ -58,8 +58,10 @@ option_values = [
 ]
 model_args = ["--model", "{model}"]
 model_options = ["--model"]
+default_model = "sonnet"
 effort_args = ["--effort", "{effort}"]
 effort_options = ["--effort"]
+default_effort = "high"
 # Its name in muxtower is its name in Claude Code too (the prompt box, /resume, claude.ai's Remote Control
 # list, which takes it from there): `--name`, unless the arguments give one.
 name_args = ["--name", "{name}"]
@@ -524,6 +526,12 @@ label = "XHigh"
 [[effort_levels]]
 id = "max"
 label = "Max"
+
+[launch_defaults]
+file = "settings.json"
+format = "json"
+model_key = "model"
+effort_key = "effortLevel"
 
 # Token usage and context pressure (tokens/): read from its transcripts (subagents' own files are not read).
 [usage]

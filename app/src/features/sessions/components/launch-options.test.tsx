@@ -30,7 +30,7 @@ describe('how a new session starts', () => {
     expect(screen.getByText(/without asking you/)).toBeInTheDocument()
   })
 
-  it('offers model and effort selectors, defaults to last used, and allows custom model input', () => {
+  it('places concrete model and effort selectors inside Advanced without generic default options', () => {
     const withModels = {
       ...claude,
       supports_model: true,
@@ -60,12 +60,16 @@ describe('how a new session starts', () => {
         onExtra={() => {}}
       />,
     )
+    const advanced = screen.getByText('Advanced').closest('details')
+    expect(advanced).not.toBeNull()
     const modelSelect = screen.getByRole('combobox', { name: 'Model' })
     const effortSelect = screen.getByRole('combobox', { name: 'Effort' })
+    expect(advanced).toContainElement(modelSelect)
+    expect(advanced).toContainElement(effortSelect)
     expect(modelSelect).toHaveValue('opus')
     expect(effortSelect).toHaveValue('high')
-    expect(screen.getByRole('option', { name: 'Opus (last used)' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'High (last used)' })).toBeInTheDocument()
+    expect([...modelSelect.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Opus', 'Sonnet', 'Custom…'])
+    expect([...effortSelect.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Low', 'High'])
 
     fireEvent.change(modelSelect, { target: { value: '__custom__' } })
     const customInput = screen.getByRole('textbox', { name: 'Custom model' })
@@ -76,7 +80,7 @@ describe('how a new session starts', () => {
     expect(pickedEffort).toBe('low')
   })
 
-  it('keeps model and effort visible when headless while hiding permission mode and extra args', () => {
+  it('keeps Advanced model and effort visible when headless while hiding permission mode and extra args', () => {
     const codexHeadless = {
       name: 'codex',
       binary: 'codex',
@@ -87,7 +91,9 @@ describe('how a new session starts', () => {
       permission_modes: [{ id: 'on-request', label: 'Ask when it wants to', dangerous: false }],
       supports_model: true,
       models: [{ id: 'gpt-5.4', label: 'GPT-5.4' }],
+      default_model: 'gpt-5.4',
       effort_levels: [{ id: 'high', label: 'High' }],
+      default_effort: 'high',
     } as RuntimeInfo
     render(
       <LaunchOptions
@@ -103,9 +109,10 @@ describe('how a new session starts', () => {
         onExtra={() => {}}
       />,
     )
-    expect(screen.getByRole('combobox', { name: 'Model' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Effort' })).toBeInTheDocument()
+    expect(screen.getByText('Advanced')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('gpt-5.4')
+    expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveValue('high')
     expect(screen.queryByRole('combobox', { name: 'Permission mode' })).toBeNull()
-    expect(screen.queryByText('Advanced')).toBeNull()
+    expect(screen.queryByText(/Extra arguments/)).toBeNull()
   })
 })

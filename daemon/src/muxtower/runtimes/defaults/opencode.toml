@@ -18,6 +18,7 @@ model_discovery = "cli-lines"
 models_command = ["models"]
 effort_args = ["--variant", "{effort}"]
 effort_options = ["--variant"]
+default_effort = "high"
 # Its slash commands (/compact, /new, /sessions…) are its TUI's: typed into its terminal, not sent over the link.
 slash_via_terminal = true
 # "Type ! at the start of an empty prompt to enter shell mode" (opencode.ai/docs/tui, Shell): refused from anyone

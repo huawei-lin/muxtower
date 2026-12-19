@@ -439,6 +439,23 @@ class EffortOption(BaseModel):
     label: str
 
 
+class LaunchDefaultsConfig(BaseModel):
+    """Where a runtime's own CLI stores its configured default model and effort inside `agent_home`."""
+
+    file: str
+    format: Literal["json", "toml"] = "json"
+    model_key: str | None = None
+    effort_key: str | None = None
+
+    @field_validator("file")
+    @classmethod
+    def _relative_file(cls, value: str) -> str:
+        parts = Path(value).parts
+        if Path(value).is_absolute() or not value.strip() or ".." in parts:
+            raise ValueError(f"{value!r}: must be a relative file inside agent_home")
+        return value
+
+
 @dataclass(frozen=True)
 class Shipped:
     """Marks a RuntimeConfig field that a `replace = true` file leaving it out takes from the shipped file of the
@@ -698,6 +715,9 @@ class RuntimeConfig(BaseModel):
     effort_args: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
     effort_options: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
     effort_levels: Annotated[list[EffortOption], SHIPPED, MERGE_ORDERED_KEYED("id")] = Field(default_factory=list)
+    default_model: Annotated[str | None, SHIPPED] = None
+    default_effort: Annotated[str | None, SHIPPED] = None
+    launch_defaults: Annotated[LaunchDefaultsConfig | None, SHIPPED, MERGE_TABLE] = None
 
     @model_validator(mode="after")
     def _model_and_effort_options(self) -> "RuntimeConfig":

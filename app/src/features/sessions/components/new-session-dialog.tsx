@@ -115,17 +115,19 @@ export function NewSessionDialog({
   const startSession = (createCwd = false) => {
     if (create.isPending || (nodeName && !node) || accountUnavailable) return
     setLaunchDaemonId(current.id)
-    const chosenModel = selectedRuntime?.supports_model ? (model ?? selectedRuntime.default_model ?? '').trim() : undefined
+    const chosenModel = selectedRuntime?.supports_model
+      ? (model ?? selectedRuntime.default_model ?? selectedRuntime.models?.[0]?.id ?? '').trim()
+      : undefined
     const chosenEffort = selectedRuntime?.effort_levels?.length
-      ? (effort ?? selectedRuntime.default_effort ?? '').trim()
+      ? (effort ?? selectedRuntime.default_effort ?? selectedRuntime.effort_levels[0]?.id ?? '').trim()
       : undefined
     create.mutate(
       {
         runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
         ...(accountId ? { account_id: accountId } : {}),
         ...(createCwd ? { create_cwd: true } : {}),
-        ...(chosenModel !== undefined ? { model: chosenModel } : {}),
-        ...(chosenEffort !== undefined ? { effort: chosenEffort } : {}),
+        ...(chosenModel ? { model: chosenModel } : {}),
+        ...(chosenEffort ? { effort: chosenEffort } : {}),
         permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
       }, // prettier-ignore
       {
