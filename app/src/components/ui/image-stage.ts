@@ -14,13 +14,14 @@ const SWIPE_PX = 50
 const TAP_SLOP_PX = 10
 const DOUBLE_TAP_MS = 300
 const DOUBLE_TAP_DIST_PX = 48
+const LONG_PRESS_MS = 450
 const CONTROLS_PX = 72 // native play/pause row and timeline at the foot of a video
 
 const point = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY })
 
 /** Lifetime of one gallery stage. Keep motion off React's render path and measure at the
  *  start of an interaction or on layout changes, never as the fingers move. */
-export function bindStage(stage: HTMLElement, go: (by: number) => void) {
+export function bindStage(stage: HTMLElement, go: (by: number) => void, onLongPress?: () => void) {
   const content = stage.firstElementChild as HTMLElement
   const events = new AbortController()
   const { signal } = events
@@ -35,6 +36,14 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void) {
   let blocked = false
   let moved = false
   let tap: (Point & { time: number }) | null = null
+  let holdTimer: number | undefined
+  let held = false
+
+  const clearHold = () => {
+    if (holdTimer === undefined) return
+    window.clearTimeout(holdTimer)
+    holdTimer = undefined
+  }
 
   function paint(next: ZoomTransform) {
     current = next
@@ -52,6 +61,8 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void) {
   }
 
   function reset() {
+    clearHold()
+    held = false
     tap = null
     metrics = undefined
     pinch?.()
@@ -78,6 +89,7 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void) {
     pinch = bindPinch(
       stage,
       (mid) => {
+        clearHold()
         tap = null
         base = current
         origin = mid
@@ -140,11 +152,23 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void) {
       base = current
       pointers.set(e.pointerId, origin)
       if (control || pointers.size > 1) {
+        clearHold()
         multi = true
         tap = null
       } else {
         moved = false
+        held = false
         if (current.scale > 1) metrics = undefined
+        if (onLongPress && e.pointerType === 'touch' && !content.querySelector('video') && (image || content.querySelector('svg'))) {
+          holdTimer = window.setTimeout(() => {
+            holdTimer = undefined
+            held = true
+            tap = null
+            for (const id of pointers.keys()) if (stage.hasPointerCapture?.(id)) stage.releasePointerCapture(id)
+            pointers.clear()
+            onLongPress()
+          }, LONG_PRESS_MS)
+        }
       }
     },
     { signal },
@@ -159,7 +183,10 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void) {
       if (pointers.size !== 1) return
       const dx = e.clientX - origin.x
       const dy = e.clientY - origin.y
-      if (Math.hypot(dx, dy) >= TAP_SLOP_PX) moved = true
+      if (Math.hypot(dx, dy) >= TAP_SLOP_PX) {
+        moved = true
+        clearHold()
+      }
       if (base.scale > 1) paint({ scale: base.scale, ...clampPan(base.scale, base.x + dx, base.y + dy, bounds()) })
     },
     { signal },
@@ -169,6 +196,11 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void) {
     'pointerup',
     (e) => {
       e.stopPropagation()
+      clearHold()
+      if (held) {
+        held = false
+        return
+      }
       if (!pointers.delete(e.pointerId)) return
       if (multi) {
         if (current.scale <= ZOOM_RESET_EPSILON) paint(IDENTITY_ZOOM)
@@ -207,6 +239,13 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void) {
     'pointerleave',
     (e) => {
       if (!image && e.pointerType === 'mouse') cancel(e)
+    },
+    { signal },
+  )
+  stage.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (holdTimer !== undefined || held) e.preventDefault()
     },
     { signal },
   )
