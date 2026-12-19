@@ -17,6 +17,7 @@ export function useSessionImage(daemonId: string, sessionId: string, path: strin
         await client!.GET('/v1/sessions/{session_id}/image', {
           params: { path: { session_id: sessionId }, query: { path } },
           parseAs: 'blob',
+          cache: 'no-store',
         }),
       ),
   })

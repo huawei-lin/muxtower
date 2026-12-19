@@ -469,12 +469,12 @@ export function ConversationView({
   return source ? (
     <MarkdownLinkContext.Provider value={openFile}>
       {onOpenFile ? (
-        <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
+        <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia} items={items}>
           {view}
         </ConversationGallery>
       ) : (
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
+          <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia} items={items}>
             {view}
           </ConversationGallery>
           <FilePreviewDialog
