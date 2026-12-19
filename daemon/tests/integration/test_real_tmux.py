@@ -173,6 +173,93 @@ def test_a_pasted_message_arrives_whole(tmp_path: Path) -> None:
         _drop(socket)
 
 
+def test_non_ascii_and_control_input_uses_real_bracketed_paste_framing(tmp_path: Path) -> None:
+    """Against a real tmux pane with bracketed paste (mode 2004) enabled, non-ASCII (CJK, curly quotes,
+    Option-key symbols) and control/escape payloads arrive inside a single \\x1b[200~...\\x1b[201~ frame
+    without breakout, while short printable ASCII stays typed verbatim."""
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    out = tmp_path / "pty.bin"
+    ready = tmp_path / "ready"
+    reader = tmp_path / "pty_reader.py"
+    reader.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, select, sys, termios, time, tty\n"
+        "fd = sys.stdin.fileno()\n"
+        "old = termios.tcgetattr(fd)\n"
+        "tty.setraw(fd)\n"
+        "sys.stdout.write('\\x1b[?2004h')\n"
+        "sys.stdout.flush()\n"
+        f"pathlib.Path({str(ready)!r}).write_text('ok')\n"
+        f"out = open({str(out)!r}, 'wb')\n"
+        "end = time.monotonic() + 15\n"
+        "try:\n"
+        "    while time.monotonic() < end:\n"
+        "        r, _, _ = select.select([fd], [], [], 0.05)\n"
+        "        if r:\n"
+        "            chunk = sys.stdin.buffer.read1(4096)\n"
+        "            if not chunk:\n"
+        "                break\n"
+        "            out.write(chunk)\n"
+        "            out.flush()\n"
+        "finally:\n"
+        "    out.close()\n"
+        "    termios.tcsetattr(fd, termios.TCSADRAIN, old)\n"
+    )
+    reader.chmod(0o755)
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "pty.toml").write_text(f'name = "pty"\nbinary = "{reader}"\n')
+    settings = load_settings(
+        config_file=tmp_path / "none.toml",
+        env={},
+        overrides={
+            "state_dir": tmp_path / "state",
+            "config_dir": tmp_path / "config",
+            "tmux_socket": socket,
+            "adopt_sockets": [],
+            "serve_ui": False,
+        },
+    )
+    app = create_app(settings, run_loops=False)
+    client = TestClient(app)
+    _, token = app.state.tokens.create("test")
+    auth = {"Authorization": f"Bearer {token}"}
+    try:
+        sid = client.post("/v1/sessions", json={"runtime": "pty", "cwd": str(tmp_path)}, headers=auth).json()["id"]
+        deadline = time.monotonic() + 5
+        while not ready.exists():
+            assert time.monotonic() < deadline, "pty reader never enabled bracketed paste"
+            time.sleep(0.05)
+        time.sleep(0.1)
+
+        def send_and_read(text: str) -> bytes:
+            before = out.stat().st_size if out.exists() else 0
+            res = client.post(f"/v1/sessions/{sid}/input", json={"text": text, "enter": False}, headers=auth)
+            assert res.status_code == 204
+            wait_until = time.monotonic() + 3
+            while (not out.exists() or out.stat().st_size == before) and time.monotonic() < wait_until:
+                time.sleep(0.02)
+            time.sleep(0.1)
+            return out.read_bytes()[before:]
+
+        curly = "测试“双引号”‘单引号’µ∆√…·"
+        assert send_and_read(curly) == b"\x1b[200~" + curly.encode("utf-8") + b"\x1b[201~"
+
+        tabbed = "col1\tcol2"
+        assert send_and_read(tabbed) == b"\x1b[200~col1\tcol2\x1b[201~"
+
+        breakout = "before \x1b[201~\x1b[“n \x1b[20\x1b[201~1~ after"
+        got = send_and_read(breakout)
+        assert got.startswith(b"\x1b[200~") and got.endswith(b"\x1b[201~")
+        assert b"\x1b[201~" not in got[len(b"\x1b[200~") : -len(b"\x1b[201~")]
+        assert "before \x1b[“n  after".encode() == got[len(b"\x1b[200~") : -len(b"\x1b[201~")]
+
+        assert send_and_read('say "hello";') == b'say "hello";'
+        assert send_and_read("/model") == b"/model"
+    finally:
+        _drop(socket)
+
+
 def test_giving_the_size_back_with_no_terminal_attached_keeps_it(tmp_path: Path) -> None:
     """Not tmux's default 80x24: the agent would redraw narrow for whoever opens it next."""
     from muxtower.infra.tmux import TmuxCli
