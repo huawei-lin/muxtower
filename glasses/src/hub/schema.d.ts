@@ -3129,11 +3129,21 @@ export interface components {
              */
             cwd?: string | null;
             /**
+             * Effort
+             * @description reasoning effort level for this session; "" or "agent" uses the agent's own default
+             */
+            effort?: string | null;
+            /**
              * Headless
              * @description run it without a terminal, where the runtime can (`RuntimeInfo.headless`)
              * @default false
              */
             headless: boolean;
+            /**
+             * Model
+             * @description model id or alias for this session; "" or "agent" uses the agent's own default
+             */
+            model?: string | null;
             /** Name */
             name?: string | null;
             /**
@@ -3298,6 +3308,13 @@ export interface components {
          * @enum {string}
          */
         DueState: "none" | "upcoming" | "due" | "overdue";
+        /** EffortInfo */
+        EffortInfo: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
         /** ErrorFrame */
         ErrorFrame: {
             /** Message */
@@ -4102,6 +4119,13 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** ModelInfo */
+        ModelInfo: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
         /** NewInboxItem */
         NewInboxItem: {
             /**
@@ -4756,11 +4780,26 @@ export interface components {
             /** Binary */
             binary: string;
             /**
+             * Default Effort
+             * @description last effort level chosen by the owner on this machine, or null for the agent's own default
+             */
+            default_effort?: string | null;
+            /**
              * Default Mode
              * @description new sessions' mode unless asked: "agent" adds none
              * @default agent
              */
             default_mode: string;
+            /**
+             * Default Model
+             * @description last model chosen by the owner on this machine, or null for the agent's own default
+             */
+            default_model?: string | null;
+            /**
+             * Effort Levels
+             * @description reasoning effort levels this runtime accepts at launch
+             */
+            effort_levels?: components["schemas"]["EffortInfo"][];
             /** Has Hooks */
             has_hooks: boolean;
             /**
@@ -4779,6 +4818,11 @@ export interface components {
              * @default
              */
             label: string;
+            /**
+             * Models
+             * @description known or discovered models for this runtime on this machine
+             */
+            models?: components["schemas"]["ModelInfo"][];
             /** Name */
             name: string;
             /**
@@ -4786,6 +4830,12 @@ export interface components {
              * @description least to most permissive
              */
             permission_modes?: components["schemas"]["ModeInfo"][];
+            /**
+             * Supports Model
+             * @description whether this runtime accepts a model choice at launch
+             * @default false
+             */
+            supports_model: boolean;
         };
         /** Say */
         Say: {

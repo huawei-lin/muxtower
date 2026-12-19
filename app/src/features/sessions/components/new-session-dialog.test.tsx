@@ -166,6 +166,7 @@ it('does not send an account selection to an older node', async () => {
             has_hooks: true,
             headless: false,
             default_mode: 'agent',
+            supports_model: false,
           },
         ],
       },
@@ -214,6 +215,7 @@ it('opens the configured account login on the node that refused the launch', asy
             headless: false,
             has_hooks: true,
             default_mode: 'default',
+            supports_model: false,
           },
         ],
       },
@@ -263,6 +265,7 @@ it('fetches live directory suggestions for the chosen computer and picks one by 
             headless: false,
             has_hooks: true,
             default_mode: 'agent',
+            supports_model: false,
           },
         ],
       },
@@ -442,8 +445,9 @@ it('prompts to create a missing directory and retries with create_cwd across run
             headless: false,
             has_hooks: true,
             default_mode: 'agent',
+            supports_model: false,
           },
-          { name: 'codex', label: 'Codex', binary: 'codex', available: true, headless: true, has_hooks: true, default_mode: 'agent' },
+          { name: 'codex', label: 'Codex', binary: 'codex', available: true, headless: true, has_hooks: true, default_mode: 'agent', supports_model: false },
           {
             name: 'antigravity',
             label: 'Antigravity',
@@ -452,6 +456,7 @@ it('prompts to create a missing directory and retries with create_cwd across run
             headless: false,
             has_hooks: true,
             default_mode: 'agent',
+            supports_model: false,
           },
         ],
       },
@@ -504,6 +509,7 @@ it('dismisses the missing-directory prompt on Cancel, editing Directory, or swit
             headless: false,
             has_hooks: true,
             default_mode: 'agent',
+            supports_model: false,
           },
         ],
       },
@@ -588,4 +594,94 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]).toMatchObject({ node: 'laptop', cwd: typed ?? '~/code/web-app' })
+})
+
+it('defaults model and effort per machine and runtime, and switches defaults when changing computer or agent', async () => {
+  const sent: Record<string, unknown>[] = []
+  const hubRuntimes = [
+    {
+      name: 'claude-code',
+      label: 'Claude Code',
+      binary: 'claude',
+      available: true,
+      has_hooks: true,
+      headless: false,
+      default_mode: 'agent',
+      supports_model: true,
+      models: [
+        { id: 'opus', label: 'Opus' },
+        { id: 'sonnet', label: 'Sonnet' },
+      ],
+      default_model: 'opus',
+      effort_levels: [
+        { id: 'low', label: 'Low' },
+        { id: 'high', label: 'High' },
+      ],
+      default_effort: 'high',
+    },
+    {
+      name: 'codex',
+      label: 'Codex',
+      binary: 'codex',
+      available: true,
+      has_hooks: true,
+      headless: false,
+      default_mode: 'agent',
+      supports_model: true,
+      models: [{ id: 'gpt-5.4', label: 'GPT-5.4' }],
+      default_model: 'gpt-5.4',
+      effort_levels: [{ id: 'xhigh', label: 'XHigh' }],
+      default_effort: 'xhigh',
+    },
+  ]
+  const nodeRuntimes = [
+    {
+      ...hubRuntimes[0]!,
+      default_model: 'sonnet',
+      default_effort: 'low',
+    },
+  ]
+  server.use(
+    http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ token_name: 'phone', daemon_name: 'hub-box', default_folder: '~/projects' })),
+    http.get(`${DAEMON_URL}/v1/runtimes`, () => HttpResponse.json(hubRuntimes)),
+    http.get(`${DAEMON_URL}/v1/nodes`, () =>
+      HttpResponse.json([{ name: 'gpu-node', online: true, default_folder: '/srv', runtimes: nodeRuntimes }]),
+    ),
+    http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
+    http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
+      sent.push((await request.json()) as Record<string, unknown>)
+      return HttpResponse.json({ id: 'new1', name: 'new1' })
+    }),
+  )
+  addDaemon()
+  const root = createRootRoute({ component: () => <NewSessionDialog open trigger={<span />} /> })
+  const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <RouterProvider router={router} />
+    </Wrapper>,
+  )
+
+  const modelSelect = await screen.findByRole('combobox', { name: 'Model' })
+  const effortSelect = screen.getByRole('combobox', { name: 'Effort' })
+  expect(modelSelect).toHaveValue('opus')
+  expect(effortSelect).toHaveValue('high')
+
+  // Switching to another agent on the hub loads that agent's remembered defaults
+  fireEvent.click(screen.getByRole('button', { name: 'Codex' }))
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('gpt-5.4')
+  expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveValue('xhigh')
+
+  // Switching to a remote node loads that node's remembered defaults for Claude Code
+  fireEvent.click(screen.getByRole('button', { name: 'gpu-node' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Claude Code' }))
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('sonnet')
+  expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveValue('low')
+
+  // Picking Agent's default explicitly sends "" so the backend clears the saved preference
+  fireEvent.change(screen.getByRole('combobox', { name: 'Effort' }), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ node: 'gpu-node', runtime: 'claude-code', model: 'sonnet', effort: '' })
 })

@@ -1441,11 +1441,37 @@
             "description": "its folder; none: the machine's default ([sessions] default_cwd)",
             "title": "Cwd"
           },
+          "effort": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "reasoning effort level for this session; \"\" or \"agent\" uses the agent's own default",
+            "title": "Effort"
+          },
           "headless": {
             "default": false,
             "description": "run it without a terminal, where the runtime can (`RuntimeInfo.headless`)",
             "title": "Headless",
             "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "model id or alias for this session; \"\" or \"agent\" uses the agent's own default",
+            "title": "Model"
           },
           "name": {
             "anyOf": [
@@ -1784,6 +1810,24 @@
         ],
         "title": "DueState",
         "type": "string"
+      },
+      "EffortInfo": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "EffortInfo",
+        "type": "object"
       },
       "ErrorFrame": {
         "properties": {
@@ -3579,6 +3623,24 @@
         "title": "ModeInfo",
         "type": "object"
       },
+      "ModelInfo": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "ModelInfo",
+        "type": "object"
+      },
       "NewInboxItem": {
         "properties": {
           "due": {
@@ -4999,11 +5061,43 @@
             "title": "Binary",
             "type": "string"
           },
+          "default_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "last effort level chosen by the owner on this machine, or null for the agent's own default",
+            "title": "Default Effort"
+          },
           "default_mode": {
             "default": "agent",
             "description": "new sessions' mode unless asked: \"agent\" adds none",
             "title": "Default Mode",
             "type": "string"
+          },
+          "default_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "last model chosen by the owner on this machine, or null for the agent's own default",
+            "title": "Default Model"
+          },
+          "effort_levels": {
+            "description": "reasoning effort levels this runtime accepts at launch",
+            "items": {
+              "$ref": "#/components/schemas/EffortInfo"
+            },
+            "title": "Effort Levels",
+            "type": "array"
           },
           "has_hooks": {
             "title": "Has Hooks",
@@ -5032,6 +5126,14 @@
             "title": "Label",
             "type": "string"
           },
+          "models": {
+            "description": "known or discovered models for this runtime on this machine",
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -5043,6 +5145,12 @@
             },
             "title": "Permission Modes",
             "type": "array"
+          },
+          "supports_model": {
+            "default": false,
+            "description": "whether this runtime accepts a model choice at launch",
+            "title": "Supports Model",
+            "type": "boolean"
           }
         },
         "required": [

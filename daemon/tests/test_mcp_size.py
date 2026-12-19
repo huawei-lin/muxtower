@@ -25,10 +25,11 @@ pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automa
 # slash command (only those its runtime lets agents send; others are the owner's)" raised the instructions' by 66.
 # fresh_start adds 476 characters for ordinary sessions and one instruction line (66).
 # Sub-agent archive reminders (start_session +74, unwatch_session +86, instructions +259) raised the budgets by that.
-EVERYONES_BUDGET = 12210
-CONCIERGES_BUDGET = 18100
+# start_session's `model` and `effort` add 53 characters to ordinary tools and start_session.
+EVERYONES_BUDGET = 12263
+CONCIERGES_BUDGET = 18153
 INSTRUCTIONS_BUDGET = 2910
-START_SESSION_BUDGET = 1830
+START_SESSION_BUDGET = 1883
 
 
 def _size(tools: list[dict[str, object]]) -> int:

@@ -137,6 +137,10 @@ class Hello(BaseModel):
     accounts: list[AccountInfo] | None = None
     home_folder: str | None = Field(default=None, description="the home directory on this machine")
     icons: list[IconFrame] = Field(default_factory=list, description="its runtimes' marks (RuntimeInfo.icon)")
+    launch_prefs: bool = Field(
+        default=False,
+        description="whether this node accepts CreateSession.model/effort and CreateRequest.remember_prefs",
+    )
 
 
 class CreateRequest(BaseModel):
@@ -144,6 +148,7 @@ class CreateRequest(BaseModel):
 
     request: CreateSession
     continuation_source: str | None = None
+    remember_prefs: bool = False
 
 
 def agree(protocol: int, oldest: int | None) -> int | None:

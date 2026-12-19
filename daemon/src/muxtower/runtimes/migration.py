@@ -30,7 +30,13 @@ from muxtower.runtimes.spec import Runtime, RuntimeConfig, replaced_runtime
 
 logger = logging.getLogger("muxtower.runtimes")
 
-KEYED = {"rules": "name", "permission_modes": "id", "usage.models": "match"}
+KEYED = {
+    "rules": "name",
+    "permission_modes": "id",
+    "models": "id",
+    "effort_levels": "id",
+    "usage.models": "match",
+}
 QUIET = ("muxtower.runtimes", "muxtower.tokens")
 KEEPS_OLD = ("D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D10")  # what `replace = true` keeps as before
 

@@ -240,7 +240,13 @@ class NodeApi:
                     launch = CreateRequest.model_validate(params)
                 except ValidationError as exc:
                     raise Invalid("invalid create request") from exc
-                return _json(self.launcher.create(launch.request, continuation_source=launch.continuation_source))
+                return _json(
+                    self.launcher.create(
+                        launch.request,
+                        continuation_source=launch.continuation_source,
+                        remember_prefs=launch.remember_prefs,
+                    )
+                )
             case "account_logins":
                 return [_json(info) for info in self._logins().list()]
             case "start_account_login":

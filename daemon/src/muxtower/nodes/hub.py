@@ -257,6 +257,7 @@ class Nodes:
             node.default_folder = hello.default_folder
             node.home_folder = hello.home_folder
             link.accounts = hello.accounts
+            link.launch_prefs = hello.launch_prefs
             link.protocol_version = agree(hello.protocol, hello.oldest) or OLDEST
             if self.icons is not None:  # checked here, few and small: on the loop with the rest of the hello
                 checked = [checked_icon(frame.svg.encode(), f"from node {name}") for frame in hello.icons]
@@ -310,6 +311,8 @@ class Nodes:
             self._fresh_start_failed(name, data)
         elif kind == "running" and isinstance(data, list):
             self._running(name, data)
+        elif kind == "runtimes" and isinstance(data, list):
+            self._runtimes(name, data)
         elif kind == "usage" and isinstance(data, dict):
             self._usage(name, data)
         elif kind == "plan_usage" and self.plans is not None:
@@ -351,6 +354,50 @@ class Nodes:
             node.record.running = raw
         self.persist(node.record)
         self.bus.publish("sessions", None)
+
+    def _runtimes(self, name: str, raw: list[Any]) -> None:
+        try:
+            validated = [RuntimeInfo.model_validate(item).model_dump(mode="json") for item in raw]
+        except ValidationError:
+            logger.warning("node %s sent an invalid runtimes advertisement", name)
+            return
+        with self._lock:
+            node = self.nodes.get(name)
+            if node is None or node.record.runtimes == validated:
+                return
+            node.record.runtimes = validated
+        self.persist(node.record)
+
+    def remember_launch_prefs(
+        self, name: str, runtime: str, *, model: str | None = None, effort: str | None = None
+    ) -> None:
+        """Optimistically updates a node's advertised default_model/default_effort right after an owner start."""
+        with self._lock:
+            node = self.nodes.get(name)
+            if node is None:
+                return
+            updated: list[dict[str, Any]] = []
+            changed = False
+            for raw in node.record.runtimes:
+                item = dict(raw)
+                if item.get("name") == runtime:
+                    if model is not None:
+                        next_model = model.strip()
+                        next_model_val = None if not next_model or next_model == "agent" else next_model
+                        if item.get("default_model") != next_model_val:
+                            item["default_model"] = next_model_val
+                            changed = True
+                    if effort is not None:
+                        next_effort = effort.strip()
+                        next_effort_val = None if not next_effort or next_effort == "agent" else next_effort
+                        if item.get("default_effort") != next_effort_val:
+                            item["default_effort"] = next_effort_val
+                            changed = True
+                updated.append(item)
+            if not changed:
+                return
+            node.record.runtimes = updated
+        self.persist(node.record)
 
     def _sessions(self, name: str, raw: list[dict[str, Any]]) -> None:
         fresh = _parse(raw, name)

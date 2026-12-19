@@ -30,6 +30,7 @@ from muxtower.runtimes.concierge_config import (
 )
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
+from muxtower.runtimes.model_discovery import MODEL_DISCOVERERS
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
@@ -424,6 +425,20 @@ class SideChatConfig(BaseModel):
     timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0)
 
 
+class ModelOption(BaseModel):
+    """A known model choice for a runtime, shown alongside any dynamically discovered models."""
+
+    id: str
+    label: str
+
+
+class EffortOption(BaseModel):
+    """A reasoning effort level accepted by a runtime at launch."""
+
+    id: str
+    label: str
+
+
 @dataclass(frozen=True)
 class Shipped:
     """Marks a RuntimeConfig field that a `replace = true` file leaving it out takes from the shipped file of the
@@ -674,6 +689,25 @@ class RuntimeConfig(BaseModel):
     side_chat: Annotated[SideChatConfig | None, SHIPPED, MERGE_TABLE] = None
     # The permission modes it can be started in, least to most permissive (`sessions/launch.py`).
     permission_modes: Annotated[list[PermissionMode], MERGE_ORDERED_KEYED("id")] = Field(default_factory=list)
+    # Model and effort options (`sessions/launch.py`, `runtimes/model_discovery.py`).
+    model_args: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    model_options: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    models: Annotated[list[ModelOption], SHIPPED, MERGE_ORDERED_KEYED("id")] = Field(default_factory=list)
+    model_discovery: Annotated[str | None, SHIPPED] = None
+    models_command: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    effort_args: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    effort_options: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    effort_levels: Annotated[list[EffortOption], SHIPPED, MERGE_ORDERED_KEYED("id")] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _model_and_effort_options(self) -> "RuntimeConfig":
+        if self.model_args and not any("{model}" in part for part in self.model_args):
+            raise ValueError("model_args must include a {model} placeholder")
+        if self.effort_args and not any("{effort}" in part for part in self.effort_args):
+            raise ValueError("effort_args must include an {effort} placeholder")
+        if self.model_discovery is not None and self.model_discovery not in MODEL_DISCOVERERS:
+            raise ValueError(f"unknown model_discovery {self.model_discovery!r}")
+        return self
 
 
 @dataclass

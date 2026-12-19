@@ -101,6 +101,7 @@ from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
 from muxtower.runtimes.icons import RuntimeIcons
 from muxtower.runtimes.marks_client import download
+from muxtower.runtimes.model_discovery import ModelCatalog
 from muxtower.runtimes.spec import Runtime, load_runtimes
 from muxtower.runtimes.vendor_marks import Marks
 from muxtower.search.index import SearchIndex
@@ -115,6 +116,7 @@ from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.former_bridges import FormerBridges
 from muxtower.sessions.fresh_start import FreshStartRepository, FreshStarts
 from muxtower.sessions.held_repository import SqliteHeldInputs
+from muxtower.sessions.launch_prefs import LaunchPrefsStore
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.marks import SessionMarks, SqliteMarksRepository
@@ -359,6 +361,7 @@ def create_app(
             default_folder=settings.sessions.folder(), home_folder=directory.folder_paths.home,
             accounts=sessions.account_infos(),
             icons=[node_protocol.IconFrame(svg=icon.svg.decode()) for icon in icons],
+            launch_prefs=True,
         ),
         Updater(settings.hub.update),
     )  # fmt: skip
@@ -429,6 +432,8 @@ def create_app(
     )
     sessions.stopping = StopEscalation(ProcfsReaper())  # does nothing for a runtime without `[stop] escalate`
     sessions.launch_defaults = lambda runtime: settings.launch.of(runtime)  # read each time: settings change
+    sessions.launch_prefs = LaunchPrefsStore(db)
+    sessions.model_catalog = ModelCatalog(on_change=lambda: bus.publish("sessions", None), enabled=run_loops)
     sessions.default_folder = lambda: settings.sessions.folder()
     directory.writing = Writing(writes, lambda sid: r.name if (r := sessions.repo.get(sid)) else None).of
     team_tasks = TaskService(teams, directory, SqliteTaskRepository(db))
@@ -464,6 +469,8 @@ def create_app(
         except OSError as exc:  # the next launch sweeps again; the daemon still starts
             logger.warning("launch files: %s", exc)
         if run_loops:
+            if sessions.model_catalog is not None:
+                sessions.model_catalog.warm([rt.config for rt in runtimes.values()])
             try:  # live panes linked before a restart link again (`sessions/linking.py`)
                 await asyncio.to_thread(linker.relink)
             except OSError as exc:  # those panes run on their screen rules; the daemon still starts

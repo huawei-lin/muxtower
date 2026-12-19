@@ -51,11 +51,15 @@ shell_prefixes = ["!"]
 agent_slash_commands = ["clear", "compact", "context", "cost", "usage"]
 left_backgrounds = true
 option_values = [
-  "--model", "--fallback-model", "--permission-mode", "--settings", "--setting-sources", "--mcp-config",
+  "--model", "--fallback-model", "--effort", "--permission-mode", "--settings", "--setting-sources", "--mcp-config",
   "--append-system-prompt", "--append-system-prompt-file", "--system-prompt", "--system-prompt-file",
   "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--add-dir", "--agent",
   "--agents", "--remote-control", "--resume", "-r", "--session-id", "--plugin-dir", "--betas", "-n", "--name",
 ]
+model_args = ["--model", "{model}"]
+model_options = ["--model"]
+effort_args = ["--effort", "{effort}"]
+effort_options = ["--effort"]
 # Its name in muxtower is its name in Claude Code too (the prompt box, /resume, claude.ai's Remote Control
 # list, which takes it from there): `--name`, unless the arguments give one.
 name_args = ["--name", "{name}"]
@@ -488,6 +492,38 @@ id = "bypassPermissions"
 label = "Bypass permissions"
 args = ["--permission-mode", "bypassPermissions"]
 dangerous = true
+
+[[models]]
+id = "opus"
+label = "Opus"
+
+[[models]]
+id = "sonnet"
+label = "Sonnet"
+
+[[models]]
+id = "haiku"
+label = "Haiku"
+
+[[effort_levels]]
+id = "low"
+label = "Low"
+
+[[effort_levels]]
+id = "medium"
+label = "Medium"
+
+[[effort_levels]]
+id = "high"
+label = "High"
+
+[[effort_levels]]
+id = "xhigh"
+label = "XHigh"
+
+[[effort_levels]]
+id = "max"
+label = "Max"
 
 # Token usage and context pressure (tokens/): read from its transcripts (subagents' own files are not read).
 [usage]

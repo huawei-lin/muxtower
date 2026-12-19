@@ -27,6 +27,12 @@ option_values = [
   "--log-file", "--mode", "--model", "--output-format", "--print-timeout", "--project",
   "--prompt-interactive", "-r", "--resume", "--settings",
 ]
+model_args = ["--model", "{model}"]
+model_options = ["--model"]
+model_discovery = "cli-table"
+models_command = ["models"]
+effort_args = ["--effort", "{effort}"]
+effort_options = ["--effort"]
 # Its input box between two full-width rules (`> ` inside horizontal borders), or a bare `>\n───\n? for shortcuts`.
 # While it shows, no dialog is up: Antigravity dialogs replace the input box, so words quoted in the conversation,
 # typed into a multi-line input box, or shown in an inline slash/mention autocomplete popup ("tab Complete") below
@@ -217,3 +223,27 @@ id = "bypass"
 label = "Bypass permissions"
 args = ["--dangerously-skip-permissions"]
 dangerous = true
+
+[[effort_levels]]
+id = "none"
+label = "None"
+
+[[effort_levels]]
+id = "low"
+label = "Low"
+
+[[effort_levels]]
+id = "medium"
+label = "Medium"
+
+[[effort_levels]]
+id = "high"
+label = "High"
+
+[[effort_levels]]
+id = "xhigh"
+label = "XHigh"
+
+[[effort_levels]]
+id = "max"
+label = "Max"

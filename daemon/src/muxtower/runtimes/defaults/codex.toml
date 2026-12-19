@@ -57,6 +57,11 @@ option_values = [
   "-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile",
   "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--local-provider",
 ]
+model_args = ["--model", "{model}"]
+model_options = ["-m", "--model"]
+model_discovery = "models-cache-json"
+effort_args = ["-c", "model_reasoning_effort={effort}"]
+effort_options = ["model_reasoning_effort"]
 # Its composer ("› " and what is typed, including wrapped lines, not a "› 1." choice). While it shows, no dialog is up.
 prompt = '^›(?!\s*\d+\.)[^\n]*(?:\n(?:[ \t]*$|(?![ \t]*[›>•■])[ \t]+\S[^\n]*))*\Z'
 prompt_last_lines = 25
@@ -257,6 +262,42 @@ id = "full-access"
 label = "Full access, no sandbox"
 args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
+
+[[models]]
+id = "gpt-5.4"
+label = "GPT-5.4"
+
+[[models]]
+id = "gpt-5.3-codex"
+label = "GPT-5.3 Codex"
+
+[[models]]
+id = "gpt-5.2-codex"
+label = "GPT-5.2 Codex"
+
+[[models]]
+id = "gpt-5.4-mini"
+label = "GPT-5.4 Mini"
+
+[[models]]
+id = "o3"
+label = "o3"
+
+[[effort_levels]]
+id = "low"
+label = "Low"
+
+[[effort_levels]]
+id = "medium"
+label = "Medium"
+
+[[effort_levels]]
+id = "high"
+label = "High"
+
+[[effort_levels]]
+id = "xhigh"
+label = "XHigh"
 
 [submit]
 # Its composer: "› " and what is typed, continued lines indented two spaces, then at most its footer: no later "›"

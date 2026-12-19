@@ -159,11 +159,16 @@ class CodexSource:
 
     # --- actions ------------------------------------------------------------------------------
 
-    def start(self, cwd: str, name: str | None) -> Session:
+    def start(self, cwd: str, name: str | None, *, model: str | None = None, effort: str | None = None) -> Session:
         """A new headless thread in `cwd`; its first message starts it working."""
         if not self._connected and not self._connect():
             raise Unavailable("the Codex app-server is not running")
-        started = self.port.request("thread/start", {"cwd": cwd, **self.options})
+        params: dict[str, Any] = {"cwd": cwd, **self.options}
+        if model:
+            params["model"] = model
+        if effort:
+            params["reasoningEffort"] = effort
+        started = self.port.request("thread/start", params)
         raw = started.get("thread")
         if not isinstance(raw, dict):
             raise Unavailable("the Codex app-server started no thread")

@@ -25,6 +25,7 @@ class NodeLink:
         self.closed = False
         self.protocol_version = protocol.OLDEST
         self.accounts: list[AccountInfo] | None = None
+        self.launch_prefs: bool = False
 
     async def call(self, method: str, params: dict[str, Any], timeout: float) -> Any:
         if self.closed:

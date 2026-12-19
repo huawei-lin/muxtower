@@ -75,7 +75,7 @@ def _say(shipped: Runtime, report: Report) -> None:
         parts.append("rules " + ", ".join(rules))
     if report.replaced:
         parts.append("replaced " + ", ".join(sorted(report.replaced)))
-    fields = [f for f in report.fields if not f.startswith(("rules", "permission_modes"))]
+    fields = [f for f in report.fields if not f.startswith(("rules", "permission_modes", "models", "effort_levels"))]
     if fields:
         parts.append("fields " + ", ".join(fields))
     said = "; ".join(parts) if parts else "nothing changed"

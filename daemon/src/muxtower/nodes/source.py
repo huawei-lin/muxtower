@@ -409,41 +409,68 @@ class NodeSource(PaneInputSource):
             return []
         return [str(p) for p in result] if isinstance(result, list) else []
 
-    def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session:
-        excluded = {field for field in ("account_id", "resume") if getattr(request, field) is None}
+    def create(
+        self,
+        name: str,
+        request: CreateSession,
+        *,
+        continuation_source: str | None = None,
+        remember_prefs: bool = False,
+    ) -> Session:
+        excluded = {field for field in ("account_id", "resume", "model", "effort") if getattr(request, field) is None}
         if not request.create_cwd:
             excluded.add("create_cwd")
-        body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
-        if continuation_source:
-            link = self.nodes.link_of(name)
-            params: dict[str, Any] = {"request": body}
-            if link.accounts is not None:
-                params["continuation_source"] = continuation_source
-            raw = self._call_link(link, "create", params, CREATE_SECONDS)
-        elif request.account_id is None and request.resume is None:
+        plain = (
+            continuation_source is None
+            and request.account_id is None
+            and request.resume is None
+            and request.model is None
+            and request.effort is None
+            and not remember_prefs
+        )
+        if plain:
+            body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
             raw = self.call(name, "create", {"request": body}, CREATE_SECONDS)
         else:
             link = self.nodes.link_of(name)
-            if request.account_id is None and request.resume is not None and link.accounts is None:
-                flags = self.resume_flags(request.runtime)
-                if not flags:
-                    raise Invalid(f"{request.runtime} sessions cannot be resumed from here")
-                body.pop("resume")
-                body["args"] = [*request.args, *flags, request.resume]
-            elif link.accounts is None or (
-                request.account_id is not None
-                and not any(item.id == request.account_id and item.runtime == request.runtime for item in link.accounts)
-            ):
-                choices = ", ".join(item.id for item in link.accounts or [] if item.runtime == request.runtime)
-                raise Conflict(
-                    f"{name} did not advertise account {request.account_id} for {request.runtime}. "
-                    f"Available IDs: {choices or 'none'}.",
-                    code=ConflictCode.ACCOUNT_UNAVAILABLE,
-                )
-            raw = self._call_link(link, "create", {"request": body}, CREATE_SECONDS)
+            supports_launch_prefs = link.launch_prefs
+            if not supports_launch_prefs:
+                excluded.update({"model", "effort"})
+            body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
+            params: dict[str, Any] = {"request": body}
+            if remember_prefs and supports_launch_prefs:
+                params["remember_prefs"] = True
+            if continuation_source:
+                if link.accounts is not None:
+                    params["continuation_source"] = continuation_source
+                raw = self._call_link(link, "create", params, CREATE_SECONDS)
+            elif request.account_id is None and request.resume is None:
+                raw = self._call_link(link, "create", params, CREATE_SECONDS)
+            else:
+                if request.account_id is None and request.resume is not None and link.accounts is None:
+                    flags = self.resume_flags(request.runtime)
+                    if not flags:
+                        raise Invalid(f"{request.runtime} sessions cannot be resumed from here")
+                    body.pop("resume")
+                    body["args"] = [*request.args, *flags, request.resume]
+                elif link.accounts is None or (
+                    request.account_id is not None
+                    and not any(
+                        item.id == request.account_id and item.runtime == request.runtime for item in link.accounts
+                    )
+                ):
+                    choices = ", ".join(item.id for item in link.accounts or [] if item.runtime == request.runtime)
+                    raise Conflict(
+                        f"{name} did not advertise account {request.account_id} for {request.runtime}. "
+                        f"Available IDs: {choices or 'none'}.",
+                        code=ConflictCode.ACCOUNT_UNAVAILABLE,
+                    )
+                raw = self._call_link(link, "create", params, CREATE_SECONDS)
         result = Session.model_validate(raw)
         node = self.nodes.node(name)
         self.nodes.remember(node, result)
+        if remember_prefs and (request.model is not None or request.effort is not None):
+            self.nodes.remember_launch_prefs(name, result.runtime, model=request.model, effort=request.effort)
         return self.view(node, result)
 
     # --- screens (from the stream, on the event loop: never waits) ----------------------------
