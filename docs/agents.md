@@ -226,4 +226,4 @@ A failed fork is never retried automatically. **Retry** repeats the failed reque
 
 Native Codex `/btw` shares the pane. Before sending, check in **Terminal** that the main composer has focus. Hooks and thread IDs can’t predict where input will go. Focus can change before delivery. Main chat messages, team messages, queued input and keys sent through the pane follow focus. Thread-addressed app-server RPCs bypass focus.
 
-Once muxtower detects native `/btw`, answer prompts in **Terminal**. The app’s Approve and Deny actions, automatic approval and Enter retries (including **Send** on an earlier unsent message) stay disabled even after you close `/btw` or restart the daemon. This lasts until muxtower relaunches the CLI or, for an adopted terminal, until the pane closes.
+Once muxtower detects native `/btw`, answer prompts in **Terminal**. The app’s Approve and Deny actions, automatic approval and Enter retries (including **Send** on an earlier unsent message) stay disabled even after you close `/btw` or restart the daemon. This lasts until muxtower relaunches the CLI or, for an adopted terminal, until the pane process ends.
