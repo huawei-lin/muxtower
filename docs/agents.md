@@ -222,7 +222,7 @@ In a supported session, open **Side chat** in the header or select text and choo
 
 This requires a running, muxtower-launched Codex terminal with a known thread and login folder, Codex CLI 0.177.3, and an updated hub and node. Other CLI versions are refused until their tool restrictions have been checked. Environment-only API credentials are unsupported. Version verification runs only when you ask. The fork has no workspace or external tools. The CLI runs with a read-only sandbox, with shell, hooks, plugins, apps and web search disabled. It ignores user configuration and project rules. The CLI’s normal model usage and charges apply.
 
-A failed fork is never retried automatically. **Retry** tries the fork again. Choose **Ask with recent excerpt instead** to send recent visible prompts and replies (up to 12,000 characters) in place of the fork, alongside the selected text, question and recent side exchanges. Neither path reads the terminal screen or types into it.
+A failed fork is never retried automatically. **Retry** repeats the failed request. Choose **Ask with recent excerpt instead** to send recent visible prompts and replies (up to 12,000 characters) in place of the fork, alongside the selected text, question and recent side exchanges. Neither path reads the terminal screen or types into it.
 
 Native Codex `/btw` shares the pane. Before sending, check in **Terminal** that the main composer has focus. Hooks and thread IDs can’t predict where input will go. Focus can change before delivery. Main chat messages, team messages, queued input and keys sent through the pane follow focus. Thread-addressed app-server RPCs bypass focus.
 
