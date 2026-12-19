@@ -60,6 +60,15 @@ def test_an_image_or_video_path_in_what_was_written_renders(tmp_path: Path, wher
         assert (got.status_code, got.content, got.headers["content-type"]) == (200, body, kind)
         assert got.headers["content-security-policy"] == "sandbox; default-src 'none'"
         assert got.headers["x-content-type-options"] == "nosniff"
+        assert got.headers["cache-control"] == "private, no-store"
+
+    # Overwriting a file in place serves fresh bytes immediately without stale caching
+    updated = PNG + b"v2"
+    (work / "out" / "b.png").write_bytes(updated)
+    fresh = client.get(f"/v1/sessions/{sid}/media", params={"path": "out/b.png"})
+    assert fresh.status_code == 200
+    assert fresh.content == updated
+    assert fresh.headers["cache-control"] == "private, no-store"
 
 
 def test_the_owners_own_paths_are_shown_too(tmp_path: Path, where: tuple[Path, Path]) -> None:

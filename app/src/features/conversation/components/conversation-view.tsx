@@ -329,7 +329,7 @@ export function ConversationView({
     </div>
   )
   return source ? (
-    <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia}>
+    <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia} items={items}>
       {view}
     </ConversationGallery>
   ) : (

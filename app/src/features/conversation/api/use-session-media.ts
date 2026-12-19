@@ -1,7 +1,9 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { unwrap } from '@/lib/api/client'
+import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
+import { mediaKind } from '@/lib/media'
 import { daemonKey } from '@/lib/query'
 import { isGone } from './use-shared-file'
 
@@ -34,6 +36,7 @@ export function useSessionMedia(daemonId: string, sessionId: string, target: Med
           ? await client!.GET('/v1/sessions/{session_id}/media', {
               params: { path: { session_id: sessionId }, query: { path: target!.path } },
               parseAs: 'blob',
+              cache: 'no-store',
             })
           : target!.inlineId !== undefined
             ? await client!.GET('/v1/sessions/{session_id}/items/{seq}/media/{index}/identified/{inline_id}', {
@@ -71,4 +74,63 @@ export function useUnshownMedia(daemonId: string, sessionId: string): ReadonlySe
   const subscribe = useCallback((changed: () => void) => cache.subscribe(changed), [cache])
   const keys = useSyncExternalStore(subscribe, snapshot, snapshot)
   return useMemo(() => (keys ? new Set(keys.split('\n')) : NONE), [keys])
+}
+
+const seenByClient = new WeakMap<QueryClient, Map<string, { seq: number; fileRefs: number }>>()
+
+function seenMapOf(client: QueryClient) {
+  let map = seenByClient.get(client)
+  if (!map) seenByClient.set(client, (map = new Map()))
+  return map
+}
+
+/**
+ * Invalidates cached file-backed images for a session when newer conversation turns arrive (an agent often
+ * overwrites an image file in place across turns). Videos and immutable inline snapshots are left alone.
+ */
+export function useRefreshFileMedia(daemonId: string | undefined, sessionId: string | undefined, items: ConversationItem[] | undefined) {
+  const client = useQueryClient()
+  useEffect(() => {
+    if (!daemonId || !sessionId || !items?.length) return
+    let latestSeq = -1
+    let fileRefs = 0
+    for (const item of items) {
+      if (item.seq > latestSeq) latestSeq = item.seq
+      if (item.media?.length) {
+        for (const m of item.media) if (m.source === 'file') fileRefs += 1
+      } else if (item.images?.length) {
+        fileRefs += item.images.length
+      }
+    }
+    if (latestSeq < 0) return
+    const key = `${daemonId}\0${sessionId}`
+    const seen = seenMapOf(client)
+    const prev = seen.get(key)
+    if (!prev) {
+      seen.set(key, { seq: latestSeq, fileRefs })
+      return
+    }
+    const reset = latestSeq < prev.seq
+    const grewRefs = fileRefs > prev.fileRefs
+    const hasNewReplyOrFile =
+      reset ||
+      grewRefs ||
+      items.some(
+        (item) =>
+          item.seq > prev.seq &&
+          (item.kind === 'reply' || Boolean(item.media?.some((m) => m.source === 'file')) || Boolean(item.images?.length)),
+      )
+    if (latestSeq === prev.seq && !grewRefs) return
+    seen.set(key, { seq: latestSeq, fileRefs })
+    if (!hasNewReplyOrFile) return
+    void client.invalidateQueries({
+      predicate: (q) => {
+        const [scope, id, what, session, kindOrPath, maybePath] = q.queryKey as unknown[]
+        if (scope !== 'daemon' || id !== daemonId || session !== sessionId) return false
+        if (what === 'media' && kindOrPath === 'file' && typeof maybePath === 'string') return mediaKind(maybePath) !== 'video'
+        if (what === 'image' && typeof kindOrPath === 'string') return mediaKind(kindOrPath) !== 'video'
+        return false
+      },
+    })
+  }, [client, daemonId, sessionId, items])
 }

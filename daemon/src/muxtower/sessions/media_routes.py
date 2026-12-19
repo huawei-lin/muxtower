@@ -23,8 +23,9 @@ MEDIA_TYPES: dict[str, dict[str, Any]] = {
 SAFE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "sandbox; default-src 'none'",
-    "Cache-Control": "private, max-age=86400",
 }
+FILE_CACHE_CONTROL = "private, no-store"  # local files on disk may be overwritten in place across turns
+INLINE_CACHE_CONTROL = "private, max-age=86400"  # transcript inline snapshots are immutable
 _SHOWN = "the conversation shows no such image or video"
 _ANSWERS: dict[int | str, dict[str, Any]] = {
     404: {"description": _SHOWN},
@@ -92,7 +93,13 @@ async def get_identified_media(
 
 async def _served(directory: SessionDirectory, session_id: str, ask: MediaAsk, range_header: str | None) -> Response:
     info = await asyncio.to_thread(directory.media_info, session_id, ask)
-    headers = {**SAFE_HEADERS, "Accept-Ranges": "bytes", "Content-Disposition": "inline"}
+    cache_control = FILE_CACHE_CONTROL if ask.path is not None else INLINE_CACHE_CONTROL
+    headers = {
+        **SAFE_HEADERS,
+        "Cache-Control": cache_control,
+        "Accept-Ranges": "bytes",
+        "Content-Disposition": "inline",
+    }
     try:
         asked = wanted_range(range_header, info.size)
     except ValueError:

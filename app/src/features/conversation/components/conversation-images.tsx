@@ -2,9 +2,10 @@ import { ImageOff, RotateCw } from 'lucide-react'
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { ImageViewer } from '@/components/ui/image-viewer'
 import { VideoPlayer, VideoTile } from '@/components/ui/video'
+import type { ConversationItem } from '@/lib/api/types'
 import { useObjectUrl } from '@/lib/use-object-url'
 import { useSessionImage } from '../api/use-session-image'
-import { useSessionMedia, useUnshownMedia, type MediaTarget } from '../api/use-session-media'
+import { useRefreshFileMedia, useSessionMedia, useUnshownMedia, type MediaTarget } from '../api/use-session-media'
 import { isGone, useSharedFile } from '../api/use-shared-file'
 import { isExpired, withoutKeys, type GalleryMedia } from '../model/gallery'
 import { mediaProblem, PROBLEM_TEXT, type MediaProblem } from '../model/media-state'
@@ -84,13 +85,16 @@ export function ConversationGallery({
   daemonId,
   sessionId,
   media: all,
+  items,
   children,
 }: {
   daemonId: string
   sessionId: string
   media: GalleryMedia[]
+  items?: ConversationItem[]
   children: ReactNode
 }) {
+  useRefreshFileMedia(daemonId, sessionId, items)
   // What cannot show (its thumbnail asked: gone, too large, not media, its machine away) does not count.
   const unshown = useUnshownMedia(daemonId, sessionId)
   const media = useMemo(() => withoutKeys(all, unshown), [all, unshown])
