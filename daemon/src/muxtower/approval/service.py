@@ -3,6 +3,7 @@
 import logging
 import os
 import time
+from collections.abc import Callable
 
 from muxtower.approval.answers import TerminalAnswers, check_answers
 from muxtower.approval.models import ApprovalResult
@@ -33,7 +34,8 @@ def send_steps(tmux: TmuxPort, pane: PaneRef, steps: list[Step]) -> None:
 
 
 class ApprovalService:
-    def __init__(self, sessions: SessionService) -> None:
+    def __init__(self, sessions: SessionService, guarded: Callable[[SessionRecord], bool]) -> None:
+        self.guarded = guarded
         self.sessions = sessions
 
     def _fresh(self, record: SessionRecord, runtime: Runtime) -> tuple[AgentState, ScreenState, StateSource]:
@@ -76,7 +78,7 @@ class ApprovalService:
         return state, screen
 
     def _send(self, record: SessionRecord, steps: list[Step]) -> None:
-        if self.sessions.live_of(record.id).multiple_threads:
+        if self.guarded(record):
             raise Conflict(TERMINAL_NOTE)
         send_steps(self.sessions.tmux, record.pane, steps)
 

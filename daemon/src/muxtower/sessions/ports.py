@@ -125,6 +125,10 @@ class ClaudeProcessPort(Protocol):
 class PaneThreads(Protocol):
     """Standalone transcripts open in the pane and whether an attachment is open too."""
 
+    def main_hint(self, home: str, path: str) -> str | None:
+        """Check a hook path against its launch home and the file version read for the pane."""
+        ...
+
     def open_threads(self, pane_pid: int) -> tuple[tuple[str, ...], bool]: ...
 
 

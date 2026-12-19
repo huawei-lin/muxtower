@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from muxtower.errors import NotFound
+from muxtower.errors import Conflict, NotFound
 from muxtower.sources.codex.ports import Message
 from tests.test_codex_shared import DESKTOP, TUI, FakeShared, _client, thread
 
@@ -63,6 +63,31 @@ def test_incomplete_metadata_retries_without_retaining_a_subscription(
     assert not source.owns(DESKTOP)
     methods = [m for m, p in server.calls if p.get("threadId") == DESKTOP]
     assert methods == (["thread/read"] if phase == "thread/read" else ["thread/read", phase, "thread/unsubscribe"])
+    monkeypatch.setattr(server, "request", request)
+    source.apply(Message("thread/started", {"threadId": DESKTOP}))
+    assert source.refresh() and source.owns(DESKTOP)
+
+
+@pytest.mark.parametrize("unsupported", [False, True])
+def test_older_shared_server_never_subscribes_blindly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsupported: bool
+) -> None:
+    server = FakeShared()
+    _, source, _ = _client(tmp_path, server)
+    request = server.request
+
+    def older(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        result = request(method, params)
+        if method == "thread/read" and params["threadId"] == DESKTOP:
+            if unsupported:
+                raise Conflict("unknown method")
+            result["thread"].pop("ephemeral")
+        return result
+
+    monkeypatch.setattr(server, "request", older)
+    assert source._connect() and source.refresh()
+    assert source.owns(TUI) and not source.owns(DESKTOP)
+    assert [m for m, p in server.calls if p.get("threadId") == DESKTOP] == ["thread/read"]
     monkeypatch.setattr(server, "request", request)
     source.apply(Message("thread/started", {"threadId": DESKTOP}))
     assert source.refresh() and source.owns(DESKTOP)

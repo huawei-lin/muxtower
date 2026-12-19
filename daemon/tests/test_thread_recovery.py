@@ -137,3 +137,62 @@ def test_index_follows_links_only_inside_the_account(pane: Pane) -> None:
     other.mkdir()
     (other / db.name).symlink_to(target)
     assert metadata.indexed(str(other), THREAD) is None
+
+
+def test_valid_path_without_reported_id_cannot_drive_main(pane: Pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = pane
+    p.hook("Stop", last_assistant_message="verified")
+    before = p.sessions.get(p.sid)
+    submitted, writes, publish = Mock(), Mock(), Mock()
+    monkeypatch.setattr(p.sessions, "prompt_submitted", submitted)
+    monkeypatch.setattr(p.app.state.writes, "record", writes)
+    monkeypatch.setattr(p.app.state.bus, "publish", publish)
+    for name in ("UserPromptSubmit", "PostToolUse", "Stop"):
+        p.hook(name, None, transcript_path=str(p.path(THREAD)), tool_name="Write", last_assistant_message="unknown")
+    assert p.sessions.get(p.sid) == before
+    assert not submitted.called and not writes.called and not publish.called
+    p.hook("Stop", None, transcript_path=str(p.path(SIDE)), last_assistant_message="side")
+    assert p.sessions.live_of(p.sid).multiple_threads
+    assert p.sessions.get(p.sid).last_message == "verified"
+
+
+def test_old_root_cannot_rebind_before_first_capture(pane: Pane, make_app: Callable[..., FastAPI]) -> None:
+    p = pane
+    p.hook("SessionStart", OTHER)
+    p.capture(screens.CODEX_IDLE)
+    hook = p.sessions.live_of(p.sid).hook
+    hook.launch = None
+    p.sessions.repo.save_hook_state(p.sid, hook.dump(), None)
+    p.start(make_app)
+    before = p.sessions.get(p.sid)
+    p.hook("Stop", THREAD, last_assistant_message="late")
+    assert p.sessions.get(p.sid) == before
+    assert not p.sessions.live_of(p.sid).main_thread
+    p.hook("Stop", OTHER, last_assistant_message="current")
+    assert p.sessions.get(p.sid).last_message == "current"
+
+
+def test_shared_lookup_hint_and_open_file_share_one_read(pane: Pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = pane
+    p.hook("SessionStart")
+    index(p, THREAD)
+    with closing(sqlite3.connect(p.home / "state_5.sqlite")) as db:
+        db.execute("ALTER TABLE threads ADD COLUMN archived INTEGER DEFAULT 0")
+        db.commit()
+    process = p.fds.parent
+    (process / "cmdline").write_bytes(b"codex\0resume\0" + THREAD.encode() + b"\0")
+    (process / "cwd").symlink_to(p.home)
+    read = Mock(wraps=metadata.metadata)
+    monkeypatch.setattr(metadata, "metadata", read)
+    p.capture(screens.CODEX_IDLE)
+    assert p.sessions.live_of(p.sid).remote_id == THREAD
+    fd = p.fds / "3"
+    fd.symlink_to(p.path(THREAD))
+    p.capture(screens.CODEX_IDLE)
+    fd.unlink()
+    p.capture(screens.CODEX_IDLE)
+    read.assert_called_once_with(str(p.path(THREAD)))
+    p.path(OTHER).replace(p.path(THREAD))
+    p.capture(screens.CODEX_IDLE)
+    assert p.sessions.transcript_of(p.sid) is None
+    assert p.sessions.live_of(p.sid).remote_id is None

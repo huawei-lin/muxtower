@@ -21,7 +21,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from muxtower.agents.codex.metadata import classify, indexed, query, rollout_parent
+from muxtower.agents.codex.metadata import classify, indexed, managed_path, query, rollout_parent
 from muxtower.agents.home import within
 from muxtower.infra.file_version import FileVersion
 from muxtower.infra.pane_reads import once_per_pane
@@ -84,6 +84,9 @@ class CodexProcesses:
         except (OSError, ValueError):
             return None, False
 
+    def main_hint(self, home: str, path: str) -> str | None:
+        return self._classification(path)[0] if managed_path(home, path) else None
+
     @once_per_pane
     def open_threads(self, pane_pid: int) -> tuple[tuple[str, ...], bool]:
         """An attachment may be open after the first main file and before its first hook."""
@@ -134,6 +137,8 @@ class CodexProcesses:
             del self._found[gone]
         at, found = self._found.get(pane_pid, (-FOUND_TTL_SECONDS, None))
         if now - at < (FOUND_TTL_SECONDS if found else SHARED_TTL_SECONDS):
+            if found and (not within(self.home, found[1]) or self._classification(found[1])[0] != found[0]):
+                return None
             return found
         found = self._lookup(pane_pid, screen)
         self._found[pane_pid] = (now, found)

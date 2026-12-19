@@ -98,23 +98,23 @@ def indexed(home: str, thread: str, *, timeout: int = 0) -> str | None:
     return rows[0][0] if rows and isinstance(rows[0][0], str) else None
 
 
+def managed_path(home: str, path: str) -> bool:
+    """Containment is checked even when the file version has already been classified."""
+    try:
+        file = Path(path)
+        return (
+            file.name.startswith("rollout-")
+            and file.is_absolute()
+            and not file.is_symlink()
+            and file.resolve(strict=True).is_relative_to(Path(home).resolve(strict=True) / "sessions")
+        )
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def identify(home: str, path: str) -> tuple[str, bool, bool] | None:
     """Verify a managed hook against its launch home. Return id, helper, attached."""
-    try:
-        root = Path(home).resolve(strict=True)
-        file = Path(path)
-        if (
-            not file.name.startswith("rollout-")
-            or not file.is_absolute()
-            or file.is_symlink()
-            or not file.resolve(strict=True).is_relative_to(root / "sessions")
-        ):
-            return None
-        payload = metadata(path)
-        if not payload:
-            return None
-        if not (thread := _thread_id(path, payload)):
-            return None
-        return thread, child_of(payload) is not None, attached(payload)
-    except (OSError, RuntimeError, ValueError):
+    payload = metadata(path) if managed_path(home, path) else None
+    if not payload or not (thread := _thread_id(path, payload)):
         return None
+    return thread, child_of(payload) is not None, attached(payload)

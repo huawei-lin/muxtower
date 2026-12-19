@@ -41,14 +41,14 @@ from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.linking import Linker
-from muxtower.sessions.live import Effective, LiveSession, merge
+from muxtower.sessions.live import Effective, HookState, LiveSession, merge
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
 from muxtower.sessions.stopping import Closing, StopEscalation
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.sessions.views import session_view
-from muxtower.terminal.ports import TmuxPort
+from muxtower.terminal.ports import PaneInfo, TmuxPort
 
 if TYPE_CHECKING:
     from muxtower.sessions.fresh_start import FreshStarts
@@ -670,6 +670,28 @@ class SessionService:
             pane_threads.stamp(live, record)
             self._save_hook(session_id, live, active)
             return HookResult.ATTENTION if self.refresh(record, live, before) else HookResult.APPLIED
+
+    def observe_threads(self, record: SessionRecord, live: LiveSession, pane: PaneInfo, side: bool) -> bool:
+        """Under the writer lock. A tokenless guard lasts only for this particular pane process."""
+        if record.hook_token_hash:
+            if not side or live.multiple_threads:
+                return False
+            self.guard_pane(record, live)
+            return True
+        if not side and not live.adopted_guard:
+            return False
+        if not pane.pid or not record.server_id or pane.server_id != record.server_id:
+            changed = side and not live.multiple_threads
+            live.multiple_threads |= side
+            return changed
+        launch = pane_threads.generation(record, pane.pid)
+        before = live.multiple_threads
+        if side and live.adopted_guard != launch:
+            state = HookState(AgentState.UNKNOWN, time.monotonic(), launch=launch, multiple_threads=True)
+            self.repo.save_hook_state(record.id, state.dump())
+            live.adopted_guard = launch
+        live.multiple_threads = launch == live.adopted_guard
+        return before != live.multiple_threads
 
     def guard_pane(self, record: SessionRecord, live: LiveSession) -> None:
         """Persist a newly observed attachment without advancing activity, under the writer lock."""

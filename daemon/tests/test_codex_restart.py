@@ -51,7 +51,7 @@ def test_a_quiet_pane_recovers_its_conversation_through_a_linked_home(
     pane = next(iter(tmux.panes.values()))
     pane.info = replace(pane.info, pid=123)
     headers = {"Authorization": f"Bearer {pane.env['MUXTOWER_HOOK_TOKEN']}", "X-Muxtower-Session": sid}
-    body = {"hook_event_name": "Stop", "transcript_path": str(path)}
+    body = {"hook_event_name": "Stop", "session_id": THREAD, "transcript_path": str(path)}
     assert TestClient(original).post("/v1/hooks/codex", headers=headers, json=body).status_code == 200
     original.state.monitor.tick()
     assert original.state.sessions.repo.get(sid).agent_id == THREAD

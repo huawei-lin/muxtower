@@ -125,6 +125,7 @@ class LiveSession:
     updated_at: datetime | None = None
     main_thread: str | None = None
     multiple_threads: bool = False
+    adopted_guard: str | None = None  # checked against the current server, pane and pid before use
     pending_start: tuple[str, str] | None = None  # id and path awaiting a complete first record
     attached_id: str | None = None  # pre-upgrade binding to discard on reconciliation
 

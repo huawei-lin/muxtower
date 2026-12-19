@@ -27,6 +27,9 @@ class AgentProcesses:
     def name(self, pane_pid: int, screen: str = "") -> str | None:
         return next((found for p in self.plugins if (found := p.name(pane_pid, screen))), None)
 
+    def main_hint(self, home: str, path: str) -> str | None:
+        return next((p.main_hint(home, path) for p in self.plugins if isinstance(p, PaneThreads)), None)
+
     def open_threads(self, pane_pid: int) -> tuple[tuple[str, ...], bool]:
         for reader in self.plugins:
             if isinstance(reader, PaneThreads):

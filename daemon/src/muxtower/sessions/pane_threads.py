@@ -18,16 +18,24 @@ if TYPE_CHECKING:
 TERMINAL_NOTE = "This terminal has hosted a side chat. Check the active thread and answer in Terminal."
 
 
-def generation(record: SessionRecord) -> str:
+def generation(record: SessionRecord, pid: int = 0) -> str:
     # Same launch across daemon restarts. Relaunch rotates the hook credential, even for the same id.
     fields = [record.hook_token_hash, record.server_id, record.pane.socket, record.pane.pane_id]
+    if not record.hook_token_hash:
+        fields.append(str(pid))
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
 def restore(live: LiveSession, record: SessionRecord, key: str | None, raw: str | None) -> None:
     kind = TRANSCRIPT_FORMATS.get(key or "")
     state = HookState.load(raw) if raw else None
-    if kind and kind.identify and record.hook_token_hash:
+    if kind and kind.identify:
+        if not record.hook_token_hash:
+            # A tokenless snapshot proves no content. Check only its guard against
+            # the next live pane observation, without any tmux I/O on this path.
+            if state and state.multiple_threads:
+                live.adopted_guard = state.launch
+            return
         # Old hook snapshots have no proof of which thread sent the last event.
         if state is None or state.launch != generation(record):
             if (state is None or not state.launch) and record.agent_id and record.launch_home and kind.indexed:
@@ -66,7 +74,7 @@ def accept(live: LiveSession, record: SessionRecord, key: str | None, event: Hoo
     origin = kind.identify(home, path) if path and home else None
     if origin and origin[2]:
         live.multiple_threads = True
-    if not origin or (reported is not None and origin[0] != reported):
+    if not origin or origin[0] != reported:
         # A stale or contradictory path can hide an attachment. The index can only
         # establish the guard, never authorize a report or a main-thread switch.
         if not live.multiple_threads and home and reported and kind.indexed:
@@ -85,7 +93,8 @@ def accept(live: LiveSession, record: SessionRecord, key: str | None, event: Hoo
     started = event.hook_event_name == "SessionStart" or live.pending_start == (thread, path)
     if started:
         live.pending_start = None
-    current = live.main_thread or agent_id_of(live.transcript, key)
+    # The stored id can veto a late event before the first capture, never authorize one.
+    current = live.main_thread or agent_id_of(live.transcript, key) or record.agent_id
     if current and current != thread:
         # Only a verified main SessionStart can replace a still active main. Late Stop,
         # SessionEnd and tool reports from the previous root must not switch it back.

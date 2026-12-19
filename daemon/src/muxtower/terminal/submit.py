@@ -163,7 +163,7 @@ class SubmitChecks:
                     return  # sent again, proved or let go meanwhile
             screen_text = self.sessions.tmux.capture(record.pane)
             holds = self._holds(runtime, screen_text, typed) if screen_text is not None else None
-            if live and live.multiple_threads:
+            if self.monitor.guarded(record):
                 return
             if holds is not True:
                 # Gone from the box (sent), something else in it, or no box to read (a dialog came up): never
@@ -204,7 +204,7 @@ class SubmitChecks:
         runtime = self.sessions.runtime_of(record)
         config = runtime.config.submit if runtime else None
         screen = self.sessions.tmux.capture(record.pane)
-        if self.sessions.live_of(session_id).multiple_threads:
+        if self.monitor.guarded(record):
             self._drop(session_id, typed, verdict=None)
             raise Conflict(TERMINAL_NOTE)
         if runtime is None or config is None or screen is None or self._holds(runtime, screen, typed) is not True:
