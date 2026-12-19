@@ -102,3 +102,21 @@ it('says a message held for a dialog goes in when the session is back at its pro
   )
   expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull() // the hub types it in anyway
 })
+
+it('shows pending thumbnails for image-only and image+text outgoing messages while queued', () => {
+  URL.createObjectURL = vi.fn(() => 'blob:pending-img')
+  URL.revokeObjectURL = vi.fn()
+  const img = { id: 'p1', blob: new Blob(['png'], { type: 'image/png' }), type: 'image/png' as const }
+  render(
+    <ConversationView
+      items={[]}
+      pending={[
+        { id: 'o1', text: '', images: [img], sentAt: 0, afterSeq: 0, sending: false, queued: true, state: 'queued' },
+        { id: 'o2', text: 'check this', images: [img], sentAt: 0, afterSeq: 0, sending: false, queued: true, state: 'queued' },
+      ]}
+    />,
+  )
+  expect(screen.getAllByRole('img', { name: 'Picture 1' })).toHaveLength(2)
+  expect(screen.getByText('check this')).toBeInTheDocument()
+  expect(screen.getAllByText(/Queued · goes in after/)).toHaveLength(2)
+})

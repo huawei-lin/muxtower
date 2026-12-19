@@ -8,6 +8,7 @@ import { Markdown } from '@/components/ui/markdown'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import type { ShownOutgoing } from '@/lib/outbox'
+import { useObjectUrl } from '@/lib/use-object-url'
 import { itemMedia, rowMedia } from '../model/gallery'
 import { toolName, toolRunSummary } from '../model/rows'
 import { ConversationImages } from './conversation-images'
@@ -226,6 +227,16 @@ export interface QueuedOffer {
   detail?: ReactNode
 }
 
+function OutgoingThumb({ blob, index }: { blob: Blob; index: number }) {
+  const url = useObjectUrl(blob)
+  if (!url) return null
+  return (
+    <span className={`${look.pendingPanel} overflow-hidden`}>
+      <img src={url} alt={`Picture ${index + 1}`} className="block size-16 object-cover" />
+    </span>
+  )
+}
+
 /** A message sent that the conversation does not have yet: a prompt, faded until it does. Queued while the
  *  agent works (`queued`: what can be done about it); one it did not take in (it stopped working without it) can be sent again; one either way
  *  not in the conversation can be put away (its text stays readable until then). */
@@ -245,11 +256,31 @@ export function OutgoingView({
   const stuck = message.state === 'unconfirmed' || message.state === 'undelivered' || message.state === 'failed'
   const failed = message.state === 'failed'
   const offer = message.state === 'queued' ? queued : undefined
+  const hasMedia = Boolean(message.images?.length || message.files?.length)
+  const hasText = Boolean(visiblePrompt(message.text))
   return (
     <SentColumn data-outgoing={message.state}>
-      <div className={bubble({ state: message.state === 'undelivered' || failed ? 'undelivered' : 'pending' })}>
-        <Clamp>{message.text}</Clamp>
-      </div>
+      {message.images?.length ? (
+        <div className="flex max-w-full flex-wrap justify-end gap-1.5">
+          {message.images.map((img, i) => (
+            <OutgoingThumb key={img.id} blob={img.blob} index={i} />
+          ))}
+        </div>
+      ) : null}
+      {message.files?.length ? (
+        <div className="flex max-w-full flex-wrap justify-end gap-1.5">
+          {message.files.map((name, i) => (
+            <span key={`${name}-${i}`} className={`${look.pendingPanel} ${ink.meta} max-w-48 truncate px-2 py-1`}>
+              {name}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {hasText || !hasMedia ? (
+        <div className={bubble({ state: message.state === 'undelivered' || failed ? 'undelivered' : 'pending' })}>
+          <Clamp>{message.text}</Clamp>
+        </div>
+      ) : null}
       <p
         role={failed ? 'alert' : offer?.note ? 'status' : undefined}
         className={cn(

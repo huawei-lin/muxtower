@@ -55,7 +55,8 @@ const textHeight = (text: string | null | undefined) =>
  *  rows come into it. */
 export function estimateEntry(entry: Entry): number {
   if (entry.kind === 'earlier') return 56
-  if (entry.kind === 'outgoing') return 40 + Math.min(textHeight(entry.message.text), 8 * LINE)
+  if (entry.kind === 'outgoing')
+    return 40 + (entry.message.images?.length ? 72 : 0) + (entry.message.text ? Math.min(textHeight(entry.message.text), 8 * LINE) : 0)
   const mark = entry.mark ? 32 : 0
   const { row } = entry
   if (row.kind === 'tools') return mark + 24

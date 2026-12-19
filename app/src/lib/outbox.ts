@@ -9,11 +9,27 @@ export const CONFIRM_MS = 60_000
  *  not to have gone in (its transcript is read every second or two). */
 export const GRACE_MS = 10_000
 
+/** A picture sent with a message, kept as a Blob so it renders via `useObjectUrl` and can be resent. */
+export interface OutgoingImage {
+  id: string
+  blob: Blob
+  type: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+}
+
+export interface OutgoingAttachments {
+  images?: OutgoingImage[]
+  files?: string[]
+  attachments?: string[]
+}
+
 /** A message sent to a session with a conversation, shown in it until the conversation has it.
  *  `afterSeq`: the newest item the conversation had when it was sent; only a later prompt confirms it. */
 export interface Outgoing {
   id: string
   text: string
+  images?: OutgoingImage[]
+  files?: string[]
+  attachments?: string[]
   sentAt: number
   afterSeq: number
   /** Its request is still on its way (after that, it waits for the conversation). */
@@ -42,7 +58,7 @@ interface Outbox {
   /** Per session (`daemonId/sessionId`, as drafts are keyed), in the order sent. Not persisted: a
    *  reload shows the conversation as the daemon has it. */
   sent: Record<string, Outgoing[]>
-  add: (key: string, text: string, afterSeq: number, queued?: boolean) => string
+  add: (key: string, text: string, afterSeq: number, queued?: boolean, attached?: OutgoingAttachments) => string
   settle: (key: string, id: string, held?: boolean) => void
   /** Its request failed: it stays, said so, until sent again or put away. */
   fail: (key: string, id: string, reason: string) => void
@@ -55,9 +71,19 @@ interface Outbox {
 
 export const useOutbox = create<Outbox>()((set) => ({
   sent: {},
-  add: (key, text, afterSeq, queued) => {
+  add: (key, text, afterSeq, queued, attached) => {
     const id = randomId()
-    const entry: Outgoing = { id, text, sentAt: Date.now(), afterSeq, sending: true, ...(queued ? { queued } : {}) }
+    const entry: Outgoing = {
+      id,
+      text,
+      ...(attached?.images?.length ? { images: attached.images } : {}),
+      ...(attached?.files?.length ? { files: attached.files } : {}),
+      ...(attached?.attachments?.length ? { attachments: attached.attachments } : {}),
+      sentAt: Date.now(),
+      afterSeq,
+      sending: true,
+      ...(queued ? { queued } : {}),
+    }
     set((s) => ({ sent: { ...s.sent, [key]: [...(s.sent[key] ?? []), entry] } }))
     return id
   },
@@ -97,9 +123,10 @@ export const useOutbox = create<Outbox>()((set) => ({
 }))
 
 // How a prompt may be recorded otherwise than typed: Claude Code wraps pasted text in tags (older versions
-// kept only a placeholder for it), and spacing changes.
+// kept only a placeholder for it), agents record image placeholders like `[Image]`, `[Image #1]` or `<image>`,
+// and spacing changes.
 const PASTED = /<\/?pasted_content\b[^>]*>/g
-const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+[^\]]*\]/g
+const PLACEHOLDER = /\[(?:Pasted text|Image)(?:\s*#\d+)?[^\]]*\]|<image>/gi
 const keyOf = (text: string) => text.replace(PASTED, '').replace(/\s+/g, '')
 
 // Older quotes can contain a blank math strut. Only compare a cleaned copy of the outgoing
@@ -107,12 +134,18 @@ const keyOf = (text: string) => text.replace(PASTED, '').replace(/\s+/g, '')
 function candidate(message: Outgoing) {
   const key = keyOf(message.text)
   const clean = message.text.replace(/^>[ \t\u200b]+$/gm, '>')
-  return { message, key, stripped: clean === message.text ? undefined : keyOf(clean) }
+  return {
+    message,
+    key,
+    stripped: clean === message.text ? undefined : keyOf(clean),
+    hasImages: Boolean(message.images?.length),
+    hasFiles: Boolean(message.files?.length),
+  }
 }
 
 export const newestSeq = (items: ConversationItem[] | undefined) => (items ?? []).reduce((max, i) => Math.max(max, i.seq), -1)
 
-/** Reserve exact echoes across the whole batch before trying spacing, quote struts and finally
+/** Reserve exact echoes across the whole batch before trying spacing, quote struts, attachments and finally
  *  paste placeholders. Equal sends wait in order. A relaxed match between distinct candidates
  *  cannot tell us which one went in. Each prompt stays claimed across conversation updates. */
 export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<string, number> {
@@ -126,11 +159,12 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<stri
   const prompts = items
     .filter((i) => i.kind === 'prompt' && open.some(({ message }) => i.seq > after(message)))
     .sort((a, b) => a.seq - b.seq)
-    .map(({ seq, text }) => {
+    .map(({ seq, text, media, images }) => {
       const raw = text ?? ''
       const key = keyOf(raw)
       const bare = keyOf(raw.replace(PASTED, '').replace(PLACEHOLDER, ''))
-      return { seq, raw, key, bare }
+      const hasMedia = Boolean(media?.length || images?.length)
+      return { seq, raw, key, bare, hasMedia }
     })
 
   function claim(matches: (m: ReturnType<typeof candidate>, prompt: (typeof prompts)[number]) => boolean) {
@@ -138,15 +172,37 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<stri
       if (used.has(prompt.seq)) continue
       const eligible = open.filter((m) => !done.has(m.message.id) && prompt.seq > after(m.message) && matches(m, prompt))
       const first = eligible[0]?.message
-      if (!first || eligible.some(({ message }) => message.text !== first.text)) continue
+      if (
+        !first ||
+        eligible.some(
+          ({ message }) =>
+            message.text !== first.text ||
+            Boolean(message.images?.length) !== Boolean(first.images?.length) ||
+            Boolean(message.files?.length) !== Boolean(first.files?.length),
+        )
+      )
+        continue
       used.add(prompt.seq)
       done.set(first.id, prompt.seq)
     }
   }
-  claim((m, p) => m.message.text === p.raw)
-  claim((m, p) => p.key.length > 0 && m.key === p.key)
-  claim((m, p) => m.stripped === p.key && /[^>]/.test(p.key))
-  claim((m, p) => p.bare.length < p.key.length && m.key.includes(p.bare))
+  const plain = (m: ReturnType<typeof candidate>) => !m.hasImages && !m.hasFiles
+  const hasNames = (m: ReturnType<typeof candidate>, raw: string) => (m.message.files ?? []).every((name) => raw.includes(name))
+  claim((m, p) => plain(m) && m.message.text === p.raw)
+  claim((m, p) => plain(m) && p.key.length > 0 && m.key === p.key)
+  claim((m, p) => plain(m) && m.stripped === p.key && /[^>]/.test(p.key))
+  claim((m, p) => plain(m) && p.bare.length < p.key.length && m.key.includes(p.bare))
+  // Image-only prompts: media present with empty/placeholder text, or placeholder-only text ("[Image]", "<image>")
+  claim((m, p) => m.hasImages && !m.hasFiles && !m.key && p.bare === '' && (p.hasMedia || p.key.length > 0))
+  // Text + images: prompt carries media or an image placeholder alongside the sent text
+  claim(
+    (m, p) =>
+      m.hasImages && m.key.length > 0 && (p.hasMedia || p.bare.length < p.key.length) && (p.bare === m.key || p.bare.endsWith(m.key)),
+  )
+  // File attachments (optionally with text or images): daemon pastes each file path ahead of the text
+  claim((m, p) => m.hasFiles && hasNames(m, p.raw) && (!m.key || p.bare.endsWith(m.key)))
+  // Fallback for image + text if an older agent recorded the text without media refs or placeholders
+  claim((m, p) => m.hasImages && m.key.length > 0 && p.bare === m.key)
   return done
 }
 

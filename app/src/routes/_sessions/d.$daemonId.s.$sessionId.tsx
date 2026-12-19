@@ -66,6 +66,8 @@ import { useDictation } from '@/features/voice/hooks/use-dictation'
 import { composerNote, entryKey, waitingNote } from '@/features/sessions/model/facets'
 import type { Session } from '@/lib/api/types'
 import { useOutgoing } from '@/lib/use-outbox'
+import type { ShownOutgoing } from '@/lib/outbox'
+import { base64 } from '@/features/terminal/images'
 import { withKeys } from '@/lib/shortcuts'
 import { useShortcut } from '@/lib/use-shortcut'
 import { directPlace, useFallback } from '@/lib/daemons/fallback'
@@ -234,8 +236,33 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     send.mutate({ text, enter: true }, { onSuccess: tracked?.sent, onError: tracked?.failed })
   }
   // One that did not go in (or failed), sent again as a new message.
-  const resend = (message: { id: string; text: string }) => {
+  const resend = async (message: ShownOutgoing) => {
     outgoing.dismiss(message.id)
+    if (message.images?.length || message.attachments?.length) {
+      const tracked = outgoing.track?.(message.text, {
+        ...(message.images?.length ? { images: message.images } : {}),
+        ...(message.files?.length ? { files: message.files } : {}),
+        ...(message.attachments?.length ? { attachments: message.attachments } : {}),
+      })
+      try {
+        const { signal } = new AbortController()
+        const encoded = await Promise.all(
+          (message.images ?? []).map(async (img) => ({ media_type: img.type, data: await base64(img.blob, signal) })),
+        )
+        send.mutate(
+          {
+            text: message.text,
+            enter: true,
+            images: encoded,
+            ...(message.attachments?.length ? { attachments: message.attachments } : {}),
+          },
+          { onSuccess: tracked?.sent, onError: tracked?.failed },
+        )
+      } catch (error) {
+        tracked?.failed(error instanceof Error ? error : new Error('Could not read that picture.'))
+      }
+      return
+    }
     reply(message.text)
   }
 

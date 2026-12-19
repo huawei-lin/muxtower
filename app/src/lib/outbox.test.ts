@@ -153,3 +153,31 @@ it('a conversation started again: the slash commands sent before it was first se
     vi.useRealTimers()
   }
 })
+
+it('confirms image-only, image+text, and file-attached outgoing messages across agent prompt formats', () => {
+  const img = { id: 'img-1', blob: new Blob(['png'], { type: 'image/png' }), type: 'image/png' as const }
+  const sent = [
+    { id: 't1', text: 'check garage', sentAt: 0, afterSeq: 0, sending: false },
+    { id: 'img-only-1', text: '', images: [img], sentAt: 0, afterSeq: 0, sending: false },
+    { id: 'img-only-2', text: '', images: [img], sentAt: 0, afterSeq: 0, sending: false },
+    { id: 'img-text', text: 'this one', images: [img], sentAt: 0, afterSeq: 0, sending: false },
+    { id: 'file-only', text: '', files: ['spec.pdf'], attachments: ['a1'], sentAt: 0, afterSeq: 0, sending: false },
+  ]
+  const items = [
+    { seq: 1, kind: 'prompt' as const, text: 'check garage' },
+    { seq: 2, kind: 'prompt' as const, text: '[Image]', media: [{ source: 'file' as const, kind: 'image' as const, path: 'a.png' }] },
+    { seq: 3, kind: 'prompt' as const, text: '', media: [{ source: 'inline' as const, kind: 'image' as const, index: 0 }] },
+    { seq: 4, kind: 'prompt' as const, text: 'this one', media: [{ source: 'file' as const, kind: 'image' as const, path: 'b.png' }] },
+    { seq: 5, kind: 'prompt' as const, text: '/tmp/attachments/spec.pdf' },
+  ]
+  const done = confirmed(sent, items)
+  expect(done).toEqual(
+    new Map([
+      ['t1', 1],
+      ['img-only-1', 2],
+      ['img-only-2', 3],
+      ['img-text', 4],
+      ['file-only', 5],
+    ]),
+  )
+})

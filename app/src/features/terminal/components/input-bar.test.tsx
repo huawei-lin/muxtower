@@ -330,6 +330,31 @@ describe('InputBar', () => {
     expect(screen.queryByRole('list', { name: 'Pictures' })).toBeNull()
   })
 
+  it('tracks image-only sends in the outbox so the picture stays visible while queued', async () => {
+    device(false)
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
+    const sent = vi.fn()
+    const failed = vi.fn()
+    const track = vi.fn(() => ({ sent, failed }))
+    render(<InputBar daemonId="nas" sessionId="s1" images track={track} />)
+    const shot = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' })
+    await act(async () => {
+      fireEvent.paste(box(), { clipboardData: { files: [shot] } })
+    })
+    await vi.waitFor(() => expect(screen.getByRole('list', { name: 'Pictures' }).querySelectorAll('img')).toHaveLength(1))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    })
+    await vi.waitFor(() => expect(sent).toHaveBeenCalled())
+    expect(track).toHaveBeenCalledWith(
+      '',
+      expect.objectContaining({
+        images: [expect.objectContaining({ type: 'image/png' })],
+      }),
+    )
+    expect(failed).not.toHaveBeenCalled()
+  })
+
   it('keeps pasted pictures alongside draft text when switching to another session and coming back', async () => {
     device(false)
     vi.stubGlobal(

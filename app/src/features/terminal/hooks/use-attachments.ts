@@ -56,11 +56,17 @@ export function useAttachments(key: string, enabled = true) {
 export function takeAttachments(key: string) {
   const draft = attachmentDraft(key)
   if (!draft || draft.pending || draft.files.some((f) => f.status === 'uploading')) return
+  const readyFiles = draft.files.filter((f) => f.status === 'ready')
   const id = Symbol()
   const sending = new Map(draft.sending)
-  sending.set(id, { pictures: draft.pictures, files: draft.files.filter((f) => f.status === 'ready') })
+  sending.set(id, { pictures: draft.pictures, files: readyFiles })
+  const summary = {
+    images: draft.pictures.map(({ id: picId, blob, type }) => ({ id: picId, blob, type })),
+    files: readyFiles.map((f) => f.file.name),
+    attachments: readyFiles.flatMap((f) => (f.attachment ? [f.attachment.id] : [])),
+  }
   saveAttachments(key, { ...emptyDraft(), owner: draft.owner, sending })
-  return receipt(key, id)
+  return { ...receipt(key, id), summary }
 }
 
 // A dispatched request can outlive its draft. Keep only its address in the callbacks.

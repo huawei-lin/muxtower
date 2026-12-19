@@ -40,18 +40,29 @@ async function submitAttached(
   key: string,
   { text, quotes, message }: { text: string; quotes: Quote[]; message: string },
   send: ReturnType<typeof useSendInput>['mutateAsync'],
+  track?: Track,
 ) {
   const taken = takeAttachments(key)
   if (!taken) return
   const { setDraft, setQuotes } = useDrafts.getState()
   setDraft(key, '')
   setQuotes(key, [])
+  const tracked = track?.(message, taken.summary)
   try {
     const encoded = await taken.encode()
-    if (!encoded || !taken.valid()) return
-    await send({ text: message, enter: true, ...encoded })
+    if (!encoded || !taken.valid()) {
+      tracked?.failed(new Error('Could not read that picture.'))
+      return
+    }
+    const result = await send({ text: message, enter: true, ...encoded })
+    tracked?.sent(result)
     taken.finish(true)
-  } catch {
+  } catch (error) {
+    if (tracked) {
+      tracked.failed(error instanceof Error ? error : new Error('Could not send that message.'))
+      taken.finish(true)
+      return
+    }
     if (!taken.valid()) return
     const now = useDrafts.getState()
     setDraft(key, [text, now.drafts[key] ?? ''].filter(Boolean).join('\n'))
@@ -236,7 +247,7 @@ function Composer({
     if (pictures.pending) return // a picture is still being made small: Send waits for it
     if (files.uploading) return setWaiting(files.signal)
     setWaiting(undefined)
-    if (attached) return void submitAttached(draftKey, now(), send.mutateAsync)
+    if (attached) return void submitAttached(draftKey, now(), (track ? sendTracked : send).mutateAsync, track)
     const { text, quotes, message } = now()
     if (!message) return
     const [sentText, sentQuotes] = [text, quotes]
