@@ -2,6 +2,14 @@
 
 muxtower lets coding agents running in tmux on a remote machine (and, optionally, Claude Code Remote Control sessions anywhere) be approved and driven from a phone. It is server-side and headless: `muxtower serve` runs next to the agents, exposes a typed HTTP + WebSocket API behind a single Bearer token, and is meant to sit behind any reverse proxy. The web app is a client of that API, nothing more.
 
+## Choosing an agent interface
+
+Keep terminal sessions accessible through tmux. Prefer a public API when it can target the right thread without taking over the session.
+
+For Codex threads managed through the shared app-server, reuse `SharedCodexSource` to send by thread ID regardless of terminal focus.
+
+Treat the Agent Client Protocol (ACP) as optional. Check each runtime for the commands you need and whether it allows concurrent access to a live session.
+
 ## Pieces
 
 | piece | what | ships as |
@@ -26,9 +34,9 @@ muxtower lets coding agents running in tmux on a remote machine (and, optionally
 
 ### Side chat (design decision)
 
-For a side question, use the CLI’s own fork capability in a separate process with its own input and output. Start from the main thread’s context and keep follow-ups in the fork. Offer this only where the runtime supports it. If the fork fails, tell the user before offering a shorter excerpt as context.
+Each question starts a fresh CLI fork with the latest main context and recent side exchanges. Separate input leaves the main pane’s focus alone. If the fork fails, the user can choose a [recent excerpt](agents.md#side-chat).
 
-In Codex CLI 0.177.3, a native `/btw` thread had `thread_source: tui_side_chat` and a `forked_from_id` pointing to the main thread. Hooks and transcript metadata identified which thread produced an answer. They could not guarantee which thread would receive the next keystroke. Focus can change between a screen check and a send, so a team task meant for the main thread could land in the side chat. A separate process leaves the main pane’s focus alone. Revisit this choice if the CLI can address input to a specific thread directly.
+For side chat, the shared server could stream replies without starting a process per question. Revisit it when it can reach the same live thread and enforce the side chat’s tool restrictions. A read-only filesystem alone does not restrict MCP tools.
 
 ## State detection: runtime adapters
 

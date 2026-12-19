@@ -6,7 +6,9 @@ muxtower is built for mobile and desktop browsers. The web app talks to the daem
 
 muxtower acts as scaffolding around CLI agents. Without muxtower, each agent should run exactly as it always has. With muxtower, people can manage those same agents across machines from a phone. The two should be able to evolve independently.
 
-That means respecting what each CLI agent actually supports. A hardcoded workaround for a missing capability can break with the next agent update.
+Keep the native CLI usable as it evolves. A new command should work in Terminal before muxtower knows about it. Use [public interfaces](docs/design.md#choosing-an-agent-interface) where they help.
+
+Hardcoded workarounds can break with the next CLI update.
 
 Claude Code Remote Control is an exception. It relies on an undocumented interface, but frequent use justifies the extra maintenance.
 
@@ -29,6 +31,6 @@ Claude Code Remote Control is an exception. It relies on an undocumented interfa
 - Hardcoded checks for specific agents, devices, roles, or personal settings in shared code
 - Changes that bypass runtime definitions, registries, or capability checks
 - Features or settings tailored to one person’s workflow
-- Features that duplicate what an agent or IDE already does, such as a separate side chat for one agent
+- Features that duplicate what an agent or IDE already does
 - Heavy dependencies for rarely used features
 - Changes that slow down core workflows to support optional features
