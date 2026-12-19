@@ -1373,7 +1373,7 @@ def test_slash_autocomplete_popup_sends_message_instead_of_holding(
     )
     assert sent.status_code == 204, sent.text
     assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"] == []
-    assert ("text", "选 1，帮我装 Node") in pane.sent
+    assert ("paste", "选 1，帮我装 Node") in pane.sent
 
     # A genuine ask_question dialog on Antigravity dismisses on Escape and never types raw text into the menu
     # (falling back to held auto-delivery when the menu stays open past the wait window).
