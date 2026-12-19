@@ -108,7 +108,10 @@ export function SidePanel({
         data-drawer=""
         data-component="side-chat"
         style={style}
-        className={cn('fixed inset-y-0 right-0 z-50 flex w-[min(92vw,24rem)] flex-col border-l border-border bg-bg shadow-card', className)}
+        className={cn(
+          'fixed inset-y-0 right-0 z-50 flex w-[min(92vw,24rem)] flex-col border-l border-border bg-bg pt-[env(safe-area-inset-top)] shadow-card',
+          className,
+        )}
       >
         {handle}
         {children}
