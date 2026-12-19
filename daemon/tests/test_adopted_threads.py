@@ -53,6 +53,13 @@ def test_adopted_guard_expires_with_pane(
     assert live.hook is None and live.last_message is None and live.main_thread is None
     if tick_first:
         assert live.multiple_threads
+    else:
+        # tmux reports an unreadable pid as zero. That cannot disprove the saved guard.
+        pane.info = replace(pane.info, pid=0)
+        with pytest.raises(Conflict, match="Terminal"):
+            restored.state.approvals.approve(record.id, None)
+        assert not pane.sent
+        pane.info = replace(pane.info, pid=123)
     with pytest.raises(Conflict, match="Terminal"):
         restored.state.approvals.approve(record.id, None)
     assert live.multiple_threads and not pane.sent
@@ -60,3 +67,13 @@ def test_adopted_guard_expires_with_pane(
     replacement = restart()
     assert not replacement.state.sessions.live_of(record.id).multiple_threads
     assert replacement.state.sessions.get(record.id).last_message is None
+
+
+def test_unknown_pid_without_saved_guard_does_not_block_an_ordinary_pane(app: FastAPI, tmux: FakeTmux) -> None:
+    pane = tmux.add_pane("default", "work", "codex")
+    pane.screen = screens.CODEX_COMMAND
+    assert pane.info.pid == 0
+    app.state.monitor.tick()
+    (record,) = app.state.sessions.repo.list()
+    app.state.approvals.approve(record.id, None)
+    assert pane.sent == [("key", "Enter")]

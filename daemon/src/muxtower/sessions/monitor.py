@@ -179,6 +179,9 @@ class Monitor(Reconciler):
             or (record.source == SessionSource.LAUNCHED and pane.session_id != record.id)
         ):
             return True
+        # An unreadable identity cannot retire a saved guard. Leave it pending for a valid sample.
+        if live.adopted_guard and (not pane.pid or not record.server_id):
+            return True
         reader, _, home, _ = self._reader(record, pane.pid)
         if home and not reader:
             return True
