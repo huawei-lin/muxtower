@@ -1256,6 +1256,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session File
+         * @description A local file linked in the session's conversation, read from the machine the session runs on (proxied
+         *     from its node when remote). Streamed in pieces; never cached long-term since agents may edit files.
+         *     Inline previews reject files over 25 MB with 413 and file size metadata; `download=true` streams any size.
+         */
+        get: operations["get_session_file_v1_sessions__session_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/fresh-start": {
         parameters: {
             query?: never;
@@ -3302,6 +3324,18 @@ export interface components {
              * @description POST /v1/sessions/{id}/summary can make reply summaries
              */
             summaries: boolean;
+        };
+        /**
+         * FileTooLarge
+         * @description Returned with 413 when a linked file exceeds the inline preview cap (`download=true` streams it).
+         */
+        FileTooLarge: {
+            /** Detail */
+            detail: string;
+            /** Max Bytes */
+            max_bytes: number;
+            /** Size */
+            size: number;
         };
         /**
          * FireByName
@@ -9004,6 +9038,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_file_v1_sessions__session_id__file_get: {
+        parameters: {
+            query: {
+                path: string;
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the linked file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description not a regular file, or cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the conversation links no such file */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the session's machine cannot be reached now (a node whose link is down) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the file is no longer there */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description larger than 25 MB for inline preview (pass download=true to download) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileTooLarge"];
                 };
             };
             /** @description Validation Error */

@@ -2,9 +2,11 @@
 
 import json
 import os
+from urllib.parse import quote
 
 from muxtower.claude_conversation import SLOTS
 from muxtower.errors import NotFound
+from muxtower.sessions.file_reading import item_linked_files
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages, compatible, position
 from muxtower.sessions.models import Conversation, MediaSource
 from muxtower.sessions.transcript_formats import TranscriptKind, kind_of
@@ -125,6 +127,32 @@ class TranscriptReads:
                     builder._seq = n - 1
                     items = builder.feed_lines([raw])
                     if any(m.source == MediaSource.FILE and m.path == written for i in items for m in i.media):
+                        return True
+        except OSError:
+            return False
+        return False
+
+    def links(self, path: str, target: str, key: str | None = None) -> bool:
+        """Blocking: whether an item of the whole transcript links the local file `target` (`sessions/files.py`),
+        by the same rules as the items kept. For a file linked further back than the items kept in memory."""
+        kind = kind_of(key, path)
+        base = os.path.basename(target.rstrip("/")) or target
+        encoded = quote(base, safe="")
+        needles = {
+            base.encode(),
+            json.dumps(base)[1:-1].encode(),
+            encoded.encode(),
+            json.dumps(encoded)[1:-1].encode(),
+        }
+        try:
+            with kind.open(path) as f:
+                for n, raw in enumerate(f, 1):
+                    if not any(needle in raw for needle in needles):
+                        continue
+                    builder = kind.builder()
+                    builder._seq = n - 1
+                    items = builder.feed_lines([raw])
+                    if any(target in item_linked_files(item) for item in items):
                         return True
         except OSError:
             return False
