@@ -641,3 +641,82 @@ it('jumps to line ranges (#L5-L42, doc.md:5-42) and section anchors (#3.2) in an
     window.matchMedia = originalMatchMedia
   }
 })
+
+it('shows a download page for files over 25 MB and downloads them via download=true with retry on failure', async () => {
+  const createdBlobs: Blob[] = []
+  URL.createObjectURL = vi.fn((blob: Blob) => {
+    createdBlobs.push(blob)
+    return 'blob:large-download'
+  })
+  URL.revokeObjectURL = vi.fn()
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  const daemon = addDaemon()
+  let downloadAttempts = 0
+
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions/worker~s1/file`, ({ request }) => {
+      const url = new URL(request.url)
+      const path = url.searchParams.get('path')
+      const download = url.searchParams.get('download') === 'true'
+      if (path === '/srv/promo.mp4') {
+        if (!download) {
+          return HttpResponse.json({ detail: 'larger than 25 MB', size: 48_000_000, max_bytes: 25 * 1024 * 1024 }, { status: 413 })
+        }
+        downloadAttempts += 1
+        if (downloadAttempts === 1) {
+          return HttpResponse.json({ detail: 'worker is offline' }, { status: 409 })
+        }
+        return new HttpResponse(new Uint8Array([1, 2, 3, 4]), {
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': '4',
+          },
+        })
+      }
+      return HttpResponse.json({ detail: 'larger than 25 MB' }, { status: 413 })
+    }),
+  )
+
+  render(
+    <ConversationView
+      items={[
+        {
+          seq: 1,
+          kind: 'reply',
+          text: 'Rendered [promo.mp4](file:///srv/promo.mp4) and [legacy.bin](file:///srv/legacy.bin).',
+        },
+      ]}
+      source={{ daemonId: daemon.id, sessionId: 'worker~s1' }}
+    />,
+    { wrapper: wrapper() },
+  )
+
+  // File > 25 MB with size metadata shows the download page instead of an error dead-end
+  fireEvent.click(screen.getByRole('button', { name: 'promo.mp4' }))
+  const dialog = await screen.findByRole('dialog', { name: 'promo.mp4' })
+  expect(await screen.findByText(/too large to preview inline \(over 25 MB\)/i)).toBeTruthy()
+  expect(dialog.textContent).toContain('/srv/promo.mp4 · 48 MB')
+  expect(screen.getByRole('group', { name: 'promo.mp4' }).textContent).toContain('48 MB')
+
+  // First download fails (node offline) -> shows error and Retry button
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+  expect(await screen.findByText('worker is offline')).toBeTruthy()
+  expect(clickSpy).not.toHaveBeenCalled()
+
+  // Retry succeeds -> downloads via download=true and saves blob
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await vi.waitFor(() => {
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+  })
+  expect(downloadAttempts).toBe(2)
+  expect(createdBlobs.length).toBe(1)
+  expect(await createdBlobs[0]!.arrayBuffer()).toEqual(new Uint8Array([1, 2, 3, 4]).buffer)
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+  // Older daemon returning 413 without size metadata still shows the download page
+  fireEvent.click(screen.getByRole('button', { name: 'legacy.bin' }))
+  expect(await screen.findByText('Over 25 MB')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
+
+  clickSpy.mockRestore()
+})

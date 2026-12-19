@@ -122,7 +122,9 @@ def test_only_regular_files_and_size_or_missing_errors(tmp_path: Path, where: tu
     (work / "docs" / "real.md").write_text("hello")
     (work / "docs" / "gone.md").write_text("bye")
     with open(work / "docs" / "huge.md", "wb") as f:
-        f.truncate(MAX_BYTES + 1)
+        f.truncate(MAX_BYTES + 16)
+        f.seek(MAX_BYTES)
+        f.write(b"0123456789abcdef")
     links = {
         "fifo.md": work / "pipe",
         "dir.md": work / "docs",
@@ -138,7 +140,18 @@ def test_only_regular_files_and_size_or_missing_errors(tmp_path: Path, where: tu
     statuses = {n: client.get(f"/v1/sessions/{sid}/file", params={"path": f"./{n}"}).status_code for n in links}
     assert statuses == {"fifo.md": 400, "dir.md": 400, "null.md": 400, "ok.md": 200}
     assert client.get(f"/v1/sessions/{sid}/file", params={"path": "docs/gone.md"}).status_code == 410
-    assert client.get(f"/v1/sessions/{sid}/file", params={"path": "docs/huge.md"}).status_code == 413
+
+    too_large = client.get(f"/v1/sessions/{sid}/file", params={"path": "docs/huge.md"})
+    assert too_large.status_code == 413
+    assert too_large.json() == {"detail": "larger than 25 MB", "size": MAX_BYTES + 16, "max_bytes": MAX_BYTES}
+
+    downloaded = client.get(f"/v1/sessions/{sid}/file", params={"path": "docs/huge.md", "download": "true"})
+    assert downloaded.status_code == 200
+    assert downloaded.headers["content-length"] == str(MAX_BYTES + 16)
+    assert downloaded.headers["content-disposition"] == "attachment; filename*=UTF-8''huge.md"
+    assert downloaded.headers["content-type"] == "application/octet-stream"
+    assert len(downloaded.content) == MAX_BYTES + 16
+    assert downloaded.content[-16:] == b"0123456789abcdef"
 
 
 def test_codex_rollout_transcript_linked_file_is_served(tmp_path: Path, where: tuple[Path, Path]) -> None:
@@ -214,7 +227,17 @@ def test_a_nodes_linked_file_is_pulled_over_the_link_in_small_pieces(
         big_md += big_md
     big_md = big_md[: 2 * MB + 12345]
     (work / "docs" / "big.md").write_bytes(big_md)
-    transcript = said("assistant", text(f"Generated [big.md](file://{work}/docs/big.md#L1-L10)."))
+    with open(work / "docs" / "oversized.bin", "wb") as f:
+        f.truncate(MAX_BYTES + 8)
+        f.seek(MAX_BYTES)
+        f.write(b"END-DATA")
+    transcript = said(
+        "assistant",
+        text(
+            f"Generated [big.md](file://{work}/docs/big.md#L1-L10) and "
+            f"[oversized.bin](file://{work}/docs/oversized.bin)."
+        ),
+    )
 
     node_root = tmp_path / "node"
     node_root.mkdir()
@@ -252,6 +275,16 @@ def test_a_nodes_linked_file_is_pulled_over_the_link_in_small_pieces(
     assert got.headers["content-disposition"] == "attachment; filename*=UTF-8''big.md"
     assert len(frames) > 3 and max(frames) < MB
     assert READ_BYTES < MB
+
+    oversized_preview = client.get(url, params={"path": f"{work}/docs/oversized.bin"})
+    assert oversized_preview.status_code == 413
+    assert oversized_preview.json() == {"detail": "larger than 25 MB", "size": MAX_BYTES + 8, "max_bytes": MAX_BYTES}
+    frames.clear()
+    oversized_dl = client.get(url, params={"path": f"{work}/docs/oversized.bin", "download": "true"})
+    assert oversized_dl.status_code == 200
+    assert len(oversized_dl.content) == MAX_BYTES + 8
+    assert oversized_dl.content[-8:] == b"END-DATA"
+    assert len(frames) > 50 and max(frames) < MB
 
     session.offline = True
     assert client.get(url, params={"path": f"{work}/docs/big.md"}).status_code == 409

@@ -2,6 +2,7 @@ import { AppWindow, Code, Download, Eye, Maximize2, Minimize2, PanelRight, Rotat
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { FileCard } from '@/components/ui/file-card'
 import { CsvPreviewTable, HtmlPreviewFrame, PdfPreviewFrame, TextLinesPreview } from '@/components/ui/file-preview-frame'
 import { Spinner } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
@@ -11,11 +12,11 @@ import { PreviewPane } from '@/components/ui/preview-pane'
 import { VideoPlayer } from '@/components/ui/video'
 import { ZoomableImage } from '@/components/ui/zoomable-image'
 import { ApiError } from '@/lib/api/client'
-import { formatSize } from '@/lib/file-name'
+import { formatSize, splitName } from '@/lib/file-name'
 import { saveBlob } from '@/lib/save-blob'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useObjectUrl } from '@/lib/use-object-url'
-import { useSessionFile } from '../api/use-session-file'
+import { type DownloadProgress, useDownloadSessionFile, useSessionFile } from '../api/use-session-file'
 import { DEFAULT_FILE_PREVIEW_STATE, filePreviewKey, useFilePreviewStore, type FilePreviewLocation } from '../file-preview-store'
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
@@ -127,7 +128,7 @@ export function classifyFile(name: string, bytes: Uint8Array): Exclude<Preview, 
 function errorMessage(error: unknown): { message: string; retryable: boolean } {
   if (error instanceof ApiError) {
     if (error.status === 410) return { message: 'This file is no longer there.', retryable: false }
-    if (error.status === 413) return { message: 'This file is too large to open (over 25 MB).', retryable: false }
+    if (error.status === 413) return { message: 'This file is too large to download (over 25 MB).', retryable: false }
     if (error.status === 404) return { message: 'This file could not be opened from this session.', retryable: false }
     if (error.status === 400) return { message: error.message || 'This file cannot be read.', retryable: false }
     if (error.status === 409) {
@@ -242,6 +243,10 @@ function FilePreviewContent({
 }) {
   const name = useMemo(() => fileNameOf(path), [path])
   const query = useSessionFile(daemonId, sessionId, path, openId)
+  const download = useDownloadSessionFile(daemonId, sessionId)
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null)
+  const loadedBlob = query.data?.kind === 'blob' ? query.data.blob : null
+  const oversized = query.data?.kind === 'too-large' ? query.data : null
   const mode = useFilePreviewStore((s) => s.byKey[sessionKey]?.mode ?? DEFAULT_FILE_PREVIEW_STATE.mode)
   const fullscreen = useFilePreviewStore((s) => s.byKey[sessionKey]?.fullscreen ?? DEFAULT_FILE_PREVIEW_STATE.fullscreen)
   const showSource = useFilePreviewStore((s) => s.byKey[sessionKey]?.showSource ?? DEFAULT_FILE_PREVIEW_STATE.showSource)
@@ -259,38 +264,57 @@ function FilePreviewContent({
   const highlightCleanupRef = useRef<(() => void) | null>(null)
   useEffect(() => () => highlightCleanupRef.current?.(), [])
   const [decoded, setDecoded] = useState<{ blob: Blob; preview: Exclude<Preview, { kind: 'loading' }> } | null>(() => {
-    const cached = query.data ? decodedPreviewByBlob.get(query.data) : undefined
-    return query.data && cached ? { blob: query.data, preview: cached } : null
+    const cached = loadedBlob ? decodedPreviewByBlob.get(loadedBlob) : undefined
+    return loadedBlob && cached ? { blob: loadedBlob, preview: cached } : null
   })
 
   useEffect(() => {
-    const blob = query.data
-    if (!blob || !name) return
-    const cached = decodedPreviewByBlob.get(blob)
+    if (!loadedBlob || !name) return
+    const cached = decodedPreviewByBlob.get(loadedBlob)
     if (cached) {
-      setDecoded((prev) => (prev?.blob === blob ? prev : { blob, preview: cached }))
+      setDecoded((prev) => (prev?.blob === loadedBlob ? prev : { blob: loadedBlob, preview: cached }))
       return
     }
     let cancelled = false
-    void blob.arrayBuffer().then((buffer) => {
+    void loadedBlob.arrayBuffer().then((buffer) => {
       if (cancelled) return
       const classified = classifyFile(name, new Uint8Array(buffer))
-      decodedPreviewByBlob.set(blob, classified)
-      setDecoded({ blob, preview: classified })
+      decodedPreviewByBlob.set(loadedBlob, classified)
+      setDecoded({ blob: loadedBlob, preview: classified })
     })
     return () => {
       cancelled = true
     }
-  }, [query.data, name])
+  }, [loadedBlob, name])
 
   const inPane = canDock && mode === 'pane'
-  const preview: Preview = query.data
-    ? decoded?.blob === query.data
+  const preview: Preview = loadedBlob
+    ? decoded?.blob === loadedBlob
       ? decoded.preview
-      : (decodedPreviewByBlob.get(query.data) ?? { kind: 'loading' })
-    : { kind: 'loading' }
+      : (decodedPreviewByBlob.get(loadedBlob) ?? { kind: 'loading' })
+    : oversized
+      ? { kind: 'too-large' }
+      : { kind: 'loading' }
   const failed = query.isError ? errorMessage(query.error) : null
-  const description = query.data ? `${path} · ${formatSize(query.data.size)}` : path
+  const downloadFailed = download.isError ? errorMessage(download.error) : null
+  const fileSize = loadedBlob ? loadedBlob.size : (oversized?.size ?? null)
+  const description = fileSize !== null ? `${path} · ${formatSize(fileSize)}` : path
+  const limitMb = oversized?.maxBytes ? Math.round(oversized.maxBytes / (1024 * 1024)) : 25
+  const oversizedDetail = download.isPending
+    ? downloadProgress
+      ? downloadProgress.total
+        ? `Downloading… ${formatSize(downloadProgress.loaded)} / ${formatSize(downloadProgress.total)}`
+        : `Downloading… ${formatSize(downloadProgress.loaded)}`
+      : 'Downloading…'
+    : downloadFailed
+      ? downloadFailed.message
+      : oversized?.size !== null && oversized?.size !== undefined
+        ? formatSize(oversized.size)
+        : `Over ${limitMb} MB`
+  const handleOversizedDownload = () => {
+    setDownloadProgress(null)
+    download.mutate({ path, name, onProgress: setDownloadProgress }, { onSettled: () => setDownloadProgress(null) })
+  }
   const fullscreenLabel = fullscreen ? 'Exit full screen' : 'Full screen'
   const hasSource = preview.kind === 'markdown' || preview.kind === 'html' || preview.kind === 'svg' || preview.kind === 'csv'
   const lockHeight =
@@ -341,7 +365,7 @@ function FilePreviewContent({
 
   const body = (
     <div ref={bodyRootRef} className={`flex flex-col gap-3 px-4 pb-4 ${lockHeight ? 'h-full' : 'min-h-full'}`}>
-      {query.data ? (
+      {loadedBlob ? (
         <div className={`${look.rule.bottom} flex shrink-0 items-center justify-end gap-2 pb-2`}>
           {hasSource ? (
             <Button size="sm" variant="ghost" onClick={() => setShowSource(sessionKey, !showSource)}>
@@ -349,7 +373,7 @@ function FilePreviewContent({
               {showSource ? 'Preview' : 'Source'}
             </Button>
           ) : null}
-          <Button size="sm" variant="secondary" onClick={() => saveBlob(query.data, name)}>
+          <Button size="sm" variant="secondary" onClick={() => saveBlob(loadedBlob, name)}>
             <Download aria-hidden /> Download
           </Button>
         </div>
@@ -401,6 +425,22 @@ function FilePreviewContent({
             <AudioPreview blob={preview.blob} name={name} />
           ) : preview.kind === 'pdf' ? (
             <PdfPreview blob={preview.blob} name={name} fullscreen={frameFullscreen} />
+          ) : oversized ? (
+            <div className="flex flex-col items-start gap-3 py-4">
+              <p className={ink.quiet}>This file is too large to preview inline (over {limitMb} MB). Download it to open locally.</p>
+              <FileCard
+                name={name}
+                {...splitName(name)}
+                detail={oversizedDetail}
+                tone={downloadFailed ? 'danger' : 'muted'}
+                action={
+                  <Button size="sm" variant="secondary" disabled={download.isPending} onClick={handleOversizedDownload}>
+                    {download.isPending ? <Spinner /> : <Download aria-hidden />}
+                    {download.isPending ? 'Downloading…' : downloadFailed ? 'Retry' : 'Download'}
+                  </Button>
+                }
+              />
+            </div>
           ) : (
             <p className={`${ink.quiet} py-4`}>
               {preview.kind === 'too-large'

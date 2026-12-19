@@ -1848,6 +1848,30 @@
         "title": "Features",
         "type": "object"
       },
+      "FileTooLarge": {
+        "description": "Returned with 413 when a linked file exceeds the inline preview cap (`download=true` streams it).",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "max_bytes": {
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "detail",
+          "size",
+          "max_bytes"
+        ],
+        "title": "FileTooLarge",
+        "type": "object"
+      },
       "FireByName": {
         "description": "`muxtower trigger <name>`: the owner's own script, on this machine (a node passes it to its hub).",
         "properties": {
@@ -12487,7 +12511,7 @@
     },
     "/v1/sessions/{session_id}/file": {
       "get": {
-        "description": "A local file linked in the session's conversation, read from the machine the session runs on (proxied\nfrom its node when remote). Streamed in pieces; never cached long-term since agents may edit files.",
+        "description": "A local file linked in the session's conversation, read from the machine the session runs on (proxied\nfrom its node when remote). Streamed in pieces; never cached long-term since agents may edit files.\nInline previews reject files over 25 MB with 413 and file size metadata; `download=true` streams any size.",
         "operationId": "get_session_file_v1_sessions__session_id__file_get",
         "parameters": [
           {
@@ -12506,6 +12530,16 @@
             "schema": {
               "title": "Path",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "download",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Download",
+              "type": "boolean"
             }
           }
         ],
@@ -12529,7 +12563,14 @@
             "description": "the file is no longer there"
           },
           "413": {
-            "description": "larger than 25 MB"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileTooLarge"
+                }
+              }
+            },
+            "description": "larger than 25 MB for inline preview (pass download=true to download)"
           },
           "422": {
             "content": {

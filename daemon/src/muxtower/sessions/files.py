@@ -2,8 +2,9 @@
 preview and download (`file_reading.py`, `file_routes.py`).
 
 Only paths linked in the session's conversation are served, only regular files (links followed; never a
-directory, pipe or device), at most MAX_BYTES, and always with download/sandbox headers so the browser never
-executes active content."""
+directory, pipe or device), and always with download/sandbox headers so the browser never executes active
+content. Inline previews cap at MAX_BYTES (`file_routes.py`); explicit downloads (`download=true`) stream
+regular files of any size in pieces."""
 
 import mimetypes
 import os
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
 
-from muxtower.errors import Gone, Invalid, TooLarge
+from muxtower.errors import Gone, Invalid
 
 MAX_BYTES = 25 * 1024 * 1024
 MAX_TARGET_LEN = 4096
@@ -187,14 +188,11 @@ def _open_regular(path: Path) -> tuple[int, os.stat_result]:
     if not stat.S_ISREG(info.st_mode):
         os.close(fd)
         raise Invalid("not a regular file")
-    if info.st_size > MAX_BYTES:
-        os.close(fd)
-        raise TooLarge(f"larger than {MAX_BYTES // (1024 * 1024)} MB")
     return fd, info
 
 
 def session_file_info(path: Path) -> SessionFileInfo:
-    """Stat a regular file on disk: Gone when missing, Invalid when not a regular file, TooLarge past MAX_BYTES."""
+    """Stat a regular file on disk: Gone when missing, Invalid when not a regular file."""
     fd, info = _open_regular(path)
     os.close(fd)
     name = path.name or "file"

@@ -1287,6 +1287,7 @@ export interface paths {
          * Get Session File
          * @description A local file linked in the session's conversation, read from the machine the session runs on (proxied
          *     from its node when remote). Streamed in pieces; never cached long-term since agents may edit files.
+         *     Inline previews reject files over 25 MB with 413 and file size metadata; `download=true` streams any size.
          */
         get: operations["get_session_file_v1_sessions__session_id__file_get"];
         put?: never;
@@ -3329,6 +3330,18 @@ export interface components {
              * @description POST /v1/sessions/{id}/summary can make reply summaries
              */
             summaries: boolean;
+        };
+        /**
+         * FileTooLarge
+         * @description Returned with 413 when a linked file exceeds the inline preview cap (`download=true` streams it).
+         */
+        FileTooLarge: {
+            /** Detail */
+            detail: string;
+            /** Max Bytes */
+            max_bytes: number;
+            /** Size */
+            size: number;
         };
         /**
          * FireByName
@@ -9084,6 +9097,7 @@ export interface operations {
         parameters: {
             query: {
                 path: string;
+                download?: boolean;
             };
             header?: never;
             path: {
@@ -9130,12 +9144,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description larger than 25 MB */
+            /** @description larger than 25 MB for inline preview (pass download=true to download) */
             413: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["FileTooLarge"];
+                };
             };
             /** @description Validation Error */
             422: {
