@@ -187,6 +187,44 @@ def test_a_long_or_multi_line_message_is_pasted_not_typed(app: FastAPI, client: 
     assert pauses == [0.3, 0.3]  # the paste lands before the Enter that sends it
 
 
+@pytest.mark.parametrize("binary", ["claude", "codex", "agy", "opencode"])
+def test_non_ascii_and_control_text_is_pasted_not_typed(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, binary: str
+) -> None:
+    """Short messages with non-ASCII (e.g. U+201C curly quote, U+2018, U+00B5, CJK) or control bytes go as
+    bracketed paste so TUIs never interpret them as Option/Alt/control shortcuts; printable ASCII stays typed."""
+    pane = tmux.add_pane("default", "work", binary)
+    app.state.monitor.tick()
+    sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
+    pauses: list[float] = []
+    monkeypatch.setattr("muxtower.terminal.service.time.sleep", pauses.append)
+
+    curly = "fix “quoted” and ‘single’ and µ values"
+    tabbed = "col1\tcol2"
+    plain = 'say "hello"'
+    slash = "/model"
+    for text in (curly, tabbed, plain, slash):
+        assert (
+            client.post(f"/v1/sessions/{sid}/input", json={"text": text, "enter": True}, headers=auth).status_code
+            == 204
+        )
+    assert pane.sent == [
+        ("paste", curly),
+        ("key", "Enter"),
+        ("paste", tabbed),
+        ("key", "Enter"),
+        ("text", plain),
+        ("key", "Enter"),
+        ("text", slash),
+        ("key", "Enter"),
+    ]
+    assert pauses[:2] == [0.3, 0.3]
+    # Empty text with enter=True still presses Enter without pasting.
+    pane.sent.clear()
+    assert client.post(f"/v1/sessions/{sid}/input", json={"text": "", "enter": True}, headers=auth).status_code == 204
+    assert pane.sent == [("key", "Enter")]
+
+
 def test_words_sent_while_a_claude_dialog_shows_are_held_and_go_in_once_it_has_gone(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
 ) -> None:
