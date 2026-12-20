@@ -9,7 +9,7 @@ import { createDaemonClient, unwrap } from '@/lib/api/client'
 import type { MachineSettings, SettingView, VendorMarks } from '@/lib/api/types'
 import { useDaemonsStore, useOwnDaemons } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
-import { useSetVendorMarks, useVendorMarks } from '@/lib/daemons/use-vendor-marks'
+import { useSetVendorMarks, useVendorMarks, vendorMarksQuery } from '@/lib/daemons/use-vendor-marks'
 import { useFirstUseTip } from '@/lib/use-first-use-tip'
 import { daemonKey } from '@/lib/query'
 
@@ -47,12 +47,7 @@ export function wantsLogos(marks: VendorMarks | undefined): boolean {
  *  too old to know them, or the demo without its `?logos` knob, answers an error: no prompt. */
 function useWantLogos(daemons: Daemon[]): { ready: boolean; found?: Daemon } {
   const results = useQueries({
-    queries: daemons.map((d) => ({
-      queryKey: daemonKey(d.id, 'vendor-marks'),
-      queryFn: async (): Promise<VendorMarks> =>
-        unwrap(await createDaemonClient({ url: d.url, token: d.token! }).GET('/v1/runtimes/marks')),
-      retry: false,
-    })),
+    queries: daemons.map((d) => vendorMarksQuery(d.id, createDaemonClient({ url: d.url, token: d.token! }))),
   })
   const ready = results.every((r) => !r.isPending)
   const i = results.findIndex((r) => wantsLogos(r.data))

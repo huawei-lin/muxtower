@@ -536,7 +536,13 @@ export async function respond(world: World, request: Request): Promise<Response>
   }
   if (pathname === '/v1/runtimes/marks' && (method === 'GET' || method === 'PUT')) {
     const sent = method === 'PUT' ? await request.text() : ''
-    const answer = marksRoute(method, sent ? (JSON.parse(sent) as Record<string, unknown>) : {})
+    let body: Record<string, unknown> = {}
+    try {
+      body = sent ? (JSON.parse(sent) as Record<string, unknown>) : {}
+    } catch {
+      body = {} // a malformed body asks for nothing: the logos stay as they are
+    }
+    const answer = marksRoute(method, body)
     if (answer) return answer
   }
   const fixed = ROUTES[`${method} ${pathname}`]

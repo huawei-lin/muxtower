@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SettingView, VendorMarks } from '@/lib/api/types'
+import { useVendorMarks } from '@/lib/daemons/use-vendor-marks'
 import { daemonKey } from '@/lib/query'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { addDaemon, wrapper } from '@/test/render'
@@ -118,9 +119,10 @@ describe('vendor logos', () => {
     return { set: (next: VendorMarks) => (now = next) }
   }
   let client: QueryClient
-  const show = () => {
+  /** A new visit; `same`: in the same page (its query cache kept), as the list mounts the prompt again. */
+  const show = (same = false) => {
     useVisit.setState({ slot: undefined, done: false })
-    client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    if (!same) client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
     return render(
       <QueryClientProvider client={client}>
         <FirstVisitPrompt />
@@ -162,6 +164,36 @@ describe('vendor logos', () => {
     const old = show()
     await settled()
     expect(old.container).toBeEmptyDOMElement()
+  })
+
+  it('an old hub that refused is not asked again on remount, by the prompt or by an agent mark (one query definition)', async () => {
+    logosHub(NONE)
+    let gets = 0
+    server.use(
+      http.get(`${DAEMON_URL}/v1/runtimes/marks`, () => {
+        gets++
+        return HttpResponse.json({ detail: 'Not Found' }, { status: 404 })
+      }),
+    )
+    const one = show()
+    await settled()
+    expect(gets).toBe(1)
+    one.unmount()
+    const again = show(true)
+    await settled()
+    again.unmount()
+    const id = useDaemonsStore.getState().daemons[0]!.id
+    function Mark() {
+      return <span>{useVendorMarks(id).isError ? 'refused' : 'asking'}</span>
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Mark />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('refused')).toBeInTheDocument()
+    await act(async () => {})
+    expect(gets).toBe(1)
   })
 
   it('Dismiss: gone, kept on this device, never asked again', async () => {

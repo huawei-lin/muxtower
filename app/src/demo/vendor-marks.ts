@@ -15,8 +15,9 @@ export function marksRoute(method: string, body: Record<string, unknown>): Respo
   if (method === 'GET') seen.muxtowerMarksGets = (seen.muxtowerMarksGets ?? 0) + 1
   if (method === 'PUT') {
     ;(seen.muxtowerMarksPuts ??= []).push(body)
-    const enabled = body.enabled === true
-    if (!enabled) state = { enabled: false, logos: {}, unavailable: [], error: null }
+    // Only a boolean switches: a body without one (malformed, sent as {}) leaves the logos as they are.
+    if (typeof body.enabled !== 'boolean') return Response.json(state)
+    if (!body.enabled) state = { enabled: false, logos: {}, unavailable: [], error: null }
     else if (knob === 'fail') state = { enabled: true, logos: {}, unavailable: [], error: 'Could not reach the logo source.' }
     else
       state = {
