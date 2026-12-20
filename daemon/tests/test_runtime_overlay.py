@@ -363,3 +363,26 @@ def test_a_shipped_rule_the_file_moves_above_a_guard_is_warned_about(
     caplog.clear()
     load(tmp_path, "claude-code", 'name = "claude-code"\n[[rules]]\nname = "question"\nlast_lines = 30\n', caplog)
     assert not [m for m in logged(caplog) if "guard rule" in m]
+
+
+def test_a_rule_whose_reset_format_cannot_be_used_is_dropped_and_the_shipped_kept(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    text = 'name = "antigravity"\n[[rules]]\nname = "quota-banner"\nresets_formats = ["%b %d"]\n'
+    runtime = load(tmp_path, "antigravity", text, caplog)
+    banner = next(r for r in runtime.config.rules if r.name == "quota-banner")
+    assert banner == next(r for r in SHIPPED["antigravity"].config.rules if r.name == "quota-banner")
+    assert "ignoring rules quota-banner in runtime file antigravity.toml" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        'resets = "resets (\\\\S+)"\n',  # a pattern without formats
+        'resets_formats = ["%I %p"]\n',  # formats without a pattern
+        "below_prompt = true\nreplaces_prompt = true\n",
+    ],
+)
+def test_a_new_rule_with_a_bad_limit_or_place_is_ignored(tmp_path: Path, extra: str) -> None:
+    text = f'name = "antigravity"\n[[rules]]\nname = "mine"\nstate = "needs_answer"\npattern = "Pick"\n{extra}'
+    assert "mine" not in rule_names(load(tmp_path, "antigravity", text))

@@ -11,6 +11,7 @@ import time
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
@@ -32,6 +33,7 @@ from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
+from muxtower.runtimes.resets import checked_format, reset_time
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sources.linked import LINKED_PROTOCOLS, pins_loopback
 from muxtower.summaries.cli import SUMMARIZERS
@@ -89,6 +91,19 @@ class RuleConfig(BaseModel):
     deliver_after: StrictBool = False
     # This dialog (or panel) replaces the normal input box, so it cannot be one above it: not tried while the box shows.
     replaces_prompt: StrictBool = False
+    # This dialog shows under the input box, which stays drawn above it (Antigravity's quota dialog): tried only
+    # while the box shows, on the lines below the box's opening (the end of the `prompt` match), never the
+    # conversation above it. With `last_lines`, the dialog is that many of those lines.
+    below_prompt: StrictBool = False
+    # Each choice of its `choices` takes this many lines, all in one column: its label, then its description
+    # (a dialog that tells them apart only by colour). The description joins the label ("Switch model ·
+    # Continue with another model"); the cursor is only ever on a label.
+    choice_lines: int = Field(default=1, ge=1, le=4)
+    # When the limit it shows lifts (`Classification.resets_at`): a pattern searched in the text the rule
+    # matched, its group "at" (else its first) the time as the screen says it, read with the first of
+    # `resets_formats` (strptime) that fits (`runtimes/resets.py`).
+    resets: str | None = None
+    resets_formats: Annotated[list[str], ATOMIC] = Field(default_factory=list)
     # What kind of prompt it is, when the app shows it its own way (`peer_message`: a message from another
     # agent session, held for the owner to deliver or deny), and who it is from: group 1 of `sender`. `panel`
     # (with a state that asks nothing, `idle`): the agent's own screen the owner opened, e.g. its settings; the
@@ -136,6 +151,12 @@ class RuleConfig(BaseModel):
             )
         if (self.trust_option or self.scope_repository) and not self.team_trust:
             raise ValueError("trust_option and scope_repository are for a team_trust rule")
+        if self.below_prompt and (self.state not in APPROVABLE_STATES or self.replaces_prompt or self.above_prompt):
+            raise ValueError("below_prompt is for a dialog under the input box: a dialog state, not replaces_prompt")
+        if bool(self.resets) != bool(self.resets_formats):
+            raise ValueError("resets and resets_formats go together")
+        for fmt in self.resets_formats:
+            checked_format(fmt)
         return self
 
     @field_validator("pattern")
@@ -147,6 +168,11 @@ class RuleConfig(BaseModel):
     @classmethod
     def anchored_detail(cls, patterns: list[str] | None) -> list[str] | None:
         return [_anchored(p) for p in patterns] if patterns is not None else None
+
+    @field_validator("resets")
+    @classmethod
+    def anchored_resets(cls, pattern: str | None) -> str | None:
+        return _anchored(pattern) if pattern is not None else None
 
 
 class MenuConfig(BaseModel):
@@ -648,6 +674,8 @@ class Classification:
     # The runtime names an input box (`prompt`) and it does not show at the bottom: the agent may be in a view of
     # its own (Claude Code's transcript, ctrl+o) that hides its work, so an idle screen is no sign it stopped.
     box_missing: bool = False
+    # When the limit it shows lifts, read off the screen by the rule's `resets`: None when not said.
+    resets_at: datetime | None = None
 
     @property
     def options(self) -> list[Option]:
@@ -740,6 +768,7 @@ class Runtime:
         self.rules = [(r, one(f"rule {r.name}", r.pattern, DOTALL)) for r in config.rules]
         self.senders = {r.name: one(f"rule {r.name} sender", r.sender, MULTILINE) for r in config.rules if r.sender}
         self.details = {r.name: each(f"rule {r.name} detail", r.detail) for r in config.rules if r.detail is not None}
+        self.resets = {r.name: one(f"rule {r.name} resets", r.resets, MULTILINE) for r in config.rules if r.resets}
         self.deliver_after = frozenset(r.name for r, _ in self.rules if r.deliver_after)
         self.trust_options = {
             r.name: one(f"rule {r.name} trust_option", r.trust_option) for r in config.rules if r.trust_option
@@ -797,11 +826,17 @@ class Runtime:
 
     def box_at(self, lines: list[str]) -> int | None | Unfinished:
         """The line the input box starts on, while it shows at the bottom; TIMED_OUT when that is not known."""
+        span = self._box_span(lines)
+        return span if span is None or span is TIMED_OUT else span[0]
+
+    def _box_span(self, lines: list[str]) -> tuple[int, int] | None | Unfinished:
+        """The first and the last line of the `prompt` match, while the box shows at the bottom."""
         shown = max(len(lines) - self.config.prompt_last_lines, 0)
         found = self.prompt.search("\n".join(lines[shown:])) if self.prompt else None
         if found is None or found is TIMED_OUT:
             return found
-        return shown + found.string.count("\n", 0, found.start())
+        first = shown + found.string.count("\n", 0, found.start())
+        return first, first + found.group().count("\n")
 
     def dialog_lines(
         self, lines: list[str], box: int | None | Unfinished, with_frame: bool = False
@@ -859,16 +894,23 @@ class Runtime:
             (i for i in range(box - 1, max(box - self.config.panel_lines, 0) - 1, -1) if rule.match(lines[i])), None
         )
 
-    def classify(self, screen: str) -> Classification:
+    def classify(self, screen: str, now: datetime | None = None) -> Classification:
+        """What the screen shows; `now` (aware; None: the clock) places a reset time the screen gives."""
         lines = screen.rstrip().splitlines()
-        box = self.box_at(lines)
-        dialog = self.dialog_lines(lines, box)
+        span = self._box_span(lines)
+        box = span if span is None or span is TIMED_OUT else span[0]
+        under = lines[span[1] + 1 :] if isinstance(span, tuple) else None  # what shows below the box's opening
+        framed_dialog = self.dialog_lines(lines, box)
         above = lines[:box] if isinstance(box, int) else lines
         missing = self.prompt is not None and not isinstance(box, int)
         slowest: tuple[str, float] | None = None
         for rule, pattern in self.rules:
             if rule.replaces_prompt and box is not None:
                 continue
+            if rule.below_prompt:
+                dialog = under[-rule.last_lines :] if under is not None and rule.last_lines else under
+            else:
+                dialog = framed_dialog
             seen = dialog if rule.state in APPROVABLE_STATES else above if rule.above_prompt else lines
             if seen is None:
                 continue
@@ -885,11 +927,14 @@ class Runtime:
                     if self.config.menu.rule_only:
                         rows = found.groupdict().get("choices")
                         if rows and dialog is not None:
-                            menu = self._captured_menu(dialog, rows.splitlines())
+                            menu = self._captured_menu(dialog, rows.splitlines(), rule.choice_lines)
                             if menu is None:
                                 continue
                     else:
-                        menu = self.parse_menu(screen, rule.menu_notes)
+                        menu = self.parse_menu(screen, rule.menu_notes, rule.choice_lines)
+                        if menu is None and rule.choice_lines > 1:
+                            continue  # its choices, as it says they look, are not all there
+                resets_at = self._resets_at(rule, found.group(), now)
                 if rule.state in APPROVABLE_STATES and dialog is not None:
                     if rule.takes_text or rule.login:
                         # A text field can echo credentials. Its contents are never dialog detail.
@@ -903,7 +948,7 @@ class Runtime:
                             login=rule.login,
                         )
                     # A panel is read with the rule that frames it, as a dialog that took the whole screen is.
-                    top = self._panel_top(lines, box)
+                    top = None if rule.below_prompt else self._panel_top(lines, box)
                     framed = lines[top:box] if top is not None and isinstance(box, int) else dialog
                     if self.config.menu.rule_only and menu is not None:
                         framed = found.group().splitlines()
@@ -922,9 +967,33 @@ class Runtime:
                         sender,
                         deliver_after=rule.deliver_after,
                         box_missing=missing,
+                        resets_at=resets_at,
                     )
-                return Classification(rule.state, rule.name, menu, slowest, kind=rule.kind, box_missing=missing)
+                detail = None
+                if rule.state == AgentState.ERROR and rule.name in self.details:  # what the error says, its own way
+                    detail = self.context_of(found.group().splitlines(), self.details[rule.name])[1]
+                return Classification(
+                    rule.state,
+                    rule.name,
+                    menu,
+                    slowest,
+                    detail=detail,
+                    kind=rule.kind,
+                    box_missing=missing,
+                    resets_at=resets_at,
+                )
         return Classification(self.config.default_state, None, None, slowest, box_missing=missing)
+
+    def _resets_at(self, rule: RuleConfig, text: str, now: datetime | None) -> datetime | None:
+        """When the limit the rule's screen shows lifts (`resets`), from the text it matched."""
+        pattern = self.resets.get(rule.name)
+        found = pattern.search(text) if pattern is not None else None
+        if found is None or found is TIMED_OUT:
+            return None
+        said = found.groupdict().get("at") or (found.group(1) if found.re.groups else found.group())
+        if now is None:  # this machine's local time, its daylight saving time included
+            return reset_time(said or "", rule.resets_formats, datetime.now().astimezone())
+        return reset_time(said or "", rule.resets_formats, now, now.tzinfo)
 
     def suggestion_line_of(self, screen: str) -> str | None:
         """The text in the input box's line, when it could be a suggestion (to be checked in colour, by
@@ -1059,26 +1128,32 @@ class Runtime:
                 return tool, cut
         return tool, None
 
-    def _captured_menu(self, dialog: list[str], rows: list[str]) -> Menu | None:
-        """A complete, single-line-per-choice list from the matched dialog. A redraw can leave
-        two highlights, duplicate numbers or a missing row. Never navigate a partial list."""
+    def _captured_menu(self, dialog: list[str], rows: list[str], choice_lines: int = 1) -> Menu | None:
+        """A complete list from the matched dialog, each choice `choice_lines` lines (its label, then its
+        description). A redraw can leave two highlights, duplicate numbers or a missing row. Never navigate a
+        partial list."""
         cursor = self.config.menu.cursor
         # A second cursor above the list can be the start of a draft quoting the entire dialog.
         if sum(line.lstrip().startswith(cursor) for line in dialog) != 1:
             return None
-        highlighted = [i for i, row in enumerate(rows) if row.lstrip().startswith(cursor)]
-        if len(highlighted) != 1 or len(rows) < 2:
+        if len(rows) % choice_lines:
             return None
-        menu = self._menu_at(rows, highlighted[0], cursor)
-        if menu is None or len(menu.options) != len(rows):
+        labels = rows[::choice_lines]
+        highlighted = [i for i, row in enumerate(labels) if row.lstrip().startswith(cursor)]
+        if len(highlighted) != 1 or len(labels) < 2:
+            return None
+        menu = self._menu_at(labels, highlighted[0], cursor)
+        if menu is None or len(menu.options) != len(labels):
             return None
         if any(o.key != str(i) or not o.label for i, o in enumerate(menu.options, 1)):
             return None
-        return menu
+        return _described(menu, rows, choice_lines)
 
-    def parse_menu(self, screen: str, notes: bool = False) -> Menu | None:
+    def parse_menu(self, screen: str, notes: bool = False, choice_lines: int = 1) -> Menu | None:
         """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input. With
-        `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice."""
+        `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice. With
+        `choice_lines` (a rule's), every so many lines of the block are one choice: its label, then its
+        description, all in one column; None unless the block is whole such choices, the cursor on a label."""
         if self.config.menu.rule_only:
             return None
         shown = screen.rstrip().splitlines()
@@ -1088,6 +1163,8 @@ class Runtime:
             for at in range(len(lines) - 1, -1, -1):
                 if lines[at].lstrip().startswith(cursor):
                     menu = self._menu_at(lines, at, cursor, notes)
+                    if menu is not None and choice_lines > 1:
+                        return _paired(menu, choice_lines)
                     if menu is not None and len(menu.options) >= 2:
                         return menu
         return None
@@ -1254,6 +1331,27 @@ class Runtime:
         return [Step(key=move)] * abs(target - menu.cursor) + [Step(key=self.config.approve.confirm_key)]
 
 
+def _described(menu: Menu, rows: list[str], choice_lines: int) -> Menu:
+    """`menu`, read off every `choice_lines`-th of `rows`, each option's label with the rows under it joined."""
+    options = []
+    for n, option in enumerate(menu.options):
+        said = [r.strip() for r in rows[n * choice_lines + 1 : (n + 1) * choice_lines] if r.strip()]
+        options.append(Option(key=option.key, label=" · ".join([option.label, *said])))
+    return Menu(options=options, cursor=menu.cursor)
+
+
+def _paired(menu: Menu, choice_lines: int) -> Menu | None:
+    """A menu whose every `choice_lines` options are one choice (its label, then its description, read as
+    options of their own because they share its column): None unless they come whole and the cursor is on a label."""
+    if len(menu.options) % choice_lines or menu.cursor % choice_lines or len(menu.options) < 2 * choice_lines:
+        return None
+    options: list[Option] = []
+    for start in range(0, len(menu.options), choice_lines):
+        group = menu.options[start : start + choice_lines]
+        options.append(Option(key=str(len(options) + 1), label=" · ".join(o.label for o in group)))
+    return Menu(options=options, cursor=menu.cursor // choice_lines)
+
+
 def inherited_fields() -> list[str]:
     """The RuntimeConfig fields an override leaving them out takes from the shipped file (`Shipped`)."""
     return [name for name, info in RuntimeConfig.model_fields.items() if SHIPPED in info.metadata]
@@ -1291,6 +1389,8 @@ def checked_rule(rule: object) -> RuleConfig:
         ScreenPattern(parsed.name, parsed.sender, MULTILINE)
     for pattern in parsed.detail or []:
         ScreenPattern(parsed.name, pattern)
+    if parsed.resets:
+        ScreenPattern(parsed.name, parsed.resets, MULTILINE)
     return parsed
 
 

@@ -77,6 +77,32 @@ last_lines = 13
 pattern = '(?m)^Question 1/1: [^\n]+\n(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n[> ] [2-9]\. (?!\[)\S[^\n]*){1,8})\n\n  ↑/↓ Navigate · enter Submit · esc Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^Question 1/1: ([^\n]+)\n[> ] 1\. ']
 
+# The quota dialog draws under the input box, which stays above it. Each choice has its description on
+# the next line, in the same column (only its colour differs). The owner decides: nothing picks a choice.
+[[rules]]
+name = "quota-limit"
+state = "needs_answer"
+kind = "dialog"
+below_prompt = true
+choice_lines = 2
+last_lines = 16
+pattern = '(?m)^─{8,}\nAntigravity CLI +quota limit reached\nQuota limit reached[^\n]*\n\n(?P<choices>[> ] \S[^\n]*\n  \S[^\n]*(?:\n[> ] \S[^\n]*\n  \S[^\n]*){1,3})\n\nKeyboard: ↑/↓ Navigate +enter Select +esc Close(?:\n *\S[^\n]*)?\Z'
+detail = ['(?m)^(Quota limit reached[^\n]*)$']
+resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
+resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
+
+# The turn ended on the quota banner (the dialog closed, or not yet drawn): the last thing above the box.
+# A prompt typed after it (">") is a new turn.
+[[rules]]
+name = "quota-banner"
+state = "error"
+above_prompt = true
+last_lines = 10
+pattern = '(?m)^▲ You(?:\x27|’)ve reached your [^\n]*(?:\n(?![>▲])[^\n]*){0,6}\Z'
+detail = ['(?m)^▲ ([^\n]+)']
+resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
+resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
+
 # Captured on 1.5.31. The preview includes a simulated tool error.
 [[rules]]
 name = "theme"

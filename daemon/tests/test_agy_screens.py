@@ -1,5 +1,8 @@
 """Synthetic Antigravity CLI captures. A dialog is active only at the bottom, outside the composer."""
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import pytest
 
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
@@ -118,3 +121,84 @@ def test_side_question(runtime: Runtime) -> None:
 def test_only_current_question_supplies_detail(runtime: Runtime) -> None:
     text = "Question 1/1: Old question\n  1. Old choice\n" + screens.AGY_QUESTION
     assert runtime.classify(text).detail == "Pick a build"
+
+
+# --- the quota limit: a dialog under the box, the banner on its own (made-up plan and ids) ----------------
+
+NOW = datetime(2026, 12, 20, 12, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
+RESETS = datetime(2026, 12, 21, 22, 11, tzinfo=ZoneInfo("America/Los_Angeles"))
+QUOTA_CHOICES = [
+    "Upgrade your plan · Higher rate limits and faster quota refreshes",
+    "Switch model · Continue with another available model (/model)",
+    "Not now · Wait until quota resets Dec 21 at 10:11 PM",
+]
+
+
+def test_quota_dialog_is_a_question_with_three_choices_and_a_reset(runtime: Runtime) -> None:
+    found = runtime.classify(screens.AGY_QUOTA_DIALOG, NOW)
+    assert (found.state, found.rule, found.kind) == (AgentState.NEEDS_ANSWER, "quota-limit", "dialog")
+    assert found.detail == "Quota limit reached  (Example Starter Quota)"
+    assert [(o.key, o.label) for o in found.options] == [(str(i), c) for i, c in enumerate(QUOTA_CHOICES, 1)]
+    assert found.menu is not None and found.menu.cursor == 0
+    assert found.resets_at == RESETS
+    # Never answered for the owner: nothing recommended, nothing auto-approved.
+    assert runtime.choose_option(found.state, found.options) is None
+    assert not runtime.config.auto_approve_states
+    # Each choice is reached by arrows over the labels alone (the descriptions take no step).
+    assert [s.key for s in runtime.select_steps(found.menu, "1")] == ["Enter"]
+    assert [s.key for s in runtime.select_steps(found.menu, "2")] == ["Down", "Enter"]
+    assert [s.key for s in runtime.select_steps(found.menu, "3")] == ["Down", "Down", "Enter"]
+
+
+def test_quota_dialog_with_the_cursor_further_down(runtime: Runtime) -> None:
+    text = screens.AGY_QUOTA_DIALOG.replace("> Upgrade", "  Upgrade").replace("  Not now", "> Not now")
+    found = runtime.classify(text, NOW)
+    assert found.state == AgentState.NEEDS_ANSWER and found.menu is not None and found.menu.cursor == 2
+    assert [s.key for s in runtime.select_steps(found.menu, "1")] == ["Up", "Up", "Enter"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        screens.AGY_QUOTA_DIALOG.replace("> Upgrade", "  Upgrade"),  # no cursor
+        screens.AGY_QUOTA_DIALOG.replace("  Higher rate", "> Higher rate").replace("> Upgrade", "  Upgrade"),
+        screens.AGY_QUOTA_DIALOG.replace("  Continue with another available model (/model)\n", ""),  # half a choice
+        screens.AGY_QUOTA_DIALOG.rsplit("\n", 2)[0],  # no footer yet
+        screens.AGY_QUOTA_DIALOG + "\nmore output",
+        # Quoted in the conversation above the box, it is no dialog.
+        screens.AGY_QUOTA_DIALOG.split(screens.RULE + "\n>\n")[1] + "\n" + screens.AGY_READY,
+    ],
+)
+def test_no_quota_choices_from_a_partial_or_quoted_dialog(runtime: Runtime, text: str) -> None:
+    found = runtime.classify(text, NOW)
+    assert found.state not in APPROVABLE_STATES and not found.options
+
+
+def test_quota_banner_alone_is_an_error_with_its_reset(runtime: Runtime) -> None:
+    found = runtime.classify(screens.AGY_QUOTA_CLOSED, NOW)
+    assert (found.state, found.rule) == (AgentState.ERROR, "quota-banner")
+    assert found.detail == "You've reached your Example Starter Quota quota limit. Resets Dec 21 at 10:11 PM."
+    assert found.resets_at == RESETS and not found.options
+
+
+def test_quota_banner_without_a_reset_says_none(runtime: Runtime) -> None:
+    text = screens.AGY_QUOTA_CLOSED.replace(" Resets Dec 21 at 10:11 PM.", "")
+    found = runtime.classify(text, NOW)
+    assert found.state == AgentState.ERROR and found.resets_at is None
+
+
+@pytest.mark.parametrize(
+    ("text", "state"),
+    [
+        # A new turn after the banner: it no longer counts.
+        (screens.AGY_QUOTA_CLOSED.replace(screens.RULE + "\n>", "> try again\n\n" + screens.RULE + "\n>", 1), None),
+        (screens.AGY_QUOTA_BANNER + "> try again\n" + screens.AGY_BUSY, AgentState.BUSY),
+        (screens.AGY_READY, AgentState.IDLE),
+        (screens.AGY_BUSY, AgentState.BUSY),
+    ],
+)
+def test_ordinary_screens_are_unaffected(runtime: Runtime, text: str, state: AgentState | None) -> None:
+    found = runtime.classify(text, NOW)
+    assert found.rule not in ("quota-limit", "quota-banner") and found.resets_at is None
+    if state is not None:
+        assert found.state == state

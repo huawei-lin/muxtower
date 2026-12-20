@@ -1311,3 +1311,36 @@ MULTISELECT_WRAPPED = """\
         its backups
       Index selected
 """
+
+# Antigravity's quota limit: the banner the turn ended on, and the dialog it draws under the input box (each
+# choice's description on the next line, same column). Made-up plan, link and error id.
+AGY_QUOTA_BANNER = """\
+> please send it
+
+▲ You've reached your Example Starter Quota quota limit. Resets Dec 21 at 10:11 PM.
+Upgrade your plan: https://example.com/upgrade?utm_campaign=cli_limit
+Error ID: 00000000-0000-4000-8000-000000000000
+"""
+AGY_QUOTA_DIALOG = f"""\
+{AGY_QUOTA_BANNER}
+{RULE}
+>
+{RULE}
+Antigravity CLI  quota limit reached
+Quota limit reached  (Example Starter Quota)
+
+> Upgrade your plan
+  Higher rate limits and faster quota refreshes
+  Switch model
+  Continue with another available model (/model)
+  Not now
+  Wait until quota resets Dec 21 at 10:11 PM
+
+Keyboard: ↑/↓ Navigate  enter Select  esc Close
+                                         auto · Example Model · high"""
+AGY_QUOTA_CLOSED = f"""\
+{AGY_QUOTA_BANNER}
+{RULE}
+>
+{RULE}
+? for shortcuts"""

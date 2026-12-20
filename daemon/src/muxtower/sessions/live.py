@@ -225,6 +225,7 @@ def merge(
                 questions=hook.questions,
                 kind=kind,
                 sender=shown.classification.sender if shown else None,
+                resets_at=shown.classification.resets_at if shown else None,
             )
             return Effective(hook.state, StateSource.HOOK, rule, pending)
 
@@ -233,7 +234,13 @@ def merge(
         assert screen is not None
         c = screen.classification
         pending = PendingAction(
-            state=screen_state, tool_name=c.tool_name, detail=c.detail, options=options, kind=c.kind, sender=c.sender
+            state=screen_state,
+            tool_name=c.tool_name,
+            detail=c.detail,
+            options=options,
+            kind=c.kind,
+            sender=c.sender,
+            resets_at=c.resets_at,
         )
         return Effective(screen_state, StateSource.SCREEN, rule, pending)
 
