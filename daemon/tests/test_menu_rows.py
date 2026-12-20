@@ -130,12 +130,16 @@ def test_without_checkboxes_declared_every_deeper_line_continues(tmp_path: Path)
     assert menu.options[-1].label == "[✔] acme-metrics-admin Enable selected"
 
 
+def codex():  # type: ignore[no-untyped-def]
+    return load_runtimes(None)["codex"]
+
+
 # A rule's `choice_lines`: each choice is its label and the description under it, in the same column.
 DESCRIBED = (
     "─" * 40 + "\n"
     "  Pick a plan\n"
     "\n"
-    "  ❯ Keep going\n"
+    "  › Keep going\n"
     "    Carry on with the current model\n"
     "    Stop here\n"
     "    Wait until it resets\n"
@@ -143,7 +147,7 @@ DESCRIBED = (
 
 
 def test_each_choice_takes_its_description_when_the_rule_says_so() -> None:
-    rt = claude()
+    rt = codex()  # its menu names no checkboxes: those and choice_lines never meet (`_checked_choice_lines`)
     menu = rt.parse_menu(DESCRIBED, choice_lines=2)
     assert menu is not None and menu.cursor == 0
     assert [(o.key, o.label) for o in menu.options] == [
@@ -156,7 +160,7 @@ def test_each_choice_takes_its_description_when_the_rule_says_so() -> None:
 
 
 def test_described_choices_must_come_whole_with_the_cursor_on_a_label() -> None:
-    rt = claude()
+    rt = codex()  # its menu names no checkboxes: those and choice_lines never meet (`_checked_choice_lines`)
     assert rt.parse_menu(DESCRIBED.replace("    Wait until it resets\n", ""), choice_lines=2) is None
-    on_description = DESCRIBED.replace("❯ Keep", "  Keep").replace("    Carry", "  ❯ Carry")
+    on_description = DESCRIBED.replace("› Keep", "  Keep").replace("    Carry", "  › Carry")
     assert rt.parse_menu(on_description, choice_lines=2) is None

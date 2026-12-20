@@ -4,7 +4,11 @@ read with a rule's `resets_formats` (strptime) into a moment.
 The agent prints it in its machine's local time, the time this daemon reads its screen in. What the screen leaves
 out comes from now: a date without a year is its next occurrence, a time without a date today's or, once it has
 passed, tomorrow's. A moment just gone stays in the past (a screen not yet redrawn), so nothing shows a limit that
-lifts a year from now; what reads it hides a past one."""
+lifts a year from now; what reads it hides a past one.
+
+strptime reads month names (%b, %B) and AM/PM (%p) in the process's LC_TIME locale. muxtower never calls
+setlocale, so Python keeps the C locale whatever the environment says, and these are English: what agents print.
+Under another locale a text that does not fit is None, never an error."""
 
 from datetime import datetime, timedelta, tzinfo
 

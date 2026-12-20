@@ -1561,11 +1561,28 @@ def merge_path(path: str) -> list[str]:
     return [part for part in path.split(".") if part]
 
 
+def _checked_choice_lines(config: RuntimeConfig, file: str) -> RuntimeConfig:
+    """`config` without a rule whose choices take several lines (`choice_lines`) where its menu names checkboxes:
+    there a deeper line is a wrapped label and a shallower one the list's action row, which pairing a label with
+    the line under it would read as its description. Each such rule is dropped, logged."""
+    if not config.menu.checkboxes:
+        return config
+    kept = [r for r in config.rules if r.choice_lines == 1]
+    if len(kept) == len(config.rules):
+        return config
+    for rule in config.rules:
+        if rule.choice_lines != 1:
+            said = "choice_lines cannot be used with [menu] checkboxes"
+            logger.error("ignoring rules %s in runtime file %s: %s", rule.name, file, said)
+    return config.model_copy(update={"rules": kept})
+
+
 def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     """`config` without the launch entries it cannot use, each logged; the rest of the runtime stays. An
     `mcp_env` value named in `mcp_env_merge` must be a JSON object with an object on its merge path once
     `{mcp_url}` is filled in (else it could not be merged, and the owner's would be blamed): that variable goes.
     `prompt_args` must take the prompt: else none are given, and the prompt goes after `--`."""
+    config = _checked_choice_lines(config, file)
     mcp_env, merge, prompt_args = dict(config.mcp_env), dict(config.mcp_env_merge), config.prompt_args
     for key, path in config.mcp_env_merge.items():
         try:

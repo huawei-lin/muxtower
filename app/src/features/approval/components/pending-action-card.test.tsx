@@ -139,6 +139,13 @@ describe('a usage limit the agent shows', () => {
     expect(screen.queryByRole('button', { name: /^Upgrade/ })?.querySelector('svg')).toBeNull()
   })
 
+  it('the banner alone (an error, no choices): its message and when it resets', () => {
+    const banner = "You've reached your Example Starter Quota quota limit. Resets Dec 21 at 10:11 PM."
+    show({ ...quota, state: 'error', kind: null, options: [], detail: banner, resets_at: new Date(NOW + 90 * 60_000).toISOString() })
+    expect(screen.getByText(banner)).toBeInTheDocument()
+    expect(screen.getByText(/^Resets in 1h 30m · /)).toBeInTheDocument()
+  })
+
   it('says nothing when the reset is not said, from an older daemon, or has passed', () => {
     show(quota)
     show({ ...quota, resets_at: null })

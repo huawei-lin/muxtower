@@ -51,3 +51,22 @@ def test_without_a_zone_this_machines_local_time() -> None:
 def test_a_format_must_read_an_hour_and_be_strptimes(fmt: str) -> None:
     with pytest.raises(ValueError, match="reset format"):
         checked_format(fmt)
+
+
+def test_another_locale_never_raises() -> None:
+    import locale
+
+    before = locale.setlocale(locale.LC_TIME)
+    for name in ("de_DE.UTF-8", "fr_FR.UTF-8", "ja_JP.UTF-8", "es_ES.UTF-8", "de_DE", "fr_FR"):
+        try:
+            locale.setlocale(locale.LC_TIME, name)
+            break
+        except locale.Error:
+            continue
+    else:
+        pytest.skip("no non-English LC_TIME locale on this machine")
+    try:
+        found = reset_time("Dec 21 at 10:11 PM", FORMATS, NOW, ZONE)
+        assert found is None or found == at(2026, 12, 21, 22, 11)
+    finally:
+        locale.setlocale(locale.LC_TIME, before)
