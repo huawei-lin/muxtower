@@ -396,6 +396,9 @@ give_up_after = 2.0
 [menu]
 # The glyph that marks the highlighted choice. Change it if your theme draws something else.
 cursor = "❯"
+# The checkboxes of a list to tick. A line under its choices indented less deep than their labels, without one,
+# is the list's own row (a multi-select's "Enable selected"), not a wrapped label.
+checkboxes = ['\[[ xX✔✓]\][ \t]+', '[◯◉☐☒☑][ \t]+']
 
 [approve]
 # Options are chosen by label, then selected with the arrow keys and confirmed with Enter.

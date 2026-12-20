@@ -171,7 +171,14 @@ class MenuConfig(BaseModel):
         ]
     )
 
-    @field_validator("not_choices")
+    # The checkbox a choice of a list to tick starts with ("[ ] ", "[✔] ", "◯ "), matched at the choice's text,
+    # its whole match the checkbox: the label starts where it ends. In such a list a line indented deeper than
+    # the choices continues the one above only from that column on (a wrapped label lines up with the label);
+    # one less deep without a checkbox of its own is a row of its own, the list's action (a multi-select's
+    # submit row, "    Submit" under "  [✔] docs"). Without any, every deeper line continues the choice above.
+    checkboxes: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
+
+    @field_validator("not_choices", "checkboxes")
     @classmethod
     def anchored_not_choices(cls, patterns: list[str]) -> list[str]:
         return [_anchored(p) for p in patterns]
@@ -763,6 +770,7 @@ class Runtime:
         self.context_stop = maybe("context.tool_stop", context.tool_stop)
         self.context_detail = each("context.detail", context.detail)
         self.not_choices = each("menu.not_choices", config.menu.not_choices)
+        self.checkboxes = each("menu.checkboxes", config.menu.checkboxes)
 
     @property
     def name(self) -> str:
@@ -1095,6 +1103,17 @@ class Runtime:
             column += len(CHOSEN) + len(rest) - len(rest.lstrip())
 
         numbered_menu = bool(_NUMBERED.match(cursor_line.lstrip()[len(cursor) :].strip()))
+        # The cursor on a list's action row ("  ❯ Submit" under "  [✔] docs") sits in the checkboxes' column:
+        # the list's column is the cursor's, and that row one of its choices.
+        action_at = None
+        indent = len(cursor_line) - len(cursor_line.lstrip())
+        above = lines[at - 1] if at > 0 else ""
+        if (
+            self._checkbox(cursor_line[column:]) is None
+            and not above[:indent].strip()
+            and self._checkbox(above[indent:]) is not None
+        ):
+            action_at, column = at, indent
 
         def kind(line: str) -> str | None:
             """ "choice" (text starts exactly at `column`), "more" (a wrapped label or a choice's description,
@@ -1134,10 +1153,18 @@ class Runtime:
         width = max(outside, default=0)
         labels: list[str] = []
         cursor_index = 0
+        label_at: int | None = None  # where the label of the last choice starts, after its checkbox
         for i in range(first, last + 1):
             if kind(lines[i]) == "gap" or i in dropped:
                 continue
             text = lines[i][column:].strip()
+            if i == action_at:
+                text = text[len(cursor) :].strip()
+            deeper = len(lines[i]) - len(lines[i].lstrip())
+            if kind(lines[i]) == "more" and label_at is not None and deeper < label_at and self._checkbox(text) is None:
+                labels.append(text)  # the list's action row, not a wrapped label
+                label_at = None
+                continue
             if kind(lines[i]) == "more" and labels:
                 previous = lines[i - 1]
                 one_token = " " not in previous.strip()
@@ -1146,6 +1173,8 @@ class Runtime:
                 continue
             if i == at:
                 cursor_index = len(labels)
+            box = self._checkbox(lines[i][column:]) if i != action_at else None
+            label_at = None if box is None else column + box
             labels.append(text)
         options = []
         for position, label in enumerate(labels, 1):
@@ -1153,6 +1182,14 @@ class Runtime:
             key, text = (numbered.group(1), numbered.group(2)) if numbered else (str(position), label)
             options.append(Option(key=key, label=text.strip()))
         return Menu(options=options, cursor=cursor_index)
+
+    def _checkbox(self, text: str) -> int | None:
+        """The length of the checkbox `text` starts with (`MenuConfig.checkboxes`); None without one."""
+        for pattern in self.checkboxes:
+            found = pattern.match(text)
+            if found is not None and found is not TIMED_OUT and found.end() > 0:
+                return found.end()
+        return None
 
     def _not_a_choice(self, text: str) -> bool:
         for pattern in self.not_choices:

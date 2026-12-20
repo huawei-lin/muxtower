@@ -1271,3 +1271,43 @@ AGY_TASK = f"""\
   ● [12:00:00] pytest -q running
 {RULE}
 ? for shortcuts                                             Gemini · low · 1 task(s) · /tasks"""
+
+# A multi-select of project MCP servers (layout as Claude Code draws it, names made up): its submit row sits under
+# the choices, indented two deeper than their checkboxes, with no checkbox of its own. A row of its own, not a wrapped
+# label.
+MULTISELECT_SUBMIT = """\
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5 new MCP servers found in this project
+  Select any you wish to enable.
+
+  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP
+  documentation.
+
+  ❯ [✔] acme-metrics
+    [✔] build-box
+    [✔] ci-runner
+    [✔] notes
+    [✔] acme-metrics-admin
+      Enable selected
+
+  space to select · esc to reject all
+"""
+
+# The same list with the cursor moved onto its submit row: the cursor stands in the checkboxes' column.
+MULTISELECT_SUBMIT_FOCUSED = MULTISELECT_SUBMIT.replace("❯ [✔] acme-metrics\n", "  [✔] acme-metrics\n").replace(
+    "      Enable selected", "    ❯ Enable selected"
+)
+
+# A list to tick whose labels are longer than the screen: each wraps onto lines lined up with its label, after the
+# checkbox, and stays one choice; the submit row under them is still a row of its own.
+MULTISELECT_WRAPPED = """\
+────────────────────────────────────────────────────────────
+  Pick the folders to index
+
+  ❯ [ ] src/services/billing/invoices/generated/templates and
+        the fixtures they read
+    [x] docs
+    [ ] scripts/release/notes/drafts/unreleased/changelog and
+        its backups
+      Index selected
+"""
