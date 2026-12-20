@@ -4309,6 +4309,11 @@ export interface components {
              */
             request_id?: string | null;
             /**
+             * Resets At
+             * @description a usage limit the agent shows: when it lifts, as its screen says (read in that machine's local time); null: not said
+             */
+            resets_at?: string | null;
+            /**
              * Sender
              * @description peer_message: who sent it, as the dialog says
              */

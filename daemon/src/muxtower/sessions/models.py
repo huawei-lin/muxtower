@@ -69,6 +69,11 @@ class PendingAction(BaseModel):
         description="why muxtower did not answer it for the owner, where it could have (team trust: a folder of the "
         "team's own repository, `teamtrust/`)",
     )
+    resets_at: datetime | None = Field(
+        default=None,
+        description="a usage limit the agent shows: when it lifts, as its screen says (read in that machine's local "
+        "time); null: not said",
+    )
     takes_text: bool | None = Field(default=None, description="the dialog has a focused text field")
     login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")
     request_id: str | None = Field(
