@@ -34,9 +34,52 @@ import { needsYou } from '@/lib/needs-you'
 
 /** What the list shows; hidden and archived sessions are only in their own view, and counted nowhere else. */
 export const VIEWS = ['all', 'needs', 'unread', 'working', 'hidden', 'archived', 'interrupted'] as const
-export const GROUPINGS = ['status', 'project', 'role', 'device', 'agent', 'source', 'account', 'none'] as const
 export type View = (typeof VIEWS)[number]
-export type GroupBy = (typeof GROUPINGS)[number]
+export type GroupBy = 'project' | 'status' | 'role' | 'device' | 'agent' | 'source' | 'account' | 'none'
+
+/** One way to group the list, as the List options menu offers it: its key (in the URL and kept on the device),
+ *  its label and what it does in one line, the values older apps saved for it (`aliases`), and when it is
+ *  offered (`only`: there is more than one agent, or account, to tell apart). */
+export interface GroupOption {
+  key: GroupBy
+  label: string
+  detail: string
+  aliases?: readonly string[]
+  only?: 'agents' | 'accounts'
+}
+
+/** The groupings, in the menu's order: the default first. */
+export const GROUP_OPTIONS: readonly GroupOption[] = [
+  { key: 'project', label: 'Project', detail: 'Each project, across all machines' },
+  { key: 'status', label: 'Status', detail: 'Needs you, working, idle and the rest' },
+  { key: 'role', label: 'Role', detail: "Each session's team role" },
+  {
+    key: 'device',
+    label: 'Machine',
+    detail: 'Each machine, then its folders',
+    // 'folder': the first app's own grouping, by folder, which became the folders under each machine; 'machine':
+    // this label.
+    aliases: ['folder', 'machine'],
+  },
+  { key: 'agent', label: 'Agent', detail: 'Each agent runtime', only: 'agents' },
+  { key: 'source', label: 'Source', detail: 'Started here, found in tmux, or Remote Control' },
+  { key: 'account', label: 'Account', detail: 'The account each runs as', only: 'accounts' },
+  { key: 'none', label: 'No grouping', detail: 'One list: what needs you, then the latest' },
+]
+
+export const GROUPINGS: readonly GroupBy[] = GROUP_OPTIONS.map((o) => o.key)
+
+/** How the list is grouped for anyone who has not chosen (`useListPrefs.group` null). A device that saved a
+ *  grouping keeps it, the old default 'status' too (the store wrote it with any other list preference, so it can
+ *  not be told from a choice): it is never rewritten, and picking once in the menu replaces it. */
+export const DEFAULT_GROUP: GroupBy = 'project'
+
+/** The grouping a saved or linked value means: a key, or a value an older app saved for one (`aliases`);
+ *  anything else, nothing (the default then applies). */
+export function groupOf(value: unknown): GroupBy | undefined {
+  if (typeof value !== 'string') return undefined
+  return GROUP_OPTIONS.find((o) => o.key === value || o.aliases?.includes(value))?.key
+}
 
 export interface SessionQuery {
   view: View
@@ -73,16 +116,7 @@ export const ASIDE_VIEWS: readonly View[] = ['hidden', 'archived', 'interrupted'
 
 /** Where the sessions a view shows are listed. */
 export const placeIn = (view: View): Place => (view === 'hidden' || view === 'archived' || view === 'interrupted' ? view : 'listed')
-export const GROUP_LABEL: Record<GroupBy, string> = {
-  status: 'Status',
-  project: 'Project',
-  role: 'Role',
-  device: 'Device and folder',
-  agent: 'Agent',
-  source: 'Source',
-  account: 'Account',
-  none: 'None',
-}
+export const GROUP_LABEL = Object.fromEntries(GROUP_OPTIONS.map((o) => [o.key, o.label])) as Record<GroupBy, string>
 
 export const deviceLabel = (entry: SessionEntry) => deviceOf(entry.session) ?? NO_ENVIRONMENT
 /** Where it is listed under its device (`homeOf`: its project, repository or folder), or UNKNOWN_FOLDER. */

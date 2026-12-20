@@ -260,7 +260,7 @@ for (const [width, touch] of [
 // name line's start instead of in it: the name keeps its width, nothing under the marks moves.
 test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing in its line', async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 844 } })).newPage()
-  await page.goto(DEMO)
+  await page.goto(`${DEMO}#/?group=status`) // the rows it was measured on: grouped by status
   const row = page
     .locator('a[data-row-link]')
     .filter({ has: page.getByRole('img', { name: 'Remote Control: desktop app' }) })

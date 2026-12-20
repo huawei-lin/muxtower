@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { GROUPINGS, GROUP_LABEL, type GroupBy, type SessionQuery } from '../model/query'
+import { GROUP_OPTIONS, type GroupBy, type SessionQuery } from '../model/query'
 import { useMarkRead } from '../api/use-session-marks'
 import { folderName, type SessionEntry } from '../model/facets'
 import { scopeOf, scopeSearch, type ListSearch } from '../model/search'
@@ -84,9 +84,9 @@ export function ListMenu({
             void navigate({ to: '.', search: (prev: ListSearch) => ({ ...prev, group }) })
           }}
         >
-          {GROUPINGS.filter((group) => (group !== 'account' || accounts) && (group !== 'agent' || agents)).map((group) => (
-            <DropdownMenuRadioItem key={group} value={group}>
-              {GROUP_LABEL[group]}
+          {GROUP_OPTIONS.filter((o) => !o.only || { agents, accounts }[o.only]).map((o) => (
+            <DropdownMenuRadioItem key={o.key} value={o.key} detail={o.detail}>
+              {o.label}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

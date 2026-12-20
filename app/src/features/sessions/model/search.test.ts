@@ -10,7 +10,7 @@ it('keeps only known values from the URL', () => {
     source: undefined,
     q: ' x ',
   })
-  expect(parseListSearch({ view: 'bogus', group: 'folder', q: '  ' })).toEqual({
+  expect(parseListSearch({ view: 'bogus', group: 'gone', q: '  ' })).toEqual({
     view: undefined,
     group: undefined,
     device: undefined,
@@ -20,9 +20,23 @@ it('keeps only known values from the URL', () => {
   })
 })
 
-it('fills defaults, also over a remembered grouping that no longer exists', () => {
-  expect(toQuery({}, 'device')).toMatchObject({ view: 'all', group: 'device' })
-  expect(toQuery({}, 'folder' as never).group).toBe('status')
+it('groups by project for anyone who has not chosen, and over a remembered grouping that no longer exists', () => {
+  expect(toQuery({}, null)).toMatchObject({ view: 'all', group: 'project' })
+  expect(toQuery({}, undefined).group).toBe('project')
+  expect(toQuery({}, 'gone').group).toBe('project')
+  expect(toQuery({}, 42).group).toBe('project')
+})
+
+it('a saved grouping is kept, the old default status too; the URL’s wins over it', () => {
+  expect(toQuery({}, 'device').group).toBe('device')
+  expect(toQuery({}, 'status').group).toBe('status')
+  expect(toQuery({ group: 'role' }, 'status').group).toBe('role')
+})
+
+it('a value an older app saved, or linked, means its grouping now', () => {
+  expect(toQuery({}, 'folder').group).toBe('device') // the first app's folder grouping: folders under each machine
+  expect(parseListSearch({ group: 'folder' }).group).toBe('device')
+  expect(parseListSearch({ group: 'machine' }).group).toBe('device')
 })
 
 it('switches scope without losing grouping or search', () => {

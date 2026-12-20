@@ -1,0 +1,37 @@
+import { expect, it } from 'vitest'
+import { DEFAULT_GROUP, GROUPINGS, GROUP_LABEL, GROUP_OPTIONS, groupOf } from './query'
+
+it('project is the default, and first in the menu', () => {
+  expect(DEFAULT_GROUP).toBe('project')
+  expect(GROUP_OPTIONS[0]!.key).toBe('project')
+})
+
+it('every grouping has a label and one line saying what it does; keys and aliases are unique', () => {
+  for (const o of GROUP_OPTIONS) {
+    expect(o.label.trim(), o.key).not.toBe('')
+    expect(o.detail.trim(), o.key).not.toBe('')
+    expect(o.detail, o.key).not.toContain('\n')
+  }
+  const names = GROUP_OPTIONS.flatMap((o) => [o.key, ...(o.aliases ?? [])])
+  expect(new Set(names).size).toBe(names.length)
+  expect(GROUPINGS).toEqual(GROUP_OPTIONS.map((o) => o.key))
+  expect(GROUP_LABEL.device).toBe('Machine')
+  expect(GROUP_LABEL.none).toBe('No grouping')
+})
+
+it('groupOf takes a key or an alias, and nothing else', () => {
+  for (const o of GROUP_OPTIONS) {
+    expect(groupOf(o.key)).toBe(o.key)
+    for (const alias of o.aliases ?? []) expect(groupOf(alias)).toBe(o.key)
+  }
+  expect(groupOf('folder')).toBe('device')
+  expect(groupOf('Project')).toBeUndefined()
+  expect(groupOf('')).toBeUndefined()
+  expect(groupOf(null)).toBeUndefined()
+  expect(groupOf({ key: 'project' })).toBeUndefined()
+})
+
+it('the descriptions name no runtime and no role: those are the owner’s', () => {
+  const copy = GROUP_OPTIONS.map((o) => o.detail).join(' ')
+  expect(copy).not.toMatch(/Claude|Codex|\bPM\b|\blead\b/)
+})
