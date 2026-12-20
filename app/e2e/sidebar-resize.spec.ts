@@ -115,7 +115,7 @@ test('the narrowest docked list keeps its links, row name, project and marks', a
   const handle = page.getByRole('separator', { name: 'Resize session list' })
   await dragBy(page, handle, -180)
   await expect(list).toHaveCSS('width', '320px')
-  await expect(header.getByRole('link', { name: /^Inbox/ })).toBeVisible()
+  await expect(header.getByRole('link', { name: /^Todo/ })).toBeVisible()
   await expect(header.getByRole('link', { name: /^Settings/ })).toBeVisible()
   expect(await header.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
   const row = list.locator('[data-row-link]').filter({ hasText: 'Metrics migration' })
