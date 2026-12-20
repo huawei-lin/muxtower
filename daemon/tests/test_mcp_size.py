@@ -26,10 +26,10 @@ pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automa
 # fresh_start adds 476 characters for ordinary sessions and one instruction line (66).
 # Sub-agent archive reminders (start_session +74, unwatch_session +86, instructions +259) raised the budgets by that.
 # start_session's `model` and `effort` add 53 characters to ordinary tools and start_session.
-# fork_session adds 925 characters for both ordinary sessions and the concierge.
+# fork_session adds 925 characters for both ordinary sessions and the concierge, plus one instruction line (130).
 EVERYONES_BUDGET = 13188
 CONCIERGES_BUDGET = 19078
-INSTRUCTIONS_BUDGET = 2910
+INSTRUCTIONS_BUDGET = 3040
 START_SESSION_BUDGET = 1883
 
 
