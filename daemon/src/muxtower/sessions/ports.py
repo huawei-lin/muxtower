@@ -131,6 +131,10 @@ class PaneThreads(Protocol):
 
     def open_threads(self, pane_pid: int) -> tuple[tuple[str, ...], bool]: ...
 
+    def only_root(self, pane_pid: int, thread: str) -> bool:
+        """`thread`'s complete rollout is open and no other transcript file of the account, whatever its state."""
+        ...
+
 
 @runtime_checkable
 class PaneAgentLookup(Protocol):

@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from muxtower.agents.home import within
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.live import HookState, LiveSession
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
@@ -46,24 +48,29 @@ def restore(live: LiveSession, record: SessionRecord, key: str | None, raw: str 
                     live.attached_id = record.agent_id
             return
         live.multiple_threads = state.multiple_threads
-        live.main_thread = state.main_thread
+        live.main_thread = live.restored_main = state.main_thread
+        live.pending_start = state.pending_start
     if state:
         live.hook = state
         live.last_message = state.last_message
 
 
 def stamp(live: LiveSession, record: SessionRecord) -> None:
-    if not live.main_thread and not live.multiple_threads:
+    if not live.main_thread and not live.multiple_threads and not live.pending_start:
         return
     if live.hook is None:
         live.hook = HookState(AgentState.UNKNOWN, time.monotonic())
     live.hook.launch = generation(record)
     live.hook.main_thread = live.main_thread
     live.hook.multiple_threads = live.multiple_threads
+    live.hook.pending_start = live.pending_start
 
 
-def accept(live: LiveSession, record: SessionRecord, key: str | None, event: HookEvent) -> bool:
-    """Under the session writer lock, after authenticating. Never bind by event arrival time."""
+def accept(
+    live: LiveSession, record: SessionRecord, key: str | None, event: HookEvent, only_open: bool = False
+) -> bool | None:
+    """Under the session writer lock, after authenticating. Never bind by event arrival time. None: refused unless
+    the pane's agent holds only this report's rollout open, read outside the lock (`only_open` once it does)."""
     kind = TRANSCRIPT_FORMATS.get(key or "")
     if not kind or not kind.identify:
         return True
@@ -83,9 +90,11 @@ def accept(live: LiveSession, record: SessionRecord, key: str | None, event: Hoo
                 indexed = kind.identify(home, other)
                 if indexed and indexed[0] == reported and indexed[2]:
                     live.multiple_threads = True
-        if not origin and path and reported and event.hook_event_name == "SessionStart":
-            # /new can run before the first record is flushed. Keep no event content.
-            live.pending_start = (reported, path)
+        if not origin and path and reported and event.hook_event_name == "SessionStart" and home:
+            # /new can run before the first record is flushed. Keep no event content, and
+            # only a path inside the launch home that names the reported thread.
+            if Path(path).is_absolute() and within(Path(home), path) and kind.agent_id(path) == reported:
+                live.pending_start = (reported, path)
         return False
     thread, helper, _ = origin
     if helper:
@@ -98,9 +107,14 @@ def accept(live: LiveSession, record: SessionRecord, key: str | None, event: Hoo
     if current and current != thread:
         # Only a verified main SessionStart can replace a still active main. Late Stop,
         # SessionEnd and tool reports from the previous root must not switch it back.
+        # A root saved before a restart, its replacement possibly missed, yields to the only open one.
         if not started:
-            return False
+            if live.restored_main != current or current != live.main_thread:
+                return False
+            if not only_open:
+                return None
         live.hook = None
         live.last_message = None
+    live.restored_main = None  # a verified report in this run confirmed or replaced it
     live.main_thread = thread
     return True

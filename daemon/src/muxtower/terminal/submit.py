@@ -164,6 +164,9 @@ class SubmitChecks:
             screen_text = self.sessions.tmux.capture(record.pane)
             holds = self._holds(runtime, screen_text, typed) if screen_text is not None else None
             if self.monitor.guarded(record):
+                # Never pressed in a pane that may show another composer; settled unproved, as above.
+                if self.clock() - typed.since >= config.give_up_after:
+                    self._drop(session_id, typed, verdict=None)
                 return
             if holds is not True:
                 # Gone from the box (sent), something else in it, or no box to read (a dialog came up): never

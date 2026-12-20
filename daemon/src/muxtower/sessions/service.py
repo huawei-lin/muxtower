@@ -148,6 +148,8 @@ class SessionService:
         # The names of muxtower's MCP tools (set by the app): the concierge's guard allows those exactly.
         self.muxtower_tools: Callable[[], list[str]] | None = None
         self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
+        # Set by the app (`Monitor.only_open`), blocking: whether the pane holds this root open and no other.
+        self.only_open: Callable[[SessionRecord, str], bool] = lambda _record, _thread: False
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
         self._launch_lock = threading.Lock()
         self._launching = 0
@@ -638,18 +640,39 @@ class SessionService:
         elif key in FILE_HOOKS:
             raise Unauthorized("wrong hook harness")
         live = self.live_of(session_id)
+        result, recheck = self._apply_hook(record, live, hook_token, event, False)
+        # Outside the writer lock: the pane's open rollouts, read now; then everything checked again under it.
+        # A root this session showed before may be a late report as well as a missed /resume back to it: only
+        # its SessionStart (or a pending one's proof) returns there.
+        thread = event.session_id
+        if recheck and thread and thread not in self.repo.agent_ids_of(record.id) and self.only_open(record, thread):
+            result, _ = self._apply_hook(record, live, hook_token, event, True)
+        return result
+
+    def _apply_hook(
+        self, record: SessionRecord, live: LiveSession, hook_token: str, event: HookEvent, only_open: bool
+    ) -> tuple[HookResult | None, bool]:
+        """The result, and whether only the pane's open rollouts can settle a refused report."""
+        session_id = record.id
+        runtime = self.runtime_of(record)
+        key = runtime.config.hooks if runtime else None
         hooks = harness(key)
+        transcripts = self.transcript_key(record.runtime)
         with live.writing:
             if not self.holds_token(session_id, hook_token) or self.live.get(session_id) is not live:
                 raise Unauthorized("expired hook session")
             before = self.effective(record).state
-            guarded = live.multiple_threads
-            if not pane_threads.accept(live, record, self.transcript_key(record.runtime), event):
+            guarded, pending = live.multiple_threads, live.pending_start
+            accepted = pane_threads.accept(live, record, transcripts, event, only_open)
+            if not accepted:
                 if live.multiple_threads != guarded:
                     self.guard_pane(record, live)
                     self.refresh(record, live, before)
-                    return HookResult.GUARD_CHANGED
-                return None
+                    return HookResult.GUARD_CHANGED, False
+                if live.pending_start != pending:
+                    pane_threads.stamp(live, record)
+                    self._save_hook(session_id, live, False)
+                return None, accepted is None
             if event.transcript_path:
                 live.hook_transcript = event.transcript_path
             if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
@@ -669,7 +692,7 @@ class SessionService:
             )
             pane_threads.stamp(live, record)
             self._save_hook(session_id, live, active)
-            return HookResult.ATTENTION if self.refresh(record, live, before) else HookResult.APPLIED
+            return HookResult.ATTENTION if self.refresh(record, live, before) else HookResult.APPLIED, False
 
     def observe_threads(self, record: SessionRecord, live: LiveSession, pane: PaneInfo, side: bool) -> bool:
         """Under the writer lock. A tokenless guard lasts only for this particular pane process."""

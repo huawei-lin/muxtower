@@ -259,6 +259,7 @@ def create_app(
     account_readers = AccountReaders(sessions.accounts, specs)
     sessions.account_readers = account_readers
     monitor = Monitor(sessions, processes)
+    sessions.only_open = monitor.only_open
     approvals = ApprovalService(sessions, monitor.guarded)
     attachments = AttachmentStore(settings.state_dir / "attachments", lambda: settings.attachments.max_mb * 1024 * 1024)
     terminal = TerminalService(sessions, monitor, ImageDrop(settings.state_dir / "images"), attachments)

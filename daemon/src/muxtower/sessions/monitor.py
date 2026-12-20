@@ -162,6 +162,18 @@ class Monitor(Reconciler):
             processes = None
         return processes, scoped, home, account
 
+    def _pane(self, record: SessionRecord) -> PaneInfo | None:
+        """Blocking. The session's own pane as tmux reports it now; None when it is gone or another one."""
+        pane = self.service.tmux.pane_info(record.pane)
+        if (
+            not pane
+            or pane.dead
+            or (record.server_id and record.server_id != pane.server_id)
+            or (record.source == SessionSource.LAUNCHED and pane.session_id != record.id)
+        ):
+            return None
+        return pane
+
     def guarded(self, record: SessionRecord) -> bool:
         """Blocking. Check the actual pane just before a screen-derived key, outside any cached observation."""
         svc = self.service
@@ -171,20 +183,14 @@ class Monitor(Reconciler):
         live = svc.live_of(record.id)
         if live.multiple_threads:
             return True
-        pane = svc.tmux.pane_info(record.pane)
-        if (
-            not pane
-            or pane.dead
-            or (record.server_id and record.server_id != pane.server_id)
-            or (record.source == SessionSource.LAUNCHED and pane.session_id != record.id)
-        ):
+        pane = self._pane(record)
+        if pane is None:
             return True
         # An unreadable identity cannot retire a saved guard. Leave it pending for a valid sample.
         if live.adopted_guard and (not pane.pid or not record.server_id):
             return True
-        reader, _, home, _ = self._reader(record, pane.pid)
-        if home and not reader:
-            return True
+        # A home no reader covers (adopted, unconfigured or relative) is never read: only a saved guard applies.
+        reader, _, _, _ = self._reader(record, pane.pid)
         with process_snapshot():
             side = bool(pane.pid and isinstance(reader, PaneThreads) and reader.open_threads(pane.pid)[1])
         with live.writing:
@@ -194,6 +200,15 @@ class Monitor(Reconciler):
                 svc.refresh(record, live, svc.effective(record).state)
                 self.sessions_changed()
             return live.multiple_threads
+
+    def only_open(self, record: SessionRecord, thread: str) -> bool:
+        """Blocking, outside the writer lock. Whether the pane's agent holds `thread`'s rollout open and no other
+        transcript of its account (a side chat's, one not complete yet): read now, through capture's reader."""
+        pane = self._pane(record)
+        if pane is None or not pane.pid:
+            return False
+        reader, _, _, _ = self._reader(record, pane.pid)
+        return isinstance(reader, PaneThreads) and reader.only_root(pane.pid, thread)
 
     def tick(self) -> TickResult:
         """Blocking: runs tmux. Called from a worker thread by run_loop."""

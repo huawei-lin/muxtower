@@ -49,16 +49,19 @@ class HookState:
     main_thread: str | None = None
     multiple_threads: bool = False
     launch: str | None = None
+    pending_start: tuple[str, str] | None = None  # a verified launch's /new whose first record was not complete
 
     def dump(self) -> str:
         """JSON for storage; the monotonic time is stored as an age so it survives a restart."""
         age = time.monotonic() - self.at
+        data: dict[str, object]
         data = {"state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
                 "last_message": self.last_message, "questions": [q.model_dump() for q in self.questions],
                 "interrupted": self.interrupted, "options": [o.model_dump() for o in self.options],
                 "request_id": self.request_id}  # fmt: skip
         if self.launch:
-            data.update(launch=self.launch, main_thread=self.main_thread, multiple_threads=self.multiple_threads)
+            data.update(launch=self.launch, main_thread=self.main_thread, multiple_threads=self.multiple_threads,
+                        pending_start=list(self.pending_start) if self.pending_start else None)  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
@@ -77,7 +80,14 @@ class HookState:
             launch=data.get("launch"),
             main_thread=data.get("main_thread"),
             multiple_threads=data.get("multiple_threads", False),
+            pending_start=_pair(data.get("pending_start")),
         )
+
+
+def _pair(value: object) -> tuple[str, str] | None:
+    if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
+        return value[0], value[1]
+    return None
 
 
 @dataclass
@@ -127,6 +137,7 @@ class LiveSession:
     multiple_threads: bool = False
     adopted_guard: str | None = None  # checked against the current server, pane and pid before use
     pending_start: tuple[str, str] | None = None  # id and path awaiting a complete first record
+    restored_main: str | None = None  # main_thread as saved, until this run confirms or replaces it
     attached_id: str | None = None  # pre-upgrade binding to discard on reconciliation
 
     def advance(self, at: datetime) -> None:
