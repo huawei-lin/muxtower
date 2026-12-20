@@ -39,18 +39,22 @@ export function Truncated({ children, lines = 1, className }: { children: ReactN
       <span ref={ref} className={cn('min-w-0', lines === 2 ? 'line-clamp-2 break-words' : 'truncate', className)}>
         {children}
       </span>
-      {tip
-        ? createPortal(
-            <span
-              role="tooltip"
-              className="pointer-events-none fixed z-[100] max-w-[min(28rem,calc(100vw-16px))] rounded-md bg-fg px-2 py-1 text-xs whitespace-normal text-bg shadow-card"
-              style={{ left: Math.max(GUTTER, Math.min(tip.left, window.innerWidth - GUTTER - 200)), top: tip.bottom + 4 }}
-            >
-              {children}
-            </span>,
-            document.body,
-          )
-        : null}
+      {tip ? <TruncatedTip at={tip}>{children}</TruncatedTip> : null}
     </>
+  )
+}
+
+/** A cut text's whole words in a tip under where it stands (`at`, its box on screen): `Truncated`'s, and any
+ *  other cut text's that can show it (`FitLine`'s field too long even for its line to itself). */
+export function TruncatedTip({ at, children }: { at: DOMRect; children: ReactNode }) {
+  return createPortal(
+    <span
+      role="tooltip"
+      className="pointer-events-none fixed z-[100] max-w-[min(28rem,calc(100vw-16px))] rounded-md bg-fg px-2 py-1 text-xs whitespace-normal text-bg shadow-card"
+      style={{ left: Math.max(GUTTER, Math.min(at.left, window.innerWidth - GUTTER - 200)), top: at.bottom + 4 }}
+    >
+      {children}
+    </span>,
+    document.body,
   )
 }

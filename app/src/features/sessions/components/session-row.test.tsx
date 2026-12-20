@@ -100,6 +100,22 @@ describe('SessionRow', () => {
     for (const c of ink.faint.split(' ')) expect(said.className).toContain(c) // faint, as "No role"
   })
 
+  it('the folder gives way before the role: it shrinks to its icon and a letter, the role is only capped', async () => {
+    await renderRow({ ...base, cwd: '/home/dev/code/acme-launch-plan-with-a-very-long-worktree-name' } as Session)
+    const role = line('place').querySelector<HTMLElement>('[data-field="role"]')!
+    const folder = line('place').querySelector<HTMLElement>('[data-field="folder"]')!
+    expect(folder.className).toContain('shrink-1000')
+    expect(folder.style.minWidth).toBe('2rem')
+    expect(role.className).toContain('shrink-0')
+    expect(role.style.maxWidth).toBe('calc(100% - 2.5rem)')
+  })
+
+  it('without a folder the role has the line', async () => {
+    await renderRow({ ...base, cwd: null } as unknown as Session)
+    expect(line('place').querySelector('[data-field="folder"]')).toBeNull()
+    expect(line('place').querySelector<HTMLElement>('[data-field="role"]')!.style.maxWidth).toBe('100%')
+  })
+
   it('says "No role" when it has none', async () => {
     await renderRow({ ...base, team_role: null } as Session)
     expect(line('place').children[0]).toHaveTextContent('No role')

@@ -23,6 +23,7 @@ import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
 import { sourceKind } from './source-icon'
 import { StatusSquare } from '@/components/ui/status-icon'
 import { AvatarTile, isAvatarPress } from '@/components/ui/avatar-tile'
+import { FitLine, type FitRank } from '@/components/ui/fit-line'
 import { IconChip, IconTag, MarkCardItem, MarkStrip, type MarkItem } from '@/components/ui/icon-chip'
 import type { Session, SessionContext } from '@/lib/api/types'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
@@ -56,6 +57,13 @@ const plain = (text: string) =>
     .replace(/\*\*|__|`/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+
+/** The role and folder line's fields, the first to give way first: a long worktree folder is cut down to its
+ *  icon and a letter before the role, which says more about the session, gives up any of its room. */
+const PLACE_FIT: readonly FitRank[] = [
+  { key: 'folder', least: 2 }, // rem: its icon, a letter and the ellipsis
+  { key: 'role', least: 1.25 }, // the last to give way: cut only once the folder is at its least
+]
 
 /** What the agent is asking, or else what it did last, in one line. */
 function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | null {
@@ -161,17 +169,29 @@ export function SessionRow({
               {context.hideSource ? null : <IconChip icon={kind.icon} label={kind.label} />}
             </MarkStrip>
           </div>
-          <div data-row-line="place" className="flex h-5 items-center gap-2">
-            <span className={cn('min-w-0 flex-1 truncate', role ? ink.hint : ink.faint)}>
-              {role || (isAssistant(session) ? 'concierge' : 'No role')}
-            </span>
-            {context.hideFolder || !folder ? null : (
-              <span className={`${ink.meta} flex min-w-0 shrink items-center gap-1`} title={folder}>
-                <Folder aria-hidden className="size-3 shrink-0" />
-                <span className="truncate">{folderName(folder)}</span>
-              </span>
-            )}
-          </div>
+          <FitLine
+            data-row-line="place"
+            className="h-5"
+            ranks={PLACE_FIT}
+            fields={[
+              {
+                key: 'role',
+                className: role ? ink.hint : ink.faint,
+                children: role || (isAssistant(session) ? 'concierge' : 'No role'),
+              },
+              ...(context.hideFolder || !folder
+                ? []
+                : [
+                    {
+                      key: 'folder',
+                      end: true,
+                      className: ink.meta,
+                      icon: <Folder aria-hidden className="size-3 shrink-0" />,
+                      children: folderName(folder),
+                    },
+                  ]),
+            ]}
+          />
           <div data-row-line="said" className="flex h-5 items-baseline gap-2">
             <span className={cn('min-w-0 flex-1 truncate', line?.asking ? ink.asking : ink.hint)}>{line?.text}</span>
             <time
