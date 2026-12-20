@@ -238,7 +238,14 @@ class SessionService:
     def _merge(self, record: SessionRecord, live: LiveSession) -> Effective:
         runtime = self.runtime_of(record)
         if runtime is None:
-            return merge(live.hook, live.screen, time.monotonic(), linked=live.linked)
+            return merge(
+                live.hook,
+                live.screen,
+                time.monotonic(),
+                linked=live.linked,
+                async_questions=live.async_questions,
+                dismissed_async_id=live.dismissed_async_question_id,
+            )
         c = runtime.config
         return merge(
             live.hook,
@@ -249,6 +256,8 @@ class SessionService:
             live.linked,
             has_background_tasks=bool(live.background_tasks),
             background_keeps_busy=runtime.background_tasks_keep_busy(live.background_tasks),
+            async_questions=live.async_questions,
+            dismissed_async_id=live.dismissed_async_question_id,
         )
 
     def view(self, record: SessionRecord) -> Session:

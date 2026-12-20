@@ -4,12 +4,12 @@ import logging
 import os
 import time
 
-from muxtower.approval.answers import TerminalAnswers, check_answers
+from muxtower.approval.answers import TerminalAnswers, check_answers, find
 from muxtower.approval.models import ApprovalResult
 from muxtower.errors import Conflict, Invalid, Unavailable
-from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
-from muxtower.runtimes.spec import Runtime, Step
-from muxtower.sessions.live import ScreenState, merge
+from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState, PendingQuestion
+from muxtower.runtimes.spec import Classification, Runtime, Step
+from muxtower.sessions.live import ScreenState, active_async_question_id, merge
 from muxtower.sessions.models import StateSource
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
@@ -20,6 +20,9 @@ logger = logging.getLogger("muxtower.approval")
 # Hooks fire before the dialog is drawn. When no screen rule recognises the dialog (custom theme, new
 # agent version), a hook-reported dialog is trusted only after it has had time to render.
 HOOK_ONLY_SETTLE_SECONDS = 1.0
+OPEN_WAIT_SECONDS = 0.8
+OPEN_POLL_SECONDS = 0.1
+PASTE_ENTER_SECONDS = 0.3
 
 
 def send_steps(tmux: TmuxPort, pane: PaneRef, steps: list[Step]) -> None:
@@ -29,6 +32,12 @@ def send_steps(tmux: TmuxPort, pane: PaneRef, steps: list[Step]) -> None:
             tmux.send_text(pane, step.text)
         elif step.key is not None:
             tmux.send_key(pane, step.key)
+
+
+def _format_answers(questions: list[PendingQuestion], picked: list[list[str]]) -> str:
+    if len(questions) == 1:
+        return ", ".join(picked[0])
+    return "\n".join(f"{q.question}: {', '.join(ans)}" for q, ans in zip(questions, picked, strict=True))
 
 
 class ApprovalService:
@@ -42,7 +51,13 @@ class ApprovalService:
         now = time.monotonic()
         screen = ScreenState(runtime.classify(text), text, since=now)
         live = self.sessions.live_of(record.id)
-        effective = merge(live.hook, screen, now)
+        effective = merge(
+            live.hook,
+            screen,
+            now,
+            async_questions=live.async_questions,
+            dismissed_async_id=live.dismissed_async_question_id,
+        )
         return effective.state, screen, effective.source
 
     def _runtime(self, record: SessionRecord) -> Runtime:
@@ -110,6 +125,30 @@ class ApprovalService:
             raise Unavailable("the dialog shows no one choice that trusts the folder")
         return found[0]
 
+    def _wait_opened(
+        self, record: SessionRecord, runtime: Runtime, *, first_label: str | None = None
+    ) -> tuple[bool, Classification]:
+        """Waits briefly after sending `open` keys for a collapsed above-prompt banner to open its TUI pane."""
+        deadline = time.monotonic() + OPEN_WAIT_SECONDS
+        last = Classification(AgentState.UNKNOWN, None)
+        while True:
+            text = self.sessions.tmux.capture(record.pane) or ""
+            last = runtime.classify(text)
+            if first_label is not None:
+                menu = last.menu or runtime.parse_menu(text)
+                if menu is not None and find(menu, first_label) is not None:
+                    return True, last
+            elif not last.above_prompt:
+                return True, last
+            if time.monotonic() >= deadline:
+                return False, last
+            time.sleep(OPEN_POLL_SECONDS)
+
+    def _paste_answer(self, record: SessionRecord, runtime: Runtime, text: str) -> None:
+        self.sessions.tmux.paste(record.pane, text)
+        time.sleep(max(runtime.config.enter_delay, PASTE_ENTER_SECONDS))
+        self.sessions.tmux.send_key(record.pane, "Enter")
+
     def approve(
         self,
         session_id: str,
@@ -128,12 +167,31 @@ class ApprovalService:
         if screen.classification.takes_text:
             raise Conflict("the dialog takes a typed answer")
         if answers is not None:
-            hook = self.sessions.live_of(record.id).hook
-            questions = hook.questions if hook else []
+            live = self.sessions.live_of(record.id)
+            questions = (
+                list(live.hook.questions)
+                if live.hook and live.hook.questions
+                else list(live.async_questions.questions)
+                if live.async_questions
+                else []
+            )
             picked = check_answers(questions, answers)
 
             def read() -> str:
                 return self.sessions.tmux.capture(record.pane) or ""
+
+            if screen.classification.above_prompt:
+                opened = False
+                if open_steps := runtime.open_keys(screen.classification.rule):
+                    self._send(record, open_steps)
+                    opened, _ = self._wait_opened(record, runtime, first_label=picked[0][0])
+                if opened:
+                    TerminalAnswers(runtime, read, lambda steps: self._send(record, steps)).run(questions, picked)
+                else:
+                    self._paste_answer(record, runtime, _format_answers(questions, picked))
+                live.dismissed_async_question_id = active_async_question_id(screen, live.async_questions)
+                live.effective = None
+                return ApprovalResult(session_id=session_id, state=state, option="answers")
 
             TerminalAnswers(runtime, read, lambda steps: self._send(record, steps)).run(questions, picked)
             return ApprovalResult(session_id=session_id, state=state, option="answers")
@@ -156,6 +214,16 @@ class ApprovalService:
         if fresh[1].classification.kind == PANEL:
             self._send(record, runtime.panel_close)
             return ApprovalResult(session_id=session_id, state=fresh[0], option=None)
-        state, _ = self._checked(record, runtime, fresh, strict=False)
-        self._send(record, runtime.deny_keys(fresh[1].classification.rule))
+        state, screen = self._checked(record, runtime, fresh, strict=False)
+        if screen.classification.above_prompt:
+            live = self.sessions.live_of(record.id)
+            if open_steps := runtime.open_keys(screen.classification.rule):
+                self._send(record, open_steps)
+                opened, after = self._wait_opened(record, runtime)
+                if opened:
+                    self._send(record, runtime.deny_keys(after.rule))
+            live.dismissed_async_question_id = active_async_question_id(screen, live.async_questions)
+            live.effective = None
+            return ApprovalResult(session_id=session_id, state=state, option=None)
+        self._send(record, runtime.deny_keys(screen.classification.rule))
         return ApprovalResult(session_id=session_id, state=state, option=None)

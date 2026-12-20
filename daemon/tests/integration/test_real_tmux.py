@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -528,3 +529,77 @@ def test_installed_runtime_permission_modes_start_without_cli_errors(tmp_path: P
     finally:
         _drop(socket)
     assert not failures, "\n".join(failures)
+
+
+def test_real_tmux_codex_queued_async_question_detection_and_s_left_delivery(tmp_path: Path) -> None:
+    """Real tmux PTY verification: Codex's `Queued follow-up inputs / ? 1 question / shift+← to answer`
+    screen is classified as `queued-question` (`needs_answer`, `above_prompt=True`), and `S-Left` delivers
+    the real xterm Shift+Left escape sequence (`ESC[1;2D`) to the pane without leaking Escape alone."""
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.runtimes.models import AgentState
+    from muxtower.runtimes.spec import load_runtimes
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    codex = load_runtimes(None)["codex"]
+    capture_file = tmp_path / "keys.bin"
+    script = tmp_path / "fake_codex.py"
+    script.write_text(
+        f"""\
+import os, select, sys, termios, tty
+sys.stdout.write(
+    "• Working (1m 20s • esc to interrupt)\\n\\n"
+    "• Queued follow-up inputs\\n"
+    "  ? 1 question\\n"
+    "    shift+← to answer\\n\\n"
+    "────────────────────────────────────────\\n"
+    "› Ask Codex to do anything\\n"
+    "────────────────────────────────────────\\n"
+)
+sys.stdout.flush()
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+try:
+    tty.setraw(fd)
+    buf = b""
+    deadline = 0
+    while deadline < 40:
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            buf += os.read(fd, 64)
+            if b"\\x1b[1;2D" in buf:
+                break
+        deadline += 1
+    with open({str(capture_file)!r}, "wb") as out:
+        out.write(buf)
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)
+""",
+        encoding="utf-8",
+    )
+    try:
+        ref = tmux.new_session(socket, "codex-async", str(tmp_path), [sys.executable, str(script)], {}, 90, 24)
+        deadline = time.monotonic() + 5
+        screen = ""
+        while time.monotonic() < deadline:
+            screen = tmux.capture(ref) or ""
+            if "shift+← to answer" in screen:
+                break
+            time.sleep(0.05)
+        classified = codex.classify(screen)
+        assert classified.state == AgentState.NEEDS_ANSWER
+        assert classified.rule == "queued-question"
+        assert classified.above_prompt is True
+        assert classified.detail == "1 question"
+
+        for step in codex.open_keys(classified.rule):
+            assert step.key is not None
+            tmux.send_key(ref, step.key)
+
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not capture_file.exists():
+            time.sleep(0.05)
+        assert capture_file.exists(), "pane did not receive S-Left"
+        assert b"\x1b[1;2D" in capture_file.read_bytes()
+    finally:
+        _drop(socket)

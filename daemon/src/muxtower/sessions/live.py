@@ -29,6 +29,7 @@ from muxtower.runtimes.models import (
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.models import PendingAction, StateSource
 from muxtower.sessions.naming import AgentName
+from muxtower.sessions.transcript_questions import ASYNC_TOOL_NAME, TranscriptQuestionBatch
 
 STALE_HOOK_SECONDS = 10.0
 ERROR_GRACE_SECONDS = 5.0  # a hook this long after the screen showed an error says the agent went on
@@ -130,7 +131,69 @@ class LiveSession:
     queue: Queue = Queue.NONE  # whether a message waits in its queue, as its screen shows it (`queued.py`)
     background_tasks: list[str] = field(default_factory=list)  # running tasks/timers/shells shown in terminal status
     trust_note: str | None = None  # why team trust left its trust dialog to the owner (`teamtrust/`)
+    # Pending async follow-up questions read from the transcript while a collapsed prompt shows above the box.
+    async_questions: TranscriptQuestionBatch | None = None
+    # Id of an above-prompt async question batch the owner already answered or dismissed in muxtower.
+    dismissed_async_question_id: str | None = None
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+def active_async_question_id(screen: ScreenState | None, async_questions: TranscriptQuestionBatch | None) -> str | None:
+    """Stable identifier for the currently visible above-prompt async question batch."""
+    if screen is None or not screen.classification.above_prompt:
+        return None
+    if async_questions is not None:
+        return async_questions.id
+    return screen.classification.detail or screen.classification.rule
+
+
+def _enrich_async_pending(
+    c: Classification,
+    options: list[Option],
+    async_questions: TranscriptQuestionBatch | None,
+) -> PendingAction:
+    """Builds a PendingAction for a screen-matched attention rule, attaching any pending async questions
+    read from the transcript (e.g. Codex's collapsed `Queued follow-up inputs / ? 1 question`)."""
+    if c.above_prompt:
+        if async_questions and async_questions.questions:
+            questions = list(async_questions.questions)
+            if all(q.options for q in questions):
+                detail = questions[0].question if len(questions) == 1 else " · ".join(q.question for q in questions)
+                return PendingAction(
+                    state=c.state,
+                    tool_name=ASYNC_TOOL_NAME,
+                    detail=detail,
+                    questions=questions,
+                    kind=c.kind,
+                    sender=c.sender,
+                )
+            detail = "\n\n".join(q.question for q in questions)
+            return PendingAction(
+                state=c.state,
+                tool_name=ASYNC_TOOL_NAME,
+                detail=detail,
+                kind=c.kind,
+                sender=c.sender,
+                note="Type your answer in the message box and send.",
+            )
+        return PendingAction(
+            state=c.state,
+            tool_name=c.tool_name,
+            detail=c.detail,
+            options=options,
+            kind=c.kind,
+            sender=c.sender,
+            note="Type your answer in the message box, or open the terminal to answer.",
+        )
+    shown_detail: str | None = c.detail
+    shown_tool: str | None = c.tool_name
+    if c.state == AgentState.NEEDS_ANSWER and async_questions and async_questions.questions and not shown_detail:
+        questions = list(async_questions.questions)
+        shown_detail = questions[0].question if len(questions) == 1 else " · ".join(q.question for q in questions)
+        shown_tool = shown_tool or ASYNC_TOOL_NAME
+    return PendingAction(
+        state=c.state, tool_name=shown_tool, detail=shown_detail, options=options, kind=c.kind, sender=c.sender
+    )
 
 
 def _hook_knows_better(hook: HookState | None, screen: ScreenState, now: float) -> bool:
@@ -144,13 +207,16 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState, now: float) 
     so once one came the screen's trust is not believed; and an error stands with the Stop that came with it,
     not against a hook well after it. A dialog the rules know only as one (`DIALOG`: a tip, /config, "Resume
     this conversation?") is no tool call: the agent shows it while idle, hooks never report it, and only a
-    recent busy hook ends it."""
+    recent busy hook ends it. An `above_prompt` prompt coexists with active work, so a BUSY hook never
+    overrules it—only a non-BUSY hook since it appeared does."""
     if hook is None or hook.state in ATTENTION_STATES:
         return False
     state = screen.classification.state
     if screen.dialog_authoritative:
         # File hooks own ordinary turn state. Blocking dialogs are visible only on screen.
         return state in (AgentState.IDLE, AgentState.BUSY)
+    if screen.classification.above_prompt and state in APPROVABLE_STATES:
+        return hook.state != AgentState.BUSY and hook.at >= screen.since
     if screen.classification.kind == DIALOG:
         return hook.state == AgentState.BUSY and hook.at >= screen.since and now - hook.at < BUSY_DIALOG_GRACE_SECONDS
     if state == AgentState.BUSY:
@@ -173,6 +239,8 @@ def merge(
     linked: bool = False,
     has_background_tasks: bool = False,
     background_keeps_busy: bool = False,
+    async_questions: TranscriptQuestionBatch | None = None,
+    dismissed_async_id: str | None = None,
 ) -> Effective:
     if linked:
         return _linked(hook)
@@ -219,15 +287,18 @@ def merge(
             return Effective(hook.state, StateSource.HOOK, rule, pending)
 
     overruled = screen is not None and _hook_knows_better(hook, screen, now)
-    if screen is not None and screen_state in ATTENTION_STATES and not overruled:
+    dismissed_async = (
+        screen is not None
+        and screen.classification.above_prompt
+        and dismissed_async_id is not None
+        and dismissed_async_id == active_async_question_id(screen, async_questions)
+    )
+    if screen is not None and screen_state in ATTENTION_STATES and not overruled and not dismissed_async:
         assert screen is not None
-        c = screen.classification
-        pending = PendingAction(
-            state=screen_state, tool_name=c.tool_name, detail=c.detail, options=options, kind=c.kind, sender=c.sender
-        )
+        pending = _enrich_async_pending(screen.classification, options, async_questions)
         return Effective(screen_state, StateSource.SCREEN, rule, pending)
 
-    if screen is not None and rule is not None and not overruled:
+    if screen is not None and rule is not None and not overruled and not dismissed_async:
         return Effective(screen_state, StateSource.SCREEN, rule, None)
     if hook and screen and screen.dialog_authoritative and screen_state == hook.state:
         return Effective(hook.state, StateSource.HOOK, None, None)
@@ -251,6 +322,8 @@ def merge(
             return Effective(AgentState.BUSY, StateSource.SCREEN, "background-tasks", None)
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)
+    if dismissed_async:
+        return Effective(AgentState.BUSY, StateSource.SCREEN, None, None)
     return Effective(screen_state, StateSource.DEFAULT, None, None)
 
 

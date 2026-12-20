@@ -71,7 +71,7 @@ export function PendingActionCard({
             </Button>
           ))}
         </div>
-      ) : (
+      ) : pending.note ? null : (
         <p className={ink.hint}>
           {dialog ? 'Answer it on the screen, with the keys there.' : 'Waiting for the choices to appear on screen…'}
         </p>

@@ -27,6 +27,7 @@ from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, SessionS
 from muxtower.sessions.reconcile import Reconciler
 from muxtower.sessions.service import SessionService, is_activity_hook
 from muxtower.sessions.transcript_cwd import TranscriptCwds
+from muxtower.sessions.transcript_questions import TranscriptQuestions
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.terminal.ports import PaneInfo
 
@@ -85,6 +86,7 @@ class Monitor(Reconciler):
         self.after_tick: list[Callable[[], None]] = []
         self.screen_feed = ScreenFeed()  # shared with the hub's node screens (app.py)
         self.cwds = TranscriptCwds()  # where each agent works now, read once per version of its transcript
+        self.async_questions = TranscriptQuestions()  # queued async questions read once per transcript version
 
     @property
     def looping(self) -> bool:
@@ -281,6 +283,14 @@ class Monitor(Reconciler):
                 live.remote_id, live.transcript, live.title, live.alt_screen, live.attached, live.in_background = seen
                 result.sessions_changed = True
 
+            if classification.state == AgentState.NEEDS_ANSWER and (
+                classification.above_prompt or not classification.detail or classification.menu is None
+            ):
+                live.async_questions = self.async_questions.latest(live.transcript) if live.transcript else None
+            else:
+                live.async_questions = None
+                live.dismissed_async_question_id = None
+
             entered = svc.refresh(record, live, before.state, initial=first_sight)
             if (
                 first_sight
@@ -298,7 +308,9 @@ class Monitor(Reconciler):
                 result.sessions_changed = True
             if entered:
                 result.attention.append(record.id)
-        self.cwds.forget({t for live in svc.live.values() if (t := live.transcript)})
+        live_transcripts = {t for live in svc.live.values() if (t := live.transcript)}
+        self.cwds.forget(live_transcripts)
+        self.async_questions.forget(live_transcripts)
         self.timings.append(TickTiming(now, time.perf_counter() - started, slowest))
         for then in self.after_tick:
             try:
