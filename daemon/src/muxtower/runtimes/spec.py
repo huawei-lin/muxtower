@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
@@ -30,6 +30,7 @@ from muxtower.runtimes.concierge_config import (
 from muxtower.runtimes.faint import is_faint
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
+from muxtower.runtimes.model_discovery import MODEL_DISCOVERERS
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
@@ -368,6 +369,37 @@ class PermissionMode(BaseModel):
     usual: bool = False  # what the agent does when its own settings say nothing (its place in the order)
 
 
+class ModelOption(BaseModel):
+    """A known model choice for a runtime, shown alongside any dynamically discovered models."""
+
+    id: str
+    label: str
+
+
+class EffortOption(BaseModel):
+    """A reasoning effort level accepted by a runtime at launch."""
+
+    id: str
+    label: str
+
+
+class LaunchDefaultsConfig(BaseModel):
+    """Where a runtime's own CLI stores its configured default model and effort inside `agent_home`."""
+
+    file: str
+    format: Literal["json", "toml"] = "json"
+    model_key: str | None = None
+    effort_key: str | None = None
+
+    @field_validator("file")
+    @classmethod
+    def _relative_file(cls, value: str) -> str:
+        parts = Path(value).parts
+        if Path(value).is_absolute() or not value.strip() or ".." in parts:
+            raise ValueError(f"{value!r}: must be a relative file inside agent_home")
+        return value
+
+
 @dataclass(frozen=True)
 class Shipped:
     """Marks a RuntimeConfig field that a `replace = true` file leaving it out takes from the shipped file of the
@@ -612,6 +644,28 @@ class RuntimeConfig(BaseModel):
     panel: Annotated[PanelConfig, MERGE_TABLE] = Field(default_factory=PanelConfig)
     # The permission modes it can be started in, least to most permissive (`sessions/launch.py`).
     permission_modes: Annotated[list[PermissionMode], MERGE_ORDERED_KEYED("id")] = Field(default_factory=list)
+    # Model and effort options (`sessions/launch.py`, `runtimes/model_discovery.py`).
+    model_args: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    model_options: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    models: Annotated[list[ModelOption], SHIPPED, MERGE_ORDERED_KEYED("id")] = Field(default_factory=list)
+    model_discovery: Annotated[str | None, SHIPPED] = None
+    models_command: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    effort_args: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    effort_options: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    effort_levels: Annotated[list[EffortOption], SHIPPED, MERGE_ORDERED_KEYED("id")] = Field(default_factory=list)
+    default_model: Annotated[str | None, SHIPPED] = None
+    default_effort: Annotated[str | None, SHIPPED] = None
+    launch_defaults: Annotated[LaunchDefaultsConfig | None, SHIPPED, MERGE_TABLE] = None
+
+    @model_validator(mode="after")
+    def _model_and_effort_options(self) -> "RuntimeConfig":
+        if self.model_args and not any("{model}" in part for part in self.model_args):
+            raise ValueError("model_args must include a {model} placeholder")
+        if self.effort_args and not any("{effort}" in part for part in self.effort_args):
+            raise ValueError("effort_args must include an {effort} placeholder")
+        if self.model_discovery is not None and self.model_discovery not in MODEL_DISCOVERERS:
+            raise ValueError(f"unknown model_discovery {self.model_discovery!r}")
+        return self
 
 
 @dataclass

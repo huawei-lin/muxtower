@@ -73,6 +73,16 @@ class ModeInfo(BaseModel):
     dangerous: bool = False
 
 
+class ModelInfo(BaseModel):
+    id: str
+    label: str
+
+
+class EffortInfo(BaseModel):
+    id: str
+    label: str
+
+
 class RuntimeInfo(BaseModel):
     name: str
     label: str = Field(default="", description='its name as people read it ("Claude Code"); the source of truth for it')
@@ -87,3 +97,17 @@ class RuntimeInfo(BaseModel):
     headless: bool = False  # can also run without a terminal (Codex in muxtower's app-server)
     permission_modes: list[ModeInfo] = Field(default_factory=list, description="least to most permissive")
     default_mode: str = Field(default="agent", description='new sessions\' mode unless asked: "agent" adds none')
+    supports_model: bool = Field(default=False, description="whether this runtime accepts a model choice at launch")
+    models: list[ModelInfo] = Field(
+        default_factory=list, description="known or discovered models for this runtime on this machine"
+    )
+    default_model: str | None = Field(
+        default=None, description="last model chosen by the owner on this machine, or null for the agent's own default"
+    )
+    effort_levels: list[EffortInfo] = Field(
+        default_factory=list, description="reasoning effort levels this runtime accepts at launch"
+    )
+    default_effort: str | None = Field(
+        default=None,
+        description="last effort level chosen by the owner on this machine, or null for the agent's own default",
+    )

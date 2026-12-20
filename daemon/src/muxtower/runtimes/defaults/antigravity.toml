@@ -13,6 +13,13 @@ processes = "agy"
 hooks = "agy-events"
 plan = "antigravity"
 option_values = ["--mode", "--model", "--effort"]
+model_args = ["--model", "{model}"]
+model_options = ["--model"]
+model_discovery = "cli-table"
+models_command = ["models"]
+effort_args = ["--effort", "{effort}"]
+effort_options = ["--effort"]
+default_effort = "high"
 auto_approve_states = []
 busy_stale_seconds = 20
 
@@ -136,3 +143,27 @@ id = "auto"
 label = "Auto (requires sandbox)"
 args = ["--mode", "auto"]
 dangerous = true
+
+[[effort_levels]]
+id = "none"
+label = "None"
+
+[[effort_levels]]
+id = "low"
+label = "Low"
+
+[[effort_levels]]
+id = "medium"
+label = "Medium"
+
+[[effort_levels]]
+id = "high"
+label = "High"
+
+[[effort_levels]]
+id = "xhigh"
+label = "XHigh"
+
+[[effort_levels]]
+id = "max"
+label = "Max"

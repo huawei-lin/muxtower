@@ -11,6 +11,14 @@ prompt_args = ["--prompt={prompt}"]
 transcript = "opencode-db"
 # Started again (an archived or interrupted session): its conversation, by the `ses_…` its link said it showed.
 resume = ["--session"]
+option_values = ["-m", "--model", "--variant", "--session", "--prompt", "--port", "--hostname"]
+model_args = ["--model", "{model}"]
+model_options = ["-m", "--model"]
+model_discovery = "cli-lines"
+models_command = ["models"]
+effort_args = ["--variant", "{effort}"]
+effort_options = ["--variant"]
+default_effort = "high"
 # Its slash commands (/compact, /new, /sessions…) are its TUI's: typed into its terminal, not sent over the link.
 slash_via_terminal = true
 # "Type ! at the start of an empty prompt to enter shell mode" (opencode.ai/docs/tui, Shell): refused from anyone
@@ -39,6 +47,22 @@ username = "opencode"
 [stop]
 grace_seconds = 5
 escalate = true
+
+[[effort_levels]]
+id = "low"
+label = "Low"
+
+[[effort_levels]]
+id = "medium"
+label = "Medium"
+
+[[effort_levels]]
+id = "high"
+label = "High"
+
+[[effort_levels]]
+id = "max"
+label = "Max"
 
 # The fallback rules (while the link is down, and for panes muxtower did not start), after OpenCode 1.18's
 # screens. Tried in order, first match wins.

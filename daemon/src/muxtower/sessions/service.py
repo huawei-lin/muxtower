@@ -33,11 +33,13 @@ from muxtower.hooks.relay import sweep_private, write_private
 from muxtower.infra.requirements import tmux_missing
 from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
+from muxtower.runtimes.model_discovery import ModelCatalog
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.sessions.interrupted import stored_options
-from muxtower.sessions.launch import launch_args
+from muxtower.sessions.launch import launch_args, normalize_effort, normalize_model
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
+from muxtower.sessions.launch_prefs import LaunchPrefsStore
 from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge
@@ -136,6 +138,8 @@ class SessionService:
         self.prompt_submitted: Callable[[str], None] = lambda _: None
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
+        self.launch_prefs: LaunchPrefsStore | None = None
+        self.model_catalog: ModelCatalog | None = None
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
         self.default_folder: Callable[[], str] = lambda: os.path.expanduser("~")
         self.linker: Linker | None = None  # set by the app: links panes to their agent's server (`linking.py`)
@@ -229,7 +233,13 @@ class SessionService:
         known = ", ".join(sorted(self.runtimes))
         raise Invalid(f"unknown runtime {name_or_binary!r}; known: {known}")
 
-    def create(self, request: CreateSession, *, continuation_source: str | None = None) -> Session:
+    def create(
+        self,
+        request: CreateSession,
+        *,
+        continuation_source: str | None = None,
+        remember_prefs: bool = False,
+    ) -> Session:
         runtime = self.resolve_runtime(request.runtime)
         if continuation_source:
             accounts = self.continuation_accounts(runtime.name)
@@ -245,12 +255,14 @@ class SessionService:
             raise Invalid(f"not a directory: {cwd}")
         default_mode, default_args = self.launch_defaults(runtime.name)
         mode = request.permission_mode or default_mode
-        args = launch_args(runtime.config, mode, default_args, request.args)
+        model = normalize_model(runtime.config, request.model)
+        effort = normalize_effort(runtime.config, request.effort)
+        args = launch_args(runtime.config, mode, default_args, request.args, model=model, effort=effort)
         if request.resume is not None:
             if not runtime.config.resume:
                 raise Invalid(f"{runtime.name} sessions cannot be resumed from here")
             args = [*args, *runtime.config.resume, request.resume]
-        return self.launch(
+        created = self.launch(
             runtime,
             cwd,
             args,
@@ -260,6 +272,9 @@ class SessionService:
             account_id=request.account_id,
             resume=request.resume,
         )
+        if remember_prefs and self.launch_prefs is not None and (model is not None or effort is not None):
+            self.launch_prefs.save(runtime.name, model=model, effort=effort)
+        return created
 
     @staticmethod
     def concierge_runtime(runtime: Runtime, concierge: bool) -> Runtime:

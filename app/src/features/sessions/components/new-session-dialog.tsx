@@ -38,7 +38,15 @@ export function NewSessionDialog({
   const daemons = usePairedDaemons()
   const [opened, setOpened] = useState(false)
   const open = shown ?? opened
-  const setOpen = (value: boolean) => (onOpenChange ? onOpenChange(value) : setOpened(value))
+  const setOpen = (value: boolean) => {
+    if (!value) {
+      setMode(null)
+      setModel(null)
+      setEffort(null)
+    }
+    if (onOpenChange) onOpenChange(value)
+    else setOpened(value)
+  }
   const [daemonId, setDaemonId] = useState<string>(preset?.daemonId ?? '')
   const [nodeName, setNodeName] = useState<string | null>(preset?.node ?? null)
   const [role, setRole] = useState('')
@@ -61,8 +69,11 @@ export function NewSessionDialog({
   const [accountId, setAccountId] = useState<string | null>(null)
   const [headless, setHeadless] = useState(false)
   const [mode, setMode] = useState<string | null>(null)
+  const [model, setModel] = useState<string | null>(null)
+  const [effort, setEffort] = useState<string | null>(null)
   const [extra, setExtra] = useState('')
-  const canRunHeadless = Boolean(runtimes.data?.find((r) => r.name === runtime)?.headless)
+  const selectedRuntime = runtimes.data?.find((r) => r.name === runtime)
+  const canRunHeadless = Boolean(selectedRuntime?.headless)
   const asHeadless = headless && canRunHeadless
   const me = useDaemonMe(current?.id ?? '')
   const accounts = asHeadless ? [] : ((nodeName ? node?.accounts : me.data?.accounts) ?? []).filter((a) => a.runtime === runtime)
@@ -76,6 +87,9 @@ export function NewSessionDialog({
     directory.setCwd(directory.cwd)
     setNodeName(name)
     setAccountId(null)
+    setMode(null)
+    setModel(null)
+    setEffort(null)
   }
 
   if (!current) return null
@@ -106,10 +120,18 @@ export function NewSessionDialog({
             e.preventDefault()
             if (create.isPending || (nodeName && !node) || accountUnavailable) return
             setLaunchDaemonId(current.id)
+            const chosenModel = selectedRuntime?.supports_model
+              ? (model ?? selectedRuntime.default_model ?? selectedRuntime.models?.[0]?.id ?? '').trim()
+              : undefined
+            const chosenEffort = selectedRuntime?.effort_levels?.length
+              ? (effort ?? selectedRuntime.default_effort ?? selectedRuntime.effort_levels[0]?.id ?? '').trim()
+              : undefined
             create.mutate(
               {
                 runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
                 ...(accountId ? { account_id: accountId } : {}),
+                ...(chosenModel ? { model: chosenModel } : {}),
+                ...(chosenEffort ? { effort: chosenEffort } : {}),
                 permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
               }, // prettier-ignore
               {
@@ -193,7 +215,12 @@ export function NewSessionDialog({
                   title={r.available ? undefined : `${r.binary} is not installed on this daemon`}
                   className={chip({ kind: 'logoChoice' })}
                   onClick={() => {
-                    if (r.name !== runtime) setAccountId(null)
+                    if (r.name !== runtime) {
+                      setAccountId(null)
+                      setMode(null)
+                      setModel(null)
+                      setEffort(null)
+                    }
                     setRuntime(r.name)
                   }}
                 >
@@ -275,15 +302,19 @@ export function NewSessionDialog({
               <Input value={role} onChange={(e) => setRole(e.target.value)} placeholder="e.g. reviewer" />
             </Label>
           ) : null}
-          {asHeadless ? null : (
-            <LaunchOptions
-              runtime={runtimes.data?.find((r) => r.name === runtime)}
-              mode={mode}
-              onMode={setMode}
-              extra={extra}
-              onExtra={setExtra}
-            />
-          )}
+          <LaunchOptions
+            key={`${current.id}:${nodeName ?? ''}:${runtime}`}
+            runtime={selectedRuntime}
+            headless={asHeadless}
+            mode={mode}
+            onMode={setMode}
+            model={model}
+            onModel={setModel}
+            effort={effort}
+            onEffort={setEffort}
+            extra={extra}
+            onExtra={setExtra}
+          />
           {/* Last: with the place chosen ahead (a preset), only this is left to type; Enter starts it. */}
           <Label>
             First message <span className={ink.aside}>optional, sent once it has started</span>

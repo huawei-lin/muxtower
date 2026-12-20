@@ -517,6 +517,16 @@ class CreateSession(BaseModel):
         description='one of its runtime\'s `permission_modes`, or "agent" (its own settings); null: the configured '
         "default (`launch.<runtime>_mode`)",
     )
+    model: str | None = Field(
+        default=None,
+        max_length=200,
+        description='model id or alias for this session; "" or "agent" uses the agent\'s own default',
+    )
+    effort: str | None = Field(
+        default=None,
+        max_length=64,
+        description='reasoning effort level for this session; "" or "agent" uses the agent\'s own default',
+    )
 
 
 class HideSession(BaseModel):

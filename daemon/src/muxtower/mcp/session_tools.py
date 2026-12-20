@@ -73,6 +73,8 @@ class StartArgs(BaseModel):
         "project). Its folder's own project (git, or the folder's name) stays automatic unless set elsewhere",
     )
     permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
+    model: str | None = None
+    effort: str | None = None
     idempotency_key: str | None = Field(default=None, description="same key within 2 minutes: the same session")
     notify: Literal["all", "needs", "off"] | None = Field(
         default=None, description="its notifications (needs: only when it needs the owner); default: the owner's"
@@ -266,7 +268,7 @@ class SessionTools:
             )
         request = CreateSession(
             runtime=args.runtime, cwd=args.cwd, name=args.name, resume=args.resume, prompt=args.prompt, node=node,
-            permission_mode=args.permission_mode, account_id=args.account_id,
+            permission_mode=args.permission_mode, account_id=args.account_id, model=args.model, effort=args.effort,
         )  # fmt: skip
         notes: list[str] = []
         # Its pushes are set once it runs, and it may show a prompt before that: its alert waits for them.
@@ -321,6 +323,10 @@ class SessionTools:
             raise Invalid(f"an archived session resumes as it was: machine can't be changed here (it ran on {where})")
         if args.permission_mode is not None and args.permission_mode != archived.permission_mode:
             raise Invalid("an archived session resumes as it was: permission_mode can't be changed here")
+        if args.model is not None:
+            raise Invalid("an archived session resumes as it was: model can't be changed here")
+        if args.effort is not None:
+            raise Invalid("an archived session resumes as it was: effort can't be changed here")
         cwd = None
         if args.cwd is not None and _folder(args.cwd) != _folder(archived.cwd or ""):
             blocked = archived.resume_blocked

@@ -187,7 +187,9 @@ class HeadlessStarter(Protocol):
     runtime: str
     headless: bool
 
-    def start(self, cwd: str, name: str | None) -> Session: ...
+    def start(
+        self, cwd: str, name: str | None, *, model: str | None = None, effort: str | None = None
+    ) -> Session: ...
 
 
 class SessionSourcePort(Protocol):
