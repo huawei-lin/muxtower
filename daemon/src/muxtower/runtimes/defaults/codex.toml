@@ -246,7 +246,7 @@ timeout_seconds = 120
 [[permission_modes]]
 id = "untrusted"
 label = "Ask for all but safe reads"
-args = ["--ask-for-approval", "untrusted"]
+args = ["--sandbox", "read-only", "--ask-for-approval", "on-request"]
 
 [[permission_modes]]
 id = "on-request"
@@ -257,7 +257,7 @@ usual = true
 [[permission_modes]]
 id = "full-auto"
 label = "Sandboxed, never ask"
-args = ["--full-auto"]
+args = ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
 
 [[permission_modes]]
 id = "full-access"

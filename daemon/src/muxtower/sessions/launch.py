@@ -155,10 +155,12 @@ def launch_args(
 
 
 def mode_of(args: list[str] | None, config: RuntimeConfig) -> str | None:
-    """The permission mode a session was started in, read back from its arguments."""
-    for mode in config.permission_modes:
+    """The permission mode a session was started in, read back from its arguments (longest match first so a
+    multi-flag mode wins over any shorter mode whose flags are a subset, even if an overlay reorders them)."""
+    tokens = args or []
+    for mode in sorted(config.permission_modes, key=lambda m: len(m.args), reverse=True):
         n = len(mode.args)
-        if any((args or [])[i : i + n] == mode.args for i in range(len(args or []) - n + 1)):
+        if n and any(tokens[i : i + n] == mode.args for i in range(len(tokens) - n + 1)):
             return mode.id
     return None
 
