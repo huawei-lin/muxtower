@@ -33,7 +33,7 @@ from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
-from muxtower.runtimes.resets import checked_format, reset_time
+from muxtower.runtimes.resets import reset_time, usable_formats
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sources.linked import LINKED_PROTOCOLS, pins_loopback
 from muxtower.summaries.cli import SUMMARIZERS
@@ -153,10 +153,12 @@ class RuleConfig(BaseModel):
             raise ValueError("trust_option and scope_repository are for a team_trust rule")
         if self.below_prompt and (self.state not in APPROVABLE_STATES or self.replaces_prompt or self.above_prompt):
             raise ValueError("below_prompt is for a dialog under the input box: a dialog state, not replaces_prompt")
+        # A reset time is a detail of the rule: what cannot read one drops (logged), never the rule or its file.
+        self.resets_formats = usable_formats(self.resets_formats, f"rule {self.name}")
         if bool(self.resets) != bool(self.resets_formats):
-            raise ValueError("resets and resets_formats go together")
-        for fmt in self.resets_formats:
-            checked_format(fmt)
+            said = "no reset format it can use" if self.resets else "no resets pattern"
+            logger.error("ignoring resets of rule %s: %s", self.name, said)
+            self.resets, self.resets_formats = None, []
         return self
 
     @field_validator("pattern")
@@ -1476,7 +1478,7 @@ def replaced_runtime(
             data["concierge"] = pinned_concierge(data["concierge"], data.get("hooks"), default.config, file)
         for name in inherited_fields():
             data.setdefault(name, getattr(default.config, name))
-    config = _checked_launch(RuntimeConfig.model_validate(data), file)
+    config = _checked_launch(_checked_choice_lines(RuntimeConfig.model_validate(data), file), file)
     if (
         default is None
         and source == "user"
@@ -1572,7 +1574,10 @@ def _checked_choice_lines(config: RuntimeConfig, file: str) -> RuntimeConfig:
         return config
     for rule in config.rules:
         if rule.choice_lines != 1:
-            said = "choice_lines cannot be used with [menu] checkboxes"
+            said = (
+                "choice_lines cannot be used with [menu] checkboxes "
+                "(remove choice_lines from the rule or checkboxes from [menu])"
+            )
             logger.error("ignoring rules %s in runtime file %s: %s", rule.name, file, said)
     return config.model_copy(update={"rules": kept})
 
@@ -1582,7 +1587,6 @@ def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:
     `mcp_env` value named in `mcp_env_merge` must be a JSON object with an object on its merge path once
     `{mcp_url}` is filled in (else it could not be merged, and the owner's would be blamed): that variable goes.
     `prompt_args` must take the prompt: else none are given, and the prompt goes after `--`."""
-    config = _checked_choice_lines(config, file)
     mcp_env, merge, prompt_args = dict(config.mcp_env), dict(config.mcp_env_merge), config.prompt_args
     for key, path in config.mcp_env_merge.items():
         try:

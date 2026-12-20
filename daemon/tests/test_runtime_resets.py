@@ -1,6 +1,9 @@
 """A limit's reset time as an agent's screen says it, read by a rule's `resets_formats` (`runtimes/resets.py`)."""
 
+import tomllib
+import warnings
 from datetime import datetime
+from importlib import resources
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -70,3 +73,40 @@ def test_another_locale_never_raises() -> None:
         assert found is None or found == at(2026, 12, 21, 22, 11)
     finally:
         locale.setlocale(locale.LC_TIME, before)
+
+
+def shipped_formats() -> list[tuple[str, str]]:
+    """Every `resets_formats` entry of every shipped runtime file, read from the files themselves."""
+    found = []
+    for file in sorted((resources.files("muxtower.runtimes") / "defaults").iterdir(), key=lambda f: f.name):
+        if file.name.endswith(".toml"):
+            for rule in tomllib.loads(file.read_text()).get("rules", []):
+                found += [(f"{file.name} {rule['name']}", fmt) for fmt in rule.get("resets_formats", [])]
+    return found
+
+
+@pytest.mark.parametrize(("where", "fmt"), shipped_formats())
+def test_every_shipped_format_is_read_without_a_warning(where: str, fmt: str) -> None:
+    # Python 3.13 and 3.14 warn on a day without a year, which 3.15 refuses: a warning here fails as 3.15 would.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert checked_format(fmt) == fmt, where
+
+
+def test_shipped_formats_are_found() -> None:
+    assert any(where.startswith("antigravity.toml quota-") for where, _ in shipped_formats())
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Dec 21 at 10:11 PM", at(2026, 12, 21, 22, 11)),  # as captured, banner and dialog alike
+        ("Dec 21 at 10 PM", at(2026, 12, 21, 22, 0)),
+        ("10:11 PM", at(2026, 12, 20, 22, 11)),
+    ],
+)
+def test_captured_strings_are_read_without_a_warning(text: str, expected: datetime) -> None:
+    formats = [fmt for where, fmt in shipped_formats() if where == "antigravity.toml quota-limit"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert reset_time(text, formats, NOW, ZONE) == expected

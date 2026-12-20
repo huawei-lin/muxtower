@@ -10,7 +10,10 @@ strptime reads month names (%b, %B) and AM/PM (%p) in the process's LC_TIME loca
 setlocale, so Python keeps the C locale whatever the environment says, and these are English: what agents print.
 Under another locale a text that does not fit is None, never an error."""
 
+import logging
 from datetime import datetime, timedelta, tzinfo
+
+logger = logging.getLogger("muxtower.runtimes")
 
 _DATE = ("%d", "%b", "%B", "%m", "%j", "%x", "%c")
 _YEAR = ("%Y", "%y", "%G", "%c", "%x")
@@ -20,14 +23,27 @@ _LATE_TIME = timedelta(hours=1)  # a time without a date this far gone is tomorr
 
 
 def checked_format(fmt: str) -> str:
-    """ValueError unless `fmt` reads a time of day (a reset is a moment, not a day) and strptime takes it."""
+    """ValueError unless `fmt` reads a time of day (a reset is a moment, not a day) and strptime takes it, read
+    as `reset_time` reads it: with a year in front where it has none (Python 3.15 refuses a day without a year)."""
     if not any(d in fmt for d in _HOUR):
         raise ValueError(f"reset format {fmt!r} reads no hour")
+    lead = "" if any(d in fmt for d in _YEAR) else "%Y "
     try:
-        datetime.strptime(datetime(2000, 1, 2, 13, 4).strftime(fmt), fmt)
+        datetime.strptime(datetime(2000, 1, 2, 13, 4).strftime(lead + fmt), lead + fmt)
     except ValueError as exc:
         raise ValueError(f"reset format {fmt!r}: {exc}") from exc
     return fmt
+
+
+def usable_formats(formats: list[str], where: str) -> list[str]:
+    """The `formats` strptime can read a reset time with; each other one dropped, logged under `where`."""
+    kept = []
+    for fmt in formats:
+        try:
+            kept.append(checked_format(fmt))
+        except ValueError as exc:
+            logger.error("ignoring a reset format of %s: %s", where, exc)
+    return kept
 
 
 def reset_time(text: str, formats: list[str], now: datetime, zone: tzinfo | None = None) -> datetime | None:

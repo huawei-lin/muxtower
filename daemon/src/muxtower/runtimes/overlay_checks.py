@@ -11,7 +11,15 @@ from pydantic import ValidationError
 from muxtower.runtimes.concierge_config import ConciergeConfig
 from muxtower.runtimes.kinds import shipped_only
 from muxtower.runtimes.merging import Merging, Report, at, put
-from muxtower.runtimes.spec import Runtime, RuntimeConfig, ServerConfig, StopConfig, _checked_launch, check_submit
+from muxtower.runtimes.spec import (
+    Runtime,
+    RuntimeConfig,
+    ServerConfig,
+    StopConfig,
+    _checked_choice_lines,
+    _checked_launch,
+    check_submit,
+)
 from muxtower.sources.linked import LINKED_PROTOCOLS, pins_loopback
 from muxtower.tokens.spec import checked_usage
 
@@ -150,7 +158,7 @@ def compiled(
     """The merged runtime with its patterns compiled; a pattern of the owner's that does not compile is dropped,
     the shipped value kept (D10: it failed the whole file before)."""
     for _ in range(100):
-        config = _checked_launch(validated(merged, shipped_data, user, m), m.file)
+        config = _checked_launch(_checked_choice_lines(validated(merged, shipped_data, user, m), m.file), m.file)
         try:
             runtime = Runtime(config, f"{shipped.source}+user:{m.file}", icon, origins(config, m.report))
             runtime.shipped = shipped.config

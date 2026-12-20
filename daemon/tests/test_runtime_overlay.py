@@ -365,26 +365,53 @@ def test_a_shipped_rule_the_file_moves_above_a_guard_is_warned_about(
     assert not [m for m in logged(caplog) if "guard rule" in m]
 
 
-def test_a_rule_whose_reset_format_cannot_be_used_is_dropped_and_the_shipped_kept(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    text = 'name = "antigravity"\n[[rules]]\nname = "quota-banner"\nresets_formats = ["%b %d"]\n'
+def test_a_bad_reset_format_drops_only_that_format(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    text = 'name = "antigravity"\n[[rules]]\nname = "quota-banner"\nresets_formats = ["%b %d", "%b %d at %I %p"]\n'
     runtime = load(tmp_path, "antigravity", text, caplog)
     banner = next(r for r in runtime.config.rules if r.name == "quota-banner")
-    assert banner == next(r for r in SHIPPED["antigravity"].config.rules if r.name == "quota-banner")
-    assert "ignoring rules quota-banner in runtime file antigravity.toml" in caplog.text
+    shipped = next(r for r in SHIPPED["antigravity"].config.rules if r.name == "quota-banner")
+    assert banner.resets == shipped.resets and banner.resets_formats == ["%b %d at %I %p"]
+    assert "ignoring a reset format of rule quota-banner: reset format '%b %d' reads no hour" in caplog.text
+    assert runtime.classify(screens.AGY_QUOTA_CLOSED).rule == "quota-banner"
+
+
+def test_no_usable_reset_format_drops_the_reset_and_keeps_the_rule(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    text = 'name = "antigravity"\n[[rules]]\nname = "quota-banner"\nresets_formats = ["%b %d", "%Q"]\n'
+    runtime = load(tmp_path, "antigravity", text, caplog)  # load_runtimes keeps the runtime and the rule
+    banner = next(r for r in runtime.config.rules if r.name == "quota-banner")
+    assert banner.resets is None and banner.resets_formats == []
+    assert "ignoring resets of rule quota-banner: no reset format it can use" in caplog.text
+    found = runtime.classify(screens.AGY_QUOTA_CLOSED)
+    assert found.rule == "quota-banner" and found.resets_at is None
+
+
+def test_a_new_runtime_with_a_bad_reset_format_still_loads(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    text = (
+        'name = "acme-agent"\nbinary = "acme"\n[[rules]]\nname = "limit"\nstate = "error"\npattern = "Limit"\n'
+        'resets = "resets (\\\\S+)"\nresets_formats = ["%b %d", "%I%p"]\n'
+    )
+    runtime = load(tmp_path, "acme-agent", text, caplog)
+    limit = next(r for r in runtime.config.rules if r.name == "limit")
+    assert limit.resets_formats == ["%I%p"] and "ignoring a reset format of rule limit" in caplog.text
 
 
 @pytest.mark.parametrize(
     "extra",
-    [
-        'resets = "resets (\\\\S+)"\n',  # a pattern without formats
-        'resets_formats = ["%I %p"]\n',  # formats without a pattern
-        "below_prompt = true\nreplaces_prompt = true\n",
-    ],
+    ['resets = "resets (\\\\S+)"\n', 'resets_formats = ["%I %p"]\n'],  # one without the other
 )
-def test_a_new_rule_with_a_bad_limit_or_place_is_ignored(tmp_path: Path, extra: str) -> None:
+def test_a_new_rule_with_half_a_reset_keeps_the_rule_without_it(tmp_path: Path, extra: str) -> None:
     text = f'name = "antigravity"\n[[rules]]\nname = "mine"\nstate = "needs_answer"\npattern = "Pick"\n{extra}'
+    mine = next(r for r in load(tmp_path, "antigravity", text).config.rules if r.name == "mine")
+    assert mine.resets is None and mine.resets_formats == []
+
+
+def test_a_new_rule_with_a_bad_place_is_ignored(tmp_path: Path) -> None:
+    text = (
+        'name = "antigravity"\n[[rules]]\nname = "mine"\nstate = "needs_answer"\npattern = "Pick"\n'
+        "below_prompt = true\nreplaces_prompt = true\n"
+    )
     assert "mine" not in rule_names(load(tmp_path, "antigravity", text))
 
 
@@ -399,6 +426,7 @@ def test_choice_lines_is_refused_where_the_menu_names_checkboxes(
     runtime = load(tmp_path, "claude-code", text, caplog)
     assert "described" not in rule_names(runtime)
     assert "ignoring rules described in runtime file claude-code.toml: choice_lines cannot be used" in caplog.text
+    assert "remove choice_lines from the rule or checkboxes from [menu]" in caplog.text
     assert rule_names(runtime) == rule_names(SHIPPED["claude-code"])
     # Where the menu names none, as Antigravity's, the shipped rule that uses it stays.
     assert not SHIPPED["antigravity"].config.menu.checkboxes and "quota-limit" in rule_names(SHIPPED["antigravity"])
