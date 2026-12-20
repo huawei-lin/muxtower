@@ -76,12 +76,12 @@ def test_first_report_after_missed_start_is_applied(pane: Pane, make_app: Callab
     stays_on_new_root(p)
 
 
-@pytest.mark.parametrize("evidence", ["both-open", "old-open", "none-open", "side-open", "incomplete-open"])
+@pytest.mark.parametrize("evidence", ["old-open", "none-open", "side-open", "incomplete-open"])
 def test_ambiguous_evidence_keeps_the_old_root(pane: Pane, make_app: Callable[..., FastAPI], evidence: str) -> None:
     p = pane
     restarted_on_old_root(p, make_app)
     p.path(NEWER).write_text("")  # a root whose first record is not complete: open_threads leaves it out
-    opened = {"both-open": [THREAD, OTHER], "old-open": [THREAD], "none-open": [], "side-open": [OTHER, SIDE]}
+    opened = {"old-open": [THREAD], "none-open": [], "side-open": [OTHER, SIDE]}
     open_files(p, *opened.get(evidence, [OTHER, NEWER] if evidence == "incomplete-open" else [OTHER]))
     p.hook("Stop", OTHER, last_assistant_message="unverified")
     p.capture(screens.CODEX_IDLE)

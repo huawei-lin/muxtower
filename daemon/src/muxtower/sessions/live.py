@@ -50,6 +50,7 @@ class HookState:
     multiple_threads: bool = False
     launch: str | None = None
     pending_start: tuple[str, str] | None = None  # a verified launch's /new whose first record was not complete
+    conflict: str | None = None  # `LiveSession.conflict`, kept for the same launch
 
     def dump(self) -> str:
         """JSON for storage; the monotonic time is stored as an age so it survives a restart."""
@@ -61,7 +62,8 @@ class HookState:
                 "request_id": self.request_id}  # fmt: skip
         if self.launch:
             data.update(launch=self.launch, main_thread=self.main_thread, multiple_threads=self.multiple_threads,
-                        pending_start=list(self.pending_start) if self.pending_start else None)  # fmt: skip
+                        pending_start=list(self.pending_start) if self.pending_start else None,
+                        conflict=self.conflict)  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
@@ -81,6 +83,7 @@ class HookState:
             main_thread=data.get("main_thread"),
             multiple_threads=data.get("multiple_threads", False),
             pending_start=_pair(data.get("pending_start")),
+            conflict=data["conflict"] if isinstance(data.get("conflict"), str) else None,
         )
 
 
@@ -137,8 +140,14 @@ class LiveSession:
     multiple_threads: bool = False
     adopted_guard: str | None = None  # checked against the current server, pane and pid before use
     pending_start: tuple[str, str] | None = None  # id and path awaiting a complete first record
-    switches: int = 0  # main_thread changes in this run: a check made outside the lock names the one it saw
+    revision: int = 0  # changes of main, pending start or a SessionStart: a check made outside the lock names one
+    conflict: str | None = None  # a novel verified root open beside the main: unknown until identity is verified
     attached_id: str | None = None  # pre-upgrade binding to discard on reconciliation
+
+    @property
+    def shared(self) -> bool:
+        """The screen, its dialogs and the main's reports may belong to another thread: answer in Terminal."""
+        return self.multiple_threads or self.conflict is not None
 
     def advance(self, at: datetime) -> None:
         if self.updated_at is None or at > self.updated_at:

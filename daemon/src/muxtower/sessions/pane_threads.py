@@ -18,6 +18,11 @@ if TYPE_CHECKING:
     from muxtower.sessions.ports import SessionRecord
 
 TERMINAL_NOTE = "This terminal has hosted a side chat. Check the active thread and answer in Terminal."
+ROOTS_NOTE = "This terminal has more than one conversation open. Check the active thread and answer in Terminal."
+
+
+def note_of(live: LiveSession) -> str:
+    return ROOTS_NOTE if live.conflict and not live.multiple_threads else TERMINAL_NOTE
 
 
 def generation(record: SessionRecord, pid: int = 0) -> str:
@@ -50,13 +55,14 @@ def restore(live: LiveSession, record: SessionRecord, key: str | None, raw: str 
         live.multiple_threads = state.multiple_threads
         live.main_thread = state.main_thread
         live.pending_start = state.pending_start
+        live.conflict = state.conflict
     if state:
         live.hook = state
         live.last_message = state.last_message
 
 
 def stamp(live: LiveSession, record: SessionRecord) -> None:
-    if not live.main_thread and not live.multiple_threads and not live.pending_start:
+    if not live.main_thread and not live.multiple_threads and not live.pending_start and not live.conflict:
         return
     if live.hook is None:
         live.hook = HookState(AgentState.UNKNOWN, time.monotonic())
@@ -64,6 +70,7 @@ def stamp(live: LiveSession, record: SessionRecord) -> None:
     live.hook.main_thread = live.main_thread
     live.hook.multiple_threads = live.multiple_threads
     live.hook.pending_start = live.pending_start
+    live.hook.conflict = live.conflict
 
 
 def accept(
@@ -71,7 +78,7 @@ def accept(
 ) -> bool | None:
     """Under the session writer lock, after authenticating. Never bind by event arrival time. None: refused unless
     it is a root this session never showed and the pane's agent holds only its rollout open, both read outside
-    the lock (`only_open`: `live.switches` when they were found to hold; a switch since voids them)."""
+    the lock (`only_open`: `live.revision` when they were found to hold; a change since voids them)."""
     kind = TRANSCRIPT_FORMATS.get(key or "")
     if not kind or not kind.identify:
         return True
@@ -115,12 +122,10 @@ def accept(
                 return False
             if only_open is None:
                 return None
-            if only_open != live.switches:
+            if only_open != live.revision:
                 return False
         live.hook = None
         live.last_message = None
         live.pending_start = None  # another root's /new, older than this switch, can no longer prove a start
-    if live.main_thread != thread:
-        live.main_thread = thread
-        live.switches += 1
+    live.main_thread = thread
     return True

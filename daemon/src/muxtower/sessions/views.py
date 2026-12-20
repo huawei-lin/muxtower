@@ -8,7 +8,7 @@ from muxtower.sessions.launch import mode_of
 from muxtower.sessions.merged import deeper
 from muxtower.sessions.models import Capabilities, Session
 from muxtower.sessions.naming import as_seen, chosen
-from muxtower.sessions.pane_threads import TERMINAL_NOTE
+from muxtower.sessions.pane_threads import note_of
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.side_chat.adapters import ADAPTERS
 from muxtower.side_chat.identity import side_key
@@ -31,8 +31,8 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     if eff.pending is not None and runtime is not None and eff.pending.options:
         eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options)
     pending = eff.pending
-    if pending is not None and live.multiple_threads:
-        pending = pending.model_copy(update={"note": TERMINAL_NOTE})
+    if pending is not None and live.shared:
+        pending = pending.model_copy(update={"note": note_of(live)})
     elif pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:
         pending = pending.model_copy(update={"note": live.trust_note})
     activity = record.activity_at or record.created_at
@@ -59,7 +59,8 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         capabilities=Capabilities(
             screen=True,
             # its transcript, or its server's (offered from its launch on: empty until its first message)
-            conversation=live.transcript is not None or live.linked_id is not None or _offered(svc, record, runtime),
+            conversation=not live.conflict
+            and (live.transcript is not None or live.linked_id is not None or _offered(svc, record, runtime)),
             keys=[],
             resize=True,
             rename=True,
@@ -84,9 +85,9 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         matched_rule=eff.matched_rule,
         needs_attention=eff.state in ATTENTION_STATES,
         pending=pending,
-        last_message=live.last_message,
+        last_message=None if live.conflict else live.last_message,
         auto_approve=record.auto_approve,
-        can_auto_approve=not live.multiple_threads and bool(runtime and runtime.config.auto_approve_states),
+        can_auto_approve=not live.shared and bool(runtime and runtime.config.auto_approve_states),
         created_at=record.created_at,
         updated_at=max(activity, live.updated_at or activity),
         conversed_at=record.conversed_at,

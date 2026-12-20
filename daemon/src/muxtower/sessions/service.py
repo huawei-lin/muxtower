@@ -148,8 +148,9 @@ class SessionService:
         # The names of muxtower's MCP tools (set by the app): the concierge's guard allows those exactly.
         self.muxtower_tools: Callable[[], list[str]] | None = None
         self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
-        # Set by the app (`Monitor.only_open`), blocking: whether the pane holds this root open and no other.
-        self.only_open: Callable[[SessionRecord, str], bool] = lambda _record, _thread: False
+        # Set by the app (`Monitor.only_open`), blocking: whether the pane holds this root open alone (True),
+        # beside another complete root (False), else None.
+        self.only_open: Callable[[SessionRecord, str], bool | None] = lambda _record, _thread: None
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
         self._launch_lock = threading.Lock()
         self._launching = 0
@@ -190,6 +191,8 @@ class SessionService:
         return live.effective
 
     def _merge(self, record: SessionRecord, live: LiveSession) -> Effective:
+        if live.conflict:
+            return merge(None, None, time.monotonic())
         if live.multiple_threads:
             return merge(live.hook, None, time.monotonic())
         runtime = self.runtime_of(record)
@@ -646,14 +649,22 @@ class SessionService:
         # its SessionStart (or a pending one's proof) returns there. A novel one is a missed /new.
         thread = event.session_id
         if seen is not None and thread and thread not in self.repo.agent_ids_of(record.id):
-            if self.only_open(record, thread):
-                result, _ = self._apply_hook(record, live, hook_token, event, seen)
+            # Alone: it replaces the main. Beside another complete root: unknown, never a switch, until verified.
+            if (alone := self.only_open(record, thread)) is not None:
+                result, _ = self._apply_hook(record, live, hook_token, event, seen if alone else None, seen)
         return result
 
     def _apply_hook(
-        self, record: SessionRecord, live: LiveSession, hook_token: str, event: HookEvent, only_open: int | None
+        self,
+        record: SessionRecord,
+        live: LiveSession,
+        hook_token: str,
+        event: HookEvent,
+        only_open: int | None,
+        beside: int | None = None,
     ) -> tuple[HookResult | None, int | None]:
-        """The result; for a refused report only the pane's open rollouts can settle, the switch count it saw."""
+        """The result; for a refused report only the pane's open rollouts can settle, the revision it saw. `beside`:
+        that revision, the report's root found open beside another: unknown if nothing changed since."""
         session_id = record.id
         runtime = self.runtime_of(record)
         key = runtime.config.hooks if runtime else None
@@ -665,9 +676,23 @@ class SessionService:
             before = self.effective(record).state
             guarded, pending, main = live.multiple_threads, live.pending_start, live.main_thread
             accepted = pane_threads.accept(live, record, transcripts, event, only_open)
+            started = accepted and event.hook_event_name == "SessionStart"
+            if started or (live.main_thread, live.pending_start) != (main, pending):
+                live.revision += 1
             if accepted and live.main_thread != main and live.main_thread:
                 # At once, not at the next capture: a late report of a former root is then never novel.
                 self.repo.note_agent_ids(session_id, [a for a in (main, live.main_thread) if a])
+            if accepted and live.conflict and (started or live.main_thread != main):
+                live.conflict = None  # its identity verified: an explicit start or a recovery
+                live.effective = None
+            if accepted is None and beside is not None and beside == live.revision and event.session_id:
+                if live.conflict == event.session_id:
+                    return None, None
+                live.conflict = event.session_id
+                pane_threads.stamp(live, record)
+                self._save_hook(session_id, live, False)
+                self.refresh(record, live, before)
+                return HookResult.GUARD_CHANGED, None
             if not accepted:
                 if live.multiple_threads != guarded:
                     self.guard_pane(record, live)
@@ -676,11 +701,12 @@ class SessionService:
                 if live.pending_start != pending:
                     pane_threads.stamp(live, record)
                     self._save_hook(session_id, live, False)
-                return None, live.switches if accepted is None else None
+                return None, live.revision if accepted is None and beside is None else None
             if event.transcript_path:
                 live.hook_transcript = event.transcript_path
             if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
-                self.prompt_submitted(session_id)
+                if not live.conflict:  # the box typed into may have been the other thread's
+                    self.prompt_submitted(session_id)
             if event.hook_event_name == "SessionStart" and self.fresh_starts is not None:
                 self.fresh_starts.session_started(session_id, event)
             if isinstance(event, LocalReport) and record.account is None and record.launch_home is None:
@@ -719,6 +745,12 @@ class SessionService:
             live.adopted_guard = launch
         live.multiple_threads = launch == live.adopted_guard
         return before != live.multiple_threads
+
+    def resolve_conflict(self, record: SessionRecord, live: LiveSession) -> None:
+        """Under the writer lock: the main alone open again, its identity verified."""
+        live.conflict = live.effective = None
+        pane_threads.stamp(live, record)
+        self._save_hook(record.id, live, False)
 
     def guard_pane(self, record: SessionRecord, live: LiveSession) -> None:
         """Persist a newly observed attachment without advancing activity, under the writer lock."""

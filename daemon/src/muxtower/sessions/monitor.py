@@ -181,7 +181,7 @@ class Monitor(Reconciler):
         if not kind or not kind.identify:
             return False
         live = svc.live_of(record.id)
-        if live.multiple_threads:
+        if live.shared:
             return True
         pane = self._pane(record)
         if pane is None:
@@ -199,16 +199,16 @@ class Monitor(Reconciler):
             if svc.observe_threads(record, live, pane, side):
                 svc.refresh(record, live, svc.effective(record).state)
                 self.sessions_changed()
-            return live.multiple_threads
+            return live.shared
 
-    def only_open(self, record: SessionRecord, thread: str) -> bool:
-        """Blocking, outside the writer lock. Whether the pane's agent holds `thread`'s rollout open and no other
-        transcript of its account (a side chat's, one not complete yet): read now, through capture's reader."""
+    def only_open(self, record: SessionRecord, thread: str) -> bool | None:
+        """Blocking, outside the writer lock. `PaneThreads.only_root` for the pane's agent, read now through the
+        reader capture uses for its account; None when the pane is gone or another one."""
         pane = self._pane(record)
         if pane is None or not pane.pid:
-            return False
+            return None
         reader, _, _, _ = self._reader(record, pane.pid)
-        return isinstance(reader, PaneThreads) and reader.only_root(pane.pid, thread)
+        return reader.only_root(pane.pid, thread) if isinstance(reader, PaneThreads) else None
 
     def tick(self) -> TickResult:
         """Blocking: runs tmux. Called from a worker thread by run_loop."""
@@ -279,6 +279,9 @@ class Monitor(Reconciler):
                     result.sessions_changed = True
                 if pane and (side or live.adopted_guard) and svc.observe_threads(record, live, pane, side):
                     result.sessions_changed = True
+                if live.conflict and mains and {agent_id_of(m, key) for m in mains} == {live.main_thread}:
+                    svc.resolve_conflict(record, live)
+                    result.sessions_changed = True
                 before = svc.effective(record)
                 activity = 0.0
                 # An HTTP report can arrive between the file read and taking the writer lock.
@@ -308,7 +311,7 @@ class Monitor(Reconciler):
                 self._captured[record.id] = (wall, now)
                 if ansi is not None and (previous is None or previous.ansi != ansi):
                     result.screens[record.id] = ansi
-                if live.multiple_threads:
+                if live.shared:
                     classification = Classification(AgentState.UNKNOWN, None)
                 live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
                 entered = svc.refresh(record, live, before.state)
@@ -335,7 +338,7 @@ class Monitor(Reconciler):
                 result.attention.append(record.id)
             if runtime is not None and self._suggest(record, live, runtime, classification, text, ansi):
                 result.sessions_changed = True
-            queue = runtime.queue_of(text) if runtime and not live.multiple_threads else Queue.NONE
+            queue = runtime.queue_of(text) if runtime and not live.shared else Queue.NONE
             if queue != live.queue:
                 live.queue, result.sessions_changed = queue, True
             hint = hook_transcript = live.hook_transcript
@@ -431,7 +434,7 @@ class Monitor(Reconciler):
         once per text (typed text is drawn plain). True when it changed."""
         line = (
             runtime.suggestion_line_of(text)
-            if not live.multiple_threads and c.state in (AgentState.IDLE, AgentState.UNKNOWN)
+            if not live.shared and c.state in (AgentState.IDLE, AgentState.UNKNOWN)
             else None
         )
         if line is None:

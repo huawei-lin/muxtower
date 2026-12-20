@@ -28,7 +28,7 @@ from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.live import ScreenState
 from muxtower.sessions.models import UnsentInput
 from muxtower.sessions.monitor import Monitor
-from muxtower.sessions.pane_threads import TERMINAL_NOTE
+from muxtower.sessions.pane_threads import note_of
 from muxtower.sessions.service import SessionService
 from muxtower.terminal.ports import PaneRef
 
@@ -141,7 +141,7 @@ class SubmitChecks:
             self._drop(session_id, typed)
             return
         live = self.sessions.live.get(session_id)
-        if live and live.multiple_threads:
+        if live and live.shared:
             # Only a main-thread submit hook proves delivery. The visible box may
             # belong to a side chat. Never retry Enter there.
             if self.clock() - typed.since >= config.give_up_after:
@@ -209,7 +209,7 @@ class SubmitChecks:
         screen = self.sessions.tmux.capture(record.pane)
         if self.monitor.guarded(record):
             self._drop(session_id, typed, verdict=None)
-            raise Conflict(TERMINAL_NOTE)
+            raise Conflict(note_of(self.sessions.live_of(session_id)))
         if runtime is None or config is None or screen is None or self._holds(runtime, screen, typed) is not True:
             self._drop(session_id, typed)
             raise Conflict(GONE)

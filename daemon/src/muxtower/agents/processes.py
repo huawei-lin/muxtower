@@ -38,8 +38,9 @@ class AgentProcesses:
                     return paths, attached
         return (), False
 
-    def only_root(self, pane_pid: int, thread: str) -> bool:
-        return any(isinstance(p, PaneThreads) and p.only_root(pane_pid, thread) for p in self.plugins)
+    def only_root(self, pane_pid: int, thread: str) -> bool | None:
+        readers = (p for p in self.plugins if isinstance(p, PaneThreads))
+        return next((found for p in readers if (found := p.only_root(pane_pid, thread)) is not None), None)
 
     def _panes(self) -> list[PaneAgentLookup]:
         return [p for p in self.plugins if isinstance(p, PaneAgentLookup)]

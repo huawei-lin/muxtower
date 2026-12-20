@@ -541,7 +541,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def transcript_paths(self) -> dict[str, str]:
         """Local sessions and the transcript their conversation is read from."""
-        return {s.id: path for s in self.local.list() if (path := self.local.transcript_of(s.id))}
+        sessions = (s for s in self.local.list() if s.capabilities.conversation)  # none while its thread is unknown
+        return {s.id: path for s in sessions if (path := self.local.transcript_of(s.id))}
 
     def screen(self, session_id: str, history: int) -> Screen:
         self.require(session_id, "screen")

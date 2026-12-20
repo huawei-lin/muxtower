@@ -23,7 +23,7 @@ class AutoApprover:
     def _eligible(self, session_id: str) -> bool:
         sessions = self.approvals.sessions
         record = sessions.repo.get(session_id)
-        if record is None or not record.auto_approve or sessions.live_of(session_id).multiple_threads:
+        if record is None or not record.auto_approve or sessions.live_of(session_id).shared:
             return False
         runtime = sessions.runtime_of(record)
         state = sessions.effective(record).state

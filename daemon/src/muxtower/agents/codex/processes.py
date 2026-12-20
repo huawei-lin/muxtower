@@ -102,16 +102,17 @@ class CodexProcesses:
             side |= attachment
         return tuple(mains), side
 
-    def only_root(self, pane_pid: int, thread: str) -> bool:
-        """Unlike `open_threads`, an incomplete, unnamed or helper file of the account counts against it."""
-        found = False
+    def only_root(self, pane_pid: int, thread: str) -> bool | None:
+        """Unlike `open_threads`, an incomplete, unnamed or helper file of the account makes it unknown (None)."""
+        found, others = False, False
         for path in open_files(list(family(pane_pid, Children(self.proc), SEARCH_DEPTH)), self.proc):
             if not path.endswith(".jsonl") or not self._session_file(path):
                 continue
-            if self._classification(path)[0] != thread:
-                return False
-            found = True
-        return found
+            main = self._classification(path)[0]
+            if main is None:
+                return None
+            found, others = found or main == thread, others or main != thread
+        return not others if found else None
 
     def _rollout(self, pane_pid: int) -> str | None:
         mains, _ = self.open_threads(pane_pid)
