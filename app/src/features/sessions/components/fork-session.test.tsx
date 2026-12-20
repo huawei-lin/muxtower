@@ -68,6 +68,7 @@ it('shows Fork session in the menu when capabilities.fork is true, forks, and na
   mount(parent)
   fireEvent.pointerDown(await screen.findByRole('button', { name: 'More actions' }))
   const item = await screen.findByRole('menuitem', { name: /Fork session/ })
+  expect(item).not.toHaveTextContent(/Branches this conversation/i)
   fireEvent.click(item)
 
   await waitFor(() => expect(screen.getByTestId('opened-session')).toHaveTextContent('s2'))
