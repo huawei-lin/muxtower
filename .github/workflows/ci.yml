@@ -68,3 +68,26 @@ jobs:
           path: app/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The daemon's own checks on the other Pythons that requires-python allows: `check` runs them, and everything
+  # else, on 3.12, and a break can be one version's alone (3.15: strptime without a year raised). Only what can
+  # differ by version: mypy (it checks against the running Python's standard library) and pytest; ruff does not.
+  daemon:
+    name: daemon (Python ${{ matrix.python }})
+    needs: private
+    if: needs.private.outputs.rc-green != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.15"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          daemon: "true"
+          python-version: ${{ matrix.python }}
+          test-pip: "true" # the hub update's pipx test, as in check
+          test-uv: "true"
+      - run: cd daemon && poetry run mypy src && poetry run pytest -q

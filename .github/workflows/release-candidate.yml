@@ -4,9 +4,9 @@ name: release-candidate
 # release workflow then publishes the tag only when this workflow passed for the tag's exact commit
 # (scripts/ci/rc-green.sh). Nothing heavy runs on the machine that lands.
 # Jobs: the private-term check first (the branch is public: it fails fast, though land checks it before pushing);
-# then, side by side, the full `make check` and the e2e suite: the app run sharded over E2E_SHARDS jobs, the speed
-# run on a job of its own (its timing guards want a quiet runner), and a report job that merges the shards' reports
-# for scripts/e2e-flaky.mjs. Where DEPLOY_HOMEBREW is "true", the Homebrew formula too: its resources resolved once
+# then, side by side, the full `make check`, the daemon's own checks on its other Pythons (`daemon`), and the e2e
+# suite: the app run sharded over E2E_SHARDS jobs, the speed run on a job of its own (its timing guards want a quiet
+# runner), and a report job that merges the shards' reports for scripts/e2e-flaky.mjs. Where DEPLOY_HOMEBREW is "true", the Homebrew formula too: its resources resolved once
 # (homebrew-resolve), then built and tested on macOS and Linux (homebrew-rc). `gate` passes only when all of them did.
 on:
   push:
@@ -52,6 +52,26 @@ jobs:
           test-uv: "true" # its uv and uv-backed pipx cases
           packages: app glasses site # make check lints the site too
       - run: make check
+
+  # The daemon's own checks on each other Python that requires-python allows (ci.yml says more).
+  daemon:
+    name: daemon (Python ${{ matrix.python }})
+    needs: private
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.15"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          daemon: "true"
+          python-version: ${{ matrix.python }}
+          test-pip: "true" # the hub update's pipx test, as in check
+          test-uv: "true"
+      - run: cd daemon && poetry run mypy src && poetry run pytest -q
 
   e2e-app:
     name: e2e-app (${{ matrix.shard }})
@@ -274,7 +294,7 @@ jobs:
     # above succeeded (a skipped or cancelled one fails it too). The homebrew jobs count only where DEPLOY_HOMEBREW is
     # "true", and not when HOMEBREW_RC_REQUIRED is "false": the escape for a release that cannot wait on the formula
     # (a security fix), after which the tap skips that version (docs/release.md › Homebrew).
-    needs: [private, check, e2e-app, e2e-speed, e2e-report, homebrew-resolve, homebrew-rc]
+    needs: [private, check, daemon, e2e-app, e2e-speed, e2e-report, homebrew-resolve, homebrew-rc]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
