@@ -73,6 +73,8 @@ class Marks:
             return Record.model_validate_json(_read_plain(self.record) or b"")
         except FileNotFoundError:
             # Never chosen: on by default, owning no file. Only a saved choice can turn it off.
+            # Keep this before the clause below: a record that exists but cannot be read (empty, corrupt,
+            # a link) stays off on purpose, as it may hide an explicit off.
             return Record(enabled=True)
         except (OSError, ValueError):
             # Without a trustworthy record, every existing mark belongs to the owner.

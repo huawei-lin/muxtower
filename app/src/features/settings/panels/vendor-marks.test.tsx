@@ -78,6 +78,8 @@ it('fills missing logos on an enabled hub in one explicit request and updates mo
   const toggle = await screen.findByRole('switch', { name: 'Use vendor logos' })
   expect(toggle).toBeChecked()
   expect(screen.getByRole('alert')).toHaveTextContent(original.error)
+  // A failed download says so once: no second line about nothing being downloaded.
+  expect(screen.queryByText(/No logos downloaded yet/)).toBeNull()
   expect(requests).toEqual([])
   const fetchMissing = screen.getByRole('button', { name: 'Download missing logos' })
   fireEvent.click(fetchMissing)
