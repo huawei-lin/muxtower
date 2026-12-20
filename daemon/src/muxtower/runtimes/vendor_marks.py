@@ -1,4 +1,6 @@
-"""Hub-local opt-in. The app substitutes a logo only for the corresponding shipped shape."""
+"""Hub-local switch, on until the owner turns it off. The app substitutes a logo only for the corresponding
+shipped shape, and only once the owner's own action (the switch, Download missing logos, `muxtower marks fetch`)
+has downloaded it: the default fetches nothing."""
 
 import fcntl
 import hashlib
@@ -69,6 +71,9 @@ class Marks:
     def read(self) -> Record:
         try:
             return Record.model_validate_json(_read_plain(self.record) or b"")
+        except FileNotFoundError:
+            # Never chosen: on by default, owning no file. Only a saved choice can turn it off.
+            return Record(enabled=True)
         except (OSError, ValueError):
             # Without a trustworthy record, every existing mark belongs to the owner.
             return Record(enabled=False)

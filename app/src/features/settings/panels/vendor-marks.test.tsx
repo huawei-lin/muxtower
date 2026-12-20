@@ -93,3 +93,43 @@ it('fills missing logos on an enabled hub in one explicit request and updates mo
   expect(screen.queryByRole('alert')).toBeNull()
   expect(requests).toEqual([{ enabled: true }])
 })
+
+it('shows a never-chosen hub as on with nothing downloaded, and asks the hub for nothing until told to', async () => {
+  const daemonId = addDaemon().id
+  const puts: unknown[] = []
+  const icons: string[] = []
+  server.use(
+    // A hub's answer when its owner never chose: on, no logo downloaded yet.
+    http.get(DAEMON_URL + '/v1/runtimes/marks', () => HttpResponse.json({ enabled: true, unavailable: [], logos: {}, error: null })),
+    http.put(DAEMON_URL + '/v1/runtimes/marks', async ({ request }) => {
+      puts.push(await request.json())
+      return HttpResponse.json({ enabled: false, unavailable: [], logos: {}, error: null })
+    }),
+    http.get(DAEMON_URL + '/v1/runtimes/icons/:id', ({ params }) => {
+      icons.push(String(params.id))
+      return new HttpResponse('<svg xmlns="http://www.w3.org/2000/svg"/>', { headers: { 'Content-Type': 'image/svg+xml' } })
+    }),
+  )
+  URL.createObjectURL = vi.fn(() => 'blob:mark')
+  const { container } = render(
+    <>
+      <VendorMarksPanel daemonId={daemonId} />
+      <AgentMark agent="Example" mark={{ daemonId, id: 'base', runtime: 'sample' }} />
+    </>,
+    { wrapper: wrapper() },
+  )
+  const toggle = await screen.findByRole('switch', { name: 'Use vendor logos' })
+  expect(toggle).toBeChecked()
+  expect(screen.getByText(/No logos downloaded yet/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Download missing logos' })).toBeEnabled()
+  // The shape stays: no logo to put in its place.
+  await waitFor(() => expect(container.querySelector('[data-mask-icon]')).not.toBeNull())
+  expect(container.querySelector('img')).toBeNull()
+  expect(icons).toEqual(['base'])
+  expect(puts).toEqual([])
+  // Turning it off is a saved choice, sent once.
+  fireEvent.click(toggle)
+  await waitFor(() => expect(toggle).not.toBeChecked())
+  expect(puts).toEqual([{ enabled: false }])
+  expect(screen.queryByText(/No logos downloaded yet/)).toBeNull()
+})

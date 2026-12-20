@@ -96,11 +96,11 @@ No file is ever rewritten by muxtower.
 
 **Marks.** muxtower ships generic shapes from [Lucide](https://lucide.dev) (ISC). Vendor logos are optional and belong to their owners. Follow their brand guidelines.
 
-Turn on **Settings → Sessions → Session list → Use vendor logos** to download logos on the hub. If it’s already on, select **Download missing logos**. Either way, you can also run `muxtower marks fetch` on the hub and reload the app. No restart is needed. Existing logos and custom marks stay in place.
+**Settings → Sessions → Session list → Use vendor logos** is on until you turn it off, but the hub downloads nothing by itself: until you select **Download missing logos** (or turn the switch off and on), agents keep their shapes. You can also run `muxtower marks fetch` on the hub and reload the app. No restart is needed. Existing logos and custom marks stay in place.
 
 Only those actions contact jsDelivr. The hub checks each SVG against the SHA-256 digest pinned for its runtime from [Lobe Icons](https://github.com/lobehub/lobe-icons) ([static SVG package 1.107.0](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/1.107.0), MIT). The app reads the hub’s local copies. For a node, the logo appears only when the runtime and shipped shape match. A custom node mark wins.
 
-Files live in `~/.config/muxtower/marks/` with the switch and ownership hashes in `.vendor-marks.json`. Switching off removes only unchanged downloads. If a download fails, the agent keeps its shape. Use **Download missing logos** to retry.
+Files live in `~/.config/muxtower/marks/` with the switch and ownership hashes in `.vendor-marks.json`. Without that file (you never chose) the switch is on; a file that cannot be read counts as off. Switching off removes only unchanged downloads. If a download fails, the agent keeps its shape. Use **Download missing logos** to retry.
 
 To use another one, for example an agent's own logo you may use, put it in `~/.config/muxtower/marks/`, named for the runtime (`<name>.svg`, the `name` of its runtime file: `claude-code`, `codex`, `opencode`). No runtime file is needed, and the runtime keeps everything else, its screen rules included:
 

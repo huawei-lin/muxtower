@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -85,7 +86,8 @@ def test_ownership_and_live_api(app: FastAPI, client: TestClient, auth: dict[str
 
     marks.fetch = fetch
     endpoint = "/v1/runtimes/marks"
-    assert client.get(endpoint, headers=auth).json()["enabled"] is False
+    # Never chosen: on, with nothing downloaded and nothing fetched.
+    assert client.get(endpoint, headers=auth).json()["enabled"] is True
     assert not calls
     marks.directory.mkdir(exist_ok=True, parents=True)
     owner = marks.directory / f"{names[0]}.svg"
@@ -201,3 +203,70 @@ def test_linked_directory_and_linked_files(tmp_path: Path) -> None:
     replaced.symlink_to(target)
     assert not marks.change(False, icons).error
     assert user.is_symlink() and replaced.is_symlink() and target.read_bytes() == SVG
+
+
+def _offline(url: str):
+    pytest.fail(f"unexpected fetch of {url}")
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+def test_default_when_never_chosen_is_on_and_fetches_nothing(
+    monkeypatch: pytest.MonkeyPatch, make_app: Callable[..., FastAPI]
+) -> None:
+    # The daemon's own downloader too: neither starting nor reading may reach the network.
+    monkeypatch.setattr("muxtower.app.download", _offline)
+    app = make_app()
+    marks: Marks = app.state.vendor_marks
+    marks.fetch = _offline
+    client = TestClient(app)
+    _, token = app.state.tokens.create("phone")
+    body = client.get("/v1/runtimes/marks", headers={"Authorization": f"Bearer {token}"}).json()
+    # On, and with no download yet every agent keeps its shipped shape.
+    assert body["enabled"] is True and body["logos"] == {} and body["error"] is None
+    # Reading the default saves nothing: it stays "never chosen".
+    assert not marks.record.exists() and not list(marks.directory.glob("*.svg"))
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+def test_default_adopts_no_file_already_in_the_folder(tmp_path: Path) -> None:
+    marks = Marks(tmp_path, _offline)
+    name = next(iter(marks.urls))
+    owner = tmp_path / f"{name}.svg"
+    owner.write_bytes(SVG)  # the pinned bytes, but no record says muxtower wrote them
+    status = marks.status(RuntimeIcons())
+    assert status.enabled and status.logos == {}
+    assert owner.read_bytes() == SVG
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+def test_explicit_off_stays_off_and_explicit_on_stays_on(tmp_path: Path) -> None:
+    icons = RuntimeIcons()
+    calls = []
+
+    def fetch(url: str):
+        calls.append(url)
+        return static_icon(SVG)
+
+    marks = Marks(tmp_path, fetch)
+    off = marks.change(False, icons)
+    assert off.enabled is False and not off.logos and not calls
+    # A later start reads the saved choice, never the default.
+    assert Marks(tmp_path, _offline).status(icons).enabled is False
+    on = marks.change(True, icons)
+    assert on.enabled is True and on.logos and len(calls) == len(marks.urls)
+    assert Marks(tmp_path, _offline).status(icons).enabled is True
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+@pytest.mark.parametrize("record", [b"", b"{", b'{"hashes": {}}'])
+def test_an_unreadable_record_is_not_taken_for_never_chosen(tmp_path: Path, record: bytes) -> None:
+    marks = Marks(tmp_path, _offline)
+    marks.record.write_bytes(record)
+    assert marks.status(RuntimeIcons()).enabled is False
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+def test_a_linked_record_is_not_taken_for_never_chosen(tmp_path: Path) -> None:
+    marks = Marks(tmp_path, _offline)
+    marks.record.symlink_to(tmp_path / "missing.json")
+    assert marks.status(RuntimeIcons()).enabled is False

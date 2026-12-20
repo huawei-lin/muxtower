@@ -19,6 +19,9 @@ export function VendorMarksPanel({ daemonId }: { daemonId: string }) {
           The hub downloads Lobe Icons from jsDelivr. Older hubs use niftybuttons.com. Logos belong to their owners.
         </p>
         {data.unavailable.length > 0 && <p className={ink.hint}>No logo available for {data.unavailable.join(', ')}.</p>}
+        {data.enabled && Object.keys(data.logos).length === 0 && !change.isPending && (
+          <p className={ink.hint}>No logos downloaded yet. Agents keep their shapes until you download them.</p>
+        )}
         {data.enabled && (
           <Button variant="secondary" size="sm" className="self-start" disabled={change.isPending} onClick={() => change.mutate(true)}>
             Download missing logos
