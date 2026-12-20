@@ -201,14 +201,16 @@ class Monitor(Reconciler):
                 self.sessions_changed()
             return live.shared
 
-    def only_open(self, record: SessionRecord, thread: str) -> bool | None:
+    def only_open(self, record: SessionRecord, thread: str) -> tuple[bool | None, int]:
         """Blocking, outside the writer lock. `PaneThreads.only_root` for the pane's agent, read now through the
-        reader capture uses for its account; None when the pane is gone or another one."""
+        reader capture uses for its account (None when the pane is gone or another one), and the session's
+        conflict evidence revision taken just before the read."""
+        evidence = self.service.live_of(record.id).evidence
         pane = self._pane(record)
         if pane is None or not pane.pid:
-            return None
+            return None, evidence
         reader, _, _, _ = self._reader(record, pane.pid)
-        return reader.only_root(pane.pid, thread) if isinstance(reader, PaneThreads) else None
+        return (reader.only_root(pane.pid, thread) if isinstance(reader, PaneThreads) else None), evidence
 
     def tick(self) -> TickResult:
         """Blocking: runs tmux. Called from a worker thread by run_loop."""
@@ -267,8 +269,8 @@ class Monitor(Reconciler):
                 in_background = bool(lookup and pid and lookup.moved(pid, text))
                 if pid and kind and kind.identify and isinstance(processes, PaneThreads):
                     mains, side = processes.open_threads(pid)
-                # Only for a conflict already shown, read strictly; its revision first, so one since voids it.
-                sample, main = (live.revision, live.main_thread) if live.conflict else (None, None)
+                # Only for a conflict already shown, read strictly; its revisions first, so a change since voids it.
+                sample, main = ((live.revision, live.evidence), live.main_thread) if live.conflict else (None, None)
                 alone = bool(
                     sample is not None and main and pid and isinstance(processes, PaneThreads)
                     and processes.only_root(pid, main)
@@ -285,7 +287,7 @@ class Monitor(Reconciler):
                     result.sessions_changed = True
                 if pane and (side or live.adopted_guard) and svc.observe_threads(record, live, pane, side):
                     result.sessions_changed = True
-                if alone and live.conflict and (live.revision, live.main_thread) == (sample, main):
+                if alone and live.conflict and ((live.revision, live.evidence), live.main_thread) == (sample, main):
                     svc.resolve_conflict(record, live)  # the main alone open, read since the last change
                     result.sessions_changed = True
                 before = svc.effective(record)

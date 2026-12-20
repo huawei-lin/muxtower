@@ -205,7 +205,7 @@ def test_a_switch_between_the_open_file_check_and_the_lock_voids_it(
     open_files(p, OTHER)
     check = p.sessions.only_open
 
-    def racing(record: object, thread: str) -> bool:
+    def racing(record: object, thread: str) -> tuple[bool | None, int]:
         found = check(record, thread)
         p.hook("SessionStart", NEWER_COMPLETE)
         if between == "start-and-back":

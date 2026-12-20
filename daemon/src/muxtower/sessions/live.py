@@ -141,6 +141,7 @@ class LiveSession:
     adopted_guard: str | None = None  # checked against the current server, pane and pid before use
     pending_start: tuple[str, str] | None = None  # id and path awaiting a complete first record
     revision: int = 0  # changes of main, pending start or a SessionStart: a check made outside the lock names one
+    evidence: int = 0  # a conflict set, seen again or resolved: a pane read names the one current before it
     conflict: str | None = None  # a novel verified root open beside the main: unknown until identity is verified
     attached_id: str | None = None  # pre-upgrade binding to discard on reconciliation
 

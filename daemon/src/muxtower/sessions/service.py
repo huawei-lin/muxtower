@@ -149,8 +149,8 @@ class SessionService:
         self.muxtower_tools: Callable[[], list[str]] | None = None
         self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
         # Set by the app (`Monitor.only_open`), blocking: whether the pane holds this root open alone (True),
-        # beside another complete root (False), else None.
-        self.only_open: Callable[[SessionRecord, str], bool | None] = lambda _record, _thread: None
+        # beside another complete root (False), else None; and the evidence revision taken before that read.
+        self.only_open: Callable[[SessionRecord, str], tuple[bool | None, int]] = lambda _record, _thread: (None, 0)
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
         self._launch_lock = threading.Lock()
         self._launching = 0
@@ -650,8 +650,10 @@ class SessionService:
         thread = event.session_id
         if seen is not None and thread and thread not in self.repo.agent_ids_of(record.id):
             # Alone: it replaces the main. Beside another complete root: unknown, never a switch, until verified.
-            if (alone := self.only_open(record, thread)) is not None:
-                result, _ = self._apply_hook(record, live, hook_token, event, seen if alone else None, seen)
+            alone, read = self.only_open(record, thread)
+            if alone is not None:
+                beside = None if alone else (seen, read)
+                result, _ = self._apply_hook(record, live, hook_token, event, seen if alone else None, beside)
         return result
 
     def _apply_hook(
@@ -661,10 +663,11 @@ class SessionService:
         hook_token: str,
         event: HookEvent,
         only_open: int | None,
-        beside: int | None = None,
+        beside: tuple[int, int] | None = None,
     ) -> tuple[HookResult | None, int | None]:
         """The result; for a refused report only the pane's open rollouts can settle, the revision it saw. `beside`:
-        that revision, the report's root found open beside another: unknown if nothing changed since."""
+        that revision and the evidence revision before a read that found its root open beside another: unknown
+        unless an identity changed since, or a conflict was resolved after that read began."""
         session_id = record.id
         runtime = self.runtime_of(record)
         key = runtime.config.hooks if runtime else None
@@ -685,8 +688,8 @@ class SessionService:
             if accepted and live.conflict and (started or live.main_thread != main):
                 live.conflict = None  # its identity verified: an explicit start or a recovery
                 live.effective = None
-            if accepted is None and beside is not None and beside == live.revision and event.session_id:
-                live.revision += 1  # fresh evidence of the conflict: a capture read before it cannot clear it
+            if accepted is None and beside == (live.revision, live.evidence) and event.session_id:
+                live.evidence += 1  # fresh evidence of the conflict: a capture read before it cannot clear it
                 if live.conflict == event.session_id:
                     return None, None
                 live.conflict = event.session_id
@@ -750,7 +753,7 @@ class SessionService:
     def resolve_conflict(self, record: SessionRecord, live: LiveSession) -> None:
         """Under the writer lock: the main alone open again, its identity verified."""
         live.conflict = live.effective = None
-        live.revision += 1
+        live.evidence += 1
         pane_threads.stamp(live, record)
         self._save_hook(record.id, live, False)
 

@@ -115,7 +115,7 @@ def test_a_change_between_the_check_and_the_lock_voids_the_conflict(
     check = p.sessions.only_open
     p.file(NEWER_COMPLETE)
 
-    def racing(record: object, thread: str) -> bool | None:
+    def racing(record: object, thread: str) -> tuple[bool | None, int]:
         found = check(record, thread)
         if between == "same-root-start":
             p.hook("SessionStart", source="resume")
@@ -250,3 +250,54 @@ async def test_an_incomplete_root_beside_the_main_does_not_clear_it(
     open_files(p, THREAD)  # a fresh read of the main alone
     p.capture(screens.CODEX_IDLE)
     assert live.conflict is None
+
+
+async def test_a_resolve_before_the_read_keeps_fresh_evidence(pane: Pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = pane
+    conflicted(p, monkeypatch)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    check = p.sessions.only_open
+
+    def racing(record: object, thread: str) -> tuple[bool | None, int]:
+        open_files(p, THREAD)  # the new root closed a moment: a capture reads the main alone and clears
+        p.capture(screens.CODEX_IDLE)
+        assert p.sessions.live_of(p.sid).conflict is None
+        open_files(p, THREAD, OTHER)  # open again before this report's own read
+        return check(record, thread)
+
+    monkeypatch.setattr(p.sessions, "only_open", racing)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")  # delayed: its first pass came before the capture
+    monkeypatch.setattr(p.sessions, "only_open", check)
+    live = p.sessions.live_of(p.sid)
+    assert live.conflict == OTHER and p.sessions.get(p.sid).state == "unknown"
+    await answers_refused(p)
+    checks = p.app.state.terminal.submits
+    record = p.sessions.record(p.sid)
+    checks.clock = lambda: 0
+    checks.expect(p.sid, record.pane, p.sessions.runtime_of(record), "hello", 0, [])
+    p.pane.screen = "› hello\n\n  ? for shortcuts\n"
+    for now in (10, 20):
+        checks.clock = lambda now=now: now
+        checks.check()
+    assert not p.pane.sent
+    open_files(p, THREAD)
+    p.capture(screens.CODEX_IDLE)
+    assert live.conflict is None and p.sessions.get(p.sid).last_message == "old"
+
+
+def test_a_resolve_after_the_read_voids_its_stale_evidence(pane: Pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = pane
+    conflicted(p, monkeypatch)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    check = p.sessions.only_open
+
+    def racing(record: object, thread: str) -> tuple[bool | None, int]:
+        found = check(record, thread)  # both open
+        open_files(p, THREAD)  # then the new root closed, and a capture read the main alone since
+        p.capture(screens.CODEX_IDLE)
+        return found
+
+    monkeypatch.setattr(p.sessions, "only_open", racing)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    assert p.sessions.live_of(p.sid).conflict is None
+    assert p.sessions.live_of(p.sid).main_thread == THREAD
