@@ -52,21 +52,32 @@ class TerminalService:
             tmux.paste(record.pane, as_pasted(path))
             time.sleep(PASTE_SECONDS)
         if body.text is not None:
+            runtime = self.sessions.runtime_of(record)
+            text = body.text
+            if (
+                body.enter
+                and body.dialog_rule is None
+                and body.images
+                and not files
+                and not text.strip()
+                and runtime is not None
+                and runtime.config.image_only_text
+            ):
+                text = runtime.config.image_only_text
             # Typed, a newline is a key press (Claude Code kept only the last lines of a long message);
             # pasted, the text arrives whole and the agent takes it as one paste.
-            pasted = "\n" in body.text or len(body.text) > TYPE_UP_TO
+            pasted = "\n" in text or len(text) > TYPE_UP_TO
             if pasted:
-                tmux.paste(record.pane, body.text)
-            elif body.text:
-                tmux.send_text(record.pane, body.text)
+                tmux.paste(record.pane, text)
+            elif text:
+                tmux.send_text(record.pane, text)
             if body.enter:
-                runtime = self.sessions.runtime_of(record)
                 delay = runtime.config.enter_delay if runtime else 0.0
                 if pause := max(delay, PASTE_SECONDS if pasted else 0.0):
                     time.sleep(pause)
                 tmux.send_key(record.pane, "Enter")
                 if body.dialog_rule is None:  # into the input box, not a dialog's field: proof looked for
-                    self.submits.expect(session_id, record.pane, runtime, body.text, len(body.images), files)
+                    self.submits.expect(session_id, record.pane, runtime, text, len(body.images), files)
         elif body.key is not None:
             tmux.send_key(record.pane, body.key)
         self.monitor.wake()  # what was typed shows at once, not at the next tick

@@ -7,6 +7,8 @@ resume = ["--conversation"]
 interrupt = [{ key = "Escape" }]
 shell_prefixes = ["!"]
 slash_via_terminal = true
+# Pasting an image path attaches it above the divider, leaving the text box empty so Enter is ignored.
+image_only_text = "[Image]"
 default_state = "unknown"
 transcript = "agy-jsonl"
 processes = "agy"
