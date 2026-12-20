@@ -28,7 +28,11 @@ async function echo(page: Page, status: 'pending' | null) {
 async function check(body: Locator) {
   await expect(body).toHaveJSProperty('textContent', message)
   const bounds = await body.evaluate((el, token) => {
-    const row = el.closest('[data-index]')!.getBoundingClientRect()
+    // The room a row gives its content: the padded wrapper inside it, less its padding.
+    const content = el.closest('[data-row-content]')!
+    const box = content.getBoundingClientRect()
+    const style = getComputedStyle(content)
+    const row = { left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight) }
     const bubble = el.parentElement!.parentElement!.getBoundingClientRect()
     const log = el.closest('[role=log]')!.getBoundingClientRect()
     const range = new Range()

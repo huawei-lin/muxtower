@@ -219,7 +219,12 @@ export function ConversationView({
   }
   // The side padding is each row's, not the scroller's: a pointer beside the text (a drag that runs past the
   // edge) is then over a row, and the selection ends at that row's line instead of the conversation's end.
-  const padded = (i: number) => <div className="px-3">{render(i)}</div>
+  // `data-row-content`: where a row's content goes (its content box), for a check that measures against it.
+  const padded = (i: number) => (
+    <div data-row-content className="px-3">
+      {render(i)}
+    </div>
+  )
   const rowView = (entry: Extract<Entry, { kind: 'row' }>, key: string, mark: Mark | null, next: Entry | undefined) => {
     const { row } = entry
     return (
