@@ -192,23 +192,28 @@ send = [{ key = "Escape" }]
 # config.toml decides. A headless Codex session follows `codex.sandbox` and `codex.approval_policy`.
 [[permission_modes]]
 id = "untrusted"
-label = "Ask for all but safe reads"
-args = ["--ask-for-approval", "untrusted"]
+label = "Read only"
+args = ["--sandbox", "read-only", "--ask-for-approval", "on-request"]
 
 [[permission_modes]]
 id = "on-request"
-label = "Ask when it wants to"
+label = "Ask for approval"
 args = ["--ask-for-approval", "on-request"]
 usual = true
 
 [[permission_modes]]
+id = "approve-for-me"
+label = "Approve for me"
+args = ["--approve-for-me"]
+
+[[permission_modes]]
 id = "full-auto"
 label = "Sandboxed, never ask"
-args = ["--full-auto"]
+args = ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
 
 [[permission_modes]]
 id = "full-access"
-label = "Full access, no sandbox"
+label = "Full access"
 args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
 

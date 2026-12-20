@@ -451,3 +451,45 @@ def test_startup_cannot_close_unmarked_or_replaced_panes(tmp_path: Path) -> None
             assert tmux.pane_info(ref) == dead
     finally:
         _drop(socket)
+
+
+def test_installed_runtime_permission_modes_start_without_cli_errors(tmp_path: Path) -> None:
+    """Every permission mode shipped for an installed runtime must be accepted by that CLI (catches flag drift
+    like removed `--full-auto` or `--ask-for-approval untrusted`). Runs with an isolated HOME and never sends
+    input, so no host config is touched and no LLM turns are triggered."""
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.runtimes.spec import load_runtimes
+    from muxtower.sessions.launch import launch_args
+
+    installed = [
+        rt.config
+        for rt in load_runtimes(None).values()
+        if rt.config.permission_modes and shutil.which(rt.config.binary)
+    ]
+    if not installed:
+        pytest.skip("no shipped agent CLIs installed on PATH")
+
+    tmux = TmuxCli()
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    failures: list[str] = []
+    try:
+        for cfg in installed:
+            for idx, mode in enumerate(cfg.permission_modes):
+                home = tmp_path / f"{cfg.name}-{idx}-home"
+                cwd = tmp_path / f"{cfg.name}-{idx}-cwd"
+                home.mkdir()
+                cwd.mkdir()
+                env = {"HOME": str(home), "MUXTOWER_SESSION_ID": f"0a1b2c3d{idx:04x}"}
+                if cfg.account_home_env:
+                    account_home = home / (cfg.account_default_folder or "home")
+                    account_home.mkdir()
+                    env[cfg.account_home_env] = str(account_home)
+                argv = [cfg.binary, *launch_args(cfg, mode.id, [], [])]
+                pane = tmux.new_session(socket, f"mxt-{cfg.name}-{idx}", str(cwd), argv, env, 100, 35)
+                err = tmux.started(pane)
+                tmux.kill_pane(pane)
+                if err is not None:
+                    failures.append(f"{cfg.name} mode {mode.id!r} ({argv}): {err}")
+    finally:
+        _drop(socket)
+    assert not failures, "\n".join(failures)
