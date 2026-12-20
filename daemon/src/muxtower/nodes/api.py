@@ -25,7 +25,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.folders import complete_folders
 from muxtower.sessions.former_bridges import carrying
 from muxtower.sessions.launcher import Launcher
-from muxtower.sessions.models import InterruptResult, Session, UpdateSession
+from muxtower.sessions.models import ForkSession, InterruptResult, Session, UpdateSession
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
 from muxtower.settings.service import SettingsService
@@ -41,7 +41,7 @@ def _json(value: Any) -> Any:
 
 # What changes something here: audited as done by the hub, like a device's actions.
 MUTATING = frozenset({
-    "input", "approve", "deny", "update", "terminate", "archive", "create", "recover", "resume_archived",
+    "input", "approve", "deny", "update", "terminate", "archive", "create", "fork", "recover", "resume_archived",
     "accept_suggestion", "send_now", "resolve_unsent", "owner_input", "resolve_held_input", "send_if_no_dialog",
     "interrupt", "fresh_start",
 })  # fmt: skip
@@ -62,6 +62,7 @@ class NodeApi:
         self.plans: PlanReader | None = None  # this machine's plans (`subscriptions/`), sent to the hub
         self.recover: Callable[[list[str]], list[Session]] | None = None  # set by the recovery service
         self.resume_archived: Callable[[str, str | None], Session] | None = None  # likewise
+        self.fork: Callable[[str, ForkSession], Session] | None = None  # set by the fork service
         self.search: Callable[[str, int], list[dict[str, Any]]] | None = None  # full-text, set by the app
         self.search_status: Callable[[], dict[str, Any]] | None = None
         self.settings: SettingsService | None = None  # its feature settings, which the hub may change
@@ -181,6 +182,14 @@ class NodeApi:
                     raise Invalid("this node cannot start archived sessions again")
                 cwd = params.get("cwd")
                 return _json(self.resume_archived(sid, cwd if isinstance(cwd, str) else None))
+            case "fork":  # protocol 10
+                if self.fork is None:
+                    raise Invalid("this node cannot fork sessions")
+                try:
+                    req = ForkSession.model_validate(params.get("request") or {})
+                except ValidationError as exc:
+                    raise Invalid("invalid fork request") from exc
+                return _json(self.fork(sid, req))
             case "mint_token" | "revoke_token":
                 name = str(params.get("name", ""))
                 if self.tokens is None or not name.startswith(TOKEN_PREFIX):

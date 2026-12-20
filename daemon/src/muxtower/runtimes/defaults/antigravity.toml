@@ -17,6 +17,7 @@ default_state = "idle"
 auto_approve_states = ["needs_permission"]
 resume = ["--conversation"]
 prompt_args = ["--prompt-interactive={prompt}"]
+fork_command = "/fork"
 interrupt = [{ key = "Escape" }]
 shell_prefixes = ["!"]
 slash_via_terminal = true

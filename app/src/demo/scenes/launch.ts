@@ -73,6 +73,7 @@ export function launch(long = 0): Scene {
         side_chat: true,
         interrupt: false,
         fresh_start: false,
+        fork: false,
       },
       origin: 'claude_desktop',
       state_source: 'remote',

@@ -113,6 +113,7 @@ from muxtower.sessions.archive_repository import SqliteArchiveRepository
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.finding import StoredFinder
+from muxtower.sessions.fork import ForkService
 from muxtower.sessions.former_bridges import FormerBridges
 from muxtower.sessions.fresh_start import FreshStartRepository, FreshStarts
 from muxtower.sessions.held_repository import SqliteHeldInputs
@@ -340,6 +341,12 @@ def create_app(
     recovery.ask_node_resume = node_sessions.resume_archived
     recovery.send_input = terminal.send
     recovery.input_lock = directory.input_lock
+    archive.can_fork_runtime = lambda rt: bool((r := sessions.runtimes.get(rt)) and r.config.can_fork)
+    forker = ForkService(
+        directory, archive, recovery, ask_node=node_sessions.fork, node_online=node_sessions.online,
+        publish=bus.publish,
+    )  # fmt: skip
+    sessions.ignore_agent_id = forker.is_parent_agent
     usage = UsageSampler(
         daemon_name, settings.usage, lambda: list(monitor.timings),
         lambda sid: session.name if (session := directory.find(sid)) else None,
@@ -350,6 +357,7 @@ def create_app(
     node_api.usage_now = lambda: usage.current
     node_api.recover = recovery.recover
     node_api.resume_archived = recovery.resume
+    node_api.fork = forker.fork
     node_api.settings = feature_settings
     node_api.tokens = tokens
     direct_url = usable(settings.public_url) or tailscale_url(settings.port)  # where the app reaches it itself
@@ -406,6 +414,7 @@ def create_app(
     sessions.prompt_submitted = terminal.submits.submitted
 
     teams = TeamService(directory, SqliteTeamRepository(db), transcript_of=directory.local.transcript_of)
+    forker.teams = teams
     teams.ask_place = lambda node, cwd: node_sessions.call(node, "place", {"cwd": cwd}, 10.0)
     remote_places = RemotePlaces(teams, nodes)  # projects of sessions whose folder is on another machine
     writes = WriteTracker(lambda: settings.writes.window_minutes, teams.checkouts)
@@ -543,6 +552,7 @@ def create_app(
                 task.cancel()
             await asyncio.to_thread(account_logins.close)
             await asyncio.to_thread(linker.close_all)
+            forker.close()
         for source in looped:
             source.close()
         if restarter.requested.is_set():  # about to exec: none of its own subprocesses left behind
@@ -558,7 +568,7 @@ def create_app(
         concierge.overflowed = lambda sid, dropped: bus.publish(f"undelivered:{sid or ''}", overflow_text(dropped))
     mcp = McpTools(
         directory, launcher, concierge, daemon_name, lambda: list(nodes.all()), teams, team_tasks, archiver,
-        forward=hub.team_tool, watches=watches,
+        forward=hub.team_tool, watches=watches, forker=forker,
     )  # fmt: skip
     mcp.session_tools.may_escalate = lambda: settings.launch.agents_may_escalate
     mcp.session_tools.agent_started = lambda: settings.notify.agent_started
@@ -787,8 +797,8 @@ def create_app(
         settings=settings, daemon_name=daemon_name, machine_labels=machine_labels, tokens=tokens,
         origins=OriginPolicy(allowed_origins), bus=bus,
         sessions=sessions, monitor=monitor, directory=directory, remote_control=remote_control,
-        placements=placements, archiver=archiver, launcher=launcher, nodes=nodes, hub=hub, summaries=summaries,
-        side_chat=side_chat,
+        placements=placements, archiver=archiver, forker=forker, launcher=launcher, nodes=nodes, hub=hub,
+        summaries=summaries, side_chat=side_chat,
         concierge=concierge, teams=teams, remote_places=remote_places, team_tasks=team_tasks, usage=usage,
         plan_book=plan_book, plan_reader=plan_reader, recovery=recovery, writes=writes, continuer=continuer,
         watches=watches, update_check=update_check, hub_installer=hub_installer, restarter=restarter,

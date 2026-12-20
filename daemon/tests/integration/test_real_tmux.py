@@ -603,3 +603,89 @@ finally:
         assert b"\x1b[1;2D" in capture_file.read_bytes()
     finally:
         _drop(socket)
+
+
+def test_real_tmux_tui_fork_command_and_unicode_prompt(tmp_path: Path) -> None:
+    """Real tmux PTY verification for runtimes that fork via `resume` + TUI `fork_command` (e.g. `/fork`)."""
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    fake_cli = tmp_path / "fake-tui.py"
+    log_file = tmp_path / "received.log"
+    fake_cli.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        f"log = open({str(log_file)!r}, 'a', encoding='utf-8')\n"
+        "log.write('ARGV:' + ' '.join(sys.argv[1:]) + '\\n'); log.flush()\n"
+        "def prompt():\n"
+        "    print('────────────────────\\n>\\n────────────────────\\n? for shortcuts', flush=True)\n"
+        "prompt()\n"
+        "for line in sys.stdin:\n"
+        "    text = line.rstrip('\\r\\n')\n"
+        "    log.write('LINE:' + text + '\\n'); log.flush()\n"
+        "    if text == '/fork':\n"
+        "        print('Forked conversation.\\nTo go back, use: /resume parent-conv', flush=True)\n"
+        "    prompt()\n",
+        encoding="utf-8",
+    )
+    fake_cli.chmod(0o755)
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "fakefork.toml").write_text(
+        'name = "fakefork"\n'
+        f'binary = "{fake_cli}"\n'
+        'resume = ["--conversation"]\n'
+        'fork_command = "/fork"\n'
+        'default_state = "unknown"\n'
+        'prompt = "^─{8,}\\\\n>\\\\n─{8,}"\n'
+        "[[rules]]\n"
+        'name = "ready"\n'
+        'state = "idle"\n'
+        'pattern = "\\\\? for shortcuts"\n'
+        "last_lines = 5\n",
+        encoding="utf-8",
+    )
+    settings = load_settings(
+        config_file=tmp_path / "none.toml",
+        env={},
+        overrides={
+            "state_dir": tmp_path / "state",
+            "config_dir": tmp_path / "config",
+            "tmux_socket": socket,
+            "adopt_sockets": [],
+            "serve_ui": False,
+        },
+    )
+    app = create_app(settings, run_loops=False)
+    app.state.forker.poll_seconds = 0.05
+    client = TestClient(app)
+    _, token = app.state.tokens.create("test")
+    auth = {"Authorization": f"Bearer {token}"}
+    try:
+        parent = client.post("/v1/sessions", json={"runtime": "fakefork", "cwd": str(tmp_path)}, headers=auth).json()
+        rec = app.state.sessions.record(parent["id"])
+        rec.agent_id = "parent-conv"
+        app.state.sessions.repo.upsert(rec)
+
+        sample_prompt = "测试“弯引号”和‘单引号’ µ∆√"
+        res = client.post(
+            f"/v1/sessions/{parent['id']}/fork",
+            json={"name": "forked-real", "prompt": sample_prompt},
+            headers=auth,
+        )
+        assert res.status_code == 201, res.text
+        forked = res.json()
+        assert forked["fork_of"] == parent["id"]
+
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            if log_file.exists():
+                content = log_file.read_text(encoding="utf-8")
+                if "LINE:/fork" in content and sample_prompt in content:
+                    break
+            time.sleep(0.1)
+        content = log_file.read_text(encoding="utf-8")
+        assert "ARGV:--conversation parent-conv" in content
+        assert "LINE:/fork" in content
+        assert f"LINE:{sample_prompt}" in content
+    finally:
+        app.state.forker.close()
+        _drop(socket)

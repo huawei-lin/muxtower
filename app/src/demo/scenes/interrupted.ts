@@ -12,7 +12,7 @@ const STOPPED: Session['capabilities'] = {
   archive_ends_agent_history: false,
   headless: false,
   place: false, images: false, resume: false, continue_terminal: false, bang_commands: false, holds_dialog_input: false,
-  left_backgrounds: false, linked_thread: false, side_chat: false, interrupt: false, fresh_start: false,
+  left_backgrounds: false, linked_thread: false, side_chat: false, interrupt: false, fresh_start: false, fork: false,
 } // prettier-ignore
 
 /** A session the laptop's restart cut short: it waits, with its role and folder, to be started again. */

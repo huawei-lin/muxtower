@@ -1298,6 +1298,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/fork": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fork Session
+         * @description Creates a new independent session branched from this session's conversation (`capabilities.fork`),
+         *     leaving the original session untouched.
+         */
+        post: operations["fork_session_v1_sessions__session_id__fork_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/fresh-start": {
         parameters: {
             query?: never;
@@ -2714,6 +2735,12 @@ export interface components {
              */
             conversation: boolean;
             /**
+             * Fork
+             * @description a new independent session can be forked from this conversation (POST /fork)
+             * @default false
+             */
+            fork: boolean;
+            /**
              * Fresh Start
              * @description it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime has a clear command, it runs in a pane with hooks; false from a daemon before this field
              * @default false
@@ -3409,6 +3436,29 @@ export interface components {
         FolderSuggestions: {
             /** Folders */
             folders: string[];
+        };
+        /** ForkSession */
+        ForkSession: {
+            /**
+             * Cwd
+             * @description optional working directory override; omitted inherits the parent's folder
+             */
+            cwd?: string | null;
+            /**
+             * Name
+             * @description name for the forked session; omitted derives `<parent> (fork)`
+             */
+            name?: string | null;
+            /**
+             * Permission Mode
+             * @description optional permission mode override (`permission_modes` id or "agent"); omitted inherits the parent
+             */
+            permission_mode?: string | null;
+            /**
+             * Prompt
+             * @description optional first message for the forked session
+             */
+            prompt?: string | null;
         };
         /**
          * FreshStartMessage
@@ -9201,6 +9251,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileTooLarge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fork_session_v1_sessions__session_id__fork_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ForkSession"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
                 };
             };
             /** @description Validation Error */

@@ -532,6 +532,12 @@
             "title": "Conversation",
             "type": "boolean"
           },
+          "fork": {
+            "default": false,
+            "description": "a new independent session can be forked from this conversation (POST /fork)",
+            "title": "Fork",
+            "type": "boolean"
+          },
           "fresh_start": {
             "default": false,
             "description": "it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime has a clear command, it runs in a pane with hooks; false from a daemon before this field",
@@ -2049,6 +2055,62 @@
           "folders"
         ],
         "title": "FolderSuggestions",
+        "type": "object"
+      },
+      "ForkSession": {
+        "additionalProperties": false,
+        "properties": {
+          "cwd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "optional working directory override; omitted inherits the parent's folder",
+            "title": "Cwd"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name for the forked session; omitted derives `<parent> (fork)`",
+            "title": "Name"
+          },
+          "permission_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "optional permission mode override (`permission_modes` id or \"agent\"); omitted inherits the parent",
+            "title": "Permission Mode"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "maxLength": 100000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "optional first message for the forked session",
+            "title": "Prompt"
+          }
+        },
+        "title": "ForkSession",
         "type": "object"
       },
       "FreshStartMessage": {
@@ -12692,6 +12754,76 @@
           }
         },
         "summary": "Get Session File",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/fork": {
+      "post": {
+        "description": "Creates a new independent session branched from this session's conversation (`capabilities.fork`),\nleaving the original session untouched.",
+        "operationId": "fork_session_v1_sessions__session_id__fork_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ForkSession"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fork Session",
         "tags": [
           "sessions"
         ]

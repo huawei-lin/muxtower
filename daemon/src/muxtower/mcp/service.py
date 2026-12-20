@@ -21,6 +21,7 @@ from muxtower.nodes.protocol import REACH_TOOLS
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.fork import ForkService
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import ConversationItemKind, ItemStatus, Listing, Session
 from muxtower.sessions.watches import SessionWatches
@@ -93,7 +94,7 @@ class McpTools:
         self, directory: SessionDirectory, launcher: Launcher, concierge: ConciergeService | None, hub: str,
         machines: Callable[[], list[str]] = list, teams: TeamService | None = None,
         team_tasks: TaskService | None = None, archiver: Archiver | None = None, forward: Forward | None = None,
-        watches: SessionWatches | None = None,
+        watches: SessionWatches | None = None, forker: ForkService | None = None,
     ) -> None:  # fmt: skip
         self.directory = directory
         self.concierge = concierge
@@ -117,7 +118,7 @@ class McpTools:
                  self.interrupt),  # fmt: skip
             Tool("versions", "muxtower's version on each machine (hub, nodes).", VersionsArgs, self.versions),
         ]  # fmt: skip
-        self.session_tools = SessionTools(directory, launcher, hub, machines, teams, archiver)
+        self.session_tools = SessionTools(directory, launcher, hub, machines, teams, archiver, forker=forker)
         tools += self.session_tools.tools()
         tools += watch_tools(WatchTools(concierge, watches), SessionArg, EventsArgs)
         self.share = ShareTool(lambda session_id, path, caption: self.directory.share(session_id, path, caption))

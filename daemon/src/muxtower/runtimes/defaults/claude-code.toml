@@ -31,6 +31,7 @@ default_state = "idle"
 # pick under [approve.prefer] (none by default).
 auto_approve_states = ["needs_permission"]
 resume = ["--resume"]
+fork_args = ["--resume", "{agent_id}", "--fork-session"]
 # What stops its turn (POST /interrupt): Escape, as in its terminal.
 interrupt = [{ key = "Escape" }]
 lookup_continued_transcript = true

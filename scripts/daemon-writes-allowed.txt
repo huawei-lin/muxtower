@@ -4,6 +4,9 @@ daemon/src/muxtower/concierge/lifecycle.py	ConciergeStarts._start	head: first_pr
 daemon/src/muxtower/concierge/service.py	ConciergeService.deliver	head: render (each event line, concierge/events.py event_head; the catch-up line events_head)
 daemon/src/muxtower/mcp/service.py	McpTools.send_message	head: headed (mcp/sender.py: the caller's head, or none for an answer or a slash command, a head it brings taken off)
 daemon/src/muxtower/mcp/session_tools.py	SessionTools._start	head: head (start_session heads an agent's prompt with its caller before _start; a trigger's comes headed, framing.instruction)
+daemon/src/muxtower/mcp/session_tools.py	SessionTools.fork_session	head: head (fork_session heads an agent's prompt with its caller before passing it to ForkService.fork)
+daemon/src/muxtower/sessions/fork.py	ForkService._fork_local	none: passes on the prompt it is given: the owner's own from POST /v1/sessions/{id}/fork, headed already from MCP fork_session
+daemon/src/muxtower/sessions/fork.py	ForkService._complete_tui_fork	none: sends the runtime's TUI fork_command (/fork) and then any prompt already headed by MCP fork_session or owned by POST /fork
 daemon/src/muxtower/nodes/source.py	NodeSource.send_text	none: a node forwarding what its hub's writer wrote, headed or not there
 daemon/src/muxtower/recovery/service.py	RecoveryService.deliver_continues	head: events_head (auto-continue prompt for an interrupted busy session opens with events_head)
 daemon/src/muxtower/mcp/fresh_start.py	fresh_start	head: head (the teammate prompt follows the owner handover in the same message)

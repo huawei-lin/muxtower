@@ -134,6 +134,7 @@ export function releaseNotes(): Scene {
         side_chat: true,
         interrupt: false,
         fresh_start: false,
+        fork: false,
       },
       origin: 'claude_desktop',
       machine: 'mac',

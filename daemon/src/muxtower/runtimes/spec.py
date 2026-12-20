@@ -545,6 +545,7 @@ class RuntimeConfig(BaseModel):
         "transcript",
         "rename_command",
         "clear_command",
+        "fork_command",
         "login_command",
         "login_check",
         "account_home_env",
@@ -682,6 +683,12 @@ class RuntimeConfig(BaseModel):
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation
     # (followed by its id), and which options take a value, to tell them from a first prompt (never resent).
     resume: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    # Starting a new independent session forked from an existing conversation (`sessions/fork.py`): argv tokens
+    # containing `{agent_id}` (e.g. `["--resume", "{agent_id}", "--fork-session"]`).
+    fork_args: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
+    # For a runtime without a CLI fork flag: a TUI slash command typed into a fresh pane started with `resume`
+    # once it reaches its idle prompt (e.g. `"/fork"`). Requires `resume`.
+    fork_command: Annotated[str | None, SHIPPED] = None
     option_values: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
     # The name muxtower gives a session, handed to the agent as it starts ("{name}" in them), so its own
     # title (Claude Code's prompt box, claude.ai's Remote Control list) says the same; not when the
@@ -730,6 +737,19 @@ class RuntimeConfig(BaseModel):
             raise ValueError("effort_args must include an {effort} placeholder")
         if self.model_discovery is not None and self.model_discovery not in MODEL_DISCOVERERS:
             raise ValueError(f"unknown model_discovery {self.model_discovery!r}")
+        return self
+
+    @property
+    def can_fork(self) -> bool:
+        """Whether this runtime can branch an existing conversation into a new session."""
+        return bool(self.fork_args) or bool(self.fork_command and self.resume)
+
+    @model_validator(mode="after")
+    def _fork_options(self) -> "RuntimeConfig":
+        if self.fork_args and not any("{agent_id}" in part for part in self.fork_args):
+            raise ValueError("fork_args must include an {agent_id} placeholder")
+        if self.fork_command and not self.resume:
+            raise ValueError("fork_command requires resume")
         return self
 
 

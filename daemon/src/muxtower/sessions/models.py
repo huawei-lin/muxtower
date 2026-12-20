@@ -207,6 +207,10 @@ class Capabilities(BaseModel):
         default=False,
         description="out-of-band side chat is available alongside this session (/side-chat)",
     )
+    fork: bool = Field(
+        default=False,
+        description="a new independent session can be forked from this conversation (POST /fork)",
+    )
 
 
 class ResumeBlock(BaseModel):
@@ -534,6 +538,25 @@ class CreateSession(BaseModel):
         default=None,
         max_length=64,
         description='reasoning effort level for this session; "" or "agent" uses the agent\'s own default',
+    )
+
+
+class ForkSession(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: SessionName | None = Field(
+        default=None, description="name for the forked session; omitted derives `<parent> (fork)`"
+    )
+    prompt: str | None = Field(
+        default=None,
+        max_length=100_000,
+        description="optional first message for the forked session",
+    )
+    cwd: str | None = Field(
+        default=None, description="optional working directory override; omitted inherits the parent's folder"
+    )
+    permission_mode: str | None = Field(
+        default=None,
+        description='optional permission mode override (`permission_modes` id or "agent"); omitted inherits the parent',
     )
 
 

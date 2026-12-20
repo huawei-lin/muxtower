@@ -11,6 +11,7 @@ prompt_args = ["--prompt={prompt}"]
 transcript = "opencode-db"
 # Started again (an archived or interrupted session): its conversation, by the `ses_…` its link said it showed.
 resume = ["--session"]
+fork_args = ["--session", "{agent_id}", "--fork"]
 option_values = ["-m", "--model", "--variant", "--session", "--prompt", "--port", "--hostname"]
 model_args = ["--model", "{model}"]
 model_options = ["-m", "--model"]

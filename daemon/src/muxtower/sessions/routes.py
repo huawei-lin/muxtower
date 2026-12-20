@@ -13,6 +13,7 @@ from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.folders import FolderSuggestions
+from muxtower.sessions.fork import ForkService
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.login import LoginStart, start_claude_login
 from muxtower.sessions.models import (
@@ -20,6 +21,7 @@ from muxtower.sessions.models import (
     Conversation,
     CreateSession,
     DetectedFolder,
+    ForkSession,
     FreshStartMessage,
     HideSession,
     InterruptResult,
@@ -63,6 +65,11 @@ def _archiver(request: Request) -> Archiver:
     return archiver
 
 
+def _forker(request: Request) -> ForkService:
+    forker: ForkService = request.app.state.forker
+    return forker
+
+
 def _launcher(request: Request) -> Launcher:
     launcher: Launcher = request.app.state.launcher
     return launcher
@@ -71,6 +78,7 @@ def _launcher(request: Request) -> Launcher:
 PlacementsDep = Annotated[Placements, Depends(_placements)]
 LauncherDep = Annotated[Launcher, Depends(_launcher)]
 ArchiverDep = Annotated[Archiver, Depends(_archiver)]
+ForkerDep = Annotated[ForkService, Depends(_forker)]
 
 
 @router.get("/runtimes")
@@ -226,6 +234,24 @@ async def terminate_session(
 
     await asyncio.to_thread(end)
     request.app.state.bus.publish("sessions", None)
+
+
+@router.post("/sessions/{session_id}/fork", status_code=201, responses={409: {"model": ConflictResponse}})
+async def fork_session(
+    session_id: str,
+    request: Request,
+    device: CurrentDevice,
+    forker: ForkerDep,
+    audit: Audit,
+    body: ForkSession | None = None,
+) -> Session:
+    """Creates a new independent session branched from this session's conversation (`capabilities.fork`),
+    leaving the original session untouched."""
+    created = await asyncio.to_thread(forker.fork, session_id, body)
+    detail = f"from={session_id} runtime={created.runtime} cwd={created.cwd}"
+    await asyncio.to_thread(audit.record, device.name, "fork", created.id, detail)
+    request.app.state.bus.publish("sessions", None)
+    return created
 
 
 @router.post("/sessions/{session_id}/archive", status_code=204)

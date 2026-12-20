@@ -22,6 +22,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
   read: (s) => (s.unread ? 'Mark as read' : 'Mark as unread'),
   pin: (s) => (s.pinned ? 'Unpin' : 'Pin to the top'),
   new: () => 'New session here…',
+  fork: () => 'Fork session',
   rename: () => 'Rename',
   place: () => 'Move…',
   team: () => 'Team…',
@@ -37,6 +38,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
 
 /** What an action's item says under its label: the session's role, for Team (the label stays short). */
 const DETAIL: Partial<Record<SessionAction['id'], (session: Session) => string>> = {
+  fork: () => 'Branches this conversation into a new session',
   team: (s) => roleShown(s) ?? 'No role yet',
   archive: () => 'Ends the agent, keeps the history',
   fresh: () => 'Clears its conversation, then tells it its role',

@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { check, unwrap } from '@/lib/api/client'
-import type { CreateSession, Session } from '@/lib/api/types'
+import type { CreateSession, ForkSession, Session } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 import { forgetHistory } from '@/lib/composer-history'
@@ -121,5 +121,21 @@ export function useFreshStart(daemonId: string, sessionId: string) {
     mutationFn: async () =>
       unwrap(await client!.POST('/v1/sessions/{session_id}/fresh-start', { params: { path: { session_id: sessionId } } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
+  })
+}
+
+/** Branches the session's conversation into a new independent session (`POST …/fork`). */
+export function useForkSession(daemonId: string, sessionId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: ForkSession = {}) =>
+      unwrap(await client!.POST('/v1/sessions/{session_id}/fork', { params: { path: { session_id: sessionId } }, body })),
+    onSuccess: (created) => {
+      queryClient.setQueryData<Session[]>(daemonKey(daemonId, 'sessions'), (list) =>
+        list && !list.some((s) => s.id === created.id) ? [created, ...list] : list,
+      )
+      void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') })
+    },
   })
 }

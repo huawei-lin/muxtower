@@ -59,6 +59,7 @@ class SessionRecord:
     # When its own transcript first held a message to its agent, written after it started: its agent got past its
     # trust dialog (`teamtrust/conversed.py`). Written only by `note_conversed`.
     conversed_at: datetime | None = None
+    fork_of: str | None = None  # parent muxtower session id when created via Fork (`sessions/fork.py`)
 
 
 class SessionRepository(Protocol):

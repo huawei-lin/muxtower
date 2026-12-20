@@ -196,6 +196,7 @@ class RecoveryService:
             account=AccountBinding.model_validate(kept["account"]) if kept.get("account") else None,
             launch_home=kept.get("launch_home"),
             launch_args=kept.get("launch_args"), agent_id=self.resumability.agent_of(record, view),
+            fork_of=kept.get("fork_of") or view.fork_of,
         )  # fmt: skip
         runtime = self.sessions.concierge_runtime(runtime, self.sessions.is_concierge(again.id))
         if again.agent_id:
