@@ -568,7 +568,7 @@ class RuntimeConfig(BaseModel):
     # which go on a conversation. Empty: none is known, and Fresh start is not offered.
     cleared_sources: Annotated[list[str], SHIPPED, MERGE_SET] = Field(default_factory=list)
     # Only for a runtime with `[server]`: while its pane is linked, its slash commands are its terminal's, not its
-    # server's. A slash command (`/compact`, one word after the slash, never a path: `slash/service.parse`) is
+    # server's. A slash command (`/compact`, one word after the slash, never a path: `slash/syntax.py`) is
     # typed into its terminal, not sent over the link (OpenCode's /compact, /new, /sessions are its TUI's), held
     # while it works as any message; the messages after it are typed too until its server shows activity (a
     # /new switches the TUI's session unseen). Unlinked, every message is typed anyway.
@@ -589,10 +589,11 @@ class RuntimeConfig(BaseModel):
         return value
 
     # The slash commands anyone but the owner may send its sessions (an agent's message, task or first prompt, a
-    # trigger's, the Inbox's), each without its "/": any other at a line's start is refused
-    # (`sessions/shell_prefix.py`). Only those that change nothing outside the conversation: a skill or custom
-    # command can run shell commands as it loads, and others change settings, permissions or sign-in. Merged as a
-    # set: an owner's file adds commands (theirs to allow), never takes the shipped ones away.
+    # trigger's, the Inbox's), each without its "/": text that starts with any other is refused
+    # (`sessions/shell_prefix.py`; a later line that starts with "/" is prose). Only those that change nothing
+    # outside the conversation: a skill or custom command can run shell commands as it loads, and others change
+    # settings, permissions or sign-in. Merged as a set: an owner's file adds commands (theirs to allow), never
+    # takes the shipped ones away.
     agent_slash_commands: Annotated[list[str], SHIPPED, MERGE_SET] = Field(default_factory=list)
 
     @field_validator("agent_slash_commands")

@@ -13,10 +13,12 @@ import pytest
 
 import muxtower
 from muxtower.agents.codex.rollout import tool_of
-from muxtower.claude_conversation import SLASH, _typed
+from muxtower.claude_conversation import _typed
 from muxtower.runtimes.spec import ANSI, left_of_preview
 from muxtower.sessions.images import shown_media
+from muxtower.sessions.shell_prefix import slash_command as refused_slash
 from muxtower.slash.service import parse as slash_command
+from muxtower.slash.syntax import command_word
 
 # `re` given a pattern that is not written out there, and why that is fine.
 ALLOWED = {
@@ -85,6 +87,11 @@ def menu_lines(text: str) -> Any:
     return left_of_preview(["some text  ╭──", text, "some text  ╰──", text])
 
 
+def guard(text: str) -> str | None:
+    """The guard on others' text, with nothing allowed."""
+    return refused_slash(text, [])
+
+
 def timed(read: Callable[[str], Any], text: str) -> None:
     """Its own CPU time, so a busy machine or a slow start counts for nothing."""
     started = time.process_time()
@@ -96,8 +103,9 @@ def timed(read: Callable[[str], Any], text: str) -> None:
     ("read", "seed"),
     [
         (_typed, "<command-name>"), (_typed, "<command-name>x</command-name><command-args>"),
-        (_typed, "<pasted_content "), (_typed, "<bash-input>"), (SLASH.match, "/a"),
+        (_typed, "<pasted_content "), (_typed, "<bash-input>"), (command_word, "/a"),
         (slash_command, "/a"), (slash_command, "/a \t"), (slash_command, "/a\n"),
+        (command_word, " \n"), (guard, "\x15/a"), (guard, "/a\r\n"),
         (media, "!["), (media, "![a]("), (media, "![a](a.png \""),
         (codex_tool, "tools.a({"), (media, "a="), (media, "iVBORw0KGgo+AAAA/NSUhEUg"), (media, "=a/.png"),
         (menu_lines, " "),  # one line: `capture-pane -J` joins wrapped rows

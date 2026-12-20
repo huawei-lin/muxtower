@@ -642,8 +642,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def refuse_unowned_text(self, session: Session, text: str) -> None:
         """For text from anyone but the owner (`sessions/shell_prefix.py`): Conflict when a line of it would start
-        with one of the session's shell prefixes (and so run as a shell command there), or a slash command its
-        runtime does not let agents send."""
+        with one of the session's shell prefixes (and so run as a shell command there), or when it starts with a slash
+        command its runtime does not let agents send."""
         runtime = self.local.runtimes.get(session.runtime)
         where = f"{session.name} ({session.id})"
         refuse(text, session_prefixes(session, runtime), where)

@@ -50,6 +50,8 @@ def _commands(client: TestClient, auth: dict[str, str], runtime: str) -> list[tu
         ("/compact", ("compact", "/compact")),
         ("  /model   opus  ", ("model", "/model opus")),
         ("/clear\n", ("clear", "/clear")),
+        ("\n\t/compact", ("compact", "/compact")),  # leading line breaks count as nothing (`slash/syntax.py`)
+        ("note\n/compact", None),  # a later line is no command
         ("/review " + "x" * MAX_ARGUMENT, ("review", "/review " + "x" * MAX_ARGUMENT)),
         ("/review " + "x" * (MAX_ARGUMENT + 1), ("review", "/review")),  # a longer argument is not kept
         ("/plan first line\nsecond line", ("plan", "/plan")),  # nor one over lines: that is a message

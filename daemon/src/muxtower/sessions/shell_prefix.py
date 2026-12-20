@@ -11,10 +11,18 @@ one can empty the box or send what came before it, and what follows then starts 
 start is compared in its NFKC form: a full-width "！" (a CJK input method's) or a small "﹗" reads as "!". No agent's
 docs say it takes those for its prefix; refusing them costs a line that starts with one, which CJK text seldom does.
 
-A slash command is checked the same way, at the start of any line: one the receiving session's runtime does not
-list in `agent_slash_commands` is refused (`slash_command`). A skill or custom command can run shell commands as it
-loads (`!`-blocks), and others change the agent's settings, permissions or sign-in; an agent may send only the few
-that change nothing outside the conversation (`/compact`, `/clear`…). The owner's runtime file may add some.
+A slash command is checked by the start of the text alone (`slash/syntax.py`, the one rule for what is a slash
+command): an agent takes a message for one only when it starts with "/" and a word, after any whitespace, so a line
+further down that starts with "/" (a `/**` line in a pasted diff, a path) is prose. One the receiving session's
+runtime does not list in `agent_slash_commands` is refused (`slash_command`). Every message of more than one line
+goes in as one paste (`terminal/service.py`, bracketed where the agent asks for it, as an agent must for the owner's
+messages of several lines to arrive as one), or over its agent's own link whole, so its later lines start no prompt.
+Only a control character can: an Escape can end the paste early (then each line break is an Enter), and typed, a
+lone carriage return sends what came before it and a Ctrl-U empties the box. So a text that holds one (but a tab, or
+the carriage return of a CRLF line break) is checked at every line and after every such character, as the shell
+prefix is. A skill or custom command can run shell commands as it loads (`!`-blocks), and others change the agent's
+settings, permissions or sign-in; an agent may send only the few that change nothing outside the conversation
+(`/compact`, `/clear`…). The owner's runtime file may add some.
 
 The owner's own input (a device: the app, the terminal, voice, the glasses, a quick reply) is never checked."""
 
@@ -25,6 +33,7 @@ from collections.abc import Iterable
 from muxtower.errors import Conflict
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.models import Session
+from muxtower.slash.syntax import command_word
 
 # A line break, or any C0/C1 control character but a tab: each can start a new prompt (see above). Linear.
 BREAKS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
@@ -45,21 +54,22 @@ def shell_line(text: str, prefixes: Iterable[str]) -> str | None:
     return None
 
 
-# A slash command at a line's start: `/word`, then whitespace or the end (as `slash/service.py` parses one), so a
-# path ("/tmp/x") is none. Linear.
-COMMAND_START = re.compile(r"/([^\s/]+)(?:\s|$)")
-SLASH_SCAN = 200  # characters of a line's start looked at: a command word is at most 64 (`slash/models.py`)
+# A control character that can start a prompt past the text's start (see above): any C0 or C1 one but a tab and a
+# line feed. Checked after CRLF line breaks are read as line feeds.
+PROMPT_BREAKS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
 def slash_command(text: str, allowed: Iterable[str]) -> str | None:
-    """A slash command some line of `text` starts with (after its whitespace, in its NFKC form: a full-width "／"
-    too) that `allowed` does not list (case ignored); None when every one is allowed, or there is none."""
+    """The slash command `text` starts with (`slash/syntax.py`: after its whitespace, line breaks too; in NFKC form,
+    a full-width "／" too) that `allowed` does not list (case ignored); None when it is allowed, or the text is no
+    command. A text holding a control character that can start a prompt of its own is checked at the start of
+    every line and after every such character."""
     allow = {a.lower() for a in allowed}
-    for part in BREAKS.split(text):
-        start = unicodedata.normalize("NFKC", part.lstrip()[:SLASH_SCAN]).lstrip()
-        found = COMMAND_START.match(start)
-        if found is not None and found[1].lower() not in allow:
-            return found[1]
+    pieces = BREAKS.split(text) if PROMPT_BREAKS.search(text.replace("\r\n", "\n")) else [text]
+    for piece in pieces:
+        word = command_word(piece)
+        if word is not None and word.lower() not in allow:
+            return word
     return None
 
 
@@ -94,13 +104,12 @@ def refuse(text: str, prefixes: Iterable[str], where: str) -> None:
 
 
 def refuse_slash(text: str, allowed: Iterable[str], where: str) -> None:
-    """Raises Conflict (said to the sender) when a line of `text` would start a slash command agents may not send."""
+    """Raises Conflict (said to the sender) when `text` starts with a slash command agents may not send."""
     if (command := slash_command(text, allowed)) is None:
         return
     listed = ", ".join(f"/{a}" for a in sorted(allowed)) or "none"
     raise Conflict(
-        f"muxtower refuses the slash command /{command} into {where} from anyone but the owner (a line starting "
-        f"with /{command} reads as a command): agents may send "
-        f"only {listed} there (its runtime's agent_slash_commands). Reword it so that no line starts with "
-        f"/{command}, or ask the owner."
+        f"muxtower refuses the slash command /{command} into {where} from anyone but the owner (text that starts "
+        f"with /{command} reads as a command): agents may send only {listed} there (its runtime's "
+        f"agent_slash_commands). Reword it so that it does not start with /{command}, or ask the owner."
     )

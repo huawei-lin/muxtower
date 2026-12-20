@@ -3,20 +3,20 @@ a teammate's words from the owner's own (who types in the app or the terminal, n
 added here, from the caller's identity: what the text says of its sender is not believed.
 
 Left without a head, as the receiver must get it exactly (and still audited, with the sender): a slash
-command on one line (`/compact`), and an answer to what the session asks right now (it waits on a prompt,
-or the text is exactly one of the replies its next step offers); still without a head the text brings."""
+command (`/compact`, `slash/syntax.py`: a head would make it prose), and an answer to what the session asks
+right now (it waits on a prompt, or the text is exactly one of the replies its next step offers); still without a
+head the text brings."""
 
-import re
 from collections.abc import Iterable
 
 from muxtower.errors import Invalid
 from muxtower.mcp.caller import Caller
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.slash.syntax import command_word
 from muxtower.teams.heads import MESSAGE, device_label, head_label, session_label, strip_brought
 from muxtower.teams.service import TeamService
 
 HEAD = MESSAGE
-SLASH = re.compile(r"^/[A-Za-z][\w:-]*(?: [^\n]*)?$")
 
 
 def sender_label(name: str | None, role: str | None, session_id: str | None, device: str) -> str:
@@ -52,6 +52,6 @@ def head(text: str, label: str) -> str:
 
 def headed(text: str, label: str, waiting: bool, replies: Iterable[str]) -> str:
     """The text as typed into the session: headed with who sent it, unless it must arrive as it is."""
-    if SLASH.match(text.strip()) or waiting or text.strip() in {r.strip() for r in replies}:
+    if command_word(text) is not None or waiting or text.strip() in {r.strip() for r in replies}:
         return without_brought(text)  # unheaded too: without a head it brings
     return head(text, label)

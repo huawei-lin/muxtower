@@ -223,8 +223,9 @@ class SessionTools:
                 self.audit.record(actor, "start_session", session_id, detail)
 
     def _refuse_shell(self, args: StartArgs) -> None:
-        """A first prompt from anyone but the owner, none of whose lines would run as a shell command or a slash
-        command agents may not send (`sessions/shell_prefix.py`); by the runtime as this machine has it."""
+        """A first prompt from anyone but the owner: none of its lines would run as a shell command, and it does
+        not start with a slash command agents may not send (`sessions/shell_prefix.py`); by the runtime as this
+        machine has it."""
         if not args.prompt:
             return
         try:
