@@ -168,6 +168,11 @@ class Capabilities(BaseModel):
         description="what its prompt runs as a shell command when input starts with it (`!`): muxtower refuses "
         "such text from anyone but the owner",
     )
+    submit_checked: bool = Field(
+        default=False,
+        description="a message typed into it is confirmed as submitted (its runtime's `[submit]`): one whose Enter "
+        "was not taken is said in `unsent`; false (an older daemon too): nothing tells, only its conversation does",
+    )
     left_backgrounds: bool = Field(
         default=False, description="the Left key at its empty prompt moves the conversation to the background"
     )

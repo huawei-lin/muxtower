@@ -70,6 +70,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             holds_dialog_input=bool(runtime and runtime.has_dialogs and runtime.holds_input(eff.matched_rule)),
             bang_commands=bool(runtime and runtime.config.bang_commands),
             shell_prefixes=list(runtime.config.shell_prefixes) if runtime else [],
+            submit_checked=bool(runtime and runtime.config.submit is not None),
             left_backgrounds=bool(runtime and runtime.config.left_backgrounds),
             linked_thread=bool(runtime and runtime.config.linked_thread),
             # bound to Remote Control (the monitor's id); a linked server's session is not

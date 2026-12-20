@@ -2780,6 +2780,12 @@ export interface components {
              */
             side_chat?: string | null;
             /**
+             * Submit Checked
+             * @description a message typed into it is confirmed as submitted (its runtime's `[submit]`): one whose Enter was not taken is said in `unsent`; false (an older daemon too): nothing tells, only its conversation does
+             * @default false
+             */
+            submit_checked: boolean;
+            /**
              * Terminate
              * @description it can be stopped (DELETE); for an archived one: deleted from the archive
              */

@@ -130,6 +130,7 @@ export function releaseNotes(): Scene {
         bang_commands: false,
         holds_dialog_input: false,
         left_backgrounds: false,
+        submit_checked: false,
         linked_thread: false,
         interrupt: false,
         fresh_start: false,

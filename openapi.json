@@ -644,6 +644,12 @@
             "description": "Opaque current thread key for /side-chat, absent if unavailable",
             "title": "Side Chat"
           },
+          "submit_checked": {
+            "default": false,
+            "description": "a message typed into it is confirmed as submitted (its runtime's `[submit]`): one whose Enter was not taken is said in `unsent`; false (an older daemon too): nothing tells, only its conversation does",
+            "title": "Submit Checked",
+            "type": "boolean"
+          },
           "terminate": {
             "description": "it can be stopped (DELETE); for an archived one: deleted from the archive",
             "title": "Terminate",

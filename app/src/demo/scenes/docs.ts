@@ -61,6 +61,7 @@ export function docs(): Scene {
         bang_commands: false,
         holds_dialog_input: false,
         left_backgrounds: false,
+        submit_checked: false,
         linked_thread: false,
         interrupt: true,
         fresh_start: false,
