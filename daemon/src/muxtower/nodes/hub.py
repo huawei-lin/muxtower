@@ -201,6 +201,27 @@ class Nodes:
             if node := self.nodes.get(name):
                 node.default_folder = folder
 
+    def set_default_modes(self, name: str, modes: dict[str, str]) -> None:
+        """Updates each advertised runtime's `default_mode` right after a node's `launch.mode` changes."""
+        with self._lock:
+            node = self.nodes.get(name)
+            if node is None:
+                return
+            updated: list[dict[str, Any]] = []
+            changed = False
+            for raw in node.record.runtimes:
+                item = dict(raw)
+                rt_name = str(item.get("name") or "")
+                want = modes.get(rt_name, "agent")
+                if item.get("default_mode") != want:
+                    item["default_mode"] = want
+                    changed = True
+                updated.append(item)
+            if not changed:
+                return
+            node.record.runtimes = updated
+        self.persist(node.record)
+
     def all(self) -> dict[str, Node]:
         with self._lock:
             return dict(self.nodes)

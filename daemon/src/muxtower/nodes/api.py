@@ -46,7 +46,7 @@ MUTATING = frozenset({
     "interrupt", "fresh_start",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
-CHANGES_LIST = MUTATING | {"mark_read"}
+CHANGES_LIST = MUTATING | {"mark_read", "set_settings"}
 MAX_FIRSTS = 1000  # first messages the hub asks after in one `carries`
 
 

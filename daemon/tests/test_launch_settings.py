@@ -227,3 +227,94 @@ def test_an_older_app_shows_the_new_launch_settings_with_what_it_knows(make_app:
     mode = next(s for s in launch if s["key"] == "launch.mode")
     assert set(mode["runtime_choices"]) == set(mode["runtime_labels"]) and isinstance(mode["value"], dict)
     assert all(isinstance(s["value"], list) for s in launch if s["kind"] == "args")
+
+
+def test_legacy_mode_and_args_keys_fold_for_any_installed_runtime(
+    make_app: Callable[..., FastAPI], tmp_path: Path
+) -> None:
+    """Any runtime's legacy `launch.<runtime>_mode` / `launch.<runtime>_args` stored before the `launch.mode`
+    migration (not just claude-code/codex) must fold into `launch.mode` and stay in step on later updates."""
+    cfg_dir = tmp_path / "cfg"
+    runtimes_dir = cfg_dir / "runtimes"
+    runtimes_dir.mkdir(parents=True)
+    (runtimes_dir / "custom-agent.toml").write_text(
+        'name = "custom-agent"\n'
+        'binary = "custom-agent"\n'
+        "[[permission_modes]]\n"
+        'id = "auto"\n'
+        'label = "Auto"\n'
+        'args = ["--mode", "auto"]\n'
+        "[[permission_modes]]\n"
+        'id = "bypass"\n'
+        'label = "Bypass permissions"\n'
+        'args = ["--dangerously-skip-permissions"]\n'
+        "dangerous = true\n"
+    )
+    state = tmp_path / "state"
+    first = make_app(state_dir=state, config_dir=cfg_dir)
+    with first.state.feature_settings.db.connect() as conn:
+        conn.execute(
+            "INSERT INTO settings_values (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+            ("launch.custom_agent_mode", '"bypass"', "2026-01-01T00:00:00+00:00", "old-app"),
+        )
+        conn.execute(
+            "INSERT INTO settings_values (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+            ("launch.custom_agent_args", '["--verbose"]', "2026-01-01T00:00:00+00:00", "old-app"),
+        )
+
+    restarted = make_app(state_dir=state, config_dir=cfg_dir)
+    assert restarted.state.settings.launch.of("custom-agent") == ("bypass", ["--verbose"])
+    views = _views(restarted)
+    assert views["launch.mode"].value == {"custom-agent": "bypass"}
+    assert views["launch.args.custom-agent"].value == ["--verbose"]
+
+    # Clearing launch.mode also removes the legacy row so it does not resurrect after another restart.
+    restarted.state.feature_settings.change({"launch.mode": {}}, "owner")
+    again = make_app(state_dir=state, config_dir=cfg_dir)
+    assert again.state.settings.launch.of("custom-agent") == ("agent", ["--verbose"])
+
+
+def test_changing_node_launch_mode_updates_hub_advertised_default_mode_immediately(
+    make_app: Callable[..., FastAPI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Updating a node's `launch.mode` via the hub must immediately refresh `default_mode` in `/v1/nodes`
+    without waiting for a node reconnect."""
+    from muxtower.nodes.api import CHANGES_LIST
+
+    assert "set_settings" in CHANGES_LIST
+    node = make_app(state_dir=tmp_path / "node")
+    hub = make_app(state_dir=tmp_path / "hub")
+    node_name, _ = hub.state.nodes.claim("laptop")
+    hub.state.nodes.nodes[node_name].record.runtimes = [
+        r.model_dump(mode="json") for r in node.state.launcher.runtimes()
+    ]
+    monkeypatch.setattr(
+        hub.state.node_sessions,
+        "call",
+        lambda _n, method, params, timeout=20: node.state.hub.api.handle(method, params),
+    )
+    client, auth = _client(hub)
+    res = client.patch(
+        "/v1/settings",
+        params={"node": node_name},
+        json={"values": {"launch.mode": {"codex": "full-auto"}}},
+        headers=auth,
+    )
+    assert res.status_code == 200
+    nodes = client.get("/v1/nodes", headers=auth).json()
+    laptop = next(n for n in nodes if n["name"] == node_name)
+    codex_rt = next(r for r in laptop["runtimes"] if r["name"] == "codex")
+    assert codex_rt["default_mode"] == "full-auto"
+
+    # Resetting back to default reverts default_mode immediately to "agent".
+    res = client.patch(
+        "/v1/settings",
+        params={"node": node_name},
+        json={"values": {"launch.mode": {}}},
+        headers=auth,
+    )
+    assert res.status_code == 200
+    nodes = client.get("/v1/nodes", headers=auth).json()
+    laptop = next(n for n in nodes if n["name"] == node_name)
+    codex_rt = next(r for r in laptop["runtimes"] if r["name"] == "codex")
+    assert codex_rt["default_mode"] == "agent"
