@@ -686,6 +686,7 @@ class SessionService:
                 live.conflict = None  # its identity verified: an explicit start or a recovery
                 live.effective = None
             if accepted is None and beside is not None and beside == live.revision and event.session_id:
+                live.revision += 1  # fresh evidence of the conflict: a capture read before it cannot clear it
                 if live.conflict == event.session_id:
                     return None, None
                 live.conflict = event.session_id
@@ -749,6 +750,7 @@ class SessionService:
     def resolve_conflict(self, record: SessionRecord, live: LiveSession) -> None:
         """Under the writer lock: the main alone open again, its identity verified."""
         live.conflict = live.effective = None
+        live.revision += 1
         pane_threads.stamp(live, record)
         self._save_hook(record.id, live, False)
 

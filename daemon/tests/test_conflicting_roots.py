@@ -187,3 +187,66 @@ def test_no_delivery_proof_and_no_conversation_while_unknown(pane: Pane, monkeyp
     assert p.sessions.live_of(p.sid).conflict is None
     p.hook("UserPromptSubmit", THREAD)
     submitted.assert_called_once_with(p.sid)
+
+
+async def test_a_capture_read_before_the_conflict_cannot_clear_it(pane: Pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = pane
+    conflicted(p, monkeypatch)
+    open_files(p, THREAD)
+    reader = p.monitor.processes
+    sample = reader.open_threads
+
+    def racing(pid: int) -> tuple[tuple[str, ...], bool]:
+        found = sample(pid)  # the main alone, read before the new root opened
+        open_files(p, THREAD, OTHER)
+        p.hook("Stop", OTHER, last_assistant_message="unverified")
+        return found
+
+    monkeypatch.setattr(reader, "open_threads", racing)
+    p.capture(screens.CODEX_IDLE)
+    monkeypatch.setattr(reader, "open_threads", sample)
+    assert p.sessions.live_of(p.sid).conflict == OTHER
+    await answers_refused(p)
+
+
+async def test_repeated_evidence_during_a_sole_root_read_keeps_the_conflict(
+    pane: Pane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = pane
+    conflicted(p, monkeypatch)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    open_files(p, THREAD)
+    reader = p.monitor.processes
+    strict = reader.only_root
+    save = Mock(wraps=p.sessions.repo.save_hook_state)
+
+    def racing(pid: int, thread: str) -> bool | None:
+        found = strict(pid, thread)
+        if thread == THREAD:  # the capture's read: then the same conflict is seen again
+            open_files(p, THREAD, OTHER)
+            monkeypatch.setattr(p.sessions.repo, "save_hook_state", save)
+            p.hook("Stop", OTHER, last_assistant_message="unverified")
+        return found
+
+    monkeypatch.setattr(reader, "only_root", racing)
+    p.capture(screens.CODEX_IDLE)
+    monkeypatch.setattr(reader, "only_root", strict)
+    assert p.sessions.live_of(p.sid).conflict == OTHER and not save.called
+    await answers_refused(p)
+
+
+async def test_an_incomplete_root_beside_the_main_does_not_clear_it(
+    pane: Pane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = pane
+    conflicted(p, monkeypatch)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    p.path(OTHER).write_text("")  # now incomplete: open_threads leaves it out
+    p.capture(screens.CODEX_IDLE)
+    live = p.sessions.live_of(p.sid)
+    assert live.conflict == OTHER
+    await answers_refused(p)
+    p.pane.sent.clear()
+    open_files(p, THREAD)  # a fresh read of the main alone
+    p.capture(screens.CODEX_IDLE)
+    assert live.conflict is None

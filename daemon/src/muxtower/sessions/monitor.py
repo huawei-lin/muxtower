@@ -267,6 +267,12 @@ class Monitor(Reconciler):
                 in_background = bool(lookup and pid and lookup.moved(pid, text))
                 if pid and kind and kind.identify and isinstance(processes, PaneThreads):
                     mains, side = processes.open_threads(pid)
+                # Only for a conflict already shown, read strictly; its revision first, so one since voids it.
+                sample, main = (live.revision, live.main_thread) if live.conflict else (None, None)
+                alone = bool(
+                    sample is not None and main and pid and isinstance(processes, PaneThreads)
+                    and processes.only_root(pid, main)
+                )  # fmt: skip
                 accept = scoped.accepts_hint(pid) if scoped and processes and prior_hint else False
             # Commit the screen and file cursor together. A hook writer never stalls the loop,
             # and a deferred pane is captured again even if its window has gone quiet.
@@ -279,8 +285,8 @@ class Monitor(Reconciler):
                     result.sessions_changed = True
                 if pane and (side or live.adopted_guard) and svc.observe_threads(record, live, pane, side):
                     result.sessions_changed = True
-                if live.conflict and mains and {agent_id_of(m, key) for m in mains} == {live.main_thread}:
-                    svc.resolve_conflict(record, live)
+                if alone and live.conflict and (live.revision, live.main_thread) == (sample, main):
+                    svc.resolve_conflict(record, live)  # the main alone open, read since the last change
                     result.sessions_changed = True
                 before = svc.effective(record)
                 activity = 0.0
