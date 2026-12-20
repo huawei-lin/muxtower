@@ -199,8 +199,7 @@ function SessionsLayout() {
             </PaneHeader>
             <PaneBody ref={listRef}>
               <DaemonAlerts daemons={daemons} />
-              {/* Not in the demo: its visitors are asked for no permission, offered no setting. */}
-              {import.meta.env.MODE === 'demo' ? null : <FirstVisitPrompt />}
+              <FirstVisitPrompt />
               <InterruptedBanner entries={entries} />
               {query.view === 'archived' ? <ArchiveTools entries={visible} /> : null}
               <ExpiredLogins />

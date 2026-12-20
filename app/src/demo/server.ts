@@ -18,6 +18,7 @@ import { keptSpoken, speakLatest } from './spoken'
 import { withAttachments } from './upload'
 import type { World } from './world'
 import { RUNTIME_ICONS, runtimeIconSvg } from '@/fixtures/runtime-icons'
+import { marksRoute } from './vendor-marks'
 
 type Me = components['schemas']['Me']
 type Handler = (world: World, id: string, body: Record<string, unknown>) => Response
@@ -531,6 +532,11 @@ export async function respond(world: World, request: Request): Promise<Response>
       return refuse(422, 'not JSON')
     }
     const answer = inboxRoute(world, method, pathname, body, url)
+    if (answer) return answer
+  }
+  if (pathname === '/v1/runtimes/marks' && (method === 'GET' || method === 'PUT')) {
+    const sent = method === 'PUT' ? await request.text() : ''
+    const answer = marksRoute(method, sent ? (JSON.parse(sent) as Record<string, unknown>) : {})
     if (answer) return answer
   }
   const fixed = ROUTES[`${method} ${pathname}`]
