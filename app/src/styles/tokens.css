@@ -330,6 +330,18 @@
   color: transparent;
 }
 
+/* A selection dragged out inside a scope (`useContainSelection`: a session's views) stays in it: while the
+   press lasts, nothing else on the page can be selected, so a drag past its edge stops there. What inside
+   it is unselectable on its own (buttons, the painted layer) stays so. */
+html[data-selecting] body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+html[data-selecting] [data-selecting-in] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* An emoji in the terminal (lib/ansi.ts): its colour glyph drawn in full in the cells tmux counts for it,
    scaled down only when it is wider than two cells (`--emoji-scale`, measured by the terminal view), and
    no line height of its own, so a row keeps its height. */

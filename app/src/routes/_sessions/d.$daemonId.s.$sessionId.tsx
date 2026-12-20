@@ -15,6 +15,7 @@ import { Pager } from '@/components/ui/pager'
 import { Segmented } from '@/components/ui/segmented'
 import { CodeActionContext, type CodeAction } from '@/components/ui/code-block'
 import { SelectionAction } from '@/components/ui/selection-action'
+import { useContainSelection } from '@/components/ui/use-contain-selection'
 import { PendingActionCard } from '@/features/approval/components/pending-action-card'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
@@ -200,6 +201,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   useShortcut('view', () => setView(view === 'conversation' ? 'terminal' : 'conversation'), both)
   useSeenWhileOpen(daemonId, session)
   const views = useRef<HTMLDivElement>(null)
+  // A selection dragged out in the views stays there (never into the session list beside them).
+  useContainSelection(views)
   const addQuote = useDrafts((s) => s.addQuote)
   const setDraft = useDrafts((s) => s.setDraft)
   // Spoken words go into the message box after what is typed, to read before sending.

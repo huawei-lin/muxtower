@@ -306,13 +306,13 @@ export function VirtualRows({
 
   return (
     // `--row-gap`: the space between its rows, for a row drawn across it (a team group's card, `groupCard`).
-    <div className="relative w-full shrink-0" style={{ height: virtualizer.getTotalSize(), '--row-gap': `${GAP}px` } as CSSProperties}>
+    <div className={LIST} style={{ height: virtualizer.getTotalSize(), '--row-gap': `${GAP}px` } as CSSProperties}>
       {virtualizer.getVirtualItems().map((row) => (
         <div
           key={row.key}
           data-index={row.index}
           ref={virtualizer.measureElement}
-          className="absolute top-0 left-0 w-full"
+          className={ROW}
           style={{ transform: `translateY(${row.start}px)` }}
         >
           {render(row.index)}
@@ -321,6 +321,12 @@ export function VirtualRows({
     </div>
   )
 }
+
+// The list's own box is unselectable and its rows are selectable: a pointer over a gap between rows (all of
+// them positioned) is then over no text the browser could put a selection's end in, so a drag across the gaps
+// keeps to the rows instead of jumping to the list's end and back.
+const LIST = 'relative w-full shrink-0 select-none'
+const ROW = 'absolute top-0 left-0 w-full select-text'
 
 // A fold targets the bottom of the replacement row at the old bottom's viewport position.
 type Align = 'start' | 'center' | 'end' | { bottom: number; onLand?: () => void }

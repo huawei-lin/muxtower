@@ -217,6 +217,9 @@ export function ConversationView({
     const apart = row.kind === 'team' ? (isOpen(key) ? 'pt-1' : 'py-1') : undefined
     return <div className={cn('flex flex-col gap-3', apart)}>{body}</div>
   }
+  // The side padding is each row's, not the scroller's: a pointer beside the text (a drag that runs past the
+  // edge) is then over a row, and the selection ends at that row's line instead of the conversation's end.
+  const padded = (i: number) => <div className="px-3">{render(i)}</div>
   const rowView = (entry: Extract<Entry, { kind: 'row' }>, key: string, mark: Mark | null, next: Entry | undefined) => {
     const { row } = entry
     return (
@@ -281,12 +284,12 @@ export function ConversationView({
         data-component="conversation"
         data-bounded // its items are kept to a bound (diagnostics measure growth without them)
         tabIndex={0}
-        className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3`}
+        className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain`}
       >
         {entries.length === 0 && loaded ? (
           // None yet: a fresh agent before its first message (OpenCode makes its session only then), or one that
           // never had one. Calm, as a fresh Claude session looks: the first message fills it in.
-          <div className="py-6">
+          <div className="px-3 py-6">
             <EmptyState icon={<MessagesSquare />} title="No conversation yet">
               {onShowTerminal ? (
                 <Button variant="link" size="sm" onClick={onShowTerminal}>
@@ -302,7 +305,7 @@ export function ConversationView({
           count={entries.length}
           keyOf={keyOf}
           estimate={estimate}
-          render={render}
+          render={padded}
           keep={keep}
           atEnd={focus === undefined}
           endSlack={BOTTOM_SLACK}
