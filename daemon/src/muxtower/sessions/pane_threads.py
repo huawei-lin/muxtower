@@ -48,7 +48,7 @@ def restore(live: LiveSession, record: SessionRecord, key: str | None, raw: str 
                     live.attached_id = record.agent_id
             return
         live.multiple_threads = state.multiple_threads
-        live.main_thread = live.restored_main = state.main_thread
+        live.main_thread = state.main_thread
         live.pending_start = state.pending_start
     if state:
         live.hook = state
@@ -67,10 +67,11 @@ def stamp(live: LiveSession, record: SessionRecord) -> None:
 
 
 def accept(
-    live: LiveSession, record: SessionRecord, key: str | None, event: HookEvent, only_open: bool = False
+    live: LiveSession, record: SessionRecord, key: str | None, event: HookEvent, only_open: int | None = None
 ) -> bool | None:
     """Under the session writer lock, after authenticating. Never bind by event arrival time. None: refused unless
-    the pane's agent holds only this report's rollout open, read outside the lock (`only_open` once it does)."""
+    it is a root this session never showed and the pane's agent holds only its rollout open, both read outside
+    the lock (`only_open`: `live.switches` when they were found to hold; a switch since voids them)."""
     kind = TRANSCRIPT_FORMATS.get(key or "")
     if not kind or not kind.identify:
         return True
@@ -107,14 +108,19 @@ def accept(
     if current and current != thread:
         # Only a verified main SessionStart can replace a still active main. Late Stop,
         # SessionEnd and tool reports from the previous root must not switch it back.
-        # A root saved before a restart, its replacement possibly missed, yields to the only open one.
+        # Its SessionStart may have been missed (the daemon down, a hook timed out): a root this session never
+        # showed yields to it when the pane holds only its rollout open (checked by the caller, `only_open`).
         if not started:
-            if live.restored_main != current or current != live.main_thread:
+            if current != live.main_thread:
                 return False
-            if not only_open:
+            if only_open is None:
                 return None
+            if only_open != live.switches:
+                return False
         live.hook = None
         live.last_message = None
-    live.restored_main = None  # a verified report in this run confirmed or replaced it
-    live.main_thread = thread
+        live.pending_start = None  # another root's /new, older than this switch, can no longer prove a start
+    if live.main_thread != thread:
+        live.main_thread = thread
+        live.switches += 1
     return True

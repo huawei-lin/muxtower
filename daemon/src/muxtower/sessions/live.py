@@ -137,7 +137,7 @@ class LiveSession:
     multiple_threads: bool = False
     adopted_guard: str | None = None  # checked against the current server, pane and pid before use
     pending_start: tuple[str, str] | None = None  # id and path awaiting a complete first record
-    restored_main: str | None = None  # main_thread as saved, until this run confirms or replaces it
+    switches: int = 0  # main_thread changes in this run: a check made outside the lock names the one it saw
     attached_id: str | None = None  # pre-upgrade binding to discard on reconciliation
 
     def advance(self, at: datetime) -> None:

@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
@@ -11,6 +12,7 @@ from tests.test_pane_threads import OTHER, SIDE, THREAD, Pane
 
 pane = test_pane_threads.pane
 NEWER = "01a17a60-0000-7000-8000-000000000003"
+NEWER_COMPLETE = "01a17a60-0000-7000-8000-000000000004"
 
 
 def restarted_on_old_root(p: Pane, make_app: Callable[..., FastAPI]) -> None:
@@ -74,17 +76,13 @@ def test_first_report_after_missed_start_is_applied(pane: Pane, make_app: Callab
     stays_on_new_root(p)
 
 
-@pytest.mark.parametrize(
-    "evidence", ["both-open", "old-open", "none-open", "side-open", "incomplete-open", "old-confirmed"]
-)
+@pytest.mark.parametrize("evidence", ["both-open", "old-open", "none-open", "side-open", "incomplete-open"])
 def test_ambiguous_evidence_keeps_the_old_root(pane: Pane, make_app: Callable[..., FastAPI], evidence: str) -> None:
     p = pane
     restarted_on_old_root(p, make_app)
     p.path(NEWER).write_text("")  # a root whose first record is not complete: open_threads leaves it out
     opened = {"both-open": [THREAD, OTHER], "old-open": [THREAD], "none-open": [], "side-open": [OTHER, SIDE]}
     open_files(p, *opened.get(evidence, [OTHER, NEWER] if evidence == "incomplete-open" else [OTHER]))
-    if evidence == "old-confirmed":
-        p.hook("PostToolUse", THREAD, tool_name="Bash")  # a verified report of the saved root in this run
     p.hook("Stop", OTHER, last_assistant_message="unverified")
     p.capture(screens.CODEX_IDLE)
     assert p.sessions.live_of(p.sid).main_thread == THREAD
@@ -128,3 +126,95 @@ def test_late_report_of_a_former_root_after_restart_is_not_a_switch(
     assert live.main_thread == OTHER and p.sessions.get(p.sid).last_message is None
     p.hook("SessionStart", THREAD, source="resume")  # an explicit return still switches
     assert live.main_thread == THREAD
+
+
+@pytest.mark.parametrize("latched", [False, True])
+def test_recovered_root_supersedes_a_saved_pending_start(
+    pane: Pane, make_app: Callable[..., FastAPI], monkeypatch: pytest.MonkeyPatch, latched: bool
+) -> None:
+    p = pane
+    p.hook("SessionStart")
+    p.capture(screens.CODEX_IDLE)
+    if latched:
+        p.hook("SessionStart", SIDE)
+    p.path(NEWER).write_text("")  # /new to NEWER: its first record not flushed yet
+    p.hook("SessionStart", NEWER)
+    p.hook("Stop", THREAD, last_assistant_message="old")  # an ordinary report keeps the pending proof
+    assert p.sessions.live_of(p.sid).pending_start == (NEWER, str(p.path(NEWER)))
+    p.start(make_app)  # /new to OTHER while the daemon was down
+    open_files(p, OTHER)
+    p.hook("Stop", OTHER, last_assistant_message="current")
+    s = p.sessions
+    assert s.live_of(p.sid).main_thread == OTHER and s.live_of(p.sid).pending_start is None
+    assert not json.loads(s.repo.load_hook_state(p.sid)).get("pending_start")
+    p.capture(screens.CODEX_IDLE)
+    p.file(NEWER)
+    for restart in (False, True):
+        if restart:
+            p.start(make_app)
+            open_files(p, OTHER)
+        submitted = Mock()
+        monkeypatch.setattr(p.sessions, "prompt_submitted", submitted)
+        s = p.sessions
+        p.hook("UserPromptSubmit", NEWER)
+        p.hook("Stop", NEWER, last_assistant_message="late")
+        assert s.live_of(p.sid).main_thread == OTHER
+        assert s.get(p.sid).last_message == "current" and not submitted.called
+        assert s.live_of(p.sid).multiple_threads is latched
+
+
+def test_late_old_report_first_does_not_lock_out_the_new_root(pane: Pane, make_app: Callable[..., FastAPI]) -> None:
+    p = pane
+    restarted_on_old_root(p, make_app)
+    p.hook("Stop", THREAD, last_assistant_message="late")  # the old root's last report, after the restart
+    open_files(p, OTHER)
+    p.hook("Stop", OTHER, last_assistant_message="current")
+    assert p.sessions.live_of(p.sid).main_thread == OTHER
+    assert p.sessions.get(p.sid).last_message == "current"
+    stays_on_new_root(p)
+
+
+def test_start_missed_while_up_recovers_without_a_restart(pane: Pane) -> None:
+    p = pane
+    p.hook("SessionStart")
+    p.hook("Stop", THREAD, last_assistant_message="old")
+    p.capture(screens.CODEX_IDLE)
+    open_files(p, OTHER)  # its SessionStart timed out
+    p.hook("PermissionRequest", OTHER, tool_name="Bash")
+    assert p.sessions.live_of(p.sid).main_thread == OTHER and p.sessions.get(p.sid).pending
+    stays_on_new_root(p)
+
+
+def test_former_root_is_known_before_any_capture(pane: Pane) -> None:
+    p = pane
+    p.hook("SessionStart")
+    p.hook("SessionStart", OTHER)
+    open_files(p, THREAD)  # the new root not open yet, the old one still is
+    p.hook("Stop", THREAD, last_assistant_message="late")
+    assert p.sessions.live_of(p.sid).main_thread == OTHER
+    assert p.sessions.get(p.sid).last_message is None
+
+
+@pytest.mark.parametrize("between", ["start", "start-and-back"])
+def test_a_switch_between_the_open_file_check_and_the_lock_voids_it(
+    pane: Pane, monkeypatch: pytest.MonkeyPatch, between: str
+) -> None:
+    p = pane
+    p.hook("SessionStart")
+    p.capture(screens.CODEX_IDLE)
+    open_files(p, OTHER)
+    check = p.sessions.only_open
+
+    def racing(record: object, thread: str) -> bool:
+        found = check(record, thread)
+        p.hook("SessionStart", NEWER_COMPLETE)
+        if between == "start-and-back":
+            p.hook("SessionStart", source="resume")
+        return found
+
+    p.file(NEWER_COMPLETE)
+    monkeypatch.setattr(p.sessions, "only_open", racing)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    expected = THREAD if between == "start-and-back" else NEWER_COMPLETE
+    assert p.sessions.live_of(p.sid).main_thread == expected
+    assert p.sessions.get(p.sid).last_message is None
