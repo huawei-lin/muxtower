@@ -24,6 +24,9 @@ against the installed CLI and its documented interfaces.
    ID appended, and `interrupt` key steps. Verify prompts starting with a dash.
    Declare every shell escape in `shell_prefixes`. Allow only read-only or conversation-local
    commands in `agent_slash_commands`. Use `slash_via_terminal` for TUI commands as in OpenCode.
+   Set `paste_is_one_prompt = true` only once you saw its prompt turn on bracketed paste (it writes `ESC[?2004h`
+   at start: a throwaway tmux server started with `-v` logs what the pane writes): then only a text's start can be a
+   slash command; without it, others' text is checked at every line.
 4. **Connect team tools.** Copy the `mcp_env` pattern in `runtimes/defaults/opencode.toml`
    or, for a CLI configured by flags, the `-c mcp_servers…` args in `hooks/codex.py` (the
    token by environment variable name, never its value). Check that the CLI

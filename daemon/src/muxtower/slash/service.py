@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 from muxtower.slash.models import MAX_ARGUMENT, MAX_COMMAND, MIN_USES, SlashCommands
 from muxtower.slash.store import SlashCommandStore
-from muxtower.slash.syntax import command_word
+from muxtower.slash.syntax import command_word, lead_off
 
 
 def parse(text: str) -> tuple[str, str] | None:
@@ -21,7 +21,7 @@ def parse(text: str) -> tuple[str, str] | None:
     command = command_word(text, compat=False)  # as typed: the word is the text's own
     if command is None or len(command) > MAX_COMMAND:
         return None
-    argument = text.strip()[len(command) + 1 :].strip()
+    argument = lead_off(text)[len(command) + 1 :].strip()
     if not argument or len(argument) > MAX_ARGUMENT or "\n" in argument or "\r" in argument:
         return command, f"/{command}"
     return command, f"/{command} {argument}"

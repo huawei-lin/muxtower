@@ -1,7 +1,8 @@
 """The slash commands anyone but the owner may send a session (`agent_slash_commands` of its runtime,
-`sessions/shell_prefix.py`): text that starts with any other is refused. Only its start counts (`slash/syntax.py`),
-after whitespace, line breaks too; a later line that starts with "/" is prose, unless the text holds a control
-character that could start a prompt of its own."""
+`sessions/shell_prefix.py`): text that starts with any other is refused (`slash/syntax.py`: after whitespace, line
+breaks and format characters too). Where its runtime takes a pasted message of several lines as one prompt
+(`paste_is_one_prompt`), only the start counts, unless the text holds a control character that could start a prompt
+of its own; elsewhere every line's start."""
 
 from pathlib import Path
 
@@ -9,9 +10,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.errors import Conflict
 from muxtower.mcp.sender import headed
-from muxtower.runtimes.spec import RuntimeConfig
-from muxtower.sessions.shell_prefix import slash_command
+from muxtower.runtimes.spec import RuntimeConfig, load_runtimes
+from muxtower.sessions.shell_prefix import refuse_slash, slash_command
 from muxtower.slash.syntax import command_word
 from tests.fakes import FakeTmux
 from tests.test_runtime_overlay import SHIPPED, load
@@ -38,6 +40,8 @@ DIFF = """Here is the change:
         ("  /my-skill do it", "my-skill"),  # leading whitespace counts as nothing
         ("\n\t /config", "config"),  # nor do leading line breaks
         ("\u3000/login", "login"),  # an ideographic space is whitespace too
+        ("\ufeff/login", "login"),  # a byte-order mark (which JavaScript's trim() takes off) counts as nothing
+        ("\u200b\u200c\u200d\u2060 /login", "login"),  # nor do zero-width spaces, joiners, word joiners
         ("／hooks", "hooks"),  # a full-width "／" (NFKC: "/")
         ("/plugin:run x", "plugin:run"),
         ("/Model\nkeep the plan", "Model"),  # case ignored for what is allowed, not for what is said
@@ -50,7 +54,8 @@ DIFF = """Here is the change:
     ],
 )
 def test_text_that_starts_with_a_command_not_listed_is_found(text: str, found: str) -> None:
-    assert slash_command(text, ALLOWED) == found
+    assert slash_command(text, ALLOWED, one_prompt=True) == found
+    assert slash_command(text, ALLOWED) == found  # every line's start includes the first
 
 
 @pytest.mark.parametrize(
@@ -73,18 +78,49 @@ def test_text_that_starts_with_a_command_not_listed_is_found(text: str, found: s
     ],
 )
 def test_an_allowed_command_a_later_line_a_path_or_prose_is_not(text: str) -> None:
-    assert slash_command(text, ALLOWED) is None
+    assert slash_command(text, ALLOWED, one_prompt=True) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("looks good\n/login", "login"),
+        ("the new header:\n/**\n * Retries a request.\n */", "**"),  # a C comment as pasted, no diff's "+"
+        ("see below\n\n/model opus", "model"),
+        ("ok\r\n\ufeff/login", "login"),
+    ],
+)
+def test_where_a_paste_may_not_be_one_prompt_every_line_counts(text: str, found: str) -> None:
+    """A runtime that does not say `paste_is_one_prompt` may take each line as a prompt of its own."""
+    assert slash_command(text, ALLOWED) == found
+    assert slash_command(text, ALLOWED, one_prompt=True) is None
+
+
+def test_the_runtime_says_whether_its_paste_is_one_prompt(tmp_path: Path) -> None:
+    shipped = load_runtimes(None)
+    assert all(shipped[n].config.paste_is_one_prompt for n in ("claude-code", "codex", "opencode"))
+    assert not shipped["antigravity"].config.paste_is_one_prompt  # not seen to turn on bracketed paste
+    refuse_slash("looks good\n/login", shipped["claude-code"], "x")
+    with pytest.raises(Conflict, match="/login"):
+        refuse_slash("looks good\n/login", shipped["antigravity"], "x")
+    with pytest.raises(Conflict, match="/login"):
+        refuse_slash("looks good\n/login", None, "x")  # a runtime not known here: every line
+    owners = load(tmp_path, "claude-code", 'name = "claude-code"\npaste_is_one_prompt = false\n')
+    with pytest.raises(Conflict, match="/login"):
+        refuse_slash("looks good\n/login", owners, "x")
 
 
 def test_one_rule_says_what_a_slash_command_is() -> None:
     """The guard, send_message's head and the owner's memory ask the same question the same way."""
     me = "x (a device, not a session)"
-    for text in ("/compact", "  /compact", "\n/compact", "/compact\nkeep the plan"):
-        assert command_word(text) == "compact"
+    for text in ("/compact", "  /compact", "\n/compact", "\ufeff/compact keep it"):
+        assert command_word(text) == command_word(text, compat=False) == "compact"
         assert headed(text, me, False, []) == text  # a command goes without a head: one would make it prose
-    for text in ("looks good\n/compact", DIFF, "/srv/x"):
-        assert command_word(text) is None
+    # A command over several lines is headed (its command prose, never run); so is a later line, a path.
+    for text in ("/compact\nkeep the plan", "/compact\rkeep", "looks good\n/compact", DIFF, "/srv/x"):
         assert headed(text, me, False, []).startswith("[muxtower message from")
+    assert command_word("/compact\nkeep the plan") == "compact"
+    assert command_word("looks good\n/compact") is None and command_word(DIFF) is None
     assert command_word("／compact") == "compact" and command_word("／compact", compat=False) is None
 
 

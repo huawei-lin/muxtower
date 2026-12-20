@@ -33,7 +33,7 @@ def test_commands_and_answers_go_as_they_are() -> None:
     me = sender_label("c", None, "c1", "x")
     assert headed("/compact", me, False, []) == "/compact"
     assert headed("/compact keep the plan", me, False, []) == "/compact keep the plan"
-    assert headed("/compact\nand more", me, False, []) == "/compact\nand more"  # its start says: a command
+    assert headed("/compact\nand more", me, False, []).startswith("[muxtower message from")  # not one line
     assert headed("and more\n/compact", me, False, []).startswith("[muxtower message from")  # a later line: prose
     assert headed("2", me, True, []) == "2"  # it waits on a prompt: this answers it
     assert headed("Yes, go ahead", me, False, ["Yes, go ahead", "No"]) == "Yes, go ahead"  # an offered reply

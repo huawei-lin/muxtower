@@ -43,6 +43,10 @@ resume = ["resume"]
 # "Prefix a line with ! to run a local shell command" (its CLI reference, Interactive shortcuts): refused from
 # anyone but the owner.
 shell_prefixes = ["!"]
+# Its prompt turns on bracketed paste (it writes ESC[?2004h as it starts, seen in a tmux pane with 0.177.3): a
+# pasted message of several lines is one prompt, so only a text's start can be a slash command
+# (`sessions/shell_prefix.py`).
+paste_is_one_prompt = true
 # The slash commands an agent may send its sessions (`sessions/shell_prefix.py`): only those that change nothing
 # outside the conversation. Your runtime file may add more.
 agent_slash_commands = ["clear", "compact", "new", "status", "usage"]

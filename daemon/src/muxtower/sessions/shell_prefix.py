@@ -11,18 +11,22 @@ one can empty the box or send what came before it, and what follows then starts 
 start is compared in its NFKC form: a full-width "！" (a CJK input method's) or a small "﹗" reads as "!". No agent's
 docs say it takes those for its prefix; refusing them costs a line that starts with one, which CJK text seldom does.
 
-A slash command is checked by the start of the text alone (`slash/syntax.py`, the one rule for what is a slash
-command): an agent takes a message for one only when it starts with "/" and a word, after any whitespace, so a line
-further down that starts with "/" (a `/**` line in a pasted diff, a path) is prose. One the receiving session's
-runtime does not list in `agent_slash_commands` is refused (`slash_command`). Every message of more than one line
-goes in as one paste (`terminal/service.py`, bracketed where the agent asks for it, as an agent must for the owner's
-messages of several lines to arrive as one), or over its agent's own link whole, so its later lines start no prompt.
-Only a control character can: an Escape can end the paste early (then each line break is an Enter), and typed, a
-lone carriage return sends what came before it and a Ctrl-U empties the box. So a text that holds one (but a tab, or
-the carriage return of a CRLF line break) is checked at every line and after every such character, as the shell
-prefix is. A skill or custom command can run shell commands as it loads (`!`-blocks), and others change the agent's
-settings, permissions or sign-in; an agent may send only the few that change nothing outside the conversation
-(`/compact`, `/clear`…). The owner's runtime file may add some.
+A slash command is checked by the start of the text (`slash/syntax.py`, the one rule for what is a slash command)
+where the receiving runtime's prompt takes a message of several lines as one prompt (`paste_is_one_prompt`): an agent
+then takes a message for one only when it starts with "/" and a word, after any whitespace, so a line further down
+that starts with "/" (a `/**` line in a pasted diff, a path) is prose. Every message of more than one line goes in
+as one paste (`terminal/service.py`, `paste-buffer -p`): bracketed, as such a runtime asks for, its line breaks are
+no Enter. Where the runtime does not say so (a runtime file's REPL or wrapper, a runtime not known here), each line's
+start is checked, as each line may arrive as a prompt of its own. A session linked to its agent's own server (Codex's
+app-server thread, OpenCode's server) or reached over Remote Control gets the text whole over that link, and those
+servers are not known to parse a slash command from a message's body (assumed, from their APIs taking a message as
+the user's words). Even then a control character can start a prompt past the start: an Escape can end the paste
+early (then each line break is an Enter), and typed, a lone carriage return sends what came before it and a Ctrl-U
+empties the box. So a text that holds one (but a tab, or the carriage return of a CRLF line break) is checked at
+every line and after every such character, as the shell prefix always is. One the receiving session's runtime does
+not list in `agent_slash_commands` is refused (`slash_command`). A skill or custom command can run shell commands as
+it loads (`!`-blocks), and others change the agent's settings, permissions or sign-in; an agent may send only the
+few that change nothing outside the conversation (`/compact`, `/clear`…). The owner's runtime file may add some.
 
 The owner's own input (a device: the app, the terminal, voice, the glasses, a quick reply) is never checked."""
 
@@ -59,18 +63,23 @@ def shell_line(text: str, prefixes: Iterable[str]) -> str | None:
 PROMPT_BREAKS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
-def slash_command(text: str, allowed: Iterable[str]) -> str | None:
-    """The slash command `text` starts with (`slash/syntax.py`: after its whitespace, line breaks too; in NFKC form,
-    a full-width "／" too) that `allowed` does not list (case ignored); None when it is allowed, or the text is no
-    command. A text holding a control character that can start a prompt of its own is checked at the start of
-    every line and after every such character."""
+def slash_command(text: str, allowed: Iterable[str], one_prompt: bool = False) -> str | None:
+    """A slash command (`slash/syntax.py`: after whitespace, line breaks and format characters too; in NFKC form, a
+    full-width "／" too) that `allowed` does not list (case ignored), or None. `one_prompt` (its runtime's
+    `paste_is_one_prompt`): only the text's start counts, unless it holds a control character that can start a
+    prompt of its own; otherwise the start of every line and of what follows every such character."""
     allow = {a.lower() for a in allowed}
-    pieces = BREAKS.split(text) if PROMPT_BREAKS.search(text.replace("\r\n", "\n")) else [text]
-    for piece in pieces:
+    whole = one_prompt and not PROMPT_BREAKS.search(text.replace("\r\n", "\n"))
+    for piece in [text] if whole else BREAKS.split(text):
         word = command_word(piece)
         if word is not None and word.lower() not in allow:
             return word
     return None
+
+
+def runtime_one_prompt(runtime: Runtime | None) -> bool:
+    """Whether its prompt takes a pasted message of several lines as one; never for a runtime not known here."""
+    return bool(runtime and runtime.config.paste_is_one_prompt)
 
 
 def runtime_slash_commands(runtime: Runtime | None) -> list[str]:
@@ -103,13 +112,16 @@ def refuse(text: str, prefixes: Iterable[str], where: str) -> None:
         raise Conflict(refusal(prefix, where))
 
 
-def refuse_slash(text: str, allowed: Iterable[str], where: str) -> None:
-    """Raises Conflict (said to the sender) when `text` starts with a slash command agents may not send."""
-    if (command := slash_command(text, allowed)) is None:
+def refuse_slash(text: str, runtime: Runtime | None, where: str) -> None:
+    """Raises Conflict (said to the sender) when `text` would start a slash command agents may not send, by its
+    runtime as known here (none known: no command allowed, every line checked)."""
+    allowed = runtime_slash_commands(runtime)
+    if (command := slash_command(text, allowed, runtime_one_prompt(runtime))) is None:
         return
     listed = ", ".join(f"/{a}" for a in sorted(allowed)) or "none"
     raise Conflict(
         f"muxtower refuses the slash command /{command} into {where} from anyone but the owner (text that starts "
-        f"with /{command} reads as a command): agents may send only {listed} there (its runtime's "
-        f"agent_slash_commands). Reword it so that it does not start with /{command}, or ask the owner."
+        f"with /{command}, after any whitespace, reads as a command, and so does a line that does in a runtime "
+        f"that may take each line as a prompt of its own): agents may send only {listed} there (its runtime's "
+        f"agent_slash_commands). Reword it so that it does not start a line with /{command}, or ask the owner."
     )

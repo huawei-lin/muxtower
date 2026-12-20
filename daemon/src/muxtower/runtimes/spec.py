@@ -573,6 +573,12 @@ class RuntimeConfig(BaseModel):
     # while it works as any message; the messages after it are typed too until its server shows activity (a
     # /new switches the TUI's session unseen). Unlinked, every message is typed anyway.
     slash_via_terminal: Annotated[StrictBool, SHIPPED] = False
+    # Its prompt takes a message of several lines, pasted (`terminal/service.py`: tmux `paste-buffer -p`, which
+    # turns each line feed into a carriage return), as one prompt: it turns on bracketed paste (mode 2004), so tmux
+    # wraps the paste and its line breaks are no Enter. Only then is text from anyone but the owner checked for a
+    # slash command by its start alone; otherwise every line's start (`sessions/shell_prefix.py`), as a later line
+    # of a paste it does not take whole runs as a prompt of its own. Set where the agent was seen to turn it on.
+    paste_is_one_prompt: Annotated[StrictBool, SHIPPED] = False
     # Its prompt runs a line that starts with `!` as a shell command (Claude Code): the app offers to put code in so.
     bang_commands: Annotated[StrictBool, SHIPPED] = False
     # What its prompt runs as a shell command when input starts with it ("!" in Claude Code, Codex and OpenCode,
@@ -590,10 +596,10 @@ class RuntimeConfig(BaseModel):
 
     # The slash commands anyone but the owner may send its sessions (an agent's message, task or first prompt, a
     # trigger's, the Inbox's), each without its "/": text that starts with any other is refused
-    # (`sessions/shell_prefix.py`; a later line that starts with "/" is prose). Only those that change nothing
-    # outside the conversation: a skill or custom command can run shell commands as it loads, and others change
-    # settings, permissions or sign-in. Merged as a set: an owner's file adds commands (theirs to allow), never
-    # takes the shipped ones away.
+    # (`sessions/shell_prefix.py`; with `paste_is_one_prompt`, a later line that starts with "/" is prose). Only
+    # those that change nothing outside the conversation: a skill or custom command can run shell commands as it
+    # loads, and others change settings, permissions or sign-in. Merged as a set: an owner's file adds commands
+    # (theirs to allow), never takes the shipped ones away.
     agent_slash_commands: Annotated[list[str], SHIPPED, MERGE_SET] = Field(default_factory=list)
 
     @field_validator("agent_slash_commands")

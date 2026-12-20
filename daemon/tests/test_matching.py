@@ -105,7 +105,7 @@ def timed(read: Callable[[str], Any], text: str) -> None:
         (_typed, "<command-name>"), (_typed, "<command-name>x</command-name><command-args>"),
         (_typed, "<pasted_content "), (_typed, "<bash-input>"), (command_word, "/a"),
         (slash_command, "/a"), (slash_command, "/a \t"), (slash_command, "/a\n"),
-        (command_word, " \n"), (guard, "\x15/a"), (guard, "/a\r\n"),
+        (command_word, " \n"), (command_word, "\ufeff"), (guard, "\x15/a"), (guard, "/a\r\n"),
         (media, "!["), (media, "![a]("), (media, "![a](a.png \""),
         (codex_tool, "tools.a({"), (media, "a="), (media, "iVBORw0KGgo+AAAA/NSUhEUg"), (media, "=a/.png"),
         (menu_lines, " "),  # one line: `capture-pane -J` joins wrapped rows
