@@ -28,6 +28,7 @@ from muxtower.sessions.models import (
     Capabilities,
     Conversation,
     CreateSession,
+    ForkSession,
     FreshStartMessage,
     InterruptResult,
     Session,
@@ -102,6 +103,13 @@ class NodeSource(PaneInputSource):
 
     def view(self, node: Node, session: Session) -> Session:
         update: dict[str, object] = {"id": hub_id(node.record.name, session), "node": node.record.name}
+        if (
+            session.fork_of
+            and session.source != SessionSource.REMOTE_CONTROL
+            and SEPARATOR not in session.fork_of
+            and not session.fork_of.startswith("session_")
+        ):
+            update["fork_of"] = f"{node.record.name}{SEPARATOR}{session.fork_of}"
         if not node.online:
             update.update(offline=True, capabilities=OFFLINE, needs_attention=False)
             update.update(can_auto_approve=False, queue=Queue.NONE)
@@ -109,13 +117,20 @@ class NodeSource(PaneInputSource):
             # Compat for a node below protocol 6 (and before its hello): a screen session is interrupted with
             # Escape as a key, as before (`interrupt`). Goes when nodes/protocol.py OLDEST reaches 6.
             caps = session.capabilities
-            update["capabilities"] = caps.model_copy(update={"interrupt": caps.screen, "fresh_start": False})
+            update["capabilities"] = caps.model_copy(
+                update={"interrupt": caps.screen, "fresh_start": False, "fork": False}
+            )
         elif node.link is not None and not supports(node.link.protocol_version, "fresh_start"):
             # A node below protocol 8 cannot be asked to start one fresh, whatever its list says.
-            update["capabilities"] = session.capabilities.model_copy(update={"fresh_start": False})
+            update["capabilities"] = session.capabilities.model_copy(update={"fresh_start": False, "fork": False})
         view = session.model_copy(update=update)
+        cap_updates: dict[str, object] = {}
         if view.capabilities.side_chat and (node.link is None or not supports(node.link.protocol_version, "side_chat")):
-            return view.model_copy(update={"capabilities": view.capabilities.model_copy(update={"side_chat": None})})
+            cap_updates["side_chat"] = None
+        if view.capabilities.fork and (node.link is None or not supports(node.link.protocol_version, "fork")):
+            cap_updates["fork"] = False
+        if cap_updates:
+            return view.model_copy(update={"capabilities": view.capabilities.model_copy(update=cap_updates)})
         return view
 
     def listed_as(self, name: str, session: Session) -> str | None:
@@ -371,6 +386,15 @@ class NodeSource(PaneInputSource):
         # task queued to it (its prompt, `mcp/session_tools.py`) would be found so and not delivered.
         self.nodes.remember(node, started)
         return self.view(node, started)
+
+    def fork(self, name: str, session_id: str, request: ForkSession) -> Session:
+        """Forks a session on node `name` (by its id there) into a new independent session."""
+        params = {"session_id": session_id, "request": request.model_dump(mode="json", exclude_none=True)}
+        result = self.call(name, "fork", params, CREATE_SECONDS)
+        created = Session.model_validate(result)
+        node = self.nodes.node(name)
+        self.nodes.remember(node, created)
+        return self.view(node, created)
 
     def claude_conversation(
         self, name: str, remote_id: str | None, agent_id: str | None, cwd: str | None = None

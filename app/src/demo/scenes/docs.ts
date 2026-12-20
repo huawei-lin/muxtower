@@ -64,6 +64,7 @@ export function docs(): Scene {
         linked_thread: false,
         interrupt: true,
         fresh_start: false,
+        fork: false,
       },
       state: 'busy',
       state_source: 'screen',

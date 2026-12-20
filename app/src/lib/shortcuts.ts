@@ -48,6 +48,7 @@ export const MENU_KEYS = {
   read: 'u', // unread / read
   pin: 'p',
   new: 'n',
+  fork: 'f',
   rename: 'r',
   place: 'm', // move
   team: 't',
@@ -62,6 +63,7 @@ const MENU_LABEL: Record<keyof typeof MENU_KEYS, string> = {
   read: 'Mark read or unread',
   pin: 'Pin or unpin',
   new: 'New session here',
+  fork: 'Fork session',
   rename: 'Rename',
   place: 'Move',
   team: 'Team',

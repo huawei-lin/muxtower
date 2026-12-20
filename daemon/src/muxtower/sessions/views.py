@@ -9,6 +9,7 @@ from muxtower.sessions.merged import deeper
 from muxtower.sessions.models import Capabilities, Session
 from muxtower.sessions.naming import as_seen, chosen
 from muxtower.sessions.ports import SessionRecord, SessionSource
+from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.side_chat.adapters import ADAPTERS
 from muxtower.side_chat.identity import side_key
 
@@ -74,7 +75,9 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             interrupt=bool(runtime and (runtime.config.interrupt or (live.linked and runtime.config.server))),
             side_chat=side_key(record) if runtime and runtime.config.side_fork in ADAPTERS else None,
             fresh_start=bool(svc.fresh_starts and svc.fresh_starts.offered(record)),
+            fork=_can_fork(svc, record, runtime, live),
         ),  # fmt: skip
+        fork_of=record.fork_of,
         fresh_start=svc.fresh_starts.phase(record.id) if svc.fresh_starts else None,
         state=eff.state,
         state_source=eff.source,
@@ -93,3 +96,12 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
 def _offered(svc: "SessionService", record: SessionRecord, runtime: "Runtime | None") -> bool:
     """A pane whose runtime runs its own server ([server]) offers its conversation while linked or about to be."""
     return bool(runtime and runtime.config.server and svc.linker and svc.linker.offers_conversation(record.id))
+
+
+def _can_fork(svc: "SessionService", record: SessionRecord, runtime: "Runtime | None", live: object) -> bool:
+    """Whether a new independent session can be forked from this live session's conversation."""
+    if runtime is None or not runtime.config.can_fork or svc.is_concierge(record.id):
+        return False
+    linked_id = getattr(live, "linked_id", None)
+    transcript = getattr(live, "transcript", None)
+    return bool(record.agent_id or linked_id or agent_id_of(transcript, runtime.config.transcript))

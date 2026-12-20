@@ -29,7 +29,6 @@ import { entryKey, folderName, isAssistant } from '@/features/sessions/model/fac
 import { keptEntries, keptGroups } from '@/features/sessions/model/kept'
 import { facetsOf } from '@/features/sessions/model/counts'
 import { filterEntries, groupEntries, queryTitle } from '@/features/sessions/model/query'
-import { foldForks } from '@/features/sessions/model/forks'
 import { foldSideChats } from '@/features/sessions/model/side-chats'
 import { parseListSearch, toQuery } from '@/features/sessions/model/search'
 import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
@@ -121,9 +120,8 @@ function SessionsLayout() {
   if (!daemons.length) return <Onboarding />
 
   // Side chats sit under the session they were asked beside, folded (one that needs you stays out);
-  // forks are listed under the session they were forked from.
-  const { shown: unfolded, sideChats } = foldSideChats(visible)
-  const { shown, forks } = foldForks(unfolded)
+  // forked sessions stay top-level rows so they appear in Working / Needs you independently of their parent.
+  const { shown, sideChats } = foldSideChats(visible)
   const places = belongingsOf(entries) // where each belongs among every known session, not only those shown
   const groups = [...groupEntries(shown, query.group, projectOrder, places), ...keptGroups(kept)]
   const count = visible.filter((e) => !isAssistant(e.session)).length
@@ -207,7 +205,7 @@ function SessionsLayout() {
               {groups.length ? (
                 <SessionList
                   groups={groups}
-                  held={{ sideChats, forks }}
+                  held={{ sideChats }}
                   ordering={
                     query.group === 'project' ? { stored: projectOrder, save: (projects) => saveOrder.mutate(projects) } : undefined
                   }

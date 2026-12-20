@@ -11,6 +11,7 @@ prompt_args = ["--prompt={prompt}"]
 transcript = "opencode-db"
 # Started again (an archived or interrupted session): its conversation, by the `ses_…` its link said it showed.
 resume = ["--session"]
+fork_args = ["--session", "{agent_id}", "--fork"]
 # Its slash commands (/compact, /new, /sessions…) are its TUI's: typed into its terminal, not sent over the link.
 slash_via_terminal = true
 # "Type ! at the start of an empty prompt to enter shell mode" (opencode.ai/docs/tui, Shell): refused from anyone

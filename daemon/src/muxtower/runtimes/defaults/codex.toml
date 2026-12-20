@@ -40,6 +40,7 @@ busy_stale_hidden_seconds = 600
 auto_approve_states = ["needs_permission"]
 
 resume = ["resume"]
+fork_args = ["fork", "{agent_id}"]
 # "Prefix a line with ! to run a local shell command" (its CLI reference, Interactive shortcuts): refused from
 # anyone but the owner.
 shell_prefixes = ["!"]

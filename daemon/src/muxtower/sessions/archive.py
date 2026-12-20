@@ -36,13 +36,15 @@ Judge = Callable[[list[tuple[ArchiveRecord, Session]]], list[ResumeBlock | None]
 CANNOT = ResumeBlock(code="runtime", reason="it cannot be started again here")
 
 
-def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None) -> Session:
+def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None, *, can_fork: bool = False) -> Session:
     """Its last view (`view`, as kept), at rest: nothing runs, waits or can be typed into any more; whether
     it can be started again (`blocked`)."""
     readable = record.transcript is not None or record.items is not None
     return view.model_copy(
         update={
-            "capabilities": READ_ONLY.model_copy(update={"conversation": readable, "resume": blocked is None}),
+            "capabilities": READ_ONLY.model_copy(
+                update={"conversation": readable, "resume": blocked is None, "fork": blocked is None and can_fork}
+            ),
             "resume_blocked": blocked,
             "archived_at": record.archived_at,
             "tmux_socket": None,
@@ -80,10 +82,11 @@ class SessionArchive:
         self._lock = threading.Lock()
         self._records = {r.session_id: r for r in repo.list()}
         self.judge: Judge | None = None  # set by the recovery service, which starts them again
+        self.can_fork_runtime: Callable[[str], bool] = lambda _: False  # whether a runtime can fork (set by app)
         self.on_kept: Callable[[str], None] | None = None  # set by the recovery service: archived (again) here
         # Each record's view, read once: kept while the record is the same object (a change replaces it)
         # and so is whether it can be started again. Listed sessions are never changed in place.
-        self._kept: dict[str, tuple[ArchiveRecord, Session, ResumeBlock | None, Session]] = {}
+        self._kept: dict[str, tuple[ArchiveRecord, Session, ResumeBlock | None, bool, Session]] = {}
         self._kept_lock = threading.Lock()
 
     def _views(self, records: list[ArchiveRecord]) -> list[Session]:
@@ -93,11 +96,16 @@ class SessionArchive:
                   for r in records]  # fmt: skip
         blocks = self.judge(parsed) if self.judge else [CANNOT] * len(parsed)
         views: list[Session] = []
-        fresh: dict[str, tuple[ArchiveRecord, Session, ResumeBlock | None, Session]] = {}
+        fresh: dict[str, tuple[ArchiveRecord, Session, ResumeBlock | None, bool, Session]] = {}
         for (record, view), blocked in zip(parsed, blocks, strict=True):
+            forkable = blocked is None and self.can_fork_runtime(view.runtime)
             was = kept.get(record.session_id)
-            shown = was[3] if was and was[2] == blocked else _view(record, view, blocked)
-            fresh[record.session_id] = (record, view, blocked, shown)
+            shown = (
+                was[4]
+                if was and was[2] == blocked and was[3] == forkable
+                else _view(record, view, blocked, can_fork=forkable)
+            )
+            fresh[record.session_id] = (record, view, blocked, forkable, shown)
             views.append(shown)
         with self._kept_lock:
             if len(records) > 1:

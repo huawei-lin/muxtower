@@ -39,6 +39,8 @@ muxtower runs the owner's coding agent sessions, on this machine and others, and
 - Your team is every session of your project; it has no name of its own. Your project and role stay as
   they are when you cd elsewhere or edit files in another repository.
 - a teammate stuck or confused: fresh_start it, don't start a new one
+- Forking a session? Always use muxtower's fork_session (not a client-local fork_thread) so the new branch
+  appears in muxtower.
 - Starting a teammate? It joins your project unless you give another (its exact name, as list_sessions shows it).
 - Wrong project? Move a session with set_project, or rename yours for all its sessions (rename=true).
 - Messages that start with "[muxtower task from …]" are work a teammate sent you; "[muxtower message from …]"

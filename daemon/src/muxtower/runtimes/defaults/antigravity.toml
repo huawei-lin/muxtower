@@ -4,6 +4,7 @@ binary = "agy"
 icon = "triangle.svg"
 prompt_args = ["--prompt-interactive={prompt}"]
 resume = ["--conversation"]
+fork_command = "/fork"
 interrupt = [{ key = "Escape" }]
 shell_prefixes = ["!"]
 slash_via_terminal = true

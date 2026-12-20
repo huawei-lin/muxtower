@@ -33,6 +33,7 @@ def relaunch_of(record: SessionRecord | None, transcript: str | None, transcript
         "named_at": record.named_at.isoformat() if record.named_at else None,
         "auto_approve": record.auto_approve,
         "created_at": record.created_at.isoformat(),
+        "fork_of": record.fork_of,
     })  # fmt: skip
 
 

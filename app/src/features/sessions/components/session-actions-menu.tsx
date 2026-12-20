@@ -22,6 +22,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
   read: (s) => (s.unread ? 'Mark as read' : 'Mark as unread'),
   pin: (s) => (s.pinned ? 'Unpin' : 'Pin to the top'),
   new: () => 'New session here…',
+  fork: () => 'Fork session',
   rename: () => 'Rename',
   place: () => 'Move…',
   team: () => 'Team…',

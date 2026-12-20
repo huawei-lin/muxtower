@@ -133,6 +133,7 @@ export function releaseNotes(): Scene {
         linked_thread: false,
         interrupt: false,
         fresh_start: false,
+        fork: false,
       },
       origin: 'claude_desktop',
       machine: 'mac',

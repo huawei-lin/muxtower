@@ -130,6 +130,8 @@ class SessionService:
         # Its record went (closed, lost, or not recovered): what else is kept of it goes unless archived (`tokens/`).
         self.forgotten: Callable[[str], None] = lambda _: None
         self.fresh_starts: FreshStarts | None = None  # set by the app (`sessions/fresh_start.py`)
+        # Ignores a parent's conversation id while a TUI fork_command pane is still switching to its new branch.
+        self.ignore_agent_id: Callable[[str, str], bool] = lambda _sid, _aid: False
         # Its pane gone: whether it was started again moments ago and is put back instead (`recovery/`).
         self.ended_early: Callable[[SessionRecord], bool] = lambda _: False
         # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
@@ -292,7 +294,7 @@ class SessionService:
 
     def _launchable(
         self, runtime: Runtime, hooks: bool, again: SessionRecord | None, account_id: str | None,
-        resume: str | None,
+        resume: str | None, saved_account: AccountBinding | None = None, verify_agent_id: str | None = None,
     ) -> tuple[AccountBinding | None, AgentHome | None]:  # fmt: skip
         """What `launch` checks before it starts anything: tmux and the binary here, the account and its login,
         the transcript a resume needs in the login folder it would use. Conflict: why it would not start."""
@@ -302,20 +304,29 @@ class SessionService:
             raise Conflict(f"{runtime.config.binary} is not installed here (not on the PATH tmux runs agents with)")
         binding = None
         home = None
+        known_ref = resume or verify_agent_id
         if hooks and self.accounts is not None:
-            saved = again.account if again else self._resume_binding(runtime, resume, account_id) if resume else None
+            saved = (
+                again.account
+                if again
+                else saved_account
+                if saved_account is not None
+                else self._resume_binding(runtime, known_ref, account_id)
+                if known_ref
+                else None
+            )
             binding = self.accounts.resolve(runtime.config, account_id, saved)
             expected = self.accounts.default_check_env(runtime.config) if binding is None else None
             check_default = expected is not None and self.tmux.launch_env_matches(self.config.socket, expected)
             self.accounts.check(runtime.config, binding, check_default=check_default)
             home = self.accounts.home_for(runtime.config, binding)
-            known_agent = again.agent_id if again else resume
+            known_agent = again.agent_id if again else known_ref
             changed_default = again and again.launch_home and home and again.launch_home != str(home.root)
-            if known_agent and home and (binding or resume or changed_default):
+            if known_agent and home and (binding or known_ref or changed_default):
                 if self.account_readers and not self.account_readers.transcript(home, known_agent):
                     scope = "its account folder" if binding else "the current Default login folder"
                     raise Conflict(f"the conversation transcript is missing from {scope}")
-        elif account_id is not None or (again and again.account is not None):
+        elif account_id is not None or (again and again.account is not None) or saved_account is not None:
             raise Conflict("account selection is unavailable")
         return binding, home
 
@@ -338,7 +349,9 @@ class SessionService:
     def launch(
         self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
         again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
-        resume: str | None = None, concierge: bool = False,
+        resume: str | None = None, concierge: bool = False, fork_of: str | None = None,
+        auto_approve: bool = False, saved_account: AccountBinding | None = None,
+        verify_agent_id: str | None = None,
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
@@ -348,7 +361,9 @@ class SessionService:
         session_id = again.id if again else uuid.uuid4().hex[:12]
         concierge = concierge or self.is_concierge(session_id)
         runtime = self.concierge_runtime(runtime, concierge)
-        binding, home = self._launchable(runtime, hooks, again, account_id, resume)
+        binding, home = self._launchable(
+            runtime, hooks, again, account_id, resume, saved_account=saved_account, verify_agent_id=verify_agent_id
+        )
         hook_token = secrets.token_urlsafe(24)
         argv = [runtime.config.binary]
         # What marks the pane as muxtower's goes on tmux's command line; its secrets only into the launch file.
@@ -417,7 +432,9 @@ class SessionService:
                 pane=pane,
                 tmux_session=tmux_session,
                 hook_token_hash=_hash(hook_token),
-                auto_approve=again.auto_approve if again else False,
+                auto_approve=again.auto_approve
+                if again
+                else (auto_approve and bool(runtime.config.auto_approve_states)),
                 created_at=again.created_at if again else now,
                 activity_at=activity if again else None,
                 named=again.named if again else False,  # a name given at launch is no rename (`naming.py`)
@@ -427,6 +444,7 @@ class SessionService:
                 account=binding,
                 launch_home=str(home.root) if home else None,
                 server_id=self.tmux.server_id(self.config.socket),
+                fork_of=again.fork_of if again else fork_of,
             )
             self.repo.upsert(record)
             if (said := self.tmux.started(pane)) is not None:
@@ -530,7 +548,7 @@ class SessionService:
     def know_agent(self, record: SessionRecord, transcript: str | None) -> None:
         """The agent's own id for its conversation, from its transcript's name: what resumes it."""
         if (agent := agent_id_of(transcript, self.transcript_key(record.runtime))) and agent != record.agent_id:
-            if self.helper_transcript(record, transcript):
+            if self.helper_transcript(record, transcript) or self.ignore_agent_id(record.id, agent):
                 return
             replaced, record.agent_id = record.agent_id, agent
             self.repo.upsert(record)

@@ -27,18 +27,39 @@ STOPPED = Capabilities(
 RECOVERY_OPTIONS = {"agy": (safe_options, valid_id)}
 
 
+def _fork_flags(config: RuntimeConfig) -> tuple[set[str], set[str]]:
+    """Value-taking and standalone flag tokens in `config.fork_args` (never replayed on later resume)."""
+    with_value: set[str] = set()
+    standalone: set[str] = set()
+    tokens = config.fork_args
+    for i, token in enumerate(tokens):
+        if not token.startswith("-"):
+            continue
+        if "{agent_id}" in token:
+            with_value.add(token.split("=", 1)[0])
+        elif i + 1 < len(tokens) and "{agent_id}" in tokens[i + 1]:
+            with_value.add(token)
+        else:
+            standalone.add(token)
+    return with_value, standalone
+
+
 def launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
-    """The options among `args` (with the values they take), without a prompt or an earlier resume."""
+    """The options among `args` (with the values they take), without a prompt or an earlier resume/fork."""
     if policy := RECOVERY_OPTIONS.get(config.processes or ""):
         return policy[0](args, config.option_values)
     kept: list[str] = []
     takes_value = set(config.option_values)
-    resume = set(config.resume)
+    fork_value, fork_standalone = _fork_flags(config)
+    drop_with_value = set(config.resume) | fork_value
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in resume or any(arg.startswith(f"{r}=") for r in resume if r.startswith("-")):
-            i += 1 if "=" in arg else 2  # an earlier resume: it is resumed by its id now
+        if arg in drop_with_value or any(arg.startswith(f"{r}=") for r in drop_with_value if r.startswith("-")):
+            i += 1 if "=" in arg else 2  # an earlier resume/fork: resumed by its id now
+            continue
+        if arg in fork_standalone:
+            i += 1  # standalone fork flag (--fork-session, --fork): never replayed on resume
             continue
         if not arg.startswith("-"):
             i += 1  # a prompt (or a subcommand): not sent again
@@ -103,5 +124,5 @@ def interrupted_view(record: SessionRecord) -> Session:
         state_source=StateSource.DEFAULT, matched_rule=None, needs_attention=False, pending=None, last_message=None,
         auto_approve=record.auto_approve, can_auto_approve=False, created_at=record.created_at,
         updated_at=record.activity_at or record.created_at, interrupted_at=record.interrupted_at,
-        conversed_at=record.conversed_at,
+        fork_of=record.fork_of, conversed_at=record.conversed_at,
     )  # fmt: skip

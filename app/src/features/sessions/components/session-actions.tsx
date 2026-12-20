@@ -6,6 +6,7 @@ import {
   EyeOff,
   FolderInput,
   Gauge,
+  GitFork,
   Mail,
   MailOpen,
   OctagonX,
@@ -21,7 +22,9 @@ import {
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { Session } from '@/lib/api/types'
-import { useInterruptSession } from '../api/use-session-mutations'
+import { useForkSession, useInterruptSession } from '../api/use-session-mutations'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { MENU_KEYS } from '@/lib/shortcuts'
 import { useHideSession, useMarkRead, usePinSession } from '../api/use-session-marks'
 import { useRecoverSessions } from '../api/use-recovery'
@@ -35,6 +38,7 @@ import { PlaceDialog } from './place-dialog'
 import { RenameDialog } from './rename-dialog'
 import { ResumeDialog } from './resume-dialog'
 import { ArchiveDialog, DeleteDialog, HideInsteadDialog } from './session-dialogs'
+import { SessionLaunchError } from './session-launch-error'
 import { TeamDialog } from './team-dialog'
 import { UsageDialog } from './usage-dialog'
 
@@ -43,6 +47,7 @@ export interface SessionAction {
     | 'read'
     | 'pin'
     | 'new'
+    | 'fork'
     | 'rename'
     | 'place'
     | 'team'
@@ -95,10 +100,11 @@ export function SessionActions({
   const recover = useRecoverSessions(daemonId)
   const input = useSendInput(daemonId, session.id)
   const interrupt = useInterruptSession(daemonId, session.id)
+  const fork = useForkSession(daemonId, session.id)
   const startHere = useNewSessionRequest((s) => s.start)
   const here = presetForSession(daemonId, session, useNodeNames(daemonId)) // null: not where one can start
   const [dialog, setDialog] = useState<
-    'rename' | 'place' | 'team' | 'usage' | 'fresh' | 'continue' | 'archive' | 'delete' | 'resume' | null
+    'rename' | 'place' | 'team' | 'usage' | 'fresh' | 'continue' | 'archive' | 'delete' | 'resume' | 'fork-error' | null
   >(null)
   const ids = { daemonId, sessionId: session.id }
   const leaving = (then: () => void) => (open ? () => void navigate({ to: '/', search: true }).then(then) : then)
@@ -118,8 +124,37 @@ export function SessionActions({
   const actions: SessionAction[] = session.interrupted_at
     ? [{ id: 'resume', label: 'Start again', icon: RotateCcw, tone: 'accent', run: () => recover.mutate([session.id]) }, archive]
     : session.archived_at
-      ? [...resumeArchived(), ...continued(false), remove]
+      ? [...resumeArchived(), ...forkAction(), ...continued(false), remove]
       : liveActions()
+
+  /** Branches this conversation into a new independent session, leaving the original untouched. */
+  function forkAction(): SessionAction[] {
+    if (!session.capabilities.fork) return []
+    return [
+      {
+        id: 'fork',
+        label: 'Fork',
+        icon: GitFork,
+        tone: 'neutral',
+        menuOnly: true,
+        disabled: fork.isPending ? 'Forking…' : undefined,
+        run: () =>
+          fork.mutate(
+            {},
+            {
+              onSuccess: (created) => {
+                void navigate({
+                  to: '/d/$daemonId/s/$sessionId',
+                  params: { daemonId, sessionId: created.id },
+                  search: true,
+                })
+              },
+              onError: () => setDialog('fork-error'),
+            },
+          ),
+      },
+    ]
+  }
 
   /** Continue in terminal: a session only in the Claude app or on claude.ai, closed there and resumed in a
    *  terminal on its machine; on an archived one, a continue that closed it but did not start it (Retry). */
@@ -167,6 +202,7 @@ export function SessionActions({
         menuOnly: true,
         run: () => here && startHere(here),
       })
+    live.push(...forkAction())
     if (session.capabilities.rename)
       live.push({ id: 'rename', label: 'Rename', icon: Pencil, tone: 'neutral', run: () => setDialog('rename'), menuOnly: true })
     if (session.capabilities.place)
@@ -223,6 +259,18 @@ export function SessionActions({
       ) : null}
       {dialog === 'delete' ? (
         <DeleteDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={leaving(() => {})} />
+      ) : null}
+      {dialog === 'fork-error' && fork.error ? (
+        <Dialog open onOpenChange={(isOpen) => !isOpen && setDialog(null)}>
+          <DialogContent title={`Could not fork ${session.name}`}>
+            <div className="flex flex-col gap-3">
+              <SessionLaunchError error={fork.error} daemonId={daemonId} node={session.node} />
+              <Button type="button" onClick={() => setDialog(null)}>
+                Close
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       ) : null}
     </>
   )

@@ -22,9 +22,10 @@ from muxtower.runtimes.models import DEFAULT_RUNTIME
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import where_it_runs
+from muxtower.sessions.fork import ForkService
 from muxtower.sessions.launch import agent_may_ask
 from muxtower.sessions.launcher import Launcher
-from muxtower.sessions.models import CreateSession, Session, UpdateSession
+from muxtower.sessions.models import CreateSession, ForkSession, Session, UpdateSession
 from muxtower.sessions.name_rules import SessionName
 from muxtower.sessions.shell_prefix import refuse, refuse_slash, runtime_prefixes, runtime_slash_commands
 from muxtower.teams.service import NOTE_CHARS, ROLE_CHARS, TeamService, fit_role, joined_role
@@ -88,10 +89,25 @@ class ArchiveArgs(BaseModel):
     session_id: str = Field(description="from list_sessions")
 
 
+class ForkArgs(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_untitled)
+
+    session_id: str | None = Field(default=None, description="from list_sessions; default: yours")
+    name: SessionName | None = None
+    prompt: str | None = Field(default=None, description="optional first message")
+    cwd: str | None = Field(default=None, description="folder override; default: parent's")
+    permission_mode: str | None = Field(default=None, description="runtime mode override; default: parent's")
+    role: str | None = Field(default=None, description="short role label")
+    note: str | None = Field(default=None, description="scope and rules")
+    project: str | None = Field(default=None, description="default: parent's")
+    idempotency_key: str | None = Field(default=None, description="same key within 2 minutes: same session")
+    notify: Literal["all", "needs", "off"] | None = None
+
+
 class SessionTools:
     def __init__(
         self, directory: SessionDirectory, launcher: Launcher, hub: str, machines: Callable[[], list[str]] = list,
-        teams: TeamService | None = None, archiver: Archiver | None = None,
+        teams: TeamService | None = None, archiver: Archiver | None = None, forker: ForkService | None = None,
     ) -> None:  # fmt: skip
         self.directory = directory
         self.launcher = launcher
@@ -100,6 +116,7 @@ class SessionTools:
         self.labels: MachineLabels | None = None  # the owner's labels: a machine is given by its name or its label
         self.teams = teams
         self.archiver = archiver
+        self.forker = forker
         self.may_escalate: Callable[[], bool] = lambda: False  # `launch.agents_may_escalate`, set by the app
         self.audit: AuditLog | None = None  # set by the app: every start is recorded, however it ends
         # An archived muxtower session started again (`RecoveryService.resume`: its id, another folder when its
@@ -130,6 +147,16 @@ class SessionTools:
                 Tool("archive_session", "Archive a session: its agent ends, and it is kept to read (Archived).",
                      ArchiveArgs, self.archive_session)
             )  # fmt: skip
+        if self.forker is not None:
+            found.append(
+                Tool(
+                    "fork_session",
+                    "Fork a session's conversation into a new independent session (default: yours), leaving the "
+                    "original untouched. Archive it with archive_session once done.",
+                    ForkArgs,
+                    self.fork_session,
+                )
+            )
         return found
 
     def _node(self, machine: str | None) -> str | None:
@@ -227,13 +254,16 @@ class SessionTools:
         command agents may not send (`sessions/shell_prefix.py`); by the runtime as this machine has it."""
         if not args.prompt:
             return
+        self._refuse_shell_text(args.runtime, args.prompt)
+
+    def _refuse_shell_text(self, runtime_name: str, prompt: str) -> None:
         try:
-            runtime = self.directory.local.resolve_runtime(args.runtime)
+            runtime = self.directory.local.resolve_runtime(runtime_name)
         except Invalid:
             return  # not one known here (a node's own): its start says so, or its node runs it
         where = f"a new {runtime.config.display_label} session"
-        refuse(args.prompt, runtime_prefixes(runtime), where)
-        refuse_slash(args.prompt, runtime_slash_commands(runtime), where)
+        refuse(prompt, runtime_prefixes(runtime), where)
+        refuse_slash(prompt, runtime_slash_commands(runtime), where)
 
     def _archived(self, session_id: str) -> bool:
         try:
@@ -462,3 +492,82 @@ class SessionTools:
                 f"cannot end, so it goes on there. To end it, do so in {where_it_runs(session)}."
             )
         return f"Archived {args.session_id}: its agent has ended; it is kept to read under Archived."
+
+    def _fork_key(self, target_id: str, args: ForkArgs) -> str:
+        if args.idempotency_key:
+            return f"fork:key:{args.idempotency_key}"
+        asked = args.model_dump(exclude={"idempotency_key"})
+        asked["session_id"] = target_id
+        body = json.dumps([CALLER.get().session_id or CALLER.get().actor, asked], sort_keys=True, ensure_ascii=False)
+        return "fork:args:" + hashlib.sha256(body.encode()).hexdigest()
+
+    def fork_session(self, args: ForkArgs) -> str:
+        """Forks an existing session's conversation into a new independent session (default: the caller's own)."""
+        assert self.forker is not None
+        caller = CALLER.get()
+        target_id = args.session_id or caller.session_id
+        if not target_id:
+            raise Invalid("session_id is required when not called from a session")
+        parent = self.directory.get(target_id)
+        if args.permission_mode:
+            local = self.directory.local
+            try:
+                runtime = local.resolve_runtime(parent.runtime)
+            except Invalid:
+                runtime = None
+            if runtime is not None:
+                agent_may_ask(
+                    runtime.config, args.permission_mode, local.launch_defaults(runtime.name)[0], self.may_escalate()
+                )
+        headed_prompt = args.prompt
+        if headed_prompt:
+            label = caller_label(caller, self.directory, self.teams)
+            headed_prompt = head(headed_prompt, label)
+            if not caller.is_owner:
+                self._refuse_shell_text(parent.runtime, headed_prompt)
+        key = self._fork_key(target_id, args)
+        with self._lock:
+            now = self.clock()
+            self._started = {k: v for k, v in self._started.items() if now - v[0] < SAME_START_SECONDS}
+            gate = self._starting.setdefault(key, threading.Lock())
+        started = self.clock()
+        outcome, created_id = "error", None
+        try:
+            with gate:
+                if (earlier := self._started.get(key)) is not None and (again := self._already(earlier[1])):
+                    outcome, created_id = "already forked", earlier[1]
+                    return again
+                req = ForkSession(
+                    name=args.name,
+                    prompt=headed_prompt,
+                    cwd=args.cwd,
+                    permission_mode=args.permission_mode,
+                )
+                notes: list[str] = []
+                with self.starting():
+                    created = self.forker.fork(target_id, req)
+                    created_id = created.id
+                    try:
+                        self._quiet(created.id, caller.session_id, args.notify)
+                    except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
+                        notes.append(f"its notifications were not set ({exc})")
+                team = ""
+                if self.teams is not None and (args.role or args.note or args.project):
+                    team_args = StartArgs(role=args.role, note=args.note, project=args.project)
+                    team, team_notes = self._join_team(created, team_args, own_team=True)
+                    notes += team_notes
+                self._started[key] = (self.clock(), created.id)
+                outcome = "forked"
+                where = created.node or self.hub
+                folder = self._started_folder(created)
+                cleanup = " Archive it with archive_session once its task is done." if caller.session_id else ""
+                note = "".join(f" NOTE: {n}." for n in notes)
+                return (
+                    f"Forked {parent.name} ({parent.id}) into {created.name} ({created.id}) on {where} in {folder}."
+                    f"{team}{cleanup}{note}"
+                )
+        finally:
+            if self.audit is not None:
+                took = self.clock() - started
+                detail = f"from={target_id} outcome={outcome} took={took:.1f}s"
+                self.audit.record(caller.actor, "mcp:fork_session", created_id, detail)

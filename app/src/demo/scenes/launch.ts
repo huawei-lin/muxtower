@@ -72,6 +72,7 @@ export function launch(long = 0): Scene {
         linked_thread: false,
         interrupt: false,
         fresh_start: false,
+        fork: false,
       },
       origin: 'claude_desktop',
       state_source: 'remote',

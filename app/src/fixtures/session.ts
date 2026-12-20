@@ -46,6 +46,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
       linked_thread: false,
       interrupt: true,
       fresh_start: false,
+      fork: false,
       ...BY_RUNTIME[fields.runtime ?? 'claude-code'],
     },
     alt_screen: false,
