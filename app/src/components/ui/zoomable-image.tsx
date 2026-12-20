@@ -15,6 +15,10 @@ const DOUBLE_TAP_MS = 300
 const DOUBLE_TAP_DIST_PX = 48
 const LONG_PRESS_MS = 450
 const TOUCH_DBLCLICK_SUPPRESS_MS = 500
+const WHEEL_LINE_PX = 32
+const WHEEL_PAGE_PX = 400
+const PINCH_WHEEL_SENSITIVITY = 0.01
+const MOUSE_WHEEL_SENSITIVITY = 0.0025
 const MIME_EXT: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -94,8 +98,8 @@ async function saveImageFile(file: File | null, src: string, alt: string): Promi
 }
 
 /** Zoomable and pannable image stage for in-app file previews: buttons to zoom in/out/reset (100%–500%),
- *  two-finger pinch-to-zoom, trackpad pinch, double-tap/double-click to toggle 200% zoom, drag to pan, and
- *  touch long-press to save. */
+ *  mouse wheel zoom, two-finger pinch-to-zoom, trackpad pinch, double-tap/double-click to toggle 200% zoom,
+ *  drag to pan, and touch long-press to save. */
 export function ZoomableImage({
   src,
   alt,
@@ -259,10 +263,14 @@ export function ZoomableImage({
       if (e.cancelable) e.preventDefault()
     }
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return
-      e.preventDefault()
+      if (!e.deltaY || !Number.isFinite(e.deltaY) || e.defaultPrevented || e.altKey || e.metaKey) return
+      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      if (e.cancelable) e.preventDefault()
+      if (pointers.current.size > 0 || touchPinch.current) return
+      lastTap.current.time = Number.NEGATIVE_INFINITY
       const cur = transformRef.current
-      const nextScale = cur.scale * Math.exp(-e.deltaY * 0.01)
+      const px = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaMode === 2 ? e.deltaY * WHEEL_PAGE_PX : e.deltaY
+      const nextScale = cur.scale * Math.exp(-px * (e.ctrlKey ? PINCH_WHEEL_SENSITIVITY : MOUSE_WHEEL_SENSITIVITY))
       if (nextScale <= RESET_EPSILON) return void applyTransform(IDENTITY)
       const pt = { x: e.clientX, y: e.clientY }
       applyTransform(zoomAt(cur, nextScale, pt, pt))

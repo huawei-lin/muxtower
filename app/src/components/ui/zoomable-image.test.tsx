@@ -68,13 +68,33 @@ it('toggles 200% zoom on touch double-tap without double-toggling on a trailing 
   expect(screen.getByTestId('zoom-level').textContent).toBe('100%')
 })
 
-it('zooms on trackpad pinch (ctrl+wheel) and prevents native Safari gesture zoom', () => {
+it('zooms on mouse wheel (pixel and line delta modes) and trackpad pinch (ctrl+wheel), ignoring horizontal scroll', () => {
   render(<ZoomableImage src="blob:shot" alt="shot.png" />)
   const stage = screen.getByTestId('zoom-stage')
 
-  const wheel = new WheelEvent('wheel', { deltaY: -70, ctrlKey: true, clientX: 100, clientY: 100, cancelable: true })
-  fireEvent(stage, wheel)
-  expect(wheel.defaultPrevented).toBe(true)
+  const horiz = new WheelEvent('wheel', { deltaX: 80, deltaY: -10, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, horiz)
+  expect(horiz.defaultPrevented).toBe(false)
+  expect(screen.getByTestId('zoom-level').textContent).toBe('100%')
+
+  const wheelIn = new WheelEvent('wheel', { deltaY: -100, deltaMode: 0, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, wheelIn)
+  expect(wheelIn.defaultPrevented).toBe(true)
+  expect(screen.getByTestId('zoom-level').textContent).toBe(`${Math.round(Math.exp(0.25) * 100)}%`)
+
+  const lineIn = new WheelEvent('wheel', { deltaY: -3, deltaMode: 1, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, lineIn)
+  expect(lineIn.defaultPrevented).toBe(true)
+  expect(screen.getByTestId('zoom-level').textContent).toBe(`${Math.round(Math.exp(0.49) * 100)}%`)
+
+  const wheelOut = new WheelEvent('wheel', { deltaY: 500, deltaMode: 0, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, wheelOut)
+  expect(wheelOut.defaultPrevented).toBe(true)
+  expect(screen.getByTestId('zoom-level').textContent).toBe('100%')
+
+  const pinch = new WheelEvent('wheel', { deltaY: -70, ctrlKey: true, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, pinch)
+  expect(pinch.defaultPrevented).toBe(true)
   expect(Number(screen.getByTestId('zoom-level').textContent?.replace('%', ''))).toBeGreaterThan(100)
 
   const gesture = new Event('gesturestart', { cancelable: true })

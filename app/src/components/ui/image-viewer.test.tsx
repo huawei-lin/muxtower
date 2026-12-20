@@ -180,10 +180,31 @@ it('pinches to zoom in and out with two fingers, pans cleanly on one remaining f
   expect(screen.getByText('2 / 3')).toBeInTheDocument()
 })
 
-it('zooms on trackpad pinch (ctrl+wheel) and blocks native Safari gesture zoom, while leaving video untouched', () => {
+it('zooms on mouse wheel (pixel and line delta modes) and trackpad pinch (ctrl+wheel) and blocks native Safari gesture zoom, while leaving video untouched', () => {
   render(<Viewer />)
   const stage = screen.getByTestId('image-stage')
   const inner = stage.firstElementChild as HTMLElement
+  const scaleOf = () => Number(/scale\(([^)]+)\)/.exec(inner.style.transform)?.[1] ?? '1')
+
+  const horiz = new WheelEvent('wheel', { deltaX: 80, deltaY: -10, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, horiz)
+  expect(horiz.defaultPrevented).toBe(false)
+  expect(inner.style.transform).toBe('')
+
+  const wheelIn = new WheelEvent('wheel', { deltaY: -100, deltaMode: 0, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, wheelIn)
+  expect(wheelIn.defaultPrevented).toBe(true)
+  expect(scaleOf()).toBeCloseTo(Math.exp(0.25), 4)
+
+  const lineIn = new WheelEvent('wheel', { deltaY: -3, deltaMode: 1, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, lineIn)
+  expect(lineIn.defaultPrevented).toBe(true)
+  expect(scaleOf()).toBeCloseTo(Math.exp(0.49), 4)
+
+  const wheelOut = new WheelEvent('wheel', { deltaY: 500, deltaMode: 0, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, wheelOut)
+  expect(wheelOut.defaultPrevented).toBe(true)
+  expect(inner.style.transform).toBe('')
 
   const wheel = new WheelEvent('wheel', { deltaY: -80, ctrlKey: true, clientX: 100, clientY: 100, cancelable: true })
   fireEvent(stage, wheel)
@@ -195,12 +216,17 @@ it('zooms on trackpad pinch (ctrl+wheel) and blocks native Safari gesture zoom, 
   expect(gesture.defaultPrevented).toBe(true)
 })
 
-it('never pinch-zooms a video slide', () => {
+it('never pinch-zooms or wheel-zooms a video slide', () => {
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
   render(<VideoViewer />)
   const video = placeVideo()
   const stage = screen.getByTestId('image-stage')
   const inner = stage.firstElementChild as HTMLElement
+
+  const videoWheel = new WheelEvent('wheel', { deltaY: -100, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(video, videoWheel)
+  expect(videoWheel.defaultPrevented).toBe(false)
+  expect(inner.style.transform).toBe('')
 
   fireEvent.pointerDown(video, { clientX: 150, clientY: 100, pointerId: 1, pointerType: 'touch' })
   fireEvent.pointerDown(video, { clientX: 250, clientY: 100, pointerId: 2, pointerType: 'touch' })

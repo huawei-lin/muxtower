@@ -10,6 +10,7 @@ import {
   IDENTITY_ZOOM,
   measureStage,
   MIN_ZOOM,
+  wheelZoomFactor,
   ZOOM_RESET_EPSILON,
   zoomAtPoint,
   type ZoomTransform,
@@ -50,7 +51,7 @@ interface PinchGesture {
 /**
  * Pictures and videos shown large, one at a time, in a dialog: `count` of them, `index` the one shown, each
  * drawn by `slide(i)` (an <img>, or a `VideoPlayer`). ←/→ (and the arrows on screen with a mouse) or a swipe
- * go to the previous or next, "3 / 7" says where; a two-finger pinch, trackpad pinch, or double tap (or
+ * go to the previous or next, "3 / 7" says where; a mouse wheel, two-finger pinch, trackpad pinch, or double tap (or
  * double click) zooms a picture in, and the zoomed picture follows a drag; a touch long-press offers to save
  * the picture; Esc or a tap outside closes. A video is the browser's own player: a tap on it is the player's
  * (never captured, never a zoom), a drag along its controls scrubs rather than swipes, and it pauses when the
@@ -219,10 +220,14 @@ export function ImageViewer({
       if (e.cancelable) e.preventDefault()
     }
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey || isVideoSlide(e.target)) return
-      e.preventDefault()
+      if (isVideoSlide(e.target)) return
+      if (!e.deltaY || !Number.isFinite(e.deltaY) || e.defaultPrevented || e.altKey || e.metaKey) return
+      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      if (e.cancelable) e.preventDefault()
+      if (pointers.current.size > 0 || touchPinch.current) return
+      lastTap.current.time = Number.NEGATIVE_INFINITY
       const cur = transformRef.current
-      const nextScale = cur.scale * Math.exp(-e.deltaY * 0.01)
+      const nextScale = cur.scale * wheelZoomFactor(e)
       if (nextScale <= ZOOM_RESET_EPSILON) return void applyTransform(IDENTITY_ZOOM)
       const focal = { x: e.clientX, y: e.clientY }
       applyTransform(zoomAtPoint(cur, nextScale, focal, focal, measureStage(stage.current, content.current)))

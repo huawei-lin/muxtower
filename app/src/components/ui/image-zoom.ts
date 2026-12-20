@@ -10,6 +10,17 @@ export const MAX_ZOOM = 5
 export const DOUBLE_TAP_ZOOM = 2
 export const ZOOM_RESET_EPSILON = 1.01
 
+const WHEEL_LINE_PX = 32
+const WHEEL_PAGE_PX = 400
+const PINCH_WHEEL_SENSITIVITY = 0.01
+const MOUSE_WHEEL_SENSITIVITY = 0.0025
+
+/** Converts a wheel event (mouse wheel, trackpad scroll, or ctrl+wheel pinch) into a multiplicative zoom factor. */
+export function wheelZoomFactor(e: Pick<WheelEvent, 'deltaY' | 'deltaMode' | 'ctrlKey'>): number {
+  const px = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaMode === 2 ? e.deltaY * WHEEL_PAGE_PX : e.deltaY
+  return Math.exp(-px * (e.ctrlKey ? PINCH_WHEEL_SENSITIVITY : MOUSE_WHEEL_SENSITIVITY))
+}
+
 export interface StageMetrics {
   stageWidth: number
   stageHeight: number
@@ -91,9 +102,11 @@ export function guardStageGestures(
     if (e.cancelable) e.preventDefault()
   }
   const onWheel = (e: WheelEvent) => {
-    if (!e.ctrlKey || opts.isVideoTarget?.(e.target)) return
-    e.preventDefault()
-    opts.onWheelZoom(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY)
+    if (opts.isVideoTarget?.(e.target)) return
+    if (!e.deltaY || !Number.isFinite(e.deltaY) || e.defaultPrevented || e.altKey || e.metaKey) return
+    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+    if (e.cancelable) e.preventDefault()
+    opts.onWheelZoom(wheelZoomFactor(e), e.clientX, e.clientY)
   }
   el.addEventListener('touchmove', onTouchMove, { passive: false })
   el.addEventListener('gesturestart', onGesture, { passive: false })
