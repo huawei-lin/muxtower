@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ConversationItem } from './api/types'
-import { CONFIRM_MS, GRACE_MS, confirmed, newestSeq, ranCommands, stateOf, useOutbox, type Outgoing } from './outbox'
+import { CONFIRM_MS, GRACE_MS, confirmed, isUnechoed, newestSeq, ranCommands, stateOf, useOutbox, type Outgoing } from './outbox'
 
 const prompt = (seq: number, text: string): ConversationItem => ({ seq, kind: 'prompt', text })
 const reply = (seq: number): ConversationItem => ({ seq, kind: 'reply', text: 'ok' })
@@ -152,4 +152,14 @@ it('a conversation started again: the slash commands sent before it was first se
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('isUnechoed: a slash command or a line starting with a declared shell prefix, told by its own words', () => {
+  expect(isUnechoed('/compact')).toBe(true)
+  expect(isUnechoed(' /model opus')).toBe(true)
+  expect(isUnechoed('!ls', ['!'])).toBe(true)
+  expect(isUnechoed('!ls')).toBe(false) // no prefix declared: a prompt
+  expect(isUnechoed('/tmp/a.md is the file', ['!'])).toBe(false) // a path is no command
+  expect(isUnechoed('run it! now', ['!'])).toBe(false)
+  expect(isUnechoed('x', [''])).toBe(false)
 })

@@ -27,6 +27,9 @@ export interface Outgoing {
   held?: boolean
   /** Its request failed (why, as the daemon or the browser said): not sent; shown with Retry. */
   failed?: string
+  /** A command to the agent's CLI (`unechoed`), which its conversation may never record: it is not waited for
+   *  there, and leaves once delivered. */
+  unechoed?: boolean
 }
 
 /** What a waiting message looks like: on its way, in the agent's queue, sent and waiting for the
@@ -42,7 +45,7 @@ interface Outbox {
   /** Per session (`daemonId/sessionId`, as drafts are keyed), in the order sent. Not persisted: a
    *  reload shows the conversation as the daemon has it. */
   sent: Record<string, Outgoing[]>
-  add: (key: string, text: string, afterSeq: number, queued?: boolean) => string
+  add: (key: string, text: string, afterSeq: number, queued?: boolean, unechoed?: boolean) => string
   settle: (key: string, id: string, held?: boolean) => void
   /** Its request failed: it stays, said so, until sent again or put away. */
   fail: (key: string, id: string, reason: string) => void
@@ -55,9 +58,17 @@ interface Outbox {
 
 export const useOutbox = create<Outbox>()((set) => ({
   sent: {},
-  add: (key, text, afterSeq, queued) => {
+  add: (key, text, afterSeq, queued, unechoed) => {
     const id = randomId()
-    const entry: Outgoing = { id, text, sentAt: Date.now(), afterSeq, sending: true, ...(queued ? { queued } : {}) }
+    const entry: Outgoing = {
+      id,
+      text,
+      sentAt: Date.now(),
+      afterSeq,
+      sending: true,
+      ...(queued ? { queued } : {}),
+      ...(unechoed ? { unechoed } : {}),
+    }
     set((s) => ({ sent: { ...s.sent, [key]: [...(s.sent[key] ?? []), entry] } }))
     return id
   },
@@ -95,6 +106,22 @@ export const useOutbox = create<Outbox>()((set) => ({
       return { sent }
     }),
 }))
+
+/** Input its agent's CLI runs itself, which its conversation may never show: a slash command (Claude Code may write no
+ *  prompt for a local one, only a `local_command` event; Codex writes none), or a line its prompt runs as a shell
+ *  command (the session's `shell_prefixes`, as its runtime declares them). Told by the message itself, never by the
+ *  agent. Only where the session confirms a typed message's Enter (`submit_checked`) is it let go once delivered:
+ *  elsewhere nothing but its conversation tells, and it is waited for there as any message. */
+export const isUnechoed = (text: string, shellPrefixes: readonly string[] = []) => {
+  const start = text.trimStart()
+  return isSlashCommand(text) || shellPrefixes.some((prefix) => prefix && start.startsWith(prefix))
+}
+
+/** Delivered, as far as anything will tell: its request went through (an Enter the agent did not take is said by
+ *  the session's own `unsent`, which is why only a session with `submit_checked` marks it `unechoed`), and, if it waited in the agent's queue, the agent has stopped working since. For
+ *  input the conversation may never show (`unechoed`): it leaves then, neither waited for nor said not sent. */
+export const delivered = (message: Outgoing, working: boolean) =>
+  !!message.unechoed && !message.sending && message.failed === undefined && !(message.queued && working)
 
 // How a prompt may be recorded otherwise than typed: Claude Code wraps pasted text in tags (older versions
 // kept only a placeholder for it), and spacing changes.

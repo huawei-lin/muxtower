@@ -175,7 +175,15 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const atPrompt = !!session.capabilities.holds_dialog_input && dialogShown
   const textDialog =
     session.pending?.takes_text && session.matched_rule ? { rule: session.matched_rule, login: !!session.pending.login } : undefined
-  const outgoing = useOutgoing(daemonId, session.id, hasConversation ? conversation.data : undefined, active, atPrompt)
+  const outgoing = useOutgoing(
+    daemonId,
+    session.id,
+    hasConversation ? conversation.data : undefined,
+    active,
+    atPrompt,
+    session.capabilities.shell_prefixes,
+    !!session.capabilities.submit_checked, // older daemons: absent, so waited for as any message
+  )
   // What waits in the agent's queue can be sent in now: under its message in the conversation, else (the
   // terminal, or a message not sent from this page) as a chip in the composer's toolbar.
   const now = useSendNow(daemonId, session.id, session.queue)

@@ -1,4 +1,5 @@
 import { listingFrom } from '@/lib/api/listing'
+import { isSlashCommand } from '@/lib/slash-command'
 import type { ConversationItem, PendingAction, ServerFrame, Session, TeamTask } from '@/lib/api/types'
 import { type Line, WIDTH, render } from './scenes/terminal'
 import { asksOf } from './triggers'
@@ -139,6 +140,9 @@ export class World {
     const scene = this.scenes.get(id)
     // At work with its queue in use (the demo's `?queued`): what is sent waits there, as with a working agent.
     if (scene?.session.queue === 'ready') return
+    // A slash command runs in the agent's CLI and leaves nothing in its conversation, as a local command of
+    // Claude Code's (recorded as no prompt) or any of Codex's (not recorded).
+    if (text && isSlashCommand(text)) return
     if (scene && text?.trim() && enter) this.play(id, scene.reply?.(text.trim()) ?? [])
   }
 
