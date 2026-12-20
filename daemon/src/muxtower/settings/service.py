@@ -27,7 +27,7 @@ from muxtower.infra.db import Database
 from muxtower.settings.catalog import ARGS_PREFIX, BY_KEY, FIELDS, args_field
 from muxtower.settings.catalog import Field as CatalogField
 from muxtower.settings.models import SettingView, Source
-from muxtower.settings.old_keys import MODE_KEY, OLD_KEYS, aliased, folded, in_step
+from muxtower.settings.old_keys import MODE_KEY, aliased, folded, in_step, old_keys_for
 
 logger = logging.getLogger("muxtower.settings")
 
@@ -118,7 +118,8 @@ class SettingsService:
     def locked(self, key: str) -> bool:
         """Set in the config file (or the environment): under its own key, or one it had before."""
         by_file = self.settings.set_by_file
-        return key in by_file or any(new == key and old in by_file for old, (new, _, _) in OLD_KEYS.items())
+        keys = old_keys_for(self.modes())
+        return key in by_file or any(new == key and old in by_file for old, (new, _, _) in keys.items())
 
     def explicit(self, key: str) -> tuple[bool, Any, str | None]:
         """Whether `key` is set (by the config file or the environment, else by a stored change), its value, and
@@ -137,7 +138,8 @@ class SettingsService:
         """Sets each (None: back to its default), all or none: an unknown key, one the config file sets
         or a value it does not take changes nothing. An old launch key stands for its new one."""
         checked: dict[str, Any] = {}
-        for key, value in aliased(values, self.settings.launch.mode).items():
+        runtimes = self.modes()
+        for key, value in aliased(values, self.settings.launch.mode, runtimes).items():
             field = self._field_of(key)
             if self.locked(key):
                 raise Conflict(f"{key} is set in the config file; change it there")
@@ -170,7 +172,7 @@ class SettingsService:
                 checked.setdefault(cleared, None)
         now = datetime.now(UTC).isoformat()
         with self.db.connect() as conn:
-            for key, value in {**checked, **in_step(checked)}.items():
+            for key, value in {**checked, **in_step(checked, runtimes)}.items():
                 if value is None:
                     conn.execute("DELETE FROM settings_values WHERE key = ?", (key,))
                 else:
@@ -232,7 +234,7 @@ class SettingsService:
         with self.db.connect() as conn:
             rows = conn.execute("SELECT key, value, updated_at FROM settings_values").fetchall()
         found = {row["key"]: (json.loads(row["value"]), row["updated_at"]) for row in rows}
-        return folded(found)
+        return folded(found, self.modes())
 
     def _view(self, field: CatalogField, stored: dict[str, Any]) -> SettingView:
         key = field.key

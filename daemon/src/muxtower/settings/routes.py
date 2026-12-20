@@ -8,6 +8,7 @@ from muxtower.errors import Conflict, Invalid
 from muxtower.settings.catalog import HUB_ONLY, field_of
 from muxtower.settings.layout import GROUP_IDS, OTHER_GROUP, SettingsLayout, layout
 from muxtower.settings.models import SettingView
+from muxtower.settings.old_keys import MODE_KEY
 from muxtower.settings.service import SettingsService
 
 router = APIRouter(prefix="/v1", tags=["settings"])
@@ -77,6 +78,11 @@ def change_settings(
                 request.app.state.nodes.set_default_folder(node, folder)
             except Exception:  # noqa: BLE001, S110 - an older node: told on its next link
                 pass
+        mode_view = next((s for s in listed if s.key == MODE_KEY), None)
+        if mode_view is not None and isinstance(mode_view.value, dict):
+            request.app.state.nodes.set_default_modes(
+                node, {str(k): str(v) for k, v in mode_view.value.items() if isinstance(v, str)}
+            )
         return MachineSettings(machine=node, settings=listed)
     service: SettingsService = request.app.state.feature_settings
     return MachineSettings(machine=request.app.state.daemon_name, settings=service.change(body.values, device.name))

@@ -8,6 +8,8 @@ import { daemonKey } from '@/lib/query'
 /** What other features read that a setting changes: their queries' keys, read again after a change of it. */
 const FOLLOWS: Record<string, (daemonId: string) => (readonly unknown[])[]> = {
   [ENABLED_SETTING]: (id) => [planUsageKey(id)],
+  'launch.mode': (id) => [daemonKey(id, 'runtimes'), daemonKey(id, 'nodes')],
+  'sessions.default_cwd': (id) => [daemonKey(id, 'me'), daemonKey(id, 'nodes')],
 }
 
 /** A machine's feature settings: the daemon's own, or (`node`) a node's, which its hub asks over the link. */

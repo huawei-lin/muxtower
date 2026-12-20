@@ -233,6 +233,14 @@ class LaunchSettings(BaseModel):
                 mode.setdefault(runtime, data.pop(mode_key))  # the new key wins where both are given
             if args_key in data:
                 args.setdefault(runtime, data.pop(args_key))
+        # Also accept legacy `<runtime>_mode` / `<runtime>_args` keys for any other runtime (e.g. custom or
+        # newly added runtimes) before `without(modes)` validates them against installed runtimes.
+        known_fields = {"mode", "args", "agents_may_escalate"}
+        for key in [k for k in data if k not in known_fields]:
+            if key.endswith("_mode") and (slug := key.removesuffix("_mode")):
+                mode.setdefault(slug.replace("_", "-"), data.pop(key))
+            elif key.endswith("_args") and (slug := key.removesuffix("_args")):
+                args.setdefault(slug.replace("_", "-"), data.pop(key))
         for runtime in [r for r, v in mode.items() if not isinstance(v, str)]:
             logger.error("ignoring launch.mode for %s: not a mode name", runtime)
             del mode[runtime]
