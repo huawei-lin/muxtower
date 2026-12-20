@@ -301,3 +301,68 @@ def test_a_resolve_after_the_read_voids_its_stale_evidence(pane: Pane, monkeypat
     p.hook("Stop", OTHER, last_assistant_message="unverified")
     assert p.sessions.live_of(p.sid).conflict is None
     assert p.sessions.live_of(p.sid).main_thread == THREAD
+
+
+async def test_a_resolve_inside_the_read_window_is_read_again(pane: Pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = pane
+    conflicted(p, monkeypatch)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    reader = p.monitor.processes
+    strict = reader.only_root
+    raced = []
+
+    def racing(pid: int, thread: str) -> bool | None:
+        if thread == OTHER and not raced:  # after the evidence was taken, before this report's own read
+            raced.append(thread)
+            open_files(p, THREAD)
+            p.capture(screens.CODEX_IDLE)  # the main alone: resolved
+            assert p.sessions.live_of(p.sid).conflict is None
+            open_files(p, THREAD, OTHER)
+        return strict(pid, thread)
+
+    monkeypatch.setattr(reader, "only_root", racing)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    monkeypatch.setattr(reader, "only_root", strict)
+    assert p.sessions.live_of(p.sid).conflict == OTHER
+    await answers_refused(p)
+
+
+def test_a_sole_read_overtaken_by_fresh_conflict_evidence_never_rebinds(
+    pane: Pane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = pane
+    conflicted(p, monkeypatch)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    open_files(p, OTHER)  # the main closed a moment
+    reader = p.monitor.processes
+    strict = reader.only_root
+    raced = []
+
+    def racing(pid: int, thread: str) -> bool | None:
+        found = strict(pid, thread)
+        if thread == OTHER and not raced:  # read alone; then both open again, and seen so by another report
+            raced.append(thread)
+            open_files(p, THREAD, OTHER)
+            p.hook("Stop", OTHER, last_assistant_message="unverified")
+        return found
+
+    monkeypatch.setattr(reader, "only_root", racing)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    live = p.sessions.live_of(p.sid)
+    assert live.main_thread == THREAD and live.conflict == OTHER
+
+
+@pytest.mark.parametrize("alone", [True, False])
+def test_reads_that_keep_racing_are_bounded_and_withheld(
+    pane: Pane, monkeypatch: pytest.MonkeyPatch, alone: bool
+) -> None:
+    p = pane
+    p.hook("SessionStart")
+    p.capture(screens.CODEX_IDLE)
+    live = p.sessions.live_of(p.sid)
+    reads = Mock(side_effect=lambda record, thread: (alone, live.evidence - 1))  # always overtaken
+    monkeypatch.setattr(p.sessions, "only_open", reads)
+    p.hook("Stop", OTHER, last_assistant_message="unverified")
+    assert reads.call_count == 2
+    assert live.main_thread == THREAD and live.conflict is None
+    assert p.sessions.get(p.sid).last_message is None

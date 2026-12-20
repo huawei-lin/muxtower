@@ -57,6 +57,7 @@ logger = logging.getLogger("muxtower.sessions")
 AccountInfos = list[AccountInfo]
 
 DEFAULT_COLS, DEFAULT_ROWS = 120, 40
+READ_ATTEMPTS = 2  # reads of a pane's open rollouts for one report while conflict evidence keeps moving
 
 
 @dataclass(frozen=True)
@@ -648,13 +649,18 @@ class SessionService:
         # A root this session showed before may be a late report as well as a missed /resume back to it: only
         # its SessionStart (or a pending one's proof) returns there. A novel one is a missed /new.
         thread = event.session_id
-        if seen is not None and thread and thread not in self.repo.agent_ids_of(record.id):
-            # Alone: it replaces the main. Beside another complete root: unknown, never a switch, until verified.
-            alone, read = self.only_open(record, thread)
-            if alone is not None:
-                beside = None if alone else (seen, read)
-                result, _ = self._apply_hook(record, live, hook_token, event, seen if alone else None, beside)
-        return result
+        if seen is None or not thread or thread in self.repo.agent_ids_of(record.id):
+            return result
+        # Alone: it replaces the main. Beside another complete root: unknown, never a switch, until verified.
+        # Conflict evidence that moved during a read asks for a fresh one, a bounded number of times.
+        for _ in range(READ_ATTEMPTS):
+            alone, evidence = self.only_open(record, thread)
+            if alone is None:
+                return result
+            result, again = self._apply_hook(record, live, hook_token, event, (seen, alone, evidence))
+            if again is None:
+                return result
+        return result  # still racing: withheld
 
     def _apply_hook(
         self,
@@ -662,12 +668,11 @@ class SessionService:
         live: LiveSession,
         hook_token: str,
         event: HookEvent,
-        only_open: int | None,
-        beside: tuple[int, int] | None = None,
+        read: tuple[int, bool, int] | None,
     ) -> tuple[HookResult | None, int | None]:
-        """The result; for a refused report only the pane's open rollouts can settle, the revision it saw. `beside`:
-        that revision and the evidence revision before a read that found its root open beside another: unknown
-        unless an identity changed since, or a conflict was resolved after that read began."""
+        """The result, and for a report only the pane's open rollouts can settle, the identity revision it saw (a
+        first pass) or that the read must be made again (`read`: that revision, whether its root was open alone or
+        beside another, and the conflict evidence revision taken just before the read)."""
         session_id = record.id
         runtime = self.runtime_of(record)
         key = runtime.config.hooks if runtime else None
@@ -676,9 +681,14 @@ class SessionService:
         with live.writing:
             if not self.holds_token(session_id, hook_token) or self.live.get(session_id) is not live:
                 raise Unauthorized("expired hook session")
+            if read is not None and read[0] != live.revision:
+                return None, None  # an identity changed since: the report is refused
+            if read is not None and read[2] != live.evidence:
+                return None, read[0]  # a conflict set, seen or resolved during the read: read again
             before = self.effective(record).state
             guarded, pending, main = live.multiple_threads, live.pending_start, live.main_thread
-            accepted = pane_threads.accept(live, record, transcripts, event, only_open)
+            sole = read[0] if read is not None and read[1] else None
+            accepted = pane_threads.accept(live, record, transcripts, event, sole)
             started = accepted and event.hook_event_name == "SessionStart"
             if started or (live.main_thread, live.pending_start) != (main, pending):
                 live.revision += 1
@@ -688,7 +698,7 @@ class SessionService:
             if accepted and live.conflict and (started or live.main_thread != main):
                 live.conflict = None  # its identity verified: an explicit start or a recovery
                 live.effective = None
-            if accepted is None and beside == (live.revision, live.evidence) and event.session_id:
+            if accepted is None and read is not None and not read[1] and event.session_id:
                 live.evidence += 1  # fresh evidence of the conflict: a capture read before it cannot clear it
                 if live.conflict == event.session_id:
                     return None, None
@@ -705,7 +715,7 @@ class SessionService:
                 if live.pending_start != pending:
                     pane_threads.stamp(live, record)
                     self._save_hook(session_id, live, False)
-                return None, live.revision if accepted is None and beside is None else None
+                return None, live.revision if accepted is None and read is None else None
             if event.transcript_path:
                 live.hook_transcript = event.transcript_path
             if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:

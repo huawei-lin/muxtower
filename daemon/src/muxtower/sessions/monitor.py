@@ -205,12 +205,15 @@ class Monitor(Reconciler):
         """Blocking, outside the writer lock. `PaneThreads.only_root` for the pane's agent, read now through the
         reader capture uses for its account (None when the pane is gone or another one), and the session's
         conflict evidence revision taken just before the read."""
-        evidence = self.service.live_of(record.id).evidence
+        live = self.service.live_of(record.id)
         pane = self._pane(record)
         if pane is None or not pane.pid:
-            return None, evidence
+            return None, live.evidence
         reader, _, _, _ = self._reader(record, pane.pid)
-        return (reader.only_root(pane.pid, thread) if isinstance(reader, PaneThreads) else None), evidence
+        if not isinstance(reader, PaneThreads):
+            return None, live.evidence
+        evidence = live.evidence
+        return reader.only_root(pane.pid, thread), evidence
 
     def tick(self) -> TickResult:
         """Blocking: runs tmux. Called from a worker thread by run_loop."""
