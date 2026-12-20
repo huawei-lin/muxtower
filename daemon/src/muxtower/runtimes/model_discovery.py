@@ -4,16 +4,20 @@ Each runtime TOML may declare a generic `model_discovery` strategy:
 - `cli-table`: runs `[binary, *models_command]` and parses `<id>  <Label>` lines (strips ANSI and spinner `\\r`).
 - `cli-lines`: runs `[binary, *models_command]` and parses one model id per line (e.g. `provider/model`).
 - `models-cache-json`: reads `models_cache.json` inside the runtime's `agent_home` (`agents/home.py`).
+- `app-server-rpc`: queries `[binary, *models_command]` via stdio JSON-RPC (`initialize` -> `model/list`),
+  seeding/falling back from `models_cache.json` inside `agent_home`.
+- `model-catalog-dir`: reads the newest catalog JSON inside `agent_home/cache/model-catalog`.
 
 `ModelCatalog` caches results in memory with a TTL and runs discovery on a background thread so `GET /v1/runtimes`
-and node links never block on CLI startup or network calls; shipped/user TOML `[[models]]` always serve as an
-immediate baseline and fallback."""
+and node links never block on CLI startup or network calls; shipped/user TOML `[[models]]` serve as fallback
+when live discovery has not returned any models."""
 
 from __future__ import annotations
 
 import json
 import logging
 import re
+import select
 import shutil
 import subprocess
 import threading
@@ -21,7 +25,7 @@ import time
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from muxtower.agents.home import agent_home
 from muxtower.runtimes.models import ModelInfo
@@ -111,6 +115,68 @@ def parse_models_cache_json(text: str) -> list[ModelInfo]:
     return out
 
 
+def parse_app_server_models(payload: Any) -> list[ModelInfo]:
+    """Parses the `result.data` array returned by an app-server JSON-RPC `model/list` call."""
+    if isinstance(payload, dict):
+        entries = payload.get("data")
+    else:
+        entries = payload
+    if not isinstance(entries, list):
+        return []
+    seen: set[str] = set()
+    defaults: list[ModelInfo] = []
+    others: list[ModelInfo] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("hidden") is True:
+            continue
+        raw_id = entry.get("id") or entry.get("model") or entry.get("slug")
+        if not isinstance(raw_id, str):
+            continue
+        model_id = raw_id.strip()
+        if not MODEL_ID_RE.fullmatch(model_id) or model_id in seen:
+            continue
+        raw_label = entry.get("displayName") or entry.get("display_name") or entry.get("name") or model_id
+        label = raw_label.strip() if isinstance(raw_label, str) and raw_label.strip() else model_id
+        seen.add(model_id)
+        info = ModelInfo(id=model_id, label=label)
+        if entry.get("isDefault") is True:
+            defaults.append(info)
+        else:
+            others.append(info)
+    return [*defaults, *others]
+
+
+def parse_model_catalog_json(text: str) -> list[ModelInfo]:
+    """Parses a CLI model-catalog JSON (`catalog.config.models`), skipping disabled or deprecated entries."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return []
+    catalog = data.get("catalog") if isinstance(data, dict) else None
+    cfg = catalog.get("config") if isinstance(catalog, dict) else None
+    entries = cfg.get("models") if isinstance(cfg, dict) else None
+    if not isinstance(entries, list):
+        return []
+    seen: set[str] = set()
+    out: list[ModelInfo] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("disabled") is True or entry.get("section") == "deprecated":
+            continue
+        raw_id = entry.get("id")
+        if not isinstance(raw_id, str):
+            continue
+        model_id = raw_id.strip()
+        if not MODEL_ID_RE.fullmatch(model_id) or model_id in seen:
+            continue
+        raw_label = entry.get("name") or entry.get("short_name") or model_id
+        label = raw_label.strip() if isinstance(raw_label, str) and raw_label.strip() else model_id
+        seen.add(model_id)
+        out.append(ModelInfo(id=model_id, label=label))
+    return out
+
+
 def _run_models_command(config: RuntimeConfig) -> str | None:
     if not config.models_command:
         return None
@@ -157,11 +223,96 @@ def _discover_models_cache_json(config: RuntimeConfig, home: Path | None) -> lis
         return []
 
 
+def _discover_app_server_rpc(config: RuntimeConfig, home: Path | None) -> list[ModelInfo]:
+    binary = shutil.which(config.binary) if config.models_command else None
+    if binary:
+        proc: subprocess.Popen[str] | None = None
+        try:
+            proc = subprocess.Popen(  # noqa: S603 - binary and subcommand from runtime registry, no shell
+                [binary, *config.models_command],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+            assert proc.stdin is not None and proc.stdout is not None
+            init_req = {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"clientInfo": {"name": "muxtower", "version": "0.1"}},
+            }
+            list_req = {"jsonrpc": "2.0", "id": 2, "method": "model/list", "params": {}}
+            proc.stdin.write(json.dumps(init_req) + "\n" + json.dumps(list_req) + "\n")
+            proc.stdin.flush()
+            deadline = time.monotonic() + COMMAND_TIMEOUT_SECONDS
+            while time.monotonic() < deadline:
+                remaining = max(0.05, deadline - time.monotonic())
+                ready, _, _ = select.select([proc.stdout], [], [], remaining)
+                if not ready:
+                    break
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict) and msg.get("id") == 2 and "result" in msg:
+                    found = parse_app_server_models(msg["result"])
+                    if found:
+                        return found
+                    break
+        except (OSError, ValueError) as exc:
+            logger.debug("app-server model discovery for %s failed: %s", config.name, exc)
+        finally:
+            if proc is not None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=2.0)
+                except (OSError, subprocess.TimeoutExpired):
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=1.0)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+    return _discover_models_cache_json(config, home)
+
+
+def _discover_model_catalog_dir(config: RuntimeConfig, home: Path | None) -> list[ModelInfo]:
+    root = agent_home(config, home=home)
+    if root is None:
+        return []
+    catalog_dir = root / "cache" / "model-catalog"
+    try:
+        if not catalog_dir.is_dir():
+            return []
+        candidates = [p for p in catalog_dir.glob("*.json") if p.is_file() and not p.name.endswith(".badges.json")]
+        if not candidates:
+            return []
+        newest = max(candidates, key=lambda p: p.stat().st_mtime)
+        return parse_model_catalog_json(newest.read_text(encoding="utf-8"))
+    except OSError as exc:
+        logger.debug("reading model catalog under %s failed: %s", catalog_dir, exc)
+        return []
+
+
 MODEL_DISCOVERERS: dict[str, Discoverer] = {
     "cli-table": _discover_cli_table,
     "cli-lines": _discover_cli_lines,
     "models-cache-json": _discover_models_cache_json,
+    "app-server-rpc": _discover_app_server_rpc,
+    "model-catalog-dir": _discover_model_catalog_dir,
 }
+
+
+def _fast_local_seed(config: RuntimeConfig, home: Path | None) -> list[ModelInfo]:
+    """Instant local-file seed on cache miss (zero subprocesses), before background discovery completes."""
+    if config.model_discovery in ("models-cache-json", "app-server-rpc"):
+        return _discover_models_cache_json(config, home)
+    if config.model_discovery == "model-catalog-dir":
+        return _discover_model_catalog_dir(config, home)
+    return []
 
 
 def read_cli_defaults(config: RuntimeConfig, *, home: Path | None = None) -> tuple[str | None, str | None]:
@@ -194,17 +345,6 @@ def read_cli_defaults(config: RuntimeConfig, *, home: Path | None = None) -> tup
     return _pick(spec.model_key), _pick(spec.effort_key)
 
 
-def merge_models(discovered: list[ModelInfo], static: list[ModelInfo]) -> list[ModelInfo]:
-    """Combines discovered models (first) with static TOML presets, deduplicating by `id`."""
-    seen: set[str] = set()
-    merged: list[ModelInfo] = []
-    for item in (*discovered, *static):
-        if item.id not in seen:
-            seen.add(item.id)
-            merged.append(item)
-    return merged
-
-
 class ModelCatalog:
     """In-memory cached model discovery for runtimes, refreshed asynchronously in the background."""
 
@@ -224,10 +364,11 @@ class ModelCatalog:
         self._cache: dict[str, tuple[float, list[ModelInfo]]] = {}
         self._inflight: set[str] = set()
 
-    def models_for(self, config: RuntimeConfig) -> list[ModelInfo]:
+    def lookup(self, config: RuntimeConfig) -> tuple[list[ModelInfo], bool]:
+        """Returns `(models, discovered)`: live/cached discovered models when available, else TOML presets."""
         static = [ModelInfo(id=m.id, label=m.label) for m in config.models]
         if not self.enabled or not config.model_discovery or config.model_discovery not in MODEL_DISCOVERERS:
-            return static
+            return static, False
         now = time.monotonic()
         need_refresh = False
         with self._lock:
@@ -236,9 +377,16 @@ class ModelCatalog:
             if config.name not in self._inflight and (cached is None or now >= cached[0]):
                 self._inflight.add(config.name)
                 need_refresh = True
+        if not discovered:
+            discovered = _fast_local_seed(config, self.home)
         if need_refresh:
             self._spawn_refresh(config)
-        return merge_models(discovered, static)
+        if discovered:
+            return discovered, True
+        return static, False
+
+    def models_for(self, config: RuntimeConfig) -> list[ModelInfo]:
+        return self.lookup(config)[0]
 
     def warm(self, configs: list[RuntimeConfig]) -> None:
         """Triggers non-blocking background discovery for every configured runtime."""

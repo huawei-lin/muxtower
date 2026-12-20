@@ -21,8 +21,10 @@ from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import PROTOCOL, Hello
 from muxtower.runtimes.model_discovery import (
     ModelCatalog,
+    parse_app_server_models,
     parse_cli_lines,
     parse_cli_table,
+    parse_model_catalog_json,
     parse_models_cache_json,
     read_cli_defaults,
 )
@@ -204,17 +206,69 @@ class TestModelDiscovery:
             ModelInfo(id="gpt-5.5-preview", label="GPT-5.5 Preview"),
         ]
 
+        monkeypatch.setattr("muxtower.runtimes.model_discovery.shutil.which", lambda _: None)
         changed = threading.Event()
         catalog = ModelCatalog(home=tmp_path, on_change=changed.set, enabled=True)
-        # First call returns immediately (non-blocking) with static presets and starts background refresh.
+        # First call returns fast local seed immediately (non-blocking) and schedules background refresh.
         initial = catalog.models_for(RUNTIMES["codex"].config)
-        assert any(m.id == "gpt-5.4" for m in initial)
+        assert initial == [
+            ModelInfo(id="gpt-5.4", label="GPT-5.4 Latest"),
+            ModelInfo(id="gpt-5.5-preview", label="GPT-5.5 Preview"),
+        ]
         assert changed.wait(timeout=3.0), "background discovery did not fire on_change"
         refreshed = catalog.models_for(RUNTIMES["codex"].config)
         assert refreshed[0] == ModelInfo(id="gpt-5.4", label="GPT-5.4 Latest")
         assert any(m.id == "gpt-5.5-preview" for m in refreshed)
-        # Deduped: static gpt-5.4 is not duplicated after discovered gpt-5.4.
-        assert [m.id for m in refreshed].count("gpt-5.4") == 1
+
+    def test_parse_app_server_models_orders_default_first_and_skips_hidden(self) -> None:
+        payload = {
+            "data": [
+                {"id": "gpt-6.2-astra", "displayName": "GPT-6.2-Astra", "hidden": False, "isDefault": False},
+                {"id": "gpt-hidden", "displayName": "Hidden", "hidden": True, "isDefault": False},
+                {"id": "gpt-6.3-astra", "displayName": "GPT-6.3-Astra", "hidden": False, "isDefault": True},
+            ]
+        }
+        assert parse_app_server_models(payload) == [
+            ModelInfo(id="gpt-6.3-astra", label="GPT-6.3-Astra"),
+            ModelInfo(id="gpt-6.2-astra", label="GPT-6.2-Astra"),
+        ]
+
+    def test_parse_model_catalog_dir_skips_badges_and_deprecated(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HOME", str(tmp_path))
+        claude_dir = tmp_path / "claude-home"
+        cat_dir = claude_dir / "cache" / "model-catalog"
+        cat_dir.mkdir(parents=True)
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
+        (cat_dir / "abc-cc.badges.json").write_text(
+            '{"catalog":{"config":{"models":[{"id":"bad"}]}}}', encoding="utf-8"
+        )
+        catalog_json = json.dumps(
+            {
+                "catalog": {
+                    "config": {
+                        "models": [
+                            {"id": "claude-opus-5-5", "name": "Opus 5.5", "section": "main"},
+                            {"id": "claude-sonnet-5-5", "name": "Sonnet 5.5", "section": "main"},
+                            {"id": "claude-old", "name": "Old", "section": "deprecated", "disabled": True},
+                        ]
+                    }
+                }
+            }
+        )
+        (cat_dir / "abc-cc.json").write_text(catalog_json, encoding="utf-8")
+        assert parse_model_catalog_json(catalog_json) == [
+            ModelInfo(id="claude-opus-5-5", label="Opus 5.5"),
+            ModelInfo(id="claude-sonnet-5-5", label="Sonnet 5.5"),
+        ]
+        catalog = ModelCatalog(home=tmp_path, enabled=True)
+        models, discovered = catalog.lookup(RUNTIMES["claude-code"].config)
+        assert discovered is True
+        assert models == [
+            ModelInfo(id="claude-opus-5-5", label="Opus 5.5"),
+            ModelInfo(id="claude-sonnet-5-5", label="Sonnet 5.5"),
+        ]
 
 
 class TestLaunchPrefsPersistenceAndApi:

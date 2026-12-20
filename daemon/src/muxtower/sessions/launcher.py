@@ -45,17 +45,17 @@ class Launcher:
         out: list[RuntimeInfo] = []
         for rt in local.runtimes.values():
             pref = prefs.get(rt.name)
-            models = (
-                catalog.models_for(rt.config)
-                if catalog is not None
-                else [ModelInfo(id=m.id, label=m.label) for m in rt.config.models]
-            )
+            if catalog is not None:
+                models, discovered = catalog.lookup(rt.config)
+            else:
+                models, discovered = [ModelInfo(id=m.id, label=m.label) for m in rt.config.models], False
             efforts = [EffortInfo(id=e.id, label=e.label) for e in rt.config.effort_levels]
             effort_ids = {e.id for e in efforts}
             cli_model, cli_effort = read_cli_defaults(rt.config, home=catalog.home if catalog is not None else None)
             default_model = (
                 (pref.model if pref and pref.model else None)
                 or cli_model
+                or (models[0].id if discovered and models else None)
                 or rt.config.default_model
                 or (models[0].id if models else None)
             )

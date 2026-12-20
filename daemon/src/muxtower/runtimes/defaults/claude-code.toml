@@ -58,6 +58,7 @@ option_values = [
 ]
 model_args = ["--model", "{model}"]
 model_options = ["--model"]
+model_discovery = "model-catalog-dir"
 default_model = "sonnet"
 effort_args = ["--effort", "{effort}"]
 effort_options = ["--effort"]
@@ -502,6 +503,10 @@ label = "Opus"
 [[models]]
 id = "sonnet"
 label = "Sonnet"
+
+[[models]]
+id = "fable"
+label = "Fable"
 
 [[models]]
 id = "haiku"
