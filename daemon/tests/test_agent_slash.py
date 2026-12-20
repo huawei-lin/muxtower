@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from muxtower.errors import Conflict
 from muxtower.mcp.sender import headed
 from muxtower.runtimes.spec import RuntimeConfig, load_runtimes
-from muxtower.sessions.shell_prefix import refuse_slash, slash_command
+from muxtower.sessions.shell_prefix import SlashRule, refuse_slash, runtime_slash_rule, slash_command
 from muxtower.slash.syntax import command_word
 from tests.fakes import FakeTmux
 from tests.test_runtime_overlay import SHIPPED, load
@@ -101,6 +101,9 @@ def test_the_runtime_says_whether_its_paste_is_one_prompt(tmp_path: Path) -> Non
     assert all(shipped[n].config.paste_is_one_prompt for n in ("claude-code", "codex", "opencode"))
     assert not shipped["antigravity"].config.paste_is_one_prompt  # not seen to turn on bracketed paste
     refuse_slash("looks good\n/login", shipped["claude-code"], "x")
+    rule = runtime_slash_rule(shipped["claude-code"])
+    assert rule.one_prompt and "compact" in rule.allowed
+    assert runtime_slash_rule(None) == SlashRule([], False)  # not known here: nothing allowed, every line
     with pytest.raises(Conflict, match="/login"):
         refuse_slash("looks good\n/login", shipped["antigravity"], "x")
     with pytest.raises(Conflict, match="/login"):
