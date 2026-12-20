@@ -22,6 +22,7 @@ def test_each_runtime_says_its_modes_and_what_they_add() -> None:
     assert launch_args(CLAUDE, "agent", [], ["hi"]) == ["hi"]  # its own settings: nothing added
     assert launch_args(CLAUDE, "plan", ["--model", "opus"], []) == ["--permission-mode", "plan", "--model", "opus"]
     assert launch_args(CODEX, "untrusted", [], []) == ["--sandbox", "read-only", "--ask-for-approval", "on-request"]
+    assert launch_args(CODEX, "approve-for-me", [], []) == ["--approve-for-me"]
     assert launch_args(CODEX, "full-auto", [], []) == ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
     assert mode_of(["--model", "opus", "--permission-mode", "acceptEdits"], CLAUDE) == "acceptEdits"
     for mode in CODEX.permission_modes:

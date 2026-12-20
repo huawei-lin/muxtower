@@ -64,8 +64,8 @@ models_command = ["app-server"]
 effort_args = ["-c", "model_reasoning_effort={effort}"]
 effort_options = ["model_reasoning_effort"]
 default_effort = "high"
-# Its composer ("› " and what is typed, including wrapped lines, not a "› 1." choice). While it shows, no dialog is up.
-prompt = '^›(?!\s*\d+\.)[^\n]*(?:\n(?:[ \t]*$|(?![ \t]*[›>•■])[ \t]+\S[^\n]*))*\Z'
+# Its composer ("› " and what is typed, including wrapped lines and border rules, not a "› 1." choice). While it shows, no dialog is up.
+prompt = '^›(?!\s*\d+\.)[^\n]*(?:\n(?:[ \t]*$|[─━╌]{4,}[ \t]*$|(?![ \t]*[›>•■])[ \t]+\S[^\n]*))*\Z'
 prompt_last_lines = 25
 
 [[rules]]
@@ -138,6 +138,7 @@ pattern = 'Question\s+\d+/\d+.*\n(?s:.*)(?i:enter\s+(?:to\s+)?submit\s+answer)'
 # Expanded async follow-up question pane (opened with `shift+←` from `queued-question`).
 name = "async-question"
 state = "needs_answer"
+dismiss_on_input = true
 pattern = '(?i)(?:↑↓\s+choose\s*·\s*enter\s+select\s*·\s*esc\s+dismiss|press\s+a\s+number\s+to\s+choose\s*·\s*esc\s+to\s+dismiss|esc\s+to\s+dismiss\s*·\s*type\s+to\s+continue|submit\s+with\s+unanswered\s+questions\?)'
 
 [[rules]]
@@ -265,14 +266,19 @@ timeout_seconds = 120
 # config.toml decides. A headless Codex session follows `codex.sandbox` and `codex.approval_policy`.
 [[permission_modes]]
 id = "untrusted"
-label = "Ask for all but safe reads"
+label = "Read only"
 args = ["--sandbox", "read-only", "--ask-for-approval", "on-request"]
 
 [[permission_modes]]
 id = "on-request"
-label = "Ask when it wants to"
+label = "Ask for approval"
 args = ["--ask-for-approval", "on-request"]
 usual = true
+
+[[permission_modes]]
+id = "approve-for-me"
+label = "Approve for me"
+args = ["--approve-for-me"]
 
 [[permission_modes]]
 id = "full-auto"
@@ -281,7 +287,7 @@ args = ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
 
 [[permission_modes]]
 id = "full-access"
-label = "Full access, no sandbox"
+label = "Full access"
 args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
 

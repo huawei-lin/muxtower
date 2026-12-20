@@ -270,7 +270,7 @@ def test_approve_opens_async_question_menu_and_selects_option(tmp_path: Path, mo
     rollout = tmp_path / "rollout-test.jsonl"
     _write_rollout(rollout, _sample_rollout_lines("call_menu", options=opts))
     live = sessions.live_of(sid)
-    live.transcript = str(rollout)
+    live.hook_transcript = str(rollout)
     tmux.pane(pane).screen = QUEUED_SCREEN
     monitor.tick()
 
@@ -307,7 +307,7 @@ def test_approve_falls_back_to_cjk_bracketed_paste_when_shortcut_does_not_open(t
     opts = ["planner_v4.py 的 NUM_SAMPLES（默认 256）", "两个都调了"]
     rollout = tmp_path / "rollout-fallback.jsonl"
     _write_rollout(rollout, _sample_rollout_lines("call_paste", options=opts))
-    sessions.live_of(sid).transcript = str(rollout)
+    sessions.live_of(sid).hook_transcript = str(rollout)
     tmux.pane(pane).screen = QUEUED_SCREEN
     monitor.tick()
 
@@ -329,7 +329,7 @@ def test_deny_never_sends_escape_on_main_prompt_if_pane_did_not_open(tmp_path: P
     pane = sessions.record(sid).pane
     rollout = tmp_path / "rollout-deny.jsonl"
     _write_rollout(rollout, _sample_rollout_lines("call_deny", options=["A", "B"]))
-    sessions.live_of(sid).transcript = str(rollout)
+    sessions.live_of(sid).hook_transcript = str(rollout)
     tmux.pane(pane).screen = QUEUED_SCREEN
     monitor.tick()
 
@@ -345,7 +345,7 @@ def test_deny_sends_escape_only_after_async_question_pane_opens(tmp_path: Path, 
     pane = sessions.record(sid).pane
     rollout = tmp_path / "rollout-deny-open.jsonl"
     _write_rollout(rollout, _sample_rollout_lines("call_deny2", options=["A", "B"]))
-    sessions.live_of(sid).transcript = str(rollout)
+    sessions.live_of(sid).hook_transcript = str(rollout)
     tmux.pane(pane).screen = QUEUED_SCREEN
     monitor.tick()
 
@@ -368,7 +368,7 @@ def test_owner_composer_reply_sends_directly_and_clears_queued_question(tmp_path
     pane = sessions.record(sid).pane
     rollout = tmp_path / "rollout-reply.jsonl"
     _write_rollout(rollout, _sample_rollout_lines("call_reply", options=["A", "B"]))
-    sessions.live_of(sid).transcript = str(rollout)
+    sessions.live_of(sid).hook_transcript = str(rollout)
     tmux.pane(pane).screen = QUEUED_SCREEN
     tmux.pane(pane).ansi = QUEUED_SCREEN.replace("Ask Codex to do anything", "\x1b[2mAsk Codex to do anything\x1b[0m")
     monitor.tick()
