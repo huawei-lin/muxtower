@@ -48,6 +48,25 @@ def test_a_wrapped_label_after_a_checkbox_stays_one_choice() -> None:
     ]
 
 
+def test_a_shallower_wrap_above_another_checkbox_row_continues_its_choice() -> None:
+    # Only a row after the list's last checkbox can be its action: a line wrapped shallower mid-list is a label.
+    rt = claude()
+    screen = (
+        "─" * 40 + "\n"
+        "  Pick the folders to index\n"
+        "\n"
+        "  ❯ [ ] alpha with a long label that\n"
+        "      wraps short\n"
+        "    [ ] beta\n"
+        "      Submit\n"
+    )  # fmt: skip
+    menu = rt.parse_menu(screen)
+    assert menu is not None
+    assert [o.label for o in menu.options] == ["[ ] alpha with a long label that wraps short", "[ ] beta", "Submit"]
+    assert [s.key for s in rt.select_steps(menu, "2")] == ["Down", "Enter"]
+    assert [s.key for s in rt.select_steps(menu, "3")] == ["Down", "Down", "Enter"]
+
+
 def test_wrapped_labels_without_checkboxes_still_continue_their_choice() -> None:
     rt = claude()
     width = 50

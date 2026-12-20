@@ -180,7 +180,7 @@ class MenuConfig(BaseModel):
 
     @field_validator("not_choices", "checkboxes")
     @classmethod
-    def anchored_not_choices(cls, patterns: list[str]) -> list[str]:
+    def anchored_patterns(cls, patterns: list[str]) -> list[str]:
         return [_anchored(p) for p in patterns]
 
 
@@ -1154,6 +1154,9 @@ class Runtime:
         labels: list[str] = []
         cursor_index = 0
         label_at: int | None = None  # where the label of the last choice starts, after its checkbox
+        # A list's action row comes after all its checkbox rows: a shallower line above one is a wrapped label.
+        boxed = [i for i in range(first, last + 1) if i != action_at and self._checkbox(lines[i][column:]) is not None]
+        last_box = max(boxed, default=last + 1)
         for i in range(first, last + 1):
             if kind(lines[i]) == "gap" or i in dropped:
                 continue
@@ -1161,7 +1164,13 @@ class Runtime:
             if i == action_at:
                 text = text[len(cursor) :].strip()
             deeper = len(lines[i]) - len(lines[i].lstrip())
-            if kind(lines[i]) == "more" and label_at is not None and deeper < label_at and self._checkbox(text) is None:
+            if (
+                kind(lines[i]) == "more"
+                and label_at is not None
+                and i > last_box
+                and deeper < label_at
+                and self._checkbox(text) is None
+            ):
                 labels.append(text)  # the list's action row, not a wrapped label
                 label_at = None
                 continue
