@@ -42,6 +42,36 @@ describe('useContainSelection', () => {
     expect(html().hasAttribute(SELECTING_ATTR)).toBe(false)
   })
 
+  it('ends when the selected text is dragged away, with or without a pointerup after its drop', () => {
+    render(<Page />)
+    press(screen.getByText('What the agent wrote'))
+    fireEvent.dragStart(screen.getByText('What the agent wrote'))
+    expect(html().hasAttribute(SELECTING_ATTR)).toBe(false)
+    expect(screen.getByTestId('scope').hasAttribute(SELECTING_IN_ATTR)).toBe(false)
+    press(screen.getByText('What the agent wrote'))
+    fireEvent.dragEnd(document)
+    expect(html().hasAttribute(SELECTING_ATTR)).toBe(false)
+  })
+
+  it('contains a press in a scope attached after it mounted', () => {
+    function Late({ shown }: { shown: boolean }) {
+      const scope = useRef<HTMLDivElement>(null)
+      useContainSelection(scope)
+      return shown ? (
+        <div ref={scope} data-testid="late">
+          <p>Shown later</p>
+        </div>
+      ) : null
+    }
+    const { rerender } = render(<Late shown={false} />)
+    rerender(<Late shown />)
+    press(screen.getByText('Shown later'))
+    expect(html().hasAttribute(SELECTING_ATTR)).toBe(true)
+    expect(screen.getByTestId('late').hasAttribute(SELECTING_IN_ATTR)).toBe(true)
+    fireEvent.pointerUp(document)
+    expect(html().hasAttribute(SELECTING_ATTR)).toBe(false)
+  })
+
   it('leaves presses outside it, other buttons and fingers alone', () => {
     render(<Page />)
     press(screen.getByText('The list beside it'))
