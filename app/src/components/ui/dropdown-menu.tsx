@@ -218,6 +218,8 @@ export function DropdownMenuRadioItem({
       className={cn(item, className)}
       aria-labelledby={detail ? ids.label : undefined}
       aria-describedby={detail ? ids.detail : undefined}
+      // Typeahead by the label alone, never the detail's words.
+      textValue={detail && typeof children === 'string' ? children : undefined}
       {...props}
     >
       {detail ? <ItemText label={children} detail={detail} ids={ids} /> : children}

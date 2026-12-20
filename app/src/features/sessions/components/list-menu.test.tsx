@@ -35,7 +35,7 @@ it('lists each grouping with its one line, in the table’s order; Agent and Acc
     'StatusNeeds you, working, idle and the rest',
     "RoleEach session's team role",
     'MachineEach machine, then its folders',
-    'SourceStarted here, found in tmux, or Remote Control',
+    'SourceWhere each session came from',
     'No groupingOne list: what needs you, then the latest',
   ])
   expect(within(menu).getByRole('menuitemradio', { name: 'Project' })).toHaveAttribute('aria-checked', 'true')

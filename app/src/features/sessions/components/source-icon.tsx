@@ -22,6 +22,9 @@ const KINDS: Record<SourceKindId, SourceKind> = {
   remote_control: { icon: Radio, label: 'Remote Control' },
 }
 
+/** Every source kind's words, for copy that must not list them by hand. */
+export const SOURCE_LABELS: readonly string[] = Object.values(KINDS).map((k) => k.label)
+
 /** A source's icon and words: its kind's, or, for a kind of null, the source said as given (`sourceOf`)
  *  under Remote Control's icon: only Remote Control carries an origin, so only its origins can be new to the
  *  app. */

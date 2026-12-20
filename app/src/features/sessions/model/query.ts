@@ -35,21 +35,21 @@ import { needsYou } from '@/lib/needs-you'
 /** What the list shows; hidden and archived sessions are only in their own view, and counted nowhere else. */
 export const VIEWS = ['all', 'needs', 'unread', 'working', 'hidden', 'archived', 'interrupted'] as const
 export type View = (typeof VIEWS)[number]
-export type GroupBy = 'project' | 'status' | 'role' | 'device' | 'agent' | 'source' | 'account' | 'none'
 
 /** One way to group the list, as the List options menu offers it: its key (in the URL and kept on the device),
  *  its label and what it does in one line, the values older apps saved for it (`aliases`), and when it is
  *  offered (`only`: there is more than one agent, or account, to tell apart). */
-export interface GroupOption {
-  key: GroupBy
+export interface GroupOption<K extends string = string> {
+  key: K
   label: string
   detail: string
   aliases?: readonly string[]
   only?: 'agents' | 'accounts'
 }
 
-/** The groupings, in the menu's order: the default first. */
-export const GROUP_OPTIONS: readonly GroupOption[] = [
+/** The groupings, in the menu's order: the default first. Their descriptions say what a grouping does, never
+ *  which runtimes, sources or roles there are (those come from registries and the owner). */
+const OPTIONS = [
   { key: 'project', label: 'Project', detail: 'Each project, across all machines' },
   { key: 'status', label: 'Status', detail: 'Needs you, working, idle and the rest' },
   { key: 'role', label: 'Role', detail: "Each session's team role" },
@@ -62,10 +62,15 @@ export const GROUP_OPTIONS: readonly GroupOption[] = [
     aliases: ['folder', 'machine'],
   },
   { key: 'agent', label: 'Agent', detail: 'Each agent runtime', only: 'agents' },
-  { key: 'source', label: 'Source', detail: 'Started here, found in tmux, or Remote Control' },
+  { key: 'source', label: 'Source', detail: 'Where each session came from' },
   { key: 'account', label: 'Account', detail: 'The account each runs as', only: 'accounts' },
   { key: 'none', label: 'No grouping', detail: 'One list: what needs you, then the latest' },
-]
+] as const satisfies readonly GroupOption[]
+
+/** A grouping's key: one of the table's. */
+export type GroupBy = (typeof OPTIONS)[number]['key']
+
+export const GROUP_OPTIONS: readonly GroupOption<GroupBy>[] = OPTIONS
 
 export const GROUPINGS: readonly GroupBy[] = GROUP_OPTIONS.map((o) => o.key)
 
