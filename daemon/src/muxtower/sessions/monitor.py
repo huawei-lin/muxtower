@@ -29,6 +29,7 @@ from muxtower.sessions.reconcile import Reconciler
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_cwd import TranscriptCwds
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
+from muxtower.sessions.transcript_questions import TranscriptQuestions
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.terminal.ports import PaneInfo
 
@@ -89,6 +90,7 @@ class Monitor(Reconciler):
         self.after_tick: list[Callable[[], None]] = []
         self.screen_feed = ScreenFeed()  # shared with the hub's node screens (app.py)
         self.cwds = TranscriptCwds()  # where each agent works now, read once per version of its transcript
+        self.async_questions = TranscriptQuestions()  # queued async questions read once per transcript version
 
     @property
     def looping(self) -> bool:
@@ -205,6 +207,13 @@ class Monitor(Reconciler):
                 if ansi is not None and (previous is None or previous.ansi != ansi):
                     result.screens[record.id] = ansi
                 live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
+                if classification.state == AgentState.NEEDS_ANSWER and (
+                    classification.above_prompt or not classification.detail or classification.menu is None
+                ):
+                    live.async_questions = self.async_questions.latest(live.transcript) if live.transcript else None
+                else:
+                    live.async_questions = None
+                    live.dismissed_async_question_id = None
                 entered = svc.refresh(record, live, before.state)
                 after = live.effective
                 # First capture, redraws and changes of evidence alone are not turn activity.
@@ -309,10 +318,27 @@ class Monitor(Reconciler):
                 live.attached,
                 live.in_background,
             ):
+                prev_transcript = live.transcript
                 live.remote_id, live.transcript, live.title, live.alt_screen, live.attached, live.in_background = seen
                 result.sessions_changed = True
+                if (
+                    transcript
+                    and transcript != prev_transcript
+                    and classification.state == AgentState.NEEDS_ANSWER
+                    and (classification.above_prompt or not classification.detail or classification.menu is None)
+                ):
+                    batch = self.async_questions.latest(transcript)
+                    if batch != live.async_questions:
+                        live.async_questions = batch
+                        if live.writing.acquire(blocking=False):
+                            try:
+                                svc.refresh(record, live, live.effective.state if live.effective else before.state)
+                            finally:
+                                live.writing.release()
 
-        self.cwds.forget({t for live in svc.live.values() if (t := live.transcript)})
+        live_transcripts = {t for live in svc.live.values() if (t := live.transcript)}
+        self.cwds.forget(live_transcripts)
+        self.async_questions.forget(live_transcripts)
         self.timings.append(TickTiming(now, time.perf_counter() - started, slowest))
         for then in self.after_tick:
             try:

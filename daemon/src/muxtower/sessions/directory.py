@@ -33,6 +33,7 @@ from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role,
 from muxtower.sessions.held import HeldInput, HeldInputStore, HeldState, held_mark
 from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.linking import Linker, NoConversation
+from muxtower.sessions.live import ScreenState, active_async_question_id
 from muxtower.sessions.marks import SessionMarks
 from muxtower.sessions.media_reading import MediaReading
 from muxtower.sessions.merged import merged
@@ -830,6 +831,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         The owner decides what to do with those held messages.
         """
         with self._input_lock(session_id):
+            shown: Classification | None = None
             if body.text is not None and self._linker(session_id) is not None:
                 return self._send_or_hold_linked(session_id, body)
             if body.text is not None:
@@ -852,7 +854,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 runtime = self._dialog_runtime(session)
                 if runtime and runtime.holds_input(shown.rule if shown else session.matched_rule):
                     cached_prompt = self._at_prompt(session)
-                    dialog = shown_is_dialog(shown) or cached_prompt
+                    dialog = (shown_is_dialog(shown) and not (shown and shown.above_prompt)) or cached_prompt
                     automatic = not dialog or bool(shown and shown.deliver_after)
                     if cached_prompt and session.matched_rule not in runtime.deliver_after:
                         automatic = False
@@ -873,6 +875,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             self.send_input(session_id, body)
             if body.text is not None:
                 self._clear_login_notice(session_id)
+                if shown is not None and shown.above_prompt and shown.state == AgentState.NEEDS_ANSWER:
+                    live = self.local.live_of(session_id)
+                    live.dismissed_async_question_id = active_async_question_id(
+                        ScreenState(shown, "", since=0.0), live.async_questions
+                    )
+                    live.effective = None
+                    self.terminal.monitor.sessions_changed()
             return False
 
     def _send_or_hold_linked(self, session_id: str, body: SendInput) -> bool:

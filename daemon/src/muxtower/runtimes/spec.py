@@ -105,6 +105,9 @@ class RuleConfig(BaseModel):
     # The keys that say no to this dialog, in place of the runtime's `[deny] send`: for one whose Escape goes
     # somewhere else (Codex's folder trust: back to a screen of its own), never to a refusal.
     deny: Annotated[list[Step] | None, ATOMIC] = None
+    # The keys that open a collapsed prompt shown above the input box (`above_prompt = true`, e.g. Codex's
+    # `shift+←` for queued async follow-up questions) before answering or dismissing it in the TUI.
+    open: Annotated[list[Step], ATOMIC] = Field(default_factory=list)
     # The owner's text waits while it shows, even where the runtime sends text into its dialogs
     # (`hold_dialog_input = false`): one whose Enter would answer it (Codex's folder trust: Enter trusts).
     hold_input: StrictBool = False
@@ -128,8 +131,8 @@ class RuleConfig(BaseModel):
             raise ValueError("a panel asks nothing: give it a state that is no prompt, and no dialog flags")
         if self.deliver_after and (self.takes_text or self.login):
             raise ValueError("text and login dialogs cannot deliver held input")
-        if (self.deny is not None or self.hold_input) and self.state not in APPROVABLE_STATES:
-            raise ValueError("deny and hold_input are for a dialog: give it a dialog state")
+        if (self.deny is not None or self.open or self.hold_input) and self.state not in APPROVABLE_STATES:
+            raise ValueError("deny, open and hold_input are for a dialog: give it a dialog state")
         if self.team_trust and (self.state != AgentState.NEEDS_TRUST or not self.detail or not self.trust_option):
             raise ValueError(
                 "team_trust is for a needs_trust dialog with a detail pattern (the folder it names) and a trust_option"
@@ -638,6 +641,9 @@ class Classification:
     # The runtime names an input box (`prompt`) and it does not show at the bottom: the agent may be in a view of
     # its own (Claude Code's transcript, ctrl+o) that hides its work, so an idle screen is no sign it stopped.
     box_missing: bool = False
+    # Matched an approvable rule shown above the still-visible input box (e.g. a queued async question banner
+    # while the agent keeps working): the composer remains focused, and active-work hooks do not clear it.
+    above_prompt: bool = False
 
     @property
     def options(self) -> list[Option]:
@@ -858,17 +864,21 @@ class Runtime:
         for rule, pattern in self.rules:
             if rule.replaces_prompt and box is not None:
                 continue
-            seen = dialog if rule.state in APPROVABLE_STATES else above if rule.above_prompt else lines
+            seen = above if rule.above_prompt else dialog if rule.state in APPROVABLE_STATES else lines
             if seen is None:
                 continue
             started = time.perf_counter()
-            found = pattern.search("\n".join(seen[-rule.last_lines :]) if rule.last_lines else "\n".join(seen))
+            window = seen[-rule.last_lines :] if rule.last_lines else seen
+            found = pattern.search("\n".join(window))
             took = time.perf_counter() - started
             if slowest is None or took > slowest[1]:
                 slowest = (rule.name, took)
             if found:
                 # Choices only for a rule that asks something: an error, idle or busy screen carries none.
-                reads_menu = rule.state in APPROVABLE_STATES and not rule.takes_text and rule.kind != PANEL
+                inline_above = rule.state in APPROVABLE_STATES and rule.above_prompt
+                reads_menu = (
+                    rule.state in APPROVABLE_STATES and not rule.takes_text and rule.kind != PANEL and not inline_above
+                )
                 menu = None
                 if reads_menu:
                     if self.config.menu.rule_only:
@@ -879,7 +889,7 @@ class Runtime:
                                 continue
                     else:
                         menu = self.parse_menu(screen, rule.menu_notes)
-                if rule.state in APPROVABLE_STATES and dialog is not None:
+                if rule.state in APPROVABLE_STATES and (dialog is not None or inline_above):
                     if rule.takes_text or rule.login:
                         # A text field can echo credentials. Its contents are never dialog detail.
                         return Classification(
@@ -892,13 +902,17 @@ class Runtime:
                             login=rule.login,
                         )
                     # A panel is read with the rule that frames it, as a dialog that took the whole screen is.
-                    top = self._panel_top(lines, box)
-                    framed = lines[top:box] if top is not None and isinstance(box, int) else dialog
+                    if inline_above:
+                        framed = window
+                    else:
+                        top = self._panel_top(lines, box)
+                        framed = lines[top:box] if top is not None and isinstance(box, int) else (dialog or window)
                     if self.config.menu.rule_only and menu is not None:
                         framed = found.group().splitlines()
                     tool, detail = self.context_of(framed, self.details.get(rule.name))
                     sender = None
-                    if (said := self.senders.get(rule.name)) and (who := said.search("\n".join(dialog))):
+                    sender_lines = dialog if dialog is not None else window
+                    if (said := self.senders.get(rule.name)) and (who := said.search("\n".join(sender_lines))):
                         sender = who.group(1).strip() or None
                     return Classification(
                         rule.state,
@@ -911,6 +925,7 @@ class Runtime:
                         sender,
                         deliver_after=rule.deliver_after,
                         box_missing=missing,
+                        above_prompt=inline_above,
                     )
                 return Classification(rule.state, rule.name, menu, slowest, kind=rule.kind, box_missing=missing)
         return Classification(self.config.default_state, None, None, slowest, box_missing=missing)
@@ -1169,6 +1184,10 @@ class Runtime:
         """The keys that say no to the dialog `rule` matched: its own (`deny`), else the runtime's."""
         own = next((r.deny for r in self.config.rules if r.name == rule), None)
         return own if own is not None else self.config.deny.send
+
+    def open_keys(self, rule: str | None) -> list[Step]:
+        """The keys that open a collapsed prompt (`above_prompt` + `open`) before answering or dismissing it."""
+        return next((r.open for r in self.config.rules if r.name == rule), [])
 
     @property
     def panel_close(self) -> list[Step]:

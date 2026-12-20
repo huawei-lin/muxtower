@@ -128,6 +128,26 @@ state = "needs_answer"
 pattern = 'Question\s+\d+/\d+.*\n(?s:.*)(?i:enter\s+(?:to\s+)?submit\s+answer)'
 
 [[rules]]
+# Expanded async follow-up question pane (opened with `shift+←` from `queued-question`).
+name = "async-question"
+state = "needs_answer"
+pattern = '(?i)(?:↑↓\s+choose\s*·\s*enter\s+select\s*·\s*esc\s+dismiss|press\s+a\s+number\s+to\s+choose\s*·\s*esc\s+to\s+dismiss|esc\s+to\s+dismiss\s*·\s*type\s+to\s+continue|submit\s+with\s+unanswered\s+questions\?)'
+
+[[rules]]
+# Async follow-up questions queued while Codex keeps working (`request_user_input_async`):
+#   • Queued follow-up inputs
+#     ? 1 question
+#       shift+← to answer
+# Sits above the composer while Codex keeps working; pressing `shift+←` opens the question pane.
+name = "queued-question"
+state = "needs_answer"
+above_prompt = true
+last_lines = 18
+pattern = '(?m)^[ \t]*[•◦][ \t]+Queued\s+follow-up\s+inputs[^\n]*\n(?:[^\n]*\n){0,10}?[ \t]*\?[ \t]+[1-9]\d*[ \t]+questions?\b[^\n]*(?:\n[ \t]*|[ \t]+)[^\n]*\bto\s+answer\b[^\n]*(?:\n(?:[ \t]*|[ \t]*[─━╌]{4,}[ \t]*|[ \t]*(?:↳|↑|\?)[^\n]*)){0,6}\Z'
+detail = ['(?m)^[ \t]*\?[ \t]+([1-9]\d*[ \t]+questions?\b[^\n]*)']
+open = [{ key = "S-Left" }]
+
+[[rules]]
 # Codex offers a cheaper model near the limit and waits for the answer.
 name = "rate-limit-model"
 state = "needs_answer"

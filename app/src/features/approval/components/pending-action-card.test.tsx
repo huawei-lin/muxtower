@@ -98,3 +98,25 @@ it('a trust prompt muxtower left to the owner says why, with the choices as on s
   expect(screen.getByText('Not trusted for you: .claude/settings.json differs from the team folder’s')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /Yes, I trust this folder/ })).toBeInTheDocument()
 })
+
+it('a free-text async question with a note does not show the waiting-for-choices fallback', () => {
+  const question: PendingAction = {
+    state: 'needs_answer',
+    tool_name: 'request_user_input_async',
+    detail: 'Which layer are you sweeping?',
+    recommended: null,
+    questions: [],
+    options: [],
+    note: 'Type your answer in the message box and send.',
+  }
+  const { id } = addDaemon()
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <PendingActionCard daemonId={id} sessionId="s1" pending={question} />
+    </Wrapper>,
+  )
+  expect(screen.getByText('Which layer are you sweeping?')).toBeInTheDocument()
+  expect(screen.getByText('Type your answer in the message box and send.')).toBeInTheDocument()
+  expect(screen.queryByText(/Waiting for the choices/)).toBeNull()
+})
