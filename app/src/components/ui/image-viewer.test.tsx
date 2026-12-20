@@ -130,14 +130,26 @@ it('leaves taps and drags on its controls to the player: no capture, no zoom, no
   vi.restoreAllMocks()
 })
 
-it('zooms on trackpad pinch (ctrl+wheel) and blocks native Safari gesture zoom, only within the image stage', () => {
+it('zooms on mouse wheel and trackpad pinch (ctrl+wheel) and blocks native Safari gesture zoom, only within the image stage', () => {
   render(<Viewer />)
   const stage = screen.getByTestId('image-stage')
   const inner = stage.firstElementChild as HTMLElement
 
-  expect(fireEvent(stage, new WheelEvent('wheel', { deltaY: -80, cancelable: true }))).toBe(true)
+  expect(fireEvent(screen.getByRole('dialog'), new WheelEvent('wheel', { deltaY: -100, cancelable: true }))).toBe(true)
+  expect(fireEvent(stage, new WheelEvent('wheel', { deltaX: 80, deltaY: -10, cancelable: true }))).toBe(true)
   expect(fireEvent(screen.getByRole('dialog'), new Event('gesturestart', { cancelable: true }))).toBe(true)
   expect(inner.style.transform).toBe('')
+
+  const wheelIn = new WheelEvent('wheel', { deltaY: -120, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, wheelIn)
+  expect(wheelIn.defaultPrevented).toBe(true)
+  expect(inner.style.transform).toContain('scale(')
+
+  const wheelOut = new WheelEvent('wheel', { deltaY: 120, clientX: 100, clientY: 100, cancelable: true })
+  fireEvent(stage, wheelOut)
+  expect(wheelOut.defaultPrevented).toBe(true)
+  expect(inner.style.transform).toBe('')
+
   const wheel = new WheelEvent('wheel', { deltaY: -80, ctrlKey: true, clientX: 100, clientY: 100, cancelable: true })
   fireEvent(stage, wheel)
   expect(wheel.defaultPrevented).toBe(true)
@@ -160,6 +172,7 @@ it.each([1, 2])('leaves the whole video slide native, including letterbox and pl
   expect(fireEvent.keyDown(video, { key: 'ArrowRight' })).toBe(true)
   expect(fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight', altKey: true })).toBe(true)
   for (const target of [video, inner, stage]) {
+    expect(fireEvent(target, new WheelEvent('wheel', { deltaY: -100, cancelable: true }))).toBe(true)
     expect(fireEvent(target, new WheelEvent('wheel', { ctrlKey: true, deltaY: -80, cancelable: true }))).toBe(true)
     expect(fireEvent(target, new Event('gesturechange', { cancelable: true }))).toBe(true)
     for (let i = 0; i < 2; i++) {

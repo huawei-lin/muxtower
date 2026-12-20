@@ -10,6 +10,17 @@ export const MAX_ZOOM = 5
 export const DOUBLE_TAP_ZOOM = 2
 export const ZOOM_RESET_EPSILON = 1.01
 
+const WHEEL_LINE_PX = 32
+const WHEEL_PAGE_PX = 400
+const PINCH_WHEEL_SENSITIVITY = 0.01
+const MOUSE_WHEEL_SENSITIVITY = 0.0025
+
+/** Converts a wheel event (mouse wheel, trackpad scroll, or ctrl+wheel pinch) into a multiplicative zoom factor. */
+export function wheelZoomFactor(e: Pick<WheelEvent, 'deltaY' | 'deltaMode' | 'ctrlKey'>): number {
+  const px = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaMode === 2 ? e.deltaY * WHEEL_PAGE_PX : e.deltaY
+  return Math.exp(-px * (e.ctrlKey ? PINCH_WHEEL_SENSITIVITY : MOUSE_WHEEL_SENSITIVITY))
+}
+
 export interface StageMetrics {
   stageWidth: number
   stageHeight: number

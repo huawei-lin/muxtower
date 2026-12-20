@@ -210,3 +210,30 @@ it('keeps the remaining pan active when an unrelated dialog touch is cancelled',
   finger('move', 2, 280)
   expect(inner.style.transform).toBe('translate3d(-20px, 0px, 0) scale(2)')
 })
+
+it('zooms smoothly around the cursor with mouse wheel (pixel and line delta modes), pans cleanly, and snaps back at 1x', () => {
+  const { stage, inner } = setup()
+  const scaleOf = () => Number(/scale\(([^)]+)\)/.exec(inner.style.transform)?.[1] ?? '1')
+
+  // Mouse wheel up at top-left quadrant zooms in gently (~1.28x per 100px notch) and anchors toward cursor
+  fireEvent.wheel(stage, { clientX: 100, clientY: 200, deltaY: -100, deltaMode: 0 })
+  const firstScale = scaleOf()
+  expect(firstScale).toBeCloseTo(Math.exp(0.25), 4)
+  expect(inner.style.transform).toContain('translate3d(')
+
+  // Firefox line-mode wheel up zooms further consistently
+  fireEvent.wheel(stage, { clientX: 100, clientY: 200, deltaY: -3, deltaMode: 1 })
+  expect(scaleOf()).toBeCloseTo(Math.exp(0.49), 4)
+
+  // Mouse drag pans cleanly after wheel zoom
+  fireEvent.pointerDown(stage, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 200, clientY: 200 })
+  fireEvent.pointerMove(stage, { pointerId: 1, pointerType: 'mouse', clientX: 180, clientY: 200 })
+  fireEvent.pointerUp(stage, { pointerId: 1, pointerType: 'mouse', clientX: 180, clientY: 200 })
+  expect(scaleOf()).toBeCloseTo(Math.exp(0.49), 4)
+
+  // Large wheel up clamps to 5x, and scrolling down resets cleanly to 1x
+  fireEvent.wheel(stage, { clientX: 200, clientY: 200, deltaY: -2000, deltaMode: 0 })
+  expect(scaleOf()).toBe(5)
+  fireEvent.wheel(stage, { clientX: 200, clientY: 200, deltaY: 2000, deltaMode: 0 })
+  expect(inner.style.transform).toBe('')
+})

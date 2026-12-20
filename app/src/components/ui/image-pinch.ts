@@ -1,9 +1,11 @@
 import { PinchGesture } from '@use-gesture/vanilla'
+import { wheelZoomFactor } from './image-zoom'
 
 export type Point = { x: number; y: number }
 
 /** The recognizer tracks native touches (or desktop Safari GestureEvents). Only the image
- *  stage owns wheel zoom. Keep ordinary scrolling and all events over the player native. */
+ *  stage owns wheel zoom (mouse wheel and trackpad pinch). Keep horizontal scroll, wheel
+ *  outside the stage, and all events over the player native. */
 export function bindPinch(
   stage: HTMLElement,
   start: (mid: Point) => void,
@@ -32,9 +34,10 @@ export function bindPinch(
   stage.addEventListener(
     'wheel',
     (e) => {
-      if (!e.ctrlKey || !e.deltaY || e.defaultPrevented) return
+      if (!e.deltaY || !Number.isFinite(e.deltaY) || e.defaultPrevented || e.altKey || e.metaKey) return
+      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
       if (e.cancelable) e.preventDefault()
-      if (!active) wheel(Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY })
+      if (!active) wheel(wheelZoomFactor(e), { x: e.clientX, y: e.clientY })
     },
     { passive: false, signal },
   )
