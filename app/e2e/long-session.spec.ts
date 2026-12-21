@@ -10,11 +10,12 @@
 // phone's speed): MUXTOWER_LONG_CPU=4. Another target (MUXTOWER_LONG_URL) counts a session of its own:
 // MUXTOWER_LONG_START='#/d/<daemon>/s/<session>'.
 import { expect, test, type Page } from '@playwright/test'
-import { DEMO } from './demo'
 
 // Another build of the demo to measure (a production one, served as files: `npm run build:demo`), else the
-// suite's dev server (React's development build: slower, and reloading on any edit while it runs).
-const TARGET = process.env.MUXTOWER_LONG_URL || DEMO
+// suite's dev server (React's development build: slower, and reloading on any edit while it runs), whose URL
+// playwright.config.ts sets. Read here, not through `openDemo`: the target may be another build.
+const TARGET = process.env.MUXTOWER_LONG_URL || process.env.MUXTOWER_E2E_DEMO
+if (!TARGET) throw new Error('MUXTOWER_E2E_DEMO is unset: run the e2e suite through playwright.config.ts')
 const MINUTES = Number(process.env.MUXTOWER_LONG_MINUTES || 0)
 const ROUNDS = MINUTES ? Infinity : 4
 const CPU = Number(process.env.MUXTOWER_LONG_CPU || 1)

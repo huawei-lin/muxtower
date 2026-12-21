@@ -55,8 +55,8 @@ function SettledNotifications() {
   return null
 }
 
-/** Marks the page ready (`useReadyMark`) once the shell is drawn with every paired daemon's first sessions in:
- *  on its own, so only it draws again as the lists come. */
+/** Marks the page ready (`useReadyMark`) once the shell is drawn with the first sessions of every daemon paired
+ *  at that moment in (with none paired, at once): on its own, so only it draws again as the lists come. */
 function ReadyMark() {
   const daemons = useAllSessions()
   useReadyMark(!daemons.some((d) => d.isPending))

@@ -7,8 +7,10 @@ import { READY_ATTRIBUTE } from '../src/lib/use-ready-mark'
 const demo = process.env.MUXTOWER_E2E_DEMO
 if (!demo) throw new Error('MUXTOWER_E2E_DEMO is unset: run the e2e suite through playwright.config.ts')
 
-/** The demo app's base URL, ending in "/". */
-export const DEMO: string = demo
+/** The demo app's base URL, ending in "/". Not exported: a spec opens the demo through `openDemo`, never by a
+ *  raw `goto` of its own (`long-session.spec.ts`, opt-in and able to target another build, reads the
+ *  environment itself). */
+const DEMO: string = demo
 
 /**
  * How long a page of the demo may take to be first drawn. The demo is Vite's dev server: a page's first load
@@ -21,19 +23,25 @@ export const DEMO: string = demo
 export const COLD_LOAD_MS = 30_000
 
 /** Until the page in it is drawn: the shell with the hub's first sessions in (`useReadyMark`, `<html
- *  data-app-ready>`). Also after a `page.reload()`. Adds its wait to the test's timeout: the load is not
- *  the test's own work, which keeps its budget. */
+ *  data-app-ready>`). Also after a `page.reload()`. Adds exactly its wait to the test's timeout: the load is
+ *  not the test's own work, whose budget stays as it was. No timeout (0: `--debug`, `PWDEBUG`, `--timeout=0`)
+ *  stays none. */
 export async function demoReady(page: Page) {
-  test.info().setTimeout(test.info().timeout + COLD_LOAD_MS)
+  const info = test.info()
+  const budget = info.timeout
+  if (budget) info.setTimeout(budget + COLD_LOAD_MS) // room for the wait, however much of its budget the body has used
+  const start = Date.now()
   await page.locator(`html[${READY_ATTRIBUTE}]`).waitFor({ state: 'attached', timeout: COLD_LOAD_MS })
+  if (budget) info.setTimeout(budget + (Date.now() - start)) // then only what the wait took
 }
 
 /**
  * Opens the demo at `path` (what follows its base URL: `?clip&queued=web-app#/d/demo/s/web-app`, a bare
  * `#/settings/voice`, or '' for the list) and waits for its first paint (`demoReady`), with the cold load's
  * timeout. After it, every assertion keeps Playwright's default timeout. Given a browser, the page is a new
- * context's, made with `context` (a viewport, `hasTouch` and `isMobile` for a phone). Every spec opens the
- * demo so, never with its own `goto` and a long first wait.
+ * context's, made with `context` (a viewport, `hasTouch` and `isMobile` for a phone). A path that changes only
+ * the hash of the page's current URL navigates within the document: the mark is already there, so it returns
+ * at once. Every spec opens the demo so, never with its own `goto` and a long first wait.
  */
 export async function openDemo(target: Page, path?: string): Promise<Page>
 export async function openDemo(target: Browser, path?: string, context?: BrowserContextOptions): Promise<Page>
