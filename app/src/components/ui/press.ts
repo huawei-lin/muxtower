@@ -105,6 +105,40 @@ export function useHold(ms: number, onHold: (x: number, y: number) => void) {
   }
 }
 
+/** How long something opened by a held finger stays open (`useHeldOpen`: a row's mark, a cut field). */
+export const HELD_OPEN_MS = 2500
+
+/** Something in a row that a held finger opens (a mark into its words, a cut field in full), the way a mouse
+ *  opens it by pointing: `open` after `HOLD_MS` held still, `close` `HELD_OPEN_MS` later. The hold is its own:
+ *  the click it ends with and the long-press menu the browser would open go no further (the row's link, its
+ *  menu); a plain tap or click is the row's. Spread `props` on the element; give it `select-none` and
+ *  `[-webkit-touch-callout:none]` too, or the hold selects its text. */
+export function useHeldOpen(open: () => void, close: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const shut = useRef(close)
+  shut.current = close
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const hold = useHold(HOLD_MS, () => {
+    open()
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => shut.current(), HELD_OPEN_MS)
+  })
+  const swallow = (e: React.SyntheticEvent) => {
+    if (!hold.held()) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  return {
+    ...hold.props,
+    onClickCapture: swallow,
+    onContextMenu: swallow, // the browser's long-press menu, and the row's
+    onPointerDown: (e: React.PointerEvent) => {
+      hold.release()
+      hold.props.onPointerDown(e)
+    },
+  }
+}
+
 /** A card that takes a tap or a swipe, decided on release: `onTap` (moved under MOVE_PX), or `onSwipe`
  *  (past `swipePx` sideways or down) with how far. A press on a button inside it is that button's, and a
  *  gesture the browser cancels (a scroll) is neither. */

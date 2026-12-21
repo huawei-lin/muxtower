@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { DIALOG_KIND, dialogReason, runtimeLabel } from '@/lib/agent-state'
 import type { Belongings } from '../model/belongs'
+import { folderLeast, wholeName, type FolderSplit } from '../model/folder-split'
 import {
   agentOf,
   folderName,
@@ -23,7 +24,7 @@ import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
 import { sourceKind } from './source-icon'
 import { StatusSquare } from '@/components/ui/status-icon'
 import { AvatarTile, isAvatarPress } from '@/components/ui/avatar-tile'
-import { FitLine, type FitRank } from '@/components/ui/fit-line'
+import { CutHead, FitLine, type FitRank } from '@/components/ui/fit-line'
 import { IconChip, IconTag, MarkCardItem, MarkStrip, type MarkItem } from '@/components/ui/icon-chip'
 import type { Session, SessionContext } from '@/lib/api/types'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
@@ -48,6 +49,8 @@ export interface RowContext {
   projectTag?: boolean
   /** Where each session belongs, among every known one (`belongingsOf`): what the project tag says. */
   places?: Belongings
+  /** Each session's folder name against its siblings' (`folderSplitsOf`): the part they share gives way first. */
+  folders?: (entry: SessionEntry) => FolderSplit | null
 }
 
 /** One line of Markdown as plain text: no emphasis marks, code ticks or heading hashes. */
@@ -58,10 +61,11 @@ const plain = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** The role and folder line's fields, the first to give way first: a long worktree folder is cut down to its
- *  icon and a letter before the role, which says more about the session, gives up any of its room. */
-const PLACE_FIT: readonly FitRank[] = [
-  { key: 'folder', least: 2 }, // rem: its icon, a letter and the ellipsis
+/** The role and folder line's fields, the first to give way first: a long worktree folder is cut (the part it
+ *  shares with its siblings first, `CutHead`) down to its icon and its first `FOLDER_KEEPS` characters of what
+ *  tells it apart (`folderLeast`) before the role, which says more about the session, gives up any of its room. */
+const placeFit = (folder: FolderSplit | null): readonly FitRank[] => [
+  ...(folder ? [{ key: 'folder', least: folderLeast(folder) }] : []),
   { key: 'role', least: 1.25 }, // the last to give way: cut only once the folder is at its least
 ]
 
@@ -97,6 +101,7 @@ export function SessionRow({
 }) {
   const { daemon, session } = entry
   const folder = folderOf(session)
+  const place = context.hideFolder || !folder ? null : (context.folders?.(entry) ?? wholeName(folderName(folder)))
   const line = lineOf(entry)
   const role = session.team_role?.trim()
   // Near where its agent compacts: a bar along the avatar, which then opens the session's usage rather
@@ -172,14 +177,14 @@ export function SessionRow({
           <FitLine
             data-row-line="place"
             className="h-5"
-            ranks={PLACE_FIT}
+            ranks={placeFit(place)}
             fields={[
               {
                 key: 'role',
                 className: role ? ink.hint : ink.faint,
                 children: role || (isAssistant(session) ? 'concierge' : 'No role'),
               },
-              ...(context.hideFolder || !folder
+              ...(!place
                 ? []
                 : [
                     {
@@ -187,7 +192,8 @@ export function SessionRow({
                       end: true,
                       className: ink.meta,
                       icon: <Folder aria-hidden className="size-3 shrink-0" />,
-                      children: folderName(folder),
+                      children: <CutHead head={place.head} tail={place.tail} />,
+                      whole: folder,
                     },
                   ]),
             ]}

@@ -25,6 +25,7 @@ import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { belongingsOf } from '@/features/sessions/model/belongs'
+import { folderSplitsOf } from '@/features/sessions/model/folder-split'
 import { entryKey, folderName, isAssistant } from '@/features/sessions/model/facets'
 import { keptEntries, keptGroups } from '@/features/sessions/model/kept'
 import { facetsOf } from '@/features/sessions/model/counts'
@@ -220,6 +221,7 @@ function SessionsLayout() {
                     hideSource: Boolean(query.source),
                     showAccount: facets.accounts.length > 0 && !query.account,
                     places,
+                    folders: folderSplitsOf(entries, places),
                     replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
                   }}
                   extra={({ daemon, session }) =>
