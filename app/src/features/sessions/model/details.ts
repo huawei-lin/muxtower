@@ -66,6 +66,8 @@ export function sessionDetails(session: Session, now = Date.now()): Detail[] {
         }
       : null,
     { label: 'Permission mode', value: session.permission_mode || NONE },
+    session.model ? { label: 'Model', value: session.model, code: true } : null,
+    session.effort ? { label: 'Effort', value: session.effort } : null,
     { label: 'Started by', value: sourceOf(session) },
     session.origin ? { label: 'Origin', value: session.origin } : null,
     tmux ? { label: 'tmux', value: tmux, code: true } : null,

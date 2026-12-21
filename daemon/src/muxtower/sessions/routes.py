@@ -28,12 +28,14 @@ from muxtower.sessions.models import (
     MarkRead,
     PinSession,
     Placement,
+    ReconfigureSession,
     Session,
     SessionNotify,
     UpdateSession,
 )
 from muxtower.sessions.names import source_label
 from muxtower.sessions.placement import Placements
+from muxtower.sessions.reconfigure import ReconfigureService
 from muxtower.sessions.service import SessionService
 from muxtower.slash import routes as slash_routes
 from muxtower.terminal.models import Resize, Screen, SendInput
@@ -70,6 +72,11 @@ def _forker(request: Request) -> ForkService:
     return forker
 
 
+def _reconfigurer(request: Request) -> ReconfigureService:
+    reconfigurer: ReconfigureService = request.app.state.reconfigurer
+    return reconfigurer
+
+
 def _launcher(request: Request) -> Launcher:
     launcher: Launcher = request.app.state.launcher
     return launcher
@@ -79,6 +86,7 @@ PlacementsDep = Annotated[Placements, Depends(_placements)]
 LauncherDep = Annotated[Launcher, Depends(_launcher)]
 ArchiverDep = Annotated[Archiver, Depends(_archiver)]
 ForkerDep = Annotated[ForkService, Depends(_forker)]
+ReconfigurerDep = Annotated[ReconfigureService, Depends(_reconfigurer)]
 
 
 @router.get("/runtimes")
@@ -252,6 +260,24 @@ async def fork_session(
     await asyncio.to_thread(audit.record, device.name, "fork", created.id, detail)
     request.app.state.bus.publish("sessions", None)
     return created
+
+
+@router.post("/sessions/{session_id}/reconfigure", responses={409: {"model": ConflictResponse}})
+async def reconfigure_session(
+    session_id: str,
+    body: ReconfigureSession,
+    request: Request,
+    device: CurrentDevice,
+    reconfigurer: ReconfigurerDep,
+    audit: Audit,
+) -> Session:
+    """Applies new launch options (permission mode, model, effort, extra args) to a session, restarting it in
+    place while resuming its conversation (`capabilities.reconfigure`)."""
+    updated = await asyncio.to_thread(reconfigurer.reconfigure, session_id, body)
+    detail = body.model_dump_json(exclude_none=True)
+    await asyncio.to_thread(audit.record, device.name, "reconfigure", session_id, detail)
+    request.app.state.bus.publish("sessions", None)
+    return updated
 
 
 @router.post("/sessions/{session_id}/archive", status_code=204)

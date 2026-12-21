@@ -29,6 +29,7 @@ import { ContinueLink } from '@/features/sessions/components/continue-dialog'
 import { StartingFresh } from '@/features/sessions/components/starting-fresh'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
 import { PinTabButton } from '@/features/sessions/components/pin-tab-button'
+import { SessionOptionsButton } from '@/features/sessions/components/session-options-button'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
@@ -327,6 +328,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               {phone ? null : <PlayButton {...play} size={controlSize} />}
               {canSideChat ? (
                 <SideChatButton daemonId={daemonId} sessionId={session.id} sessionKey={canSideChat || key} size={controlSize} />
+              ) : null}
+              {session.capabilities.reconfigure && !session.archived_at ? (
+                <SessionOptionsButton daemonId={daemonId} session={session} size={controlSize} />
               ) : null}
               {screen && hasConversation ? (
                 <Segmented

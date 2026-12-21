@@ -135,6 +135,7 @@ export function releaseNotes(): Scene {
         interrupt: false,
         fresh_start: false,
         fork: false,
+        reconfigure: false,
       },
       origin: 'claude_desktop',
       machine: 'mac',

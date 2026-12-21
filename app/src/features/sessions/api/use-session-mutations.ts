@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { check, unwrap } from '@/lib/api/client'
-import type { CreateSession, ForkSession, Session } from '@/lib/api/types'
+import type { CreateSession, ForkSession, ReconfigureSession, Session } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 import { forgetSessionAttachments } from '@/lib/attachment-drafts'
@@ -140,6 +140,20 @@ export function useForkSession(daemonId: string, sessionId: string) {
       queryClient.setQueryData<Session[]>(daemonKey(daemonId, 'sessions'), (list) =>
         list && !list.some((s) => s.id === created.id) ? [created, ...list] : list,
       )
+      void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') })
+    },
+  })
+}
+
+/** Applies new launch options (permission mode, model, effort, extra args) to a session (`POST …/reconfigure`). */
+export function useReconfigureSession(daemonId: string, sessionId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: ReconfigureSession) =>
+      unwrap(await client!.POST('/v1/sessions/{session_id}/reconfigure', { params: { path: { session_id: sessionId } }, body })),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<Session[]>(daemonKey(daemonId, 'sessions'), (list) => list?.map((s) => (s.id === updated.id ? updated : s)))
       void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') })
     },
   })

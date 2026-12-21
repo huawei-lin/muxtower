@@ -128,6 +128,7 @@ from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import HeadlessStarter, LoopedSource, SessionSourcePort
+from muxtower.sessions.reconfigure import ReconfigureService
 from muxtower.sessions.repository import SqliteSessionRepository
 from muxtower.sessions.service import SessionConfig, SessionService
 from muxtower.sessions.stopping import StopEscalation
@@ -342,6 +343,9 @@ def create_app(
         directory, archive, recovery, ask_node=node_sessions.fork, node_online=node_sessions.online,
         publish=bus.publish,
     )  # fmt: skip
+    reconfigurer = ReconfigureService(
+        directory, recovery, ask_node=node_sessions.reconfigure, node_online=node_sessions.online
+    )
     sessions.ignore_agent_id = forker.is_parent_agent
     usage = UsageSampler(
         daemon_name, settings.usage, lambda: list(monitor.timings),
@@ -356,6 +360,7 @@ def create_app(
     node_api.recover = recovery.recover
     node_api.resume_archived = recovery.resume
     node_api.fork = forker.fork
+    node_api.reconfigure = reconfigurer.reconfigure
     node_api.settings = feature_settings
     node_api.tokens = tokens
     direct_url = usable(settings.public_url) or tailscale_url(settings.port)  # where the app reaches it itself
@@ -802,7 +807,8 @@ def create_app(
         origins=OriginPolicy(allowed_origins), bus=bus,
         sessions=sessions, monitor=monitor, directory=directory, remote_control=remote_control,
         idle_sessions=idle_sessions,
-        placements=placements, archiver=archiver, forker=forker, launcher=launcher, nodes=nodes, hub=hub,
+        placements=placements, archiver=archiver, forker=forker, reconfigurer=reconfigurer,
+        launcher=launcher, nodes=nodes, hub=hub,
         summaries=summaries,
         concierge=concierge, teams=teams, remote_places=remote_places, team_tasks=team_tasks, usage=usage,
         plan_book=plan_book, plan_reader=plan_reader, recovery=recovery, writes=writes, continuer=continuer,

@@ -11,7 +11,8 @@ from muxtower.agents.agy_files import valid_id
 from muxtower.agents.agy_options import safe_options
 from muxtower.errors import Conflict
 from muxtower.runtimes.models import AgentState
-from muxtower.runtimes.spec import RuntimeConfig
+from muxtower.runtimes.spec import Runtime, RuntimeConfig
+from muxtower.sessions.launch import effort_of, extra_args_of, mode_of, model_of
 from muxtower.sessions.models import Capabilities, Session, StateSource
 from muxtower.sessions.ports import SessionRecord
 from muxtower.terminal.ports import PaneInfo
@@ -113,14 +114,23 @@ def abnormal_exit(pane: PaneInfo, *, resumable: bool) -> bool:
     return pane.dead_status is not None and pane.dead_status != 0 and resumable
 
 
-def interrupted_view(record: SessionRecord) -> Session:
+def interrupted_view(record: SessionRecord, *, runtime: Runtime | None = None, concierge: bool = False) -> Session:
+    cfg = runtime.config if runtime else None
+    has_opts = bool(cfg and (cfg.permission_modes or cfg.model_args or cfg.effort_levels))
+    can_reconfig = bool(record.sleeping and not concierge and has_opts)
     return Session(
         id=record.id, name=record.name, runtime=record.runtime, cwd=record.cwd, source=record.source,
         account_id=record.account.id if record.account else None,
         account=record.account.label if record.account else None,
+        permission_mode=mode_of(record.launch_args, cfg) if cfg else None,
+        model=model_of(record.launch_args, cfg) if cfg else None,
+        effort=effort_of(record.launch_args, cfg) if cfg else None,
+        extra_args=extra_args_of(record.launch_args, cfg) if cfg else [],
         tmux_socket=record.pane.socket,
         # Its conversation, read from where it is kept (its transcript, its agent's store) by its own id.
-        capabilities=STOPPED.model_copy(update={"conversation": record.agent_id is not None}),
+        capabilities=STOPPED.model_copy(
+            update={"conversation": record.agent_id is not None, "reconfigure": can_reconfig}
+        ),
         state=AgentState.IDLE if record.sleeping else AgentState.UNKNOWN, sleeping=record.sleeping,
         state_source=StateSource.DEFAULT, matched_rule=None, needs_attention=False, pending=None, last_message=None,
         auto_approve=record.auto_approve, can_auto_approve=False, created_at=record.created_at,

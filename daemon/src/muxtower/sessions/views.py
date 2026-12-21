@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState, Queue
 from muxtower.sessions.interrupted import interrupted_view
-from muxtower.sessions.launch import mode_of
+from muxtower.sessions.launch import effort_of, extra_args_of, mode_of, model_of
 from muxtower.sessions.merged import deeper
 from muxtower.sessions.models import Capabilities, Session
 from muxtower.sessions.naming import as_seen, chosen
@@ -26,7 +26,9 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     if record.account and runtime and svc.accounts:
         account = svc.accounts.display(runtime.config, record.account)
     if record.interrupted_at:
-        return interrupted_view(record).model_copy(update={"account": account})
+        return interrupted_view(record, runtime=runtime, concierge=svc.is_concierge(record.id)).model_copy(
+            update={"account": account}
+        )
     live = svc.live_of(record.id)
     eff = svc.effective(record)
     if eff.pending is not None and runtime is not None and eff.pending.options:
@@ -42,6 +44,9 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         name=chosen(record, live.title, as_seen(record, live.title, live.title_origin))[0],
         agent_name=live.title,
         permission_mode=mode_of(record.launch_args, runtime.config) if runtime else None,
+        model=model_of(record.launch_args, runtime.config) if runtime else None,
+        effort=effort_of(record.launch_args, runtime.config) if runtime else None,
+        extra_args=extra_args_of(record.launch_args, runtime.config) if runtime else [],
         runtime=record.runtime,
         account_id=record.account.id if record.account else None,
         account=account,
@@ -83,6 +88,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             side_chat=side_key(record) if runtime and runtime.config.side_fork in ADAPTERS else None,
             fresh_start=bool(svc.fresh_starts and svc.fresh_starts.offered(record)),
             fork=_can_fork(svc, record, runtime, live),
+            reconfigure=_can_reconfigure(svc, record, runtime, live),
         ),  # fmt: skip
         fork_of=record.fork_of,
         fresh_start=svc.fresh_starts.phase(record.id) if svc.fresh_starts else None,
@@ -112,3 +118,26 @@ def _can_fork(svc: "SessionService", record: SessionRecord, runtime: "Runtime | 
     linked_id = getattr(live, "linked_id", None)
     transcript = getattr(live, "transcript", None)
     return bool(record.agent_id or linked_id or agent_id_of(transcript, runtime.config.transcript))
+
+
+def _has_options(runtime: "Runtime | None") -> bool:
+    return bool(
+        runtime and (runtime.config.permission_modes or runtime.config.model_args or runtime.config.effort_levels)
+    )
+
+
+def _can_reconfigure(svc: "SessionService", record: SessionRecord, runtime: "Runtime | None", live: object) -> bool:
+    """Whether launch options (permission mode, model, effort, extra args) can be changed mid-session."""
+    if (
+        runtime is None
+        or record.source != SessionSource.LAUNCHED
+        or svc.is_concierge(record.id)
+        or not _has_options(runtime)
+    ):
+        return False
+    linked_id = getattr(live, "linked_id", None)
+    transcript = getattr(live, "transcript", None)
+    has_agent = bool(record.agent_id or linked_id or agent_id_of(transcript, runtime.config.transcript))
+    if has_agent:
+        return bool(runtime.config.resume)
+    return record.conversed_at is None and transcript is None

@@ -221,6 +221,10 @@ class Capabilities(BaseModel):
         default=False,
         description="a new independent session can be forked from this conversation (POST /fork)",
     )
+    reconfigure: bool = Field(
+        default=False,
+        description="launch options (permission mode, model, effort, extra args) can be changed mid-session",
+    )
 
     @field_validator("side_chat", mode="before")
     @classmethod
@@ -443,6 +447,12 @@ class Session(BaseModel):
     )
     project_auto: bool = Field(default=False, description="`project` was worked out by muxtower, not set")
     permission_mode: str | None = Field(default=None, description="the permission mode it was started in, if one")
+    model: str | None = Field(default=None, description="the explicit model it was started with, if one")
+    effort: str | None = Field(default=None, description="the explicit reasoning effort it was started with, if one")
+    extra_args: list[str] = Field(
+        default_factory=list,
+        description="extra CLI arguments it was started with beyond permission mode, model, and effort",
+    )
     project_anchor: str | None = Field(
         default=None,
         description="where its project sits in its device's folder tree: the main folder of the repository most "
@@ -613,6 +623,28 @@ class MarkRead(BaseModel):
 class UpdateSession(BaseModel):
     name: SessionName | None = Field(default=None, min_length=1, max_length=80)
     auto_approve: bool | None = None
+
+
+class ReconfigureSession(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    permission_mode: str | None = Field(
+        default=None,
+        description='one of its runtime\'s `permission_modes`, or "agent" (its own settings); null keeps current',
+    )
+    model: str | None = Field(
+        default=None,
+        max_length=200,
+        description='model id or alias, or ""/"agent" for the agent\'s default; null keeps current',
+    )
+    effort: str | None = Field(
+        default=None,
+        max_length=64,
+        description='one of its runtime\'s `effort_levels`, or ""/"agent" for the agent\'s default; null keeps current',
+    )
+    args: list[str] | None = Field(
+        default=None,
+        description="replacement extra CLI arguments for the agent; null keeps current extra arguments",
+    )
 
 
 class ConversationItemKind(StrEnum):
