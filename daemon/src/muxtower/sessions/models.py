@@ -510,6 +510,18 @@ class Session(BaseModel):
     def needs_you(self) -> bool:
         return self.needs_attention or bool(self.trigger_approvals)
 
+    @model_validator(mode="after")
+    def _sleep_is_not_a_restart(self) -> "Session":
+        # A stopped pane's timestamp belongs to its local recovery record. Older clients count
+        # every non-null interrupted_at in the restart banner, including cached node reports.
+        if self.sleeping:
+            self.interrupted_at = None
+        return self
+
+    @property
+    def pane_stopped(self) -> bool:
+        return self.sleeping or self.interrupted_at is not None
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def listing(self) -> Listing:

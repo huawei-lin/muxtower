@@ -26,7 +26,7 @@ def eligible(session: Session, cutoff: datetime) -> bool:
         return False
     if any(
         (
-            session.interrupted_at,
+            session.pane_stopped,
             session.archived_at,
             session.pending,
             session.goal,

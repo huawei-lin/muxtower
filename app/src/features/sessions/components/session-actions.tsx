@@ -148,11 +148,12 @@ export function SessionActions({
   }
   const archive: SessionAction = { id: 'archive', label: 'Archive', icon: Archive, tone: 'neutral', run: () => setDialog('archive') }
   // One a restart interrupted (its recovery failed): started again, or archived with its history.
-  const actions: SessionAction[] = session.interrupted_at
-    ? [{ id: 'resume', label: 'Start again', icon: RotateCcw, tone: 'accent', run: () => recover.mutate([session.id]) }, archive]
-    : session.archived_at
-      ? [...resumeArchived(), ...forkAction(), ...continued(false), remove]
-      : liveActions()
+  const actions: SessionAction[] =
+    session.interrupted_at || session.sleeping
+      ? [{ id: 'resume', label: 'Start again', icon: RotateCcw, tone: 'accent', run: () => recover.mutate([session.id]) }, archive]
+      : session.archived_at
+        ? [...resumeArchived(), ...forkAction(), ...continued(false), remove]
+        : liveActions()
 
   /** Branches this conversation into a new independent session, leaving the original untouched. */
   function forkAction(): SessionAction[] {

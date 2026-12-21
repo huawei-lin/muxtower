@@ -128,7 +128,7 @@ def cmd_attach(args: argparse.Namespace, daemon: Daemon) -> int:
             return 1
         sessions = [sessions[int(choice) - 1]]
     session = sessions[0]
-    if session.interrupted_at:
+    if session.pane_stopped:
         session = next(iter(start_again(daemon, [session])), session)
         print(f"started {session.name} again")
     return _attach(session)

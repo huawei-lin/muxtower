@@ -17,7 +17,7 @@ def place_new(teams: TeamService) -> int:
     """Blocking (git, cached). Works out the project of each listed session that has none kept yet."""
     placed = 0
     for session in teams.directory.list():
-        if session.archived_at or session.interrupted_at:
+        if session.archived_at or session.pane_stopped:
             continue
         kept = teams.kept(session.id)
         if kept is None or kept.project is None:

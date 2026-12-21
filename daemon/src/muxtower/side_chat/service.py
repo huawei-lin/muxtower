@@ -25,7 +25,7 @@ def _require(session: Session, thread: str) -> None:
         or session.capabilities.side_chat != thread
         or session.offline
         or session.archived_at
-        or session.interrupted_at
+        or session.pane_stopped
         or session.fresh_start
     ):
         raise Conflict("Side chat is not available for this thread.")

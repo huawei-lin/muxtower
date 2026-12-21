@@ -49,7 +49,12 @@ describe('sessions a restart interrupted', () => {
         return HttpResponse.json([])
       }),
     )
-    renderBanner([entry('a', 'hub'), entry('b', 'laptop'), entry('live', 'hub', false)])
+    const sleeping = Array.from({ length: 70 }, (_, n) => {
+      const row = entry(`sleeping-${n}`, 'node', n % 2 === 0)
+      row.session.sleeping = true
+      return row
+    })
+    renderBanner([...sleeping, entry('a', 'hub'), entry('b', 'laptop'), entry('live', 'hub', false)])
     expect(await screen.findByText(/2 sessions were interrupted/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Start again/ }))
     expect(await screen.findByRole('button', { name: /Start 2/ })).toBeEnabled()

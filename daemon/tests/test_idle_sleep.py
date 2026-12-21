@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 
 from muxtower.recovery.idle import empty_prompt
 from muxtower.runtimes.spec import load_runtimes
-from muxtower.sessions.models import CreateSession
+from muxtower.sessions.models import CreateSession, Session
+from muxtower.terminal.stream import SessionsFrame
 from tests.fakes import FakeTmux
 from tests.screens import AGY_BUSY, AGY_READY, CODEX_IDLE, IDLE_BOX, OPENCODE_IDLE
 from tests.test_recovery import AGENT
@@ -85,6 +86,15 @@ def test_sleep_survives_restart_and_only_send_resumes(
     _, token = app.state.tokens.create("phone")
     auth = {"Authorization": f"Bearer {token}"}
     assert client.get("/v1/recovery", headers=auth).json()["sessions"] == []
+    # Older tabs build their restart banner from interrupted_at alone on list and stream updates.
+    (row,) = client.get("/v1/sessions", headers=auth).json()
+    assert row["sleeping"] and row["interrupted_at"] is None and row["listing"] == "listed"
+    old_report = dict(row, interrupted_at=now.isoformat())
+    sleeping = Session.model_validate(old_report)
+    interrupted = Session.model_validate(dict(old_report, id="actually-interrupted", sleeping=False))
+    frame = SessionsFrame(sessions=[sleeping] * 70 + [interrupted]).model_dump(mode="json")
+    assert [s["id"] for s in frame["sessions"] if s["interrupted_at"]] == ["actually-interrupted"]
+    assert app.state.sessions.record(sid).interrupted_at is not None
     url = f"/v1/sessions/{sid}/input"
     assert client.post(url, headers=auth, json={"key": "Enter"}).status_code == 409
     assert not tmux.panes
@@ -161,6 +171,7 @@ def test_node_sleeps_locally_and_only_its_hub_message_wakes_it(
         remote_id = f"{name}~{sid}"
         directory = owner.state.directory
         assert directory.get(remote_id).sleeping and not tmux.panes
+        assert directory.get(remote_id).interrupted_at is None
         assert not await asyncio.to_thread(directory.send_or_hold, remote_id, SendInput(text="from hub", enter=True))
         assert tmux.pane(service.record(sid).pane).sent == [("text", "from hub"), ("key", "Enter")]
         hub.on_event(name, "sessions", api.sessions())

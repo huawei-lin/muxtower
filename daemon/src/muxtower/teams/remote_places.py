@@ -71,7 +71,7 @@ class RemotePlaces:
         if (
             session.node is not None
             or session.archived_at
-            or session.interrupted_at
+            or session.pane_stopped
             or self.teams.directory.owns_folder(session)
         ):
             return None

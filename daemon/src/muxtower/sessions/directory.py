@@ -480,7 +480,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
                 key = self.local.transcript_key(session.runtime)
                 return self.transcripts.window(session_id, record.transcript, around, limit, key)
             return self.archive_store.conversation(session_id, around - 1 if around else after, limit)
-        if session.interrupted_at and self.source_of(session_id) is None:
+        if session.pane_stopped and self.source_of(session_id) is None:
             # Its agent not running: read from where its conversation is kept, as an archived one's.
             kept = self.interrupted_transcript(session_id) or self.stored_locator(session_id, session.runtime)
             if kept is None or self.transcripts is None:
@@ -1261,7 +1261,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         if session is None or session.archived_at:
             self.forget_input(session_id)
             return
-        if session.interrupted_at:  # kept for the owner (`input_ended`), and for its archived view's notice
+        if session.pane_stopped:  # kept for the owner (`input_ended`), and for its archived view's notice
             self._require_owner(session_id)
             return
         if self._linker(session_id) is not None:
