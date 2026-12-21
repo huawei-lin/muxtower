@@ -10,6 +10,7 @@ import { DemoSettings } from './settings'
 import { dictionary, saveDictionary } from './dictionary'
 import { triggers } from './triggers'
 import { inboxRoute } from './inbox'
+import { hubConnection } from './connection'
 import { securityRoute } from './security'
 import { pairRoute } from './pairing'
 import { sentSlash, slashRoute } from './slash-commands'
@@ -366,6 +367,7 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
     PROJECT_COLOURS.set(world, { ...projectColours(world), [body.project]: hue })
     return json({ hues: projectColours(world) })
   },
+  'GET /v1/connection': () => hubConnection(),
   'GET /v1/health': () => json({ status: 'ok', version: 'demo' }),
   'GET /v1/search/status': () =>
     json({ here: { state: 'caught_up', size_bytes: 3_200_000 }, nodes: [{ node: 'laptop', status: { state: 'off', size_bytes: 0 } }] }),

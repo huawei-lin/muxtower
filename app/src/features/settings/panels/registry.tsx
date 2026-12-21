@@ -18,6 +18,7 @@ import { useSettingsPage } from '../model/use-settings-page'
 import { SUB_PAGES } from '../model/words'
 import { VendorMarksPanel } from './vendor-marks'
 import { Car } from './car'
+import { ConnectionsPanel } from './connections'
 import { DaemonsHere, type OpenPairing } from './daemons-here'
 import { JoinPanel, MachinesPanel } from './machines'
 import { DevicesPanel, LockedPanel, UsagePanel } from './misc'
@@ -166,6 +167,12 @@ const DRAWN: Omit<Panel, 'page'>[] = [
   },
   { id: 'install', title: 'Install the app', words: 'install app home screen', Component: () => <InstallApp titled={false} /> },
   { id: 'daemons-here', title: 'Daemons', words: 'daemons pair add forget address', Component: DaemonsHere },
+  {
+    id: 'connections',
+    title: 'Connections',
+    words: 'connection path public private internet exposure Tailscale Funnel Cloudflare tunnel proxy LAN encrypted https',
+    Component: ConnectionsPanel,
+  },
   { id: 'diagnostics', title: 'Diagnostics', words: 'diagnostics errors web usage memory', titled: true, Component: DiagnosticsPanel },
   // Drawn with the diagnostics, in its fold; here for its words.
   { id: 'push-log', title: 'Push log', words: 'push log notifications received', Component: () => null },

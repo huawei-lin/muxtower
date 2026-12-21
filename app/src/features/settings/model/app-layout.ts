@@ -30,6 +30,7 @@ const GROUPS: [string, string, Partial<GroupView>?][] = [
   ['security.history', 'Security history', { panels: ['history'] }],
   ['device.app', 'App', { panels: ['install'] }],
   ['device.daemons', 'Daemons on this device', { panels: ['daemons-here'] }],
+  ['device.connections', 'How this device reaches each daemon', { panels: ['connections'] }],
   ['device.live', 'Live'],
   ['advanced.diagnostics', 'Diagnostics', { panels: ['diagnostics', 'push-log'] }],
   ['advanced.usage', 'Machine usage', { panels: ['usage'] }],
