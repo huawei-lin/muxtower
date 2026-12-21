@@ -160,3 +160,32 @@ def test_oversized_line_does_not_become_a_tool_call(
     assert bad["error"]["code"] == -32600
     assert good["result"] == {"tools": []}
     transport.assert_not_called()
+
+
+def test_legacy_pair_only(transport: Mock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for key in (bridge.HOOK_SESSION_ENV, bridge.MCP_SESSION_ENV, bridge.HOOK_URL_ENV, bridge.MCP_URL_ENV):
+        monkeypatch.delenv(key)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("MUXTOWER_HOOK_TARGET", str(tmp_path / f"{SID}.antigravity.json"))
+    monkeypatch.setenv("MUXTOWER_MCP_URL", BASE + bridge.MCP_PATH)
+    monkeypatch.setenv(MCP_TOKEN_ENV, f"session.{SID}.test-hook")
+    bridge.post(bridge.HOOK_PATH, b"{}")
+    transport.assert_called_once_with("127.0.0.1", 8123, timeout=2)
+    transport.reset_mock()
+    transport.return_value.getresponse.return_value.status = 400
+    bridge.post(bridge.MCP_PATH, LIST)
+    transport.assert_called_once_with("127.0.0.1", 8123, timeout=120)
+    transport.reset_mock()
+    for key, value in [
+        (bridge.HOOK_SESSION_ENV, "other"),
+        (bridge.MCP_URL_ENV, BASE + bridge.MCP_PATH),
+        ("MUXTOWER_MCP_URL", "http://example.org:8123/v1/mcp"),
+        ("MUXTOWER_HOOK_TARGET", str(tmp_path / "other.antigravity.json")),
+        (MCP_TOKEN_ENV, "session.other.test-hook"),
+        (HOOK_TOKEN_ENV, "other"),
+    ]:
+        with monkeypatch.context() as scoped:
+            scoped.setenv(key, value)
+            bridge.post(bridge.HOOK_PATH, b"{}")
+            bridge.post(bridge.MCP_PATH, LIST)
+            transport.assert_not_called()

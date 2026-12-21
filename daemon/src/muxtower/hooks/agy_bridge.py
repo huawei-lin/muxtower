@@ -31,14 +31,33 @@ def port(url: str, path: str) -> int | None:
     return None
 
 
+def legacy_port(sid: str) -> int | None:
+    """Pre-upgrade panes supplied one loopback MCP URL and a matching pair of session tokens.
+    The old target filename is only a marker. Never open a file named by the environment.
+    """
+    if any(key in os.environ for key in (HOOK_SESSION_ENV, MCP_SESSION_ENV, HOOK_URL_ENV, MCP_URL_ENV)):
+        return None
+    target = os.environ.get("MUXTOWER_HOOK_TARGET", "")
+    if not target.endswith(f"/{sid}.antigravity.json"):
+        return None
+    token = os.environ.get("MUXTOWER_HOOK_TOKEN")
+    if not token or os.environ.get("MUXTOWER_MCP_TOKEN") != f"session.{sid}.{token}":
+        return None
+    return port(os.environ.get("MUXTOWER_MCP_URL", ""), MCP_PATH)
+
+
 def post(path: str, payload: bytes) -> bytes | None:
     hook = path == HOOK_PATH
     number = port(os.environ.get(HOOK_URL_ENV if hook else MCP_URL_ENV, ""), path)
     sid = os.environ.get("MUXTOWER_SESSION_ID", "")
-    if not number or not re.fullmatch("[0-9a-f]{12}", sid):
+    if not re.fullmatch("[0-9a-f]{12}", sid):
         return None
     # An inherited endpoint from another pane must never receive this pane's credentials.
-    if sid != os.environ.get(HOOK_SESSION_ENV if hook else MCP_SESSION_ENV):
+    if number is None:
+        number = legacy_port(sid)
+        if number is None:
+            return None
+    elif sid != os.environ.get(HOOK_SESSION_ENV if hook else MCP_SESSION_ENV):
         return None
     token = os.environ.get("MUXTOWER_HOOK_TOKEN" if hook else "MUXTOWER_MCP_TOKEN", "")
     prefix = "" if hook else f"session.{sid}."
@@ -92,7 +111,7 @@ def report(raw: bytes) -> dict[str, object]:
 
 def hook() -> None:
     try:
-        if os.environ.get(HOOK_URL_ENV):
+        if os.environ.get(HOOK_URL_ENV) or legacy_port(os.environ.get("MUXTOWER_SESSION_ID", "")):
             post(HOOK_PATH, json.dumps(report(sys.stdin.buffer.read(MAX_FRAME + 1))).encode())
     except (OSError, ValueError, RecursionError, http.client.HTTPException):
         pass  # Fail open for the CLI, without logging payloads or transport details.
