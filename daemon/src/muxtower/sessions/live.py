@@ -317,7 +317,9 @@ def merge(
     if linked:
         return _linked(hook)
     if screen is not None and screen.classification.kind == PANEL:
-        return _with_panel(hook, screen, now, busy_stale, busy_stale_hidden)
+        return _with_panel(
+            hook, screen, now, busy_stale, busy_stale_hidden, has_background_tasks, background_keeps_busy
+        )
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
     rule = screen.classification.rule if screen else None
@@ -425,14 +427,28 @@ def _linked(hook: HookState | None) -> Effective:
 
 
 def _with_panel(
-    hook: HookState | None, screen: ScreenState, now: float, busy_stale: float, busy_stale_hidden: float
+    hook: HookState | None,
+    screen: ScreenState,
+    now: float,
+    busy_stale: float,
+    busy_stale_hidden: float,
+    has_background_tasks: bool = False,
+    background_keeps_busy: bool = False,
 ) -> Effective:
     """The agent's own panel the owner opened (`PANEL`: Claude Code's /config, /status…) asks nothing: the state
     is what it would be with no rule matching the screen (its hooks', else the screen's), and the panel is said
     as `pending.kind`, which no "needs you" counts. A prompt of the agent's that a hook still reports wins."""
     c = screen.classification
     plain = replace(screen, classification=replace(c, rule=None, kind=None, menu=None, detail=None))
-    under = merge(hook, plain, now, busy_stale, busy_stale_hidden)
+    under = merge(
+        hook,
+        plain,
+        now,
+        busy_stale,
+        busy_stale_hidden,
+        has_background_tasks=has_background_tasks,
+        background_keeps_busy=background_keeps_busy,
+    )
     if under.state in ATTENTION_STATES:
         return under
     source = StateSource.SCREEN if under.source == StateSource.DEFAULT else under.source

@@ -31,6 +31,7 @@ effort_options = ["--effort"]
 default_effort = "high"
 auto_approve_states = []
 busy_stale_seconds = 20
+busy_stale_hidden_seconds = 600
 
 # The box may have a task strip, completions or quota dialog below it. Also guard a wrapped draft whose
 # bottom border has yet to redraw, while never letting a horizontal rule above an older user prompt
@@ -46,7 +47,7 @@ lines = [
   '^[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+(Agent\([^\n]+\)(?:[ \t]+·[ \t]+|[ \t]{2,})(?![^\n]*\b(?i:idle|done|completed|finished|failed|stopped|cancell?ed|exited|killed)\b)\S[^\n]*|Agent\([^\n]+(?:…|\.\.\.))$',
 ]
 fallback = [
-  '[·|][ \t]*([1-9]\d*[ \t]+(?:tasks?|subagents?)(?:\(s\))?)(?=[ \t]*(?:[·|]|$))',
+  '(?:^|[·|])[ \t]*([1-9]\d*[ \t]+(?:tasks?|subagents?)(?:\(s\))?)(?=[ \t]*(?:[·|]|$))',
 ]
 # Subagents are never daemons, so a visible running subagent keeps an otherwise-idle session BUSY
 # even without an active BackgroundWait hook (adopted pane, missed hook, or long silent step).

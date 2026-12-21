@@ -52,22 +52,22 @@ def test_no_endpoint_no_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.parametrize(
-    ("body", "state"),
+    ("body", "state", "background"),
     [
-        ({"hookEventName": "SessionStart"}, AgentState.IDLE),
-        ({"hookEventName": "PreInvocation"}, AgentState.BUSY),
-        ({"hookEventName": "PostInvocation"}, AgentState.BUSY),
-        ({"hookEventName": "PostToolUse"}, AgentState.BUSY),
-        ({"hookEventName": "Stop", "fullyIdle": False}, AgentState.BUSY),
-        ({"hookEventName": "Stop", "fullyIdle": True}, AgentState.IDLE),
-        ({"hookEventName": "Stop", "terminationReason": "USER_CANCELED"}, AgentState.IDLE),
-        ({"hookEventName": "Stop", "terminationReason": "ERROR", "fullyIdle": False}, AgentState.ERROR),
+        ({"hookEventName": "SessionStart"}, AgentState.IDLE, False),
+        ({"hookEventName": "PreInvocation"}, AgentState.BUSY, False),
+        ({"hookEventName": "PostInvocation"}, AgentState.BUSY, False),
+        ({"hookEventName": "PostToolUse"}, AgentState.BUSY, False),
+        ({"hookEventName": "Stop", "fullyIdle": False}, AgentState.BUSY, True),
+        ({"hookEventName": "Stop", "fullyIdle": True}, AgentState.IDLE, False),
+        ({"hookEventName": "Stop", "terminationReason": "USER_CANCELED"}, AgentState.IDLE, False),
+        ({"hookEventName": "Stop", "terminationReason": "ERROR", "fullyIdle": False}, AgentState.ERROR, False),
     ],
 )
-def test_lifecycle(body: dict[str, object], state: AgentState) -> None:
+def test_lifecycle(body: dict[str, object], state: AgentState, background: bool) -> None:
     event = AgyHooks().event(json.dumps({**body, "error": "private details"}).encode())
     result = apply_event(None, event)
-    assert result is not None and result.state == state
+    assert result is not None and result.state == state and result.background is background
     assert "private details" not in result.dump()
 
 

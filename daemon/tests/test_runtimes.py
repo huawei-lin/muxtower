@@ -523,6 +523,9 @@ def test_goal_and_timers_with_other_status_entries() -> None:
     ]
     assert agy.background_tasks_keep_busy(agy.background_tasks_of(mixed))
     assert not agy.background_tasks_keep_busy(agy.background_tasks_of(screen))
+    narrow_wrapped = f"{rule}\n>\n{rule}\n  ● [11:57:36] very-long-command\n{rule}\n? for shortcuts\n1 task(s) · /tasks"
+    assert agy.background_tasks_of(narrow_wrapped) == ["1 task(s)"]
+    assert agy.config.busy_stale_hidden_seconds == 600
     assert agy.footer_status("  ● Goal: Old\n" + rule + "\n> /goal\n" + rule + "\n  /goal  Run a goal") == (None, None)
     assert agy.footer_status(f"{rule}\n> draft\n  ● Goal: draft continuation") == (None, None)
     assert runtimes["opencode"].footer_status(screen) == (None, None)

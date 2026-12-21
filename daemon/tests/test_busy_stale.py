@@ -363,3 +363,70 @@ def test_goal_is_only_read_below_the_prompt_and_never_pins_busy(app, tmux, tmp_p
         view = app.state.directory.get(session.id)
         assert view.goal == expected
         assert view.background_tasks == tasks and view.state != AgentState.BUSY
+
+
+def test_antigravity_background_wait_stays_busy_past_stale_and_survives_panel_and_restart(app, tmux, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Antigravity Stop(fullyIdle=False) sets HookState.background=True so a running non-daemon background
+    command keeps the session BUSY past busy_stale (and across restart), while Stop(fullyIdle=True) with a
+    daemon task stays IDLE and clearing the task settles to IDLE."""
+    import json
+    import time
+
+    from muxtower.hooks.agy import AgyHooks
+    from muxtower.runtimes.spec import PANEL, Classification
+    from muxtower.sessions.live import ScreenState
+    from muxtower.sessions.models import CreateSession
+
+    session = app.state.sessions.create(CreateSession(runtime="antigravity", cwd=str(tmp_path)))
+    pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
+    rule = "─" * 60
+    running_screen = (
+        f"{rule}\n>\n{rule}\n"
+        "  ● [11:57:36] cd /srv/app && claude -p review ... running\n"
+        f"{rule}\n"
+        "? for shortcuts   auto · Gemini Neon · high · 1 task(s) · /tasks\n"
+    )
+    pane.screen = running_screen
+    bg_event = AgyHooks().event(json.dumps({"hookEventName": "Stop", "fullyIdle": False}).encode())
+    bg_hook = apply_event(None, bg_event)
+    assert bg_hook is not None and bg_hook.state == AgentState.BUSY and bg_hook.background is True
+
+    # Age the persisted BackgroundWait hook well past busy_stale (20s) and simulate a daemon restart.
+    aged = json.loads(bg_hook.dump())
+    aged["wall"] = time.time() - 600.0
+    app.state.sessions.repo.save_hook_state(session.id, json.dumps(aged))
+    app.state.sessions.live.clear()
+
+    app.state.monitor.tick()
+    view = app.state.directory.get(session.id)
+    assert view.state == AgentState.BUSY
+    assert view.background_tasks == ["[11:57:36] cd /srv/app && claude -p review ... running"]
+
+    # Opening an agent panel while background tasks are visible does not drop BUSY to STALE_HOOK / IDLE.
+    panel_screen = ScreenState(
+        Classification(AgentState.IDLE, "status-panel", kind=PANEL, detail="status"), running_screen, since=1.0
+    )
+    under_panel = merge(
+        HookState(AgentState.BUSY, at=0.0, background=True),
+        panel_screen,
+        now=1000.0,
+        busy_stale=20.0,
+        busy_stale_hidden=600.0,
+        has_background_tasks=True,
+    )
+    assert under_panel.state == AgentState.BUSY
+
+    # A final Stop(fullyIdle=True) with a daemon still listed in the tray settles to IDLE.
+    done_event = AgyHooks().event(json.dumps({"hookEventName": "Stop", "fullyIdle": True}).encode())
+    live = app.state.sessions.live_of(session.id)
+    live.hook = apply_event(live.hook, done_event)
+    app.state.monitor.tick()
+    assert app.state.directory.get(session.id).state == AgentState.IDLE
+
+    # And a BackgroundWait whose task disappears from an idle screen expires cleanly once busy_stale passes.
+    live.hook = HookState(AgentState.BUSY, at=time.monotonic() - 120.0, background=True)
+    assert live.screen is not None
+    live.screen.since = time.monotonic() - 120.0
+    pane.screen = f"{rule}\n>\n{rule}\n? for shortcuts\n"
+    app.state.monitor.tick()
+    assert app.state.directory.get(session.id).state == AgentState.IDLE
