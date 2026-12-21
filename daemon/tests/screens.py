@@ -1496,3 +1496,11 @@ BOX_STATUS_BARS = [
     "  ? for shortcuts",
     "  ⏵⏵ auto mode on · 5 shells · ↓ to manage",
 ]
+# An older list, its cursor left on it, scrolled up above a dialog with no list of its own (made up): the dialog's
+# choices cannot be read, and the old list's must not stand in for them.
+OLD_LIST_ABOVE_UNKNOWN_DIALOG = (
+    "● Picked one earlier:\n\n  ❯ 1. Keep the cache\n    2. Drop the cache\n\n"
+    + "".join(f"  step {n} of the setup done\n" for n in range(1, 15))
+    + "\n"
+    + UNKNOWN_DIALOG_STATUS
+)

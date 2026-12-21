@@ -25,7 +25,9 @@ from muxtower.runtimes.spec import Menu, Runtime, Step
 STEP_SECONDS = 4.0  # how long one step may take to show on screen
 POLL_SECONDS = 0.15
 SUBMIT = "Submit answers"
-DONE = ("Next", "Submit")  # under a multi-select question's options (Submit when it is the only question)
+# Under a multi-select question's options (Submit when it is the only question). A tuple: `in` is exact (a str
+# would test for a substring), `endswith` takes each.
+DONE: tuple[str, ...] = ("Next", "Submit")
 
 
 def check_answers(questions: list[PendingQuestion], answers: list[list[str]]) -> list[list[str]]:
@@ -61,8 +63,9 @@ def find(menu: Menu, label: str) -> int | None:
 
 
 def done_at(menu: Menu) -> int | None:
-    """Where a multi-select's own row (Next, or Submit) is: a choice of its own, or the end of the option above it."""
-    return next((i for i, o in enumerate(menu.options) if _plain(o.label).endswith(DONE)), None)
+    """Where a multi-select's own row (Next, or Submit) is: a choice of its own, or the end of the option above it.
+    From the end: the row is under every option, and an option's own label may end in "Next" or "Submit"."""
+    return next((i for i in reversed(range(len(menu.options))) if _plain(menu.options[i].label).endswith(DONE)), None)
 
 
 class TerminalAnswers:

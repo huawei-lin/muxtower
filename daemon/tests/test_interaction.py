@@ -89,6 +89,30 @@ def test_a_dialog_whose_choices_cannot_be_read_still_needs_the_owner() -> None:
     assert found.detail == "Name the new worktree"
 
 
+def test_choices_come_only_from_the_live_block() -> None:
+    found = CLAUDE.classify(screens.OLD_LIST_ABOVE_UNKNOWN_DIALOG)
+    assert (found.state, found.rule, found.options) == (AgentState.NEEDS_ANSWER, INTERACTION_RULE, [])
+
+
+def test_a_scroll_hint_between_the_list_and_its_footer_leaves_the_list_live() -> None:
+    lines = at_choice(screens.ASK_TABS_TALL_STATUS, 1).rstrip().splitlines()
+    menu = CLAUDE._live_menu(lines)
+    assert menu is not None and menu.cursor == 0 and len(menu.options) == 5
+
+
+def test_a_footer_under_the_box_is_logged_once_by_its_keys(caplog: pytest.LogCaptureFixture) -> None:
+    """So a status-bar hint not yet known shows in the log, not as a prompt that never ends; no screen text."""
+    runtime = load_runtimes(None)["claude-code"]  # its own once-flag
+    rule = "─" * 60
+    screen = f"{rule}\n❯ 4. secret plan for Example Corp\n{rule}\n  enter to select · ctrl+x to quit\n"
+    with caplog.at_level(logging.INFO, logger="muxtower.runtimes"):
+        for _ in range(3):
+            assert runtime.box_at(screen.rstrip().splitlines()) is None
+    said = [r.getMessage() for r in caplog.records if "footer under the box" in r.getMessage()]
+    assert said == ["runtime claude-code: footer under the box, read as a dialog: enter, ctrl+x"]
+    assert "secret" not in caplog.text and "select" not in caplog.text
+
+
 def test_the_multi_select_s_own_row_is_a_choice_and_wrapped_cjk_joins_without_a_space() -> None:
     labels = [o.label for o in CLAUDE.classify(screens.ASK_TABS_MULTI).options]
     assert labels == ["[ ] 暗色模式 跟随系统设置", "[✔] 离线缓存 缓存最近打开的页面", "[ ] 语音输入 需要麦克风权限",

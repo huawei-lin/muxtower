@@ -182,6 +182,11 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
     return state == AgentState.NEEDS_TRUST or (state in APPROVABLE_STATES and hook.at >= screen.since)
 
 
+# How long a hook's prompt stands with neither the input box nor a known dialog on screen, for a runtime whose
+# busy_stale_hidden is 0 ("always" for a hook's busy, never for a prompt).
+HOOK_PROMPT_HIDDEN_SECONDS = 600.0
+
+
 def _box_back_since(hook: HookState, screen: ScreenState, now: float) -> bool:
     """The hook's prompt is over by the screen: its input box back at the bottom (a runtime that names one) for
     STALE_HOOK_SECONDS, since the hook and since the screen last changed state."""
@@ -195,10 +200,11 @@ def _box_back_since(hook: HookState, screen: ScreenState, now: float) -> bool:
 
 
 def _hidden_too_long(hook: HookState, screen: ScreenState, now: float, hidden: float) -> bool:
-    """No input box (a runtime that names one) and no known dialog for the runtime's hidden wait since the hook."""
-    if screen.classification.box_shown is not False or not hidden:
+    """No input box (a runtime that names one) and no known dialog for the runtime's hidden wait since the hook:
+    its `busy_stale_hidden`, or HOOK_PROMPT_HIDDEN_SECONDS where that is 0 or unset, so no prompt stands forever."""
+    if screen.classification.box_shown is not False:
         return False
-    return now - max(hook.at, screen.since) > hidden
+    return now - max(hook.at, screen.since) > (hidden or HOOK_PROMPT_HIDDEN_SECONDS)
 
 
 def merge(

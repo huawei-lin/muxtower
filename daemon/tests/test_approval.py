@@ -75,15 +75,19 @@ def test_pending_marks_the_recommended_option(
     assert pending["recommended"] == "2"
 
 
-def test_a_dialog_whose_choices_cannot_be_read_is_never_answered_for_the_owner(app: FastAPI, tmux: FakeTmux) -> None:
+@pytest.mark.parametrize("screen", [screens.UNKNOWN_DIALOG_STATUS, screens.OLD_LIST_ABOVE_UNKNOWN_DIALOG])
+def test_a_dialog_whose_choices_cannot_be_read_is_never_answered_for_the_owner(
+    app: FastAPI, tmux: FakeTmux, screen: str
+) -> None:
     """Told by its interaction area alone, with no choices read: even a runtime that auto-approves its state has
-    nothing to pick, so approve refuses (409) and nothing is typed."""
+    nothing to pick, so approve refuses (409) and nothing is typed. An older list above it gives it none."""
     pane = tmux.add_pane("default", "work", "claude")
-    pane.screen = screens.UNKNOWN_DIALOG_STATUS
+    pane.screen = screen
     app.state.monitor.tick()
     record = app.state.sessions.repo.list()[0]
     effective = app.state.sessions.effective(record)
     assert effective.state.value == "needs_answer" and effective.pending.options == []
-    with pytest.raises(Conflict, match="cannot read the choices"):
-        app.state.approvals.approve(record.id, None, strict=True)
+    for option in (None, "1"):  # nothing approves, nor picks a choice the owner named
+        with pytest.raises(Conflict, match="cannot read the choices"):
+            app.state.approvals.approve(record.id, option, strict=True)
     assert pane.sent == []

@@ -163,3 +163,17 @@ def test_a_question_with_previews_is_answered_by_its_label() -> None:
     dialog = PreviewDialog([PendingQuestion(question="How should it stand out?", header="Highlight", options=options)])
     answer(dialog, [["Outline card"]])
     assert dialog.submitted and dialog.picked == [["Outline card"]]
+
+
+def test_the_multi_select_s_own_row_is_found_from_the_end() -> None:
+    """A choice whose label ends in Next or Submit, above the real row, is not taken for it."""
+    from muxtower.approval.answers import DONE, done_at
+    from muxtower.runtimes.models import Option
+    from muxtower.runtimes.spec import Menu
+
+    assert isinstance(DONE, tuple)
+    labels = ["[ ] Ship what comes Next", "[ ] Ready to Submit", "[ ] Type something", "Next"]
+    menu = Menu(options=[Option(key=str(i), label=label) for i, label in enumerate(labels, 1)], cursor=0)
+    assert done_at(menu) == 3
+    glued = ["[ ] Ready to Submit", "[ ] Type something Submit"]  # an older reading: the row on the last option
+    assert done_at(Menu(options=[Option(key=str(i), label=g) for i, g in enumerate(glued, 1)], cursor=0)) == 1

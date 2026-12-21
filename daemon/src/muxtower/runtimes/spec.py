@@ -848,6 +848,7 @@ class Runtime:
         self.interaction_at = asking[-1] + 1 if asking else 0
         # A footer under the box is a dialog's, so that is no box; not for a runtime whose dialogs show under it.
         self.footer_guard = self.interaction.declared and not any(r.below_prompt for r in config.rules)
+        self._footer_guard_logged = False
 
     @property
     def name(self) -> str:
@@ -885,7 +886,7 @@ class Runtime:
             return found
         first = shown + found.string.count("\n", 0, found.start())
         last = first + found.group().count("\n")
-        if self.footer_guard and self.interaction.holds_footer(lines[last + 1 :]):
+        if self.footer_guard and self._footer_under_box(lines[last + 1 :]):
             return None  # a cursor row between two rules of a dialog, with the dialog's footer under it
         return first, last
 
@@ -923,7 +924,7 @@ class Runtime:
             return None
         if self.footer_guard:
             end = prompt.string.count("\n", 0, prompt.end())
-            if self.interaction.holds_footer(lines[end + 1 :]):
+            if self._footer_under_box(lines[end + 1 :]):
                 return lines  # a cursor row between two rules of a dialog, the dialog's footer under it
         # Only consider a new block after separate flush-left output. A footer
         # below a draft must never make its quoted choices eligible again.
@@ -1058,10 +1059,10 @@ class Runtime:
             return None
         shown = left_of_preview(dialog)
         menu = self._live_menu(shown)
+        # Choices come only from the live block: with a footer alone, a list above it may be an older one, and
+        # approving would press keys for it. Then none are read and the owner answers in the terminal.
         if menu is None and self.interaction.footer_line(shown) is None:
             return None
-        if menu is None:
-            menu = self.parse_menu(screen)
         return Classification(
             AgentState.NEEDS_ANSWER,
             INTERACTION_RULE,
@@ -1087,6 +1088,19 @@ class Runtime:
                 return None
             return menu
         return None
+
+    def _footer_under_box(self, after: list[str]) -> bool:
+        """A footer among the lines after an input box's match: a dialog's cursor row, not the box. Logged once per
+        runtime with the footer's keys alone (no screen text), so a status-bar hint not yet in `not_footer` or
+        `chrome` shows in the log, not as a prompt that never ends."""
+        footer = self.interaction.held_footer(after)
+        if footer is None:
+            return False
+        if not self._footer_guard_logged:
+            self._footer_guard_logged = True
+            keys = ", ".join(self.interaction.keys_of(footer))
+            logger.info("runtime %s: footer under the box, read as a dialog: %s", self.name, keys)
+        return True
 
     def _title(self, dialog: list[str]) -> str | None:
         """A dialog's first line under its top rule (`panel_rule`), as the dialog rules say it."""
@@ -1180,7 +1194,7 @@ class Runtime:
             return found
         # What follows the box's closing rule: a dialog's footer there makes it a cursor row of the dialog.
         after = found.string[found.end(1) :].split("\n")[2:] if found.re.groups else []
-        return None if self.interaction.holds_footer(after) else found
+        return None if self._footer_under_box(after) else found
 
     def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
         """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;

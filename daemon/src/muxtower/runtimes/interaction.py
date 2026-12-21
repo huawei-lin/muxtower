@@ -127,18 +127,32 @@ class Interaction:
             return None  # the lowest line that is neither blank nor chrome is no footer
         return None
 
+    def held_footer(self, lines: list[str]) -> str | None:
+        """The first footer among `lines` (alone, or wrapped over two, joined), or None: what follows an input box
+        never holds one."""
+        if not self.hints:
+            return None
+        for i in range(len(lines)):
+            end = self.footer_ends(lines, i)
+            if end is not None:
+                return " ".join(line.strip() for line in lines[i : end + 1])
+        return None
+
     def holds_footer(self, lines: list[str]) -> bool:
-        """Some line of `lines` is a footer (alone, or wrapped over two): what follows an input box never holds one."""
-        return self.hints != [] and any(self.footer_ends(lines, i) is not None for i in range(len(lines)))
+        return self.held_footer(lines) is not None
+
+    @staticmethod
+    def keys_of(footer: str) -> list[str]:
+        """A footer's keys alone ("esc", "ctrl+x"): each hint's words before its " to ", lower-cased, capped."""
+        keys = [part.strip().split(" to ", 1)[0].strip().lower()[:20] for part in footer.split(HINT_SEPARATOR)]
+        return [key for key in keys if key][:8]
 
     def ends_at_bottom(self, lines: list[str], last: int) -> bool:
         """A block of choices ending at line `last` is the live one: below it only blank lines, chrome and a
-        footer, the footer right under the block (blank lines between), within `bottom_lines`."""
-        rest = [i for i in range(last + 1, len(lines)) if lines[i].strip()]
+        footer, the footer right under the block (blank and chrome lines between: a scroll hint, "↑ 4 more
+        lines"), within `bottom_lines`."""
+        rest = [i for i in range(last + 1, len(lines)) if lines[i].strip() and not self.is_chrome(lines[i])]
         if not rest:
-            return True
-        first = rest[0]
-        end = self.footer_ends(lines, first)
-        if end is not None:
-            return self.quiet_below(lines, end)
-        return self.quiet_below(lines, last)
+            return self.quiet_below(lines, last)
+        end = self.footer_ends(lines, rest[0])
+        return end is not None and rest[0] - last <= self.config.bottom_lines and self.quiet_below(lines, end)

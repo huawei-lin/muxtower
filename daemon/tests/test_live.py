@@ -116,8 +116,27 @@ def test_a_hook_s_question_without_the_box_for_the_hidden_wait_is_a_stale_hook()
     hook = HookState(AgentState.NEEDS_ANSWER, at=10)
     eff = merge(hook, boxed(AgentState.IDLE, 10, False), now=10 + 601, busy_stale_hidden=600)
     assert (eff.state, eff.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
-    unbounded = merge(hook, boxed(AgentState.IDLE, 10, False), now=10 + 6000)  # no hidden wait: it stands
-    assert unbounded.state == AgentState.NEEDS_ANSWER
+
+
+def test_no_runtime_holds_a_hook_s_prompt_forever() -> None:
+    """A runtime without busy_stale_hidden_seconds (busy_stale_seconds 0, "always" for a hook's busy): the prompt
+    still goes stale after HOOK_PROMPT_HIDDEN_SECONDS, wherever merge is called from."""
+    from muxtower.runtimes.spec import RuntimeConfig
+    from muxtower.sessions.live import HOOK_PROMPT_HIDDEN_SECONDS
+
+    config = RuntimeConfig(name="plain", binary="plain")
+    assert config.busy_stale_hidden_seconds is None and config.busy_stale_hidden == 0
+    hook = HookState(AgentState.NEEDS_ANSWER, at=10)
+    hidden = boxed(AgentState.IDLE, 10, False)
+    stands = merge(
+        hook, hidden, 10 + HOOK_PROMPT_HIDDEN_SECONDS - 1, config.busy_stale_seconds, config.busy_stale_hidden
+    )
+    assert stands.state == AgentState.NEEDS_ANSWER
+    for gone in (
+        merge(hook, hidden, 10 + HOOK_PROMPT_HIDDEN_SECONDS + 1, config.busy_stale_seconds, config.busy_stale_hidden),
+        merge(hook, hidden, 10 + HOOK_PROMPT_HIDDEN_SECONDS + 1),  # a caller that passes nothing
+    ):
+        assert (gone.state, gone.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
 
 
 def test_a_runtime_that_names_no_box_ends_a_hook_s_prompt_as_before() -> None:

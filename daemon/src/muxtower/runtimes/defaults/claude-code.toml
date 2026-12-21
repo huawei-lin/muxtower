@@ -439,6 +439,8 @@ close = [{ key = "Escape" }]
 # cancel" at 45), and writes them in English whatever the language of the dialog.
 [interaction]
 # One hint, whole: a key (an arrow or two, a named key, ctrl+<letter>, a letter or "/") then "to" and what it does.
+# The single letter ("s to use this session only") lets a short prose line read as a footer, rarely: only when
+# every "·" part of it is "<letter> to <words>" and it is the last line above blank lines and chrome.
 hints = ['(?:[↑↓←→](?:/[↑↓←→])*|(?i:enter|esc|space|tab|backspace|tab/arrow keys|arrow keys|ctrl\+[a-z])|[a-z/])[ \t]+to[ \t]+\w[\w \t/-]{0,40}']
 # The status bar's hints, under its input box: never a footer, or the box would never be found.
 not_footer = [

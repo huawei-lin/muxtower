@@ -9,7 +9,7 @@ from muxtower.approval.answers import TerminalAnswers, check_answers
 from muxtower.approval.models import ApprovalResult
 from muxtower.errors import Conflict, Invalid, Unavailable
 from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
-from muxtower.runtimes.spec import Runtime, Step
+from muxtower.runtimes.spec import INTERACTION_RULE, Runtime, Step
 from muxtower.sessions.live import ScreenState, merge
 from muxtower.sessions.models import StateSource
 from muxtower.sessions.pane_threads import note_of
@@ -47,7 +47,8 @@ class ApprovalService:
         now = time.monotonic()
         screen = ScreenState(runtime.classify(text), text, since=now)
         live = self.sessions.live_of(record.id)
-        effective = merge(live.hook, screen, now)
+        c = runtime.config
+        effective = merge(live.hook, screen, now, c.busy_stale_seconds, c.busy_stale_hidden)
         return effective.state, screen, effective.source
 
     def _runtime(self, record: SessionRecord) -> Runtime:
@@ -144,7 +145,11 @@ class ApprovalService:
 
             TerminalAnswers(runtime, read, lambda steps: self._send(record, steps)).run(questions, picked)
             return ApprovalResult(session_id=session_id, state=state, option="answers")
-        menu = screen.classification.menu or runtime.parse_menu(screen.text)
+        menu = screen.classification.menu
+        if menu is None and screen.classification.rule != INTERACTION_RULE:
+            # A dialog told by its interaction area has only its live block's choices: any other list on screen
+            # may be an older one, and keys picked from it would answer the dialog wrongly.
+            menu = runtime.parse_menu(screen.text)
         if menu is None or not menu.options:
             raise Conflict("cannot read the choices on screen; answer from the terminal view")
         if option is not None and option not in {o.key for o in menu.options}:
