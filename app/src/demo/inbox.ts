@@ -3,6 +3,8 @@
  *  visit. The hub works days out in the owner's time zone; the demo in the browser's. */
 import type { components } from '@/lib/api/schema'
 import type { Session } from '@/lib/api/types'
+import { endedIncidents, itemText, nodeIncident, openIncident, summaryOf } from '@/fixtures/security'
+import { DEMO_DAEMON, NODE } from './scenes/session'
 import type { World } from './world'
 
 type Item = components['schemas']['InboxItem']
@@ -80,11 +82,27 @@ const SEEDS: Seed[] = [
   { text: 'Fix broken links in the API reference', project: 'acme/docs', age: 12000, status: 'done', done_at: minutesAgo(8000) },
 ]
 
+/** A security incident's items (`InboxItem.security`), as the hub keeps them: the open one; with `?security=all`
+ *  also one ended and one on the joined computer (the row's three looks, for the screenshots and e2e). */
+function securitySeeds(): Seed[] {
+  const now = Date.now()
+  const all = typeof location !== 'undefined' && new URLSearchParams(location.search).get('security') === 'all'
+  const open = summaryOf(openIncident(now))
+  const seeds: Seed[] = [{ text: itemText(DEMO_DAEMON.name, open), age: 58, security: open, updated_at: minutesAgo(1) }]
+  if (all) {
+    const ended = summaryOf(endedIncidents(now)[0]!)
+    const node = nodeIncident(now, NODE)
+    seeds.push({ text: itemText(DEMO_DAEMON.name, ended), age: 1500, security: ended })
+    seeds.push({ text: itemText(NODE, node), age: 25, security: node, updated_at: minutesAgo(3) })
+  }
+  return seeds
+}
+
 function store(world: object): Store {
   let found = STORES.get(world)
   if (!found) {
     const empty = typeof location !== 'undefined' && /[?&]empty-inbox\b/.test(location.href)
-    const items = empty ? [] : SEEDS.map((seed, i) => make(i + 1, seed))
+    const items = empty ? [] : [...securitySeeds(), ...SEEDS].map((seed, i) => make(i + 1, seed))
     found = { items, next: items.length + 1, handoff: { 'acme/shop-api': 'tech lead' }, task: 100 }
     STORES.set(world, found)
   }

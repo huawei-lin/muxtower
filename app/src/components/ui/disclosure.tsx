@@ -42,8 +42,9 @@ export function Disclosure({
   const bodyId = `${id}-body`
   return (
     <section id={id} aria-labelledby={label ? undefined : titleId} aria-label={label} className="flex scroll-mt-4 flex-col">
-      <div className="flex min-w-0 items-center gap-2">
-        <Heading id={titleId} className={cn(level === 2 ? textRole.label : textRole.meta, 'shrink-0')}>
+      {/* Too narrow for both, `aside` goes under the heading; too narrow for the heading alone, its title wraps. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <Heading id={titleId} className={cn(level === 2 ? textRole.label : textRole.meta, 'min-w-0')}>
           <Button
             variant="plain"
             aria-expanded={open}

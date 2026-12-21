@@ -10,6 +10,7 @@ import { DemoSettings } from './settings'
 import { dictionary, saveDictionary } from './dictionary'
 import { triggers } from './triggers'
 import { inboxRoute } from './inbox'
+import { securityRoute } from './security'
 import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
 import { demoUsage } from './token-usage'
@@ -31,6 +32,8 @@ const empty = () => new Response(null, { status: 204 })
 const refuse = (status: number, detail: string) => json({ detail }, status)
 const NOT_IN_DEMO = 'Not part of the demo: on your own daemon this works.'
 const SETTINGS = new DemoSettings()
+/** When this visit began: the security history's times are as of it, as the Todo item's incident. */
+const VISIT_START = Date.now()
 /** The demo's update state: current, looked on PyPI a minute ago. */
 const demoUpdate = (): UpdateState => {
   const asked = new Date(Date.now() - 60_000).toISOString()
@@ -521,6 +524,8 @@ export async function respond(world: World, request: Request): Promise<Response>
     else MACHINE_LABELS.delete(machine)
     return json({ name: machine, label: MACHINE_LABELS.get(machine) ?? null })
   }
+  const security = securityRoute(method, pathname, url, VISIT_START)
+  if (security) return security
   const slash = pathname.startsWith('/v1/slash-commands') ? slashRoute(world, method, pathname, url) : null
   if (slash) return slash
   if (pathname.startsWith('/v1/inbox') || /^\/v1\/projects\/.+\/handoff(-targets)?$/.test(pathname)) {

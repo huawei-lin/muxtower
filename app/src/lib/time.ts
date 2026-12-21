@@ -30,3 +30,27 @@ export function clockAt(when: number, now: number) {
   if (days < 7) return `${new Date(when).toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`
   return `${new Date(when).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`
 }
+
+// Made once: a formatter built per call costs about a tenth of a millisecond, too much for 400 rows.
+const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+const DAY_YEAR = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+
+/** A clock time, 24 h, in this device's zone, as the plan-usage chip says it: "14:32". */
+export const clock = (d: Date) => CLOCK.format(d)
+
+const dayStart = (d: Date) => new Date(d).setHours(0, 0, 0, 0)
+
+/** A day for people: "Today", "Yesterday", "Thu, Nov 27", or with its year when not this one's. */
+export function dayLabel(d: Date, now: Date) {
+  const days = Math.round((dayStart(now) - dayStart(d)) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  return (d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)
+}
+
+/** A clock time, with its day before it unless today ("14:02", "Yesterday 03:11", "Fri, Dec 18 22:40"). */
+export function clockOn(d: Date, now: Date) {
+  const day = dayLabel(d, now)
+  return day === 'Today' ? clock(d) : `${day} ${clock(d)}`
+}

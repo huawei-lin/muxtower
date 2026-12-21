@@ -9,6 +9,7 @@ import { usePushClearAlert } from '@/features/push/api/use-push-log'
 import { PUSH_LOG_ANCHOR, PushLog } from '@/features/push/components/push-log'
 import { START_MODE_SETTING, TriggersSettings } from '@/features/triggers/components/triggers-settings'
 import { DictionarySettings } from '@/features/voice/components/dictionary'
+import { SecurityHistoryPanel } from '@/features/security/components/security-history-panel'
 import { TtsSettings } from '@/features/voice/components/tts-settings'
 import type { MachineSettings } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
@@ -149,6 +150,13 @@ const DRAWN: Omit<Panel, 'page'>[] = [
   { id: 'machines', title: 'Machines', words: 'machines hub nodes computers joined version update', Component: MachinesPanel },
   { id: 'join', title: 'Join a computer', words: 'join computer node code pair', Component: JoinPanel },
   { id: 'devices', title: 'Paired devices', words: 'devices phones browsers paired revoke QR code', Component: DevicesPanel },
+  {
+    id: 'history',
+    hub: true,
+    title: 'History',
+    words: 'security history incidents failed sign-ins attempts addresses pairing revoked',
+    Component: ({ hub }) => (hub ? <SecurityHistoryPanel daemon={hub} /> : null),
+  },
   {
     id: 'vendor-marks',
     hub: true,

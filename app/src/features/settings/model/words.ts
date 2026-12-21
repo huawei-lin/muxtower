@@ -8,6 +8,7 @@ export const CATEGORIES: [string, string, string][] = [
   ['voice', 'Voice', 'Read aloud, dictation and Live'],
   ['teams', 'Teams', 'How your agents work together'],
   ['machines', 'Machines', 'The hub, the computers joined to it, and paired devices'],
+  ['security', 'Security', 'Failed sign-ins, pairing and devices revoked'],
   ['device', 'This device', 'What only this phone or browser keeps'],
   ['advanced', 'Advanced', 'Diagnostics, usage and limits'],
 ]
@@ -16,7 +17,7 @@ export const CATEGORIES: [string, string, string][] = [
 export const MACHINE_CATEGORY = 'machine'
 
 /** The panels that are pages of their own (`/settings/$category/$page`), behind a row of their group. */
-export const SUB_PAGES: readonly string[] = ['dictionary', 'voice-commands', 'car', 'playbook', 'triggers', 'join']
+export const SUB_PAGES: readonly string[] = ['dictionary', 'voice-commands', 'car', 'playbook', 'triggers', 'join', 'history']
 
 /** Former sub-pages, now drawn in their group, by the group their old address (in an older notification, a
  *  bookmark) lands on: `/settings/<category>/<page>` → `/settings/<category>?focus=<group>`. */

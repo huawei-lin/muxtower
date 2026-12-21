@@ -27,6 +27,7 @@ const GROUPS: [string, string, Partial<GroupView>?][] = [
   ['teams.together', 'Working together'],
   ['machines.list', 'Machines', { panels: ['machines', 'join'] }],
   ['machines.devices', 'Phones and browsers', { panels: ['devices'] }],
+  ['security.history', 'Security history', { panels: ['history'] }],
   ['device.app', 'App', { panels: ['install'] }],
   ['device.daemons', 'Daemons on this device', { panels: ['daemons-here'] }],
   ['device.live', 'Live'],
