@@ -50,4 +50,6 @@
 | `hub.headers` | — | `{}` | as a node: headers sent with every request to the hub, for a gate in front of it |
 | `hub.update` | — | `incompatible` | as a node: install the hub's version from PyPI and restart on it when the hub no longer speaks this one's protocol (`incompatible`), whenever the hub runs a later one (`always`), or never |
 
+`MUXTOWER_NO_SETUP=1` (environment only): `muxtower` never offers `muxtower setup` by itself (it offers it only at a terminal, on a machine with nothing set up, anyway).
+
 To run the daemon as a service, see [Install](install.md#run-it-as-a-service).

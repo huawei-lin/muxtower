@@ -8,10 +8,13 @@ Needs Python 3.11+, tmux (`brew install tmux`, `sudo apt install tmux`, …) and
 
 ```sh
 pipx install muxtower        # or, with Homebrew: brew install jiaton/muxtower/muxtower (tmux comes with it)
+muxtower setup               # checks, a background service, how your phone connects, pairing: questions in the terminal
 cd ~/code/my-project
 muxtower run claude          # starts the daemon if needed, opens Claude Code in a managed tmux session
 muxtower pair                # prints a one-time code
 ```
+
+The first time you run `muxtower` (or `muxtower run`, `muxtower pair`) on a machine where nothing is set up yet, it offers `muxtower setup`; "no" is remembered. Without a terminal (a script, a service) nothing is asked, and `MUXTOWER_NO_SETUP=1` turns the offer off. Run `muxtower setup` again any time: it shows each current value and changes only what you pick (`muxtower setup service`, `connection`, `pair` or `check` goes to one step). In an agent's shell (inside Claude Code, or a muxtower session) it only reports.
 
 Open the daemon's address on your phone and enter the code. The daemon cannot know which address your phone uses (LAN, tailnet, tunnel), so it does not guess; once you set `public_url`, `muxtower pair` also shows a QR code you can scan.
 
@@ -31,6 +34,7 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it |
 | `muxtower attach [NAME]` | open a live session in this terminal, never an archived one (a hidden one only when named; one a restart interrupted is started again first) |
 | `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node; `--leave` stops |
+| `muxtower setup` | set this machine up, in plain questions: tmux and agents, a background service, how the phone connects (LAN or Tailscale), pairing; again later to change one |
 | `muxtower expose` | show the configured primary, LAN and public addresses |
 | `muxtower expose lan` | serve the daemon on this machine's private LAN addresses, on networks you approve, following network changes (no restart) |
 | `muxtower expose tailscale` | serve the daemon over HTTPS on your tailnet (`tailscale serve`) and set `public_url` to that address; `--off` undoes it |
@@ -120,6 +124,15 @@ On the open internet, muxtower's own authentication is the lock (see [Security](
 **Add your own sign-in in front if you like** (Cloudflare Access, an SSO proxy such as oauth2-proxy or Authelia, a password gate). The gate must let `OPTIONS` requests through unauthenticated. The simplest setup is to sign in to the gate once in each browser: its cookie then covers the app, the API and the WebSocket, and the daemon's own token travels in `Authorization` (which gates usually ignore). If the gate is off-site and nobody has signed in, the app says so and links to the daemon, instead of retrying; it never sends anything a gate would count as a password guess. Nodes reach a hub behind a gate that wants a header of its own through `hub.headers`, and `pairing.mode = "shared"` is for gates that must know every token.
 
 ## Run it as a service
+
+`muxtower setup` installs it (the Background service step), runs it at once when no other daemon holds the port, and removes it again (your sessions keep running in tmux either way):
+
+- **Linux**: a systemd user unit, `~/.config/systemd/user/muxtower.service`, enabled, plus linger (`loginctl enable-linger`) so it keeps running while you are logged out and starts at boot. Setup never runs sudo: where linger needs an administrator it prints the command. Logs: `journalctl --user -u muxtower`.
+- **macOS**: a launchd agent, `~/Library/LaunchAgents/dev.muxtower.daemon.plist`, started at each login (login agents run while you are logged in). Log: `~/.local/state/muxtower/daemon.log`.
+
+The service runs `<python> -m muxtower serve` with the Python of this install (for Homebrew its `opt` path, which outlives upgrades), restarts after a failure (every 5 s, at most 5 times in 2 minutes; launchd after a crash), and carries the PATH of the terminal setup ran in (without an active virtualenv's bin), so it finds tmux and your agents, plus `MUXTOWER_CONFIG`, `MUXTOWER_STATE_DIR`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` when set; nothing else, never a key. Installed your agents somewhere new? Run `muxtower setup service` and pick Update. Setup changes only a file it wrote, never restarts a running daemon for you, and does not start the service while a daemon started another way holds the port (it says how to switch). Once installed, `muxtower run` and `muxtower pair` start the service instead of a daemon of their own. It cannot install one for muxtower run from a source checkout, or one installed for a single run (uvx, pipx run).
+
+By hand, the unit is:
 
 ```ini
 # ~/.config/systemd/user/muxtower.service

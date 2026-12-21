@@ -115,7 +115,8 @@ src/muxtower/
   config.py   settings (TOML + MUXTOWER_* env)
   app.py      FastAPI factory: routers, CORS, lifespan, static UI
   web.py      the bundled web app at /, and the glasses app at /g2/
-  cli/        the `muxtower` entry point and its subcommands
+  cli/        the `muxtower` entry point and its subcommands; setup/: `muxtower setup`, steps as data (steps.py), the
+              background service (systemd user unit / launchd agent) behind an allow-listed System port (system.py)
 ```
 
 Each domain folder keeps four roles in separate files: `routes.py` (parse, call service, shape response), `service.py` (logic; never imports FastAPI request/response or a concrete driver), `ports.py` (Protocols), and adapters (`repository.py` / `*_client.py`, the only code touching SQLite, tmux or the network). Services get their ports injected through FastAPI dependencies built in `app.py`; no module-level mutable state (no global `enabled` flags, no module-level caches), so tests can build an isolated app.
