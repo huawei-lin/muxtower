@@ -218,6 +218,12 @@ class Capabilities(BaseModel):
         description="Opaque current thread key for /side-chat, absent if unavailable",
     )
 
+    @field_validator("side_chat", mode="before")
+    @classmethod
+    def _coerce_legacy_bool_side_chat(cls, value: object) -> object:
+        # Old archives and node reports used a flag. Neither boolean identifies a thread we can address.
+        return None if isinstance(value, bool) else value
+
 
 class ResumeBlock(BaseModel):
     """Why an archived session cannot be started again (`recovery/service.py`)."""
