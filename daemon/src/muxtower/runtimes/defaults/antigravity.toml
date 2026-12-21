@@ -40,7 +40,7 @@ state = "needs_answer"
 login = true
 deny = []
 last_lines = 8
-pattern = '(?m)^Select login method:\n[> ] 1\. Google OAuth\n[> ] 2\. Use a Google Cloud project\n\n  ↑/↓ Navigate · enter Select\Z'
+pattern = '(?m)^ ?Select login method:\n(?:[> ] 1\. Google OAuth\n[> ] 2\. Use a Google Cloud project| ?[> ] 1\. Continue with Google\n ?[> ] 2\. Use enterprise SSO)\n\n   ?↑/↓ Navigate · enter Select\Z'
 
 [[rules]]
 name = "workspace"

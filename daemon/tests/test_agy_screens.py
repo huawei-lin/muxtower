@@ -202,3 +202,19 @@ def test_ordinary_screens_are_unaffected(runtime: Runtime, text: str, state: Age
     assert found.rule not in ("quota-limit", "quota-banner") and found.resets_at is None
     if state is not None:
         assert found.state == state
+
+
+@pytest.mark.parametrize("indent", ["", " "])
+def test_current_sign_in_stays_manual(runtime: Runtime, indent: str) -> None:
+    rows = [
+        "Select login method:",
+        "> 1. Continue with Google",
+        "  2. Use enterprise SSO",
+        "",
+        "  ↑/↓ Navigate · enter Select",
+    ]
+    screen = "\n".join(indent + row if row else "" for row in rows)
+    found = runtime.classify(screen)
+    assert found.state == AgentState.NEEDS_ANSWER
+    assert found.login and not found.options
+    assert runtime.classify(screen + "\n> /model").rule != "sign-in"
