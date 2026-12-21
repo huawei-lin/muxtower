@@ -19,6 +19,7 @@ from muxtower.runtimes.spec import (
     _checked_choice_lines,
     _checked_launch,
     check_submit,
+    without_bad_ghost,
 )
 from muxtower.sources.linked import LINKED_PROTOCOLS, pins_loopback
 from muxtower.tokens.spec import checked_usage
@@ -85,6 +86,10 @@ def check_tables(merged: dict[str, Any], shipped: dict[str, Any], user: dict[str
             merged.pop(key, None)
 
     if isinstance(merged.get("submit"), dict) and "submit" in user:
+        if isinstance(user["submit"], dict) and "ghost" in user["submit"]:
+            shipped_submit = shipped.get("submit")
+            fallback = shipped_submit.get("ghost") if isinstance(shipped_submit, dict) else None
+            without_bad_ghost(merged["submit"], m.file, fallback)
         try:
             check_submit(merged["submit"])
         except ValueError:

@@ -3,6 +3,7 @@ $XDG_CONFIG_HOME/muxtower/runtimes/. An owner's file naming a shipped runtime ov
 changes (`runtimes/overlay.py`), unless it says `replace = true` (then it replaces it, as before); a file with a
 new name adds a runtime."""
 
+import copy
 import hashlib
 import json
 import logging
@@ -29,6 +30,7 @@ from muxtower.runtimes.concierge_config import (
     within_own_host_tools,
 )
 from muxtower.runtimes.faint import is_faint
+from muxtower.runtimes.ghost import GhostConfig, ghost_only
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
@@ -286,6 +288,9 @@ class SubmitConfig(BaseModel):
     # typed text. A message is typed only into an empty box: one holding text (a draft, an unsent message)
     # refuses it (409), as what is typed would join it. Without it, any text there counts as typed.
     placeholder: str | None = None
+    # Ghost text (a placeholder, a suggested prompt) by how it is drawn and where the cursor is, for an agent
+    # that draws it in more than one style (`runtimes/ghost.py`); a box holding only that is empty too.
+    ghost: Annotated[GhostConfig | None, MERGE_TABLE] = None
     hook_events: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
     retry_key: str = "Enter"
     retry_after: float = Field(default=1.5, ge=0.2, le=10)
@@ -1074,7 +1079,10 @@ class Runtime:
     def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
         """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;
         None when the box does not show, or that is not known."""
-        found = self._submit_match(lines)
+        return self._typed_of(lines, self._submit_match(lines))
+
+    def _typed_of(self, lines: list[str], found: Found) -> tuple[str, int] | None:
+        """`_typed_match` from the box's match on `lines`."""
         if found is None or found is TIMED_OUT or self.config.submit is None:
             return None
         offset = max(0, len(lines) - self.config.submit.last_lines)
@@ -1088,14 +1096,16 @@ class Runtime:
         matched = self._typed_match(screen.rstrip().splitlines())
         return None if matched is None else matched[0]
 
-    def typed_text(self, ansi: str) -> str | None:
+    def typed_text(self, ansi: str, cursor: tuple[int, int] | None = None) -> str | None:
         """What is typed in the input box, read on a capture with colours: "" when it holds nothing, or only a
-        placeholder or a suggestion (`SubmitConfig.placeholder`); None when no box shows."""
+        placeholder or a suggestion (`SubmitConfig.placeholder`, or `ghost` with tmux's `cursor` (x, y) on the
+        capture); None when no box shows."""
         raw = ansi.rstrip().splitlines()
         plain = [ANSI.sub("", line) for line in raw]
         while plain and not plain[-1].strip():
             plain.pop()
-        matched = self._typed_match(plain)
+        found = self._submit_match(plain)
+        matched = self._typed_of(plain, found)
         if matched is None:
             return None
         typed, at = matched
@@ -1104,7 +1114,25 @@ class Runtime:
         if self.submit_placeholder and (style := self.submit_placeholder.search(raw[at])):
             if "faint" not in style.groupdict() or self._hint(style, typed):
                 return ""
+        ghost = self.config.submit.ghost if self.config.submit else None
+        if ghost is not None and found is not None and found is not TIMED_OUT:
+            if self.submit_image and self.submit_image.search(typed) is not None:
+                return typed  # a picture pasted in is never a ghost
+            span = self._box_text_span(plain, found)
+            if ghost_only(ghost, raw, *span, cursor):
+                return ""
         return typed
+
+    def _box_text_span(self, lines: list[str], found: re.Match[str]) -> tuple[int, int, int]:
+        """Where `SubmitConfig.box`'s group 1 lies in `lines`: its first line, its first character in that line,
+        its last line."""
+        offset = max(0, len(lines) - self.config.submit.last_lines) if self.config.submit else 0
+        begin = found.start(1) if found.start(1) >= 0 else found.start()
+        end = found.end(1) if found.end(1) >= 0 else begin
+        first = offset + found.string.count("\n", 0, begin)
+        start = begin - (found.string.rfind("\n", 0, begin) + 1)
+        last = offset + found.string.count("\n", 0, max(begin, end - 1)) if end > begin else first
+        return first, start, last
 
     def context_of(
         self, dialog: list[str], details: list[ScreenPattern] | None = None
@@ -1403,6 +1431,22 @@ def checked_rule(rule: object) -> RuleConfig:
     return parsed
 
 
+def without_bad_ghost(submit: dict[str, Any], file: str, shipped: object = None) -> None:
+    """A `[submit.ghost]` that fails its checks goes alone, logged: the box is still checked, with the `shipped`
+    ghost (an overlay's), else ghost text counting as typed (as with no `ghost`)."""
+    ghost = submit.get("ghost")
+    if ghost is None:
+        return
+    try:
+        GhostConfig.model_validate(ghost)
+    except ValueError:
+        logger.error("ignoring [submit.ghost] in runtime file %s: it does not pass its checks", file)
+        if shipped is None:
+            del submit["ghost"]
+        else:
+            submit["ghost"] = copy.deepcopy(shipped)
+
+
 def check_submit(table: object) -> None:
     """ValueError unless `[submit]` can be used, its patterns compiled."""
     said = SubmitConfig.model_validate(table)
@@ -1446,6 +1490,7 @@ def replaced_runtime(
                 logger.error("ignoring invalid rule %d in runtime file %s", i, file)
         data["rules"] = kept
     if isinstance(submit := data.get("submit"), dict):
+        without_bad_ghost(submit, file)
         try:
             check_submit(submit)
         except ValueError:

@@ -14,6 +14,7 @@ import pytest
 import muxtower
 from muxtower.agents.codex.rollout import tool_of
 from muxtower.claude_conversation import _typed
+from muxtower.runtimes.ghost import GhostConfig, ghost_only
 from muxtower.runtimes.spec import ANSI, left_of_preview
 from muxtower.sessions.images import shown_media
 from muxtower.sessions.shell_prefix import slash_command as refused_slash
@@ -87,6 +88,12 @@ def menu_lines(text: str) -> Any:
     return left_of_preview(["some text  ╭──", text, "some text  ╰──", text])
 
 
+def ghost(text: str) -> bool:
+    """A box line read for ghost text, every style declared, the cursor not asked."""
+    said = GhostConfig(colours=[90], palette=[244], rgb_grey=[96, 200], cursor_at_start=False)
+    return ghost_only(said, ["> " + text], 0, 2, 0, None)
+
+
 def guard(text: str) -> str | None:
     """The guard on others' text, with nothing allowed."""
     return refused_slash(text, [])
@@ -108,6 +115,8 @@ def timed(read: Callable[[str], Any], text: str) -> None:
         (command_word, " \n"), (command_word, "\ufeff"), (guard, "\x15/a"), (guard, "/a\r\n"),
         (media, "!["), (media, "![a]("), (media, "![a](a.png \""),
         (codex_tool, "tools.a({"), (media, "a="), (media, "iVBORw0KGgo+AAAA/NSUhEUg"), (media, "=a/.png"),
+        (ghost, "\x1b[2m"), (ghost, "\x1b[38;5;"), (ghost, "\x1b[2;"), (ghost, "\x1b[2ma"),
+        (ghost, "\x1b[7m"), (ghost, "\x1b[7ma"), (ghost, "\x1b[38;2;99;99;99m給"), (ghost, "e\u0301"),
         (menu_lines, " "),  # one line: `capture-pane -J` joins wrapped rows
         (plain, "\x1b]8;;https://example.com/a"), (plain, "\x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\"),
     ],

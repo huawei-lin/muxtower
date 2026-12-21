@@ -397,6 +397,18 @@ hook_events = ["UserPromptSubmit"]
 retry_after = 1.5
 give_up_after = 2.0
 
+[submit.ghost]
+# Its placeholder and suggested prompt (2.1.353) are drawn faint with the terminal's cursor on their first cell (it
+# keeps the cursor at the caret, after what is typed); a long one is cut with "…", not wrapped. Its other grey text
+# is drawn in its theme's greys (256 colours: 244, 248), which a theme or terminal may use for the ghost as well:
+# those count only with the cursor on the first cell, and only when every visible character is drawn so. An
+# inverse-video cursor cell of its own (`\x1b[7m \x1b[0m`) may come first.
+faint = true
+colours = [90]
+palette = [8, 59, 102, 145, 188, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252]
+rgb_grey = [96, 200]
+cursor_at_start = true
+
 [menu]
 # The glyph that marks the highlighted choice. Change it if your theme draws something else.
 cursor = "❯"

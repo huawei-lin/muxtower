@@ -97,8 +97,8 @@ class TerminalService:
         runtime = self.sessions.runtime_of(record)
         if runtime is None or runtime.config.submit is None:
             return
-        ansi = self.sessions.tmux.capture(record.pane, ansi=True)
-        if ansi is not None and runtime.typed_text(ansi):
+        captured = self.sessions.tmux.capture_box(record.pane)
+        if captured is not None and runtime.typed_text(*captured):
             raise BoxTaken(BOX_TAKEN)
 
     def resize(self, session_id: str, body: Resize) -> None:
