@@ -62,12 +62,13 @@ def state(ctx: Context) -> State:
         return State("launchd", path, path.exists(), ours(path), found[0], found[1], None, why)
     if ctx.platform.startswith("linux"):
         path = unit_path(ctx.env, ctx.home)
-        if not why and not linux.reachable(ctx):
+        reachable = not ctx.inside_claude and linux.reachable(ctx)
+        if not why and not reachable:
             why = "no systemd user manager here (a container, WSL, or no login session)"
-        if why:
+        if not reachable or (why and not ours(path)):
             return State("systemd", path, path.exists(), ours(path), blocker=why)
         enabled, running = linux.status(ctx) if path.exists() else (False, False)
-        return State("systemd", path, path.exists(), ours(path), enabled, running, linux.linger(ctx))
+        return State("systemd", path, path.exists(), ours(path), enabled, running, linux.linger(ctx), why)
     return State("", None, blocker=why)
 
 
@@ -107,17 +108,21 @@ def options(ctx: Context) -> list[Option]:
     if not now.exists:
         what = "systemd user unit" if now.kind == "systemd" else "launchd agent"
         return [Option("install", "Install it", f"a {what}: starts at login, started again if it stops"), later]
-    return [
-        Option("keep", "Keep as it is"),
-        Option("install", "Update it", "write it again with this install's paths and this terminal's PATH"),
-        Option("remove", "Remove it", "your sessions keep running in tmux"),
-    ]
+    keep = Option("keep", "Keep as it is")
+    remove = Option("remove", "Remove it", "your sessions keep running in tmux")
+    if now.blocker:  # setup's own file, from an install that cannot write it again: keep it or remove it
+        return [keep, remove] if not ctx.inside_claude else [keep]
+    return [keep, Option("install", "Update it", "write it again with this install's paths and this terminal's PATH"),
+            remove]  # fmt: skip
 
 
 def apply(ctx: Context, option: Option) -> Outcome:
     if option.key in ("keep", "later"):
         return Outcome(True)
     now = state(ctx)
+    systemd = now.kind == "systemd"
+    if option.key == "remove" and now.ours and not ctx.inside_claude:  # removing setup's own file needs no install
+        return linux.remove(ctx, now.running) if systemd else macos.remove(ctx, now.running)
     if now.blocker:
         lines = [f"Not available: {now.blocker}.", MANUAL]
         if now.kind == "systemd" and option.key == "install" and not ctx.inside_claude and not install_problem(ctx):
@@ -128,9 +133,6 @@ def apply(ctx: Context, option: Option) -> Outcome:
         return Outcome(False, lines)
     if now.exists and not now.ours:
         return Outcome(False, [f"{now.path} was not written by setup: remove it first, or keep it."])
-    systemd = now.kind == "systemd"
-    if option.key == "remove":
-        return linux.remove(ctx, now.running) if systemd else macos.remove(ctx, now.running)
     found = carried(ctx.env)
     told = [f"Carries: {', '.join(found.env)}"] + [f"PATH leaves out {d}" for d in found.dropped]
     try:

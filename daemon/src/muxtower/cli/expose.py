@@ -48,6 +48,15 @@ def machine_name(tailscale: str) -> str | None:
     return (status.get("Self") or {}).get("DNSName", "").rstrip(".") or None
 
 
+TAILNET_SUFFIX = ".ts.net"
+
+
+def is_tailnet_url(url: str | None) -> bool:
+    """An address `muxtower expose tailscale` would set: https on a name under the tailnet's ts.net domain."""
+    parts = urlsplit(url or "")
+    return parts.scheme == "https" and (parts.hostname or "").endswith(TAILNET_SUFFIX)
+
+
 def tailscale_url(port: int) -> str | None:
     """Where `tailscale serve` puts this daemon (its `port`) on the tailnet over https, as `muxtower expose
     tailscale` sets it up; None when Tailscale is not up here, or serves nothing or another daemon (a second one

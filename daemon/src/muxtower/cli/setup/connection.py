@@ -6,13 +6,11 @@ checks, writes and words are the same. Picking one adds it; turning one off is a
 import argparse
 from collections.abc import Callable
 
-from muxtower.cli.expose import cmd_expose, find_tailscale, machine_name
+from muxtower.cli.expose import cmd_expose, find_tailscale, is_tailnet_url, machine_name
 from muxtower.cli.expose_lan import cmd_lan
 from muxtower.cli.lan_view import config_file
 from muxtower.cli.setup.steps import Context, Option, Outcome, Step
 from muxtower.lan.config import ConfigUnreadable, Mode, read
-
-TAILNET = ".ts.net"
 
 
 def _lan(ctx: Context) -> str | None:
@@ -29,8 +27,8 @@ def _lan(ctx: Context) -> str | None:
 
 
 def _tailscale(ctx: Context) -> str | None:
-    url = ctx.settings.public_url or ""
-    return url if TAILNET in url else None
+    url = ctx.settings.public_url
+    return url if is_tailnet_url(url) else None
 
 
 def current(ctx: Context) -> str:

@@ -201,3 +201,16 @@ def test_setup_refuses_a_service_for_an_install_that_will_not_last(tmp_path: Pat
     assert not service.apply(ctx, Option("install", "Install it")).ok
     assert not unit_path(machine.env, machine.home).exists()
     assert all(c[2] == "show-environment" or c[0] != "systemctl" for c in machine.system.calls)
+
+
+def test_setups_own_unit_can_be_removed_from_an_install_that_cannot_write_it_again(tmp_path: Path) -> None:
+    machine = linux(tmp_path, answers=["2"], enabled=True)
+    machine.module_file = str(machine.home / "code" / "muxtower" / "daemon" / "src" / "muxtower" / "__init__.py")
+    path = unit_path(machine.env, machine.home)
+    path.parent.mkdir(parents=True)
+    path.write_text(unit("/usr/bin/python3", {"PATH": "/usr/bin"}))
+    ctx = machine.context()
+    assert [o.key for o in service.options(ctx)] == ["keep", "remove"]
+    assert not service.apply(ctx, Option("install", "Update it")).ok and path.exists()
+    run_step(ctx, service.SERVICE)  # Remove
+    assert not path.exists() and machine.system.ran("systemctl", "--user", "disable", "muxtower.service")

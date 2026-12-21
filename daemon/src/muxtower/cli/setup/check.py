@@ -22,9 +22,12 @@ def current(ctx: Context) -> str:
     missing = tmux_missing(ctx.system.which("tmux") is not None, ctx.platform, ctx.system.which)
     found, absent = agents(ctx)
     said = [missing or "tmux found"]
-    said.append(f"agents found: {', '.join(found)}" if found else "no agent found (claude, codex, …)")
-    if absent:
-        said.append(f"not found: {', '.join(absent)}")
+    if found:
+        said.append(f"agents found: {', '.join(found)}")
+        if absent:
+            said.append(f"not found: {', '.join(absent)}")
+    else:
+        said.append(f"no agent found (looked for: {', '.join(absent)})")
     return "; ".join(said)
 
 

@@ -272,3 +272,58 @@ def test_a_node_of_a_hub_defaults_to_pairing_on_the_hub(tmp_path: Path) -> None:
     options = pairing.options(ctx)
     assert options[0].key == "later" and "https://hub.example]0;x" in options[0].detail
     assert pairing.current(ctx) == "0 devices paired; this machine reports to the hub https://hub.example]0;x"
+
+
+def test_no_agent_found_names_what_the_runtime_files_look_for(tmp_path: Path) -> None:
+    from muxtower.cli.setup import check
+    from muxtower.runtimes.spec import load_runtimes
+
+    machine = Machine(tmp_path)
+    machine.system.binaries = {"tmux"}
+    said = check.current(machine.context())
+    binaries = {rt.config.binary for rt in load_runtimes(machine.settings().config_dir / "runtimes").values()}
+    assert "no agent found (looked for: " in said and all(b in said for b in binaries)
+
+
+@pytest.mark.parametrize("cheap", ["no_tty", "opt_out", "agent", "set_up"])
+def test_the_offer_reads_nothing_about_the_install_until_it_could_happen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cheap: str
+) -> None:
+    import muxtower.cli.setup as setup_module
+
+    machine = Machine(tmp_path)
+    monkeypatch.delenv("MUXTOWER_NO_SETUP", raising=False)
+    monkeypatch.delenv("MUXTOWER_MCP_TOKEN", raising=False)
+    monkeypatch.setenv("MUXTOWER_CONFIG", str(machine.config))
+    monkeypatch.setattr(setup_module, "_tty", lambda: cheap != "no_tty")
+    monkeypatch.setattr(setup_module, "STARTED_INSIDE_CLAUDE", False)
+    if cheap == "opt_out":
+        monkeypatch.setenv("MUXTOWER_NO_SETUP", "1")
+    elif cheap == "agent":
+        monkeypatch.setenv("MUXTOWER_MCP_TOKEN", "made-up-token")
+    elif cheap == "set_up":
+        machine.config.parent.mkdir(parents=True)
+        machine.config.write_text("")
+
+    def refuse(_: object) -> None:
+        raise AssertionError("the context was built")
+
+    monkeypatch.setattr(setup_module, "real_context", refuse)
+    setup_module.offer_first(machine.daemon, with_pair=True)
+
+
+@pytest.mark.parametrize(
+    ("url", "tailnet"),
+    [
+        ("https://build-box.example-tailnet.ts.net", True),
+        ("https://build-box.example-tailnet.ts.net:8443/", True),
+        ("http://build-box.example-tailnet.ts.net", False),
+        ("https://muxtower.example.com/?next=x.ts.net", False),
+        ("https://ts.net.example.com", False),
+        (None, False),
+    ],
+)
+def test_a_tailnet_address_is_https_on_a_ts_net_name(url: str | None, tailnet: bool) -> None:
+    from muxtower.cli.expose import is_tailnet_url
+
+    assert is_tailnet_url(url) is tailnet

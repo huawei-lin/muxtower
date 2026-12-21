@@ -14,7 +14,7 @@ import muxtower
 from muxtower.cli.client import LocalDaemon
 from muxtower.cli.setup.check import CHECK
 from muxtower.cli.setup.connection import CONNECTION
-from muxtower.cli.setup.first_start import MARKER, agent_shell, ask_to_offer, mark, should_offer
+from muxtower.cli.setup.first_start import MARKER, OPT_OUT, agent_shell, ask_to_offer, mark, set_up, should_offer
 from muxtower.cli.setup.pairing import PAIR
 from muxtower.cli.setup.service import SERVICE
 from muxtower.cli.setup.steps import Context, Step, pick_steps, report, run_steps
@@ -95,7 +95,15 @@ def offer(ctx: Context, tty: bool, with_pair: bool) -> None:
 
 
 def offer_first(daemon: LocalDaemon, with_pair: bool) -> None:
-    offer(real_context(daemon), _tty(), with_pair)
+    """The cheap checks first (a terminal, the opt-out, an agent's shell, files on disk): the context, which reads
+    how muxtower was installed, is built only when setup could be offered."""
+    env = dict(os.environ)
+    tty = _tty()
+    if not tty or env.get(OPT_OUT) or agent_shell(env, STARTED_INSIDE_CLAUDE):
+        return
+    if set_up(daemon.settings, config_path(env)):
+        return
+    offer(real_context(daemon), tty, with_pair)
 
 
 def add_setup_parser(sub: Any) -> None:
