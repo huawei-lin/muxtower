@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import BinaryIO, cast
 
+from muxtower.agents.agy_files import open_public, public_file
 from muxtower.errors import Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.tokens.compact import compact_window
@@ -266,7 +267,10 @@ class TokenUsage:
         thread = watched.thread or path
         before = known.get(path)
         try:
-            stat = os.stat(path)
+            public = watched.usage.reader == "agy-jsonl"
+            if public and not public_file(path):
+                raise FileNotFoundError
+            stat = os.stat(path, follow_symlinks=not public)
         except OSError as exc:
             self._warn(path, exc)
             if before is not None:
@@ -294,7 +298,7 @@ class TokenUsage:
         reader = cast(LineReader, USAGE_READERS[watched.usage.reader](state))
         responses: dict[str, Response] = {}
         try:
-            with open(path, "rb") as f:
+            with open_public(path) if public else open(path, "rb") as f:
                 f.seek(offset)
                 data = f.read(budget)
                 at_end = len(data) < budget  # read to the file's end as it is: what is left is a line being written

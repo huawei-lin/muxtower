@@ -25,6 +25,9 @@ busy_stale_seconds = 20
 prompt = '^(?:─{8,} *\n>|>(?=[^\n]*\n─{8,}))(?! *\n─{8,}\n *Press up to edit queued messages\n)'
 prompt_last_lines = 1000
 
+[usage]
+reader = "agy-jsonl"
+
 [menu]
 cursor = ">"
 rule_only = true

@@ -877,3 +877,52 @@ def test_a_fresh_start_is_sized_by_the_latest_first_turn_or_first_response_after
     again.poll()
     context = again.context("s1")
     assert context is not None and context.fresh_start_tokens == 19_002
+
+
+def test_public_steps_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store: TokenStore) -> None:
+    from muxtower.agents.agy_files import LOGS, PUBLIC, default_home
+    from muxtower.runtimes.spec import load_runtimes
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    spec = load_runtimes(None)["antigravity"].config.usage
+    assert spec is not None
+    directory = default_home().joinpath("brain", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", *LOGS)
+    directory.mkdir(parents=True)
+    step = dict(
+        type="PLANNER_RESPONSE",
+        source="MODEL",
+        step_index=0,
+        created_at="2026-12-10T05:23:21Z",
+        model="test-model",
+        input_tokens=3480,
+        cache_read_tokens=7442,
+        output_tokens=211,
+    )
+    line = json.dumps(step)
+    log = write(
+        directory / PUBLIC,
+        line,
+        line,
+        json.dumps(dict(step, type="CHECKPOINT", step_index=1)),
+        json.dumps(dict(step, step_index=True)),
+        json.dumps(dict(step, step_index=2, input_tokens=-1)),
+        "bad json",
+    )
+    watched = [watch(log, spec)]
+    tokens = usage_of(store, watched)
+    assert tokens.poll()
+    assert [(r.input, r.cache_read, r.cache_write, r.output) for r in store.responses("s1")] == [(3480, 7442, 0, 211)]
+    context = tokens.context("s1")
+    assert context and context.tokens == 10922
+    write(log, json.dumps(dict(step, step_index=3)), append=True)
+    usage_of(store, watched).poll()
+    assert len(store.responses("s1")) == 2
+    private = write(directory / "transcript_full.jsonl", json.dumps(dict(step, step_index=4)))
+    log.unlink()
+    log.symlink_to(private)
+    tokens.poll()
+    assert len(store.responses("s1")) == 2
+    log.unlink()
+    log.hardlink_to(private)
+    usage_of(store, watched).poll()
+    assert len(store.responses("s1")) == 2

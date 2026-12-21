@@ -280,6 +280,62 @@ class ClaudeTranscriptReader:
         return found
 
 
+class AgyTranscriptReader:
+    """One model step per public row. The input excludes cache hits. Checkpoints repeat usage."""
+
+    source = "lines"
+    records_cost = False
+    contexts_in_responses = True
+    subagents_counted = False
+
+    def __init__(self, state: dict[str, Any] | None = None) -> None:
+        self._reading: Reading | None = None
+        if state and state.get("at"):
+            self._reading = Reading(state.get("tokens"), _when(state["at"]), state.get("model"))
+
+    def feed(self, line: bytes) -> Response | None:
+        if b'"input_tokens"' not in line:
+            return None
+        row = _json(line)
+        if not row or row.get("type") != "PLANNER_RESPONSE" or row.get("source") != "MODEL":
+            return None
+        step, stamp, model = row.get("step_index"), row.get("created_at"), row.get("model")
+        counts = [row.get(key) for key in ("input_tokens", "cache_read_tokens", "output_tokens")]
+        if any(type(n) is not int or not 0 <= n < 2**53 for n in [step, *counts]):
+            return None
+        if not isinstance(stamp, str) or not isinstance(model, str) or not model or len(model) > 256:
+            return None
+        try:
+            at = datetime.fromisoformat(stamp)
+        except ValueError:
+            return None
+        if at.tzinfo is None:
+            return None
+        inp, cached, out = map(_int, counts)
+        self._reading = Reading(inp + cached, at, model)
+        # A session can span multiple conversations, each numbering its own steps from zero.
+        return Response(f"step:{stamp}:{step}", at, model, inp, cached, 0, out)
+
+    def reading(self) -> Reading | None:
+        return self._reading
+
+    def observed(self) -> dict[str, tuple[int, datetime]]:
+        return {}
+
+    def peaks(self) -> dict[str, int]:
+        return {}
+
+    def cache_ttl(self) -> int | None:
+        return None
+
+    def fresh(self) -> tuple[int, datetime] | None:
+        return None
+
+    def state(self) -> dict[str, Any]:
+        r = self._reading
+        return {"tokens": r.tokens, "at": r.at.isoformat(), "model": r.model} if r else {}
+
+
 TOTALS = ("input_tokens", "cached_input_tokens", "output_tokens")
 
 
@@ -486,6 +542,7 @@ class OpenCodeStoreReader:
 
 
 USAGE_READERS: dict[str, Callable[[dict[str, Any] | None], UsageReader]] = {
+    "agy-jsonl": AgyTranscriptReader,
     "claude-transcript": ClaudeTranscriptReader,
     "codex-rollout": CodexRolloutReader,
     "opencode-store": OpenCodeStoreReader,
