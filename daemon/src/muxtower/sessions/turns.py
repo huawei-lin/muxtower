@@ -23,7 +23,7 @@ from muxtower.sessions.models import Session, StateSource
 
 logger = logging.getLogger("muxtower.turns")
 
-MIN_BUSY_SECONDS = 5.0
+MIN_BUSY_SECONDS = 15.0
 SETTLE_SECONDS = 6.0
 CHECK_SECONDS = 2.0
 

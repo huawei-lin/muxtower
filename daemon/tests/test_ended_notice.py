@@ -55,7 +55,7 @@ def hub(make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux) -> Hub
     return Hub(make_app, tmp_path, tmux)
 
 
-def test_told_no_at_its_trust_prompt_it_exits_and_the_owner_is_told_why(hub: Hub) -> None:
+def test_told_no_at_its_trust_prompt_does_not_push_redundant_ended_notice(hub: Hub) -> None:
     ended = Ended(hub)
     sid = hub.owners("Plan the launch")
     hub.screen(sid, trust_screen(120))
@@ -63,12 +63,7 @@ def test_told_no_at_its_trust_prompt_it_exits_and_the_owner_is_told_why(hub: Hub
     hub.screen(sid, "Not trusted: exiting.\n$ ")  # what it shows as it goes: no prompt any more
     close(hub, sid)
     assert hub.client.get(f"/v1/sessions/{sid}", headers=hub.auth).status_code == 404  # no longer listed
-    [(topic, (title, body))] = ended.told()
-    assert topic == f"ended:{sid}" and title == "Plan the launch"
-    assert body.startswith("Not started: you didn't trust this folder")
-    assert hub.app.state.push.notify_ended(sid, title, body) == 1
-    [push] = pushed(hub, sid)
-    assert (push["kind"], push["title"]) == ("ended", "Plan the launch")
+    assert ended.told() == []
 
 
 def test_with_its_pushes_off_nothing_is_pushed(hub: Hub) -> None:
@@ -76,7 +71,6 @@ def test_with_its_pushes_off_nothing_is_pushed(hub: Hub) -> None:
     sid = hub.owners("Plan the launch")
     assert hub.client.put(f"/v1/sessions/{sid}/notify", json={"level": "off"}, headers=hub.auth).status_code == 200
     hub.screen(sid, trust_screen(120))
-    hub.client.post(f"/v1/sessions/{sid}/deny", headers=hub.auth)
     close(hub, sid)
     [(_, (title, body))] = ended.told()
     assert hub.app.state.push.notify_ended(sid, title, body) == 0 and pushed(hub, sid) == []
@@ -110,7 +104,7 @@ def test_archived_by_the_owner_is_no_news(hub: Hub) -> None:
     assert hub.app.state.push.notify_ended(sid, "Plan the launch", "Not started") == 0
 
 
-def test_a_decline_long_before_is_not_why_it_ended() -> None:
+def test_owner_decline_suppresses_ended_notice_while_external_trust_exit_still_notifies() -> None:
     told: list[tuple[str, object]] = []
     now = [1000.0]
     watch = EndedWatch(lambda topic, payload: told.append((topic, payload)), clock=lambda: now[0])
@@ -122,9 +116,11 @@ def test_a_decline_long_before_is_not_why_it_ended() -> None:
     assert told == []
     watch.declined(asked)
     now[0] += 5
-    watch.vanished(asked.model_copy(update={"state": AgentState.IDLE, "pending": None}))  # as it was declined
-    assert told == [(f"ended:{asked.id}", ended_text(asked, declined=True))]
-    assert ended_text(asked, declined=True)[1].startswith("Ended after you declined. Approve Bash")
+    watch.vanished(asked.model_copy(update={"state": AgentState.NEEDS_TRUST, "pending": None}))
+    assert told == []  # owner just declined in muxtower: no redundant ended push
+    trust = session(state=AgentState.NEEDS_TRUST, needs_attention=True)
+    watch.vanished(trust)
+    assert told == [(f"ended:{trust.id}", ended_text(trust, declined=False))]
 
 
 def test_a_nodes_session_that_goes_at_its_trust_prompt_is_told_under_its_id_here(hub: Hub) -> None:

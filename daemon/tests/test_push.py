@@ -96,3 +96,16 @@ def test_pushes_are_signed_with_a_contact_apple_accepts() -> None:
     assert subject("mailto:me@example.com", "https://hub.example") == "mailto:me@example.com"
     assert subject(None, "https://hub.example/") == "https://hub.example"  # this daemon's own address
     assert subject(None, "http://192.168.1.5:8731") == subject(None, None) == "mailto:muxtower@localhost"
+
+
+def test_team_trust_does_not_send_informational_push(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+) -> None:
+    sender = FakeSender()
+    app.state.push.sender = sender
+    client.post("/v1/push/subscriptions", json=SUB, headers=auth)
+    tmux.add_pane("default", "work", "claude").screen = screens.IDLE
+    app.state.monitor.tick()
+    (session,) = app.state.directory.list()
+    assert app.state.push.notify_team_trusted(session.id, "/repo", "team-a") == 0
+    assert sender.sent == []

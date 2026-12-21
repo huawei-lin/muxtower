@@ -78,3 +78,14 @@ def test_an_inbox_lookup_that_fails_is_not_taken_for_settled() -> None:
 
     with pytest.raises(ValueError):  # PushService._is_settled counts a raise as not settled
         notices.inbox(broken)("7", SHOWN)
+
+
+def test_informational_notices_expire_within_short_bounds() -> None:
+    assert notices.TRIGGER_NEWS_SECONDS == 2 * 3600
+    assert notices.INFO_NEWS_SECONDS == 3600
+    now = [SHOWN + notices.INFO_NEWS_SECONDS - 1]
+    ended = notices.ended(lambda: now[0])
+    fresh = notices.fresh_start(lambda _: True, lambda: now[0])
+    assert not ended("s1", SHOWN) and not fresh("s1", SHOWN)
+    now[0] = SHOWN + notices.INFO_NEWS_SECONDS
+    assert ended("s1", SHOWN) and fresh("s1", SHOWN)
