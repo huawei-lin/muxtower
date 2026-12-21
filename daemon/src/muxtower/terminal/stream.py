@@ -18,6 +18,8 @@ from muxtower.auth.stream_cookie import COOKIE_NAME, COOKIE_PATH, MAX_AGE_SECOND
 from muxtower.errors import Conflict, NotFound, Unavailable
 from muxtower.infra.tmux import TmuxError
 from muxtower.listen.service import SpokenFrame
+from muxtower.security.middleware import mark
+from muxtower.security.models import FailureKind, Mark, NotAGuess
 from muxtower.sessions.models import ConversationItem, ConversationNews, Session
 from muxtower.terminal.patches import ScreenUpdate
 
@@ -140,6 +142,19 @@ def stream_cookie(request: Request, device: CurrentDevice) -> Response:
         samesite="strict",
     )  # fmt: skip
     return response
+
+
+def _refusal(ws: WebSocket) -> Mark:
+    """What a refused socket presented: nothing, only a cookie this daemon made (expired, or its device revoked:
+    the owner's), or a token that is wrong."""
+    offered = [p.strip() for p in ws.headers.get("sec-websocket-protocol", "").split(",") if p.strip()]
+    token = next((p.removeprefix(WS_BEARER_PREFIX) for p in offered if p.startswith(WS_BEARER_PREFIX)), None)
+    if (token or ws.query_params.get(QUERY_TOKEN, "")).strip():
+        return FailureKind.DEVICE_TOKEN
+    cookie = ws.cookies.get(COOKIE_NAME)
+    if cookie and not ws.app.state.stream_cookies.ours(cookie):
+        return FailureKind.DEVICE_TOKEN
+    return NotAGuess.STALE_OURS if cookie else NotAGuess.NO_CREDENTIAL
 
 
 def _authenticate(ws: WebSocket) -> tuple[str | None, bool]:
@@ -364,9 +379,11 @@ class _Connection:
 async def stream(ws: WebSocket) -> None:
     device, wants_subprotocol = await asyncio.to_thread(_authenticate, ws)
     if not ws.app.state.origins.websocket_allowed(ws.headers.get("origin"), ws.headers.get("host")):
+        mark(ws.scope, NotAGuess.ORIGIN)  # configuration, not a credential
         await ws.close(code=4403)
         return
     if device is None:
+        mark(ws.scope, _refusal(ws))
         await ws.close(code=4401)
         return
     await ws.accept(subprotocol=WS_SUBPROTOCOL if wants_subprotocol else None)

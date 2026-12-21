@@ -28,6 +28,7 @@ from muxtower.auth.request_models import (
 )
 from muxtower.auth.request_source import CAUTIONS, SourceKind
 from muxtower.errors import Conflict, Invalid, NotFound, TooManyRequests, Unauthorized
+from muxtower.security.models import FailureKind
 
 logger = logging.getLogger("muxtower")
 
@@ -169,7 +170,7 @@ class PairRequests:
             if found is None:
                 raise NotFound("no such pairing request (it expired): make a new one")
             if not _same(found.waiter_hash, waiter_key):
-                raise Unauthorized("wrong key for this pairing request")
+                raise Unauthorized("wrong key for this pairing request", FailureKind.WAITER_KEY)
             if found.state is PairRequestState.ALLOWED and found.read_at is None:
                 found.read_at = now
             answer = PairRequestStatus(

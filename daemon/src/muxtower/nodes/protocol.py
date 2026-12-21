@@ -10,8 +10,9 @@ changes: idempotent, so a reconnect needs no catching up), `conversation` (new i
 has them), `screen` (frames of the screens the hub watches) and `running` (which Remote Control
 sessions have their Claude Code process there: `processes.py`), `usage` (what its daemon uses) and
 `plan_usage` (the plans its CLIs are signed into, `subscriptions/`: `PlanReports`, whole each time; its
-per-account fields and `logins` came later, as additions an older hub ignores); a peer ignores events it does
-not know. The hub tells it `plan_usage` too (`PlanUsageSetting`: whether to read them
+per-account fields and `logins` came later, as additions an older hub ignores) and `security` (its security
+incidents, `security/`: a list of `IncidentSummary`, whole each time; the hub tells the owner); a peer ignores
+events it does not know. The hub tells it `plan_usage` too (`PlanUsageSetting`: whether to read them
 at all; a node whose hub never said reads none, so an older hub is never sent what it cannot keep).
 The hub asks the node to act on its sessions with requests named like the daemon's own API (`METHODS`), and
 tells it first which version it runs (`hub`: `update.py`). Errors travel as HTTP statuses and come out on
@@ -44,6 +45,7 @@ from muxtower.errors import (
     Unavailable,
 )
 from muxtower.runtimes.models import RuntimeInfo
+from muxtower.security.models import NotAGuess
 from muxtower.sessions.models import CreateSession
 
 # The link version each method came in; one not listed every version speaks. A new method adds its row here and
@@ -162,6 +164,10 @@ def error_of(status: int, message: str, data: Any = None) -> Exception:
         except ValidationError:
             return Conflict(message)
         return Conflict(message, code=error.code, login=error.login)
+    if status == 401:  # a peer's refusal, passed on: says nothing of this caller's credential (`security/`)
+        return Unauthorized(message, NotAGuess.RELAYED)
+    if status == 403:
+        return Forbidden(message, NotAGuess.RELAYED)
     return ERRORS.get(status, Unavailable)(message)
 
 

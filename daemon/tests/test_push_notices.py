@@ -14,6 +14,7 @@ class Item:
     status: str = "open"
     updated_at: datetime = datetime(2026, 12, 1, 11, tzinfo=UTC)
     due_fired_at: datetime | None = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    security_json: str | None = None
 
 
 @dataclass

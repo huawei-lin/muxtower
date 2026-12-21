@@ -109,6 +109,7 @@ from muxtower.runtimes.vendor_marks import Marks
 from muxtower.search.index import SearchIndex
 from muxtower.search.indexer import Indexer
 from muxtower.search.service import SearchService
+from muxtower.security.wiring import wire_incidents
 from muxtower.serving import serve
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archive_repository import SqliteArchiveRepository
@@ -484,6 +485,7 @@ def create_app(
                 "update-check": update_check.run_loop(),
                 "update-runs": hub_installer.run_loop(),
                 "lan": lan.run_loop(),
+                "security-incidents": incidents.run_loop(),
             }
 
             def reply_of(session_id: str) -> str | None:
@@ -523,6 +525,10 @@ def create_app(
             watchdog.stop()
             for task in tasks:
                 task.cancel()
+            try:  # the open incident's latest counts (written at most every minute while it runs)
+                await asyncio.to_thread(incidents.flush)
+            except Exception:
+                logger.exception("security incidents: could not write the open one at shutdown")
             await asyncio.to_thread(account_logins.close)
             await asyncio.to_thread(linker.close_all)
         for source in looped:
@@ -620,6 +626,12 @@ def create_app(
         bus.publish("inbox", None)
 
     inbox.changed = inbox_changed
+    # Bursts of failed credentials, told as one incident (`security/`): counted by serving.py's middleware.
+    incidents, security_events = wire_incidents(
+        db, audit, inbox_store, inbox_changed, lambda *told: push.notify_inbox(*told), daemon_name,
+        lambda: hub_store.load() is not None,
+        nodes, node_api,
+    )  # fmt: skip
 
     def tell_owner(title: str, text: str) -> int:
         """One Inbox item for the owner, and a push about it (settled once it is done)."""
@@ -778,6 +790,7 @@ def create_app(
         team_marks=team_marks, team_trust=team_trust,
         project_colours=project_colours, runtime_icons=runtime_icons, vendor_marks=vendor_marks,
         inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
+        incidents=incidents, security_events=security_events,
         side_chat=side_chat,
         slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
         search=search, indexer=indexer, listen=listen, tts=tts,

@@ -53,7 +53,7 @@ def _source(request: Request, requests: PairRequests) -> tuple[str, SourceKind]:
             "machine and shares one rate limit (docs/install.md)",
             client,
         )
-    peer = request.client.host if request.client else None
+    peer = addresses.peer(request)  # normalised, as the client is
     server = request.scope.get("server")
     local = str(server[0]) if server and client == peer else None  # the address its connection reached
     own: OwnAddresses = request.app.state.own_addresses

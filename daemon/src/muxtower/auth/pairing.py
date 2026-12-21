@@ -12,6 +12,7 @@ from muxtower.auth.service import TokenService
 from muxtower.config import PairingMode, PairingSettings
 from muxtower.errors import Invalid, TooManyRequests, Unauthorized
 from muxtower.infra.db import Database
+from muxtower.security.models import FailureKind, NotAGuess
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 CLAIMS_PER_MINUTE = 10
@@ -74,7 +75,8 @@ class PairingService:
             ).rowcount
             made = conn.execute("SELECT created_by FROM pair_codes WHERE code_hash = ?", (_hash(code),)).fetchone()
         if not used:
-            raise Unauthorized("pairing code is wrong, used, or expired")
+            kind = FailureKind.PAIR_CODE if normalize(code) else NotAGuess.NO_CREDENTIAL
+            raise Unauthorized("pairing code is wrong, used, or expired", kind)
         return str(made[0]) if made else ""
 
     def claim(self, code: str, device_name: str, client: str) -> tuple[ClaimResult, str]:

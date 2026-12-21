@@ -34,6 +34,7 @@ class Row:
     target_role: str | None = None
     target_session: str | None = None
     due_fired_at: datetime | None = None
+    security_json: str | None = None  # the incident it tells of (`security/`), as last written
 
 
 COLUMNS = tuple(f.name for f in fields(Row))
@@ -42,7 +43,7 @@ SELECT = (
     "SELECT "
     "id, text, project, status, created_at, updated_at, done_at, position, version, handed_role, "
     "handed_session, handed_project, handed_task_id, handed_at, due_at, due_date, on_due, target_project, "
-    "target_role, target_session, due_fired_at "
+    "target_role, target_session, due_fired_at, security_json "
     "FROM inbox_items"
 )
 UPDATE = (
@@ -50,15 +51,15 @@ UPDATE = (
     "text = ?, project = ?, status = ?, created_at = ?, updated_at = ?, done_at = ?, position = ?, "
     "version = ?, handed_role = ?, handed_session = ?, handed_project = ?, handed_task_id = ?, handed_at "
     "= ?, due_at = ?, due_date = ?, on_due = ?, target_project = ?, target_role = ?, target_session = ?, "
-    "due_fired_at = ? "
+    "due_fired_at = ?, security_json = ? "
     "WHERE id = ?"
 )
 INSERT = (
     "INSERT INTO inbox_items ("
     "text, project, status, created_at, updated_at, done_at, position, version, handed_role, "
     "handed_session, handed_project, handed_task_id, handed_at, due_at, due_date, on_due, target_project, "
-    "target_role, target_session, due_fired_at"
-    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "target_role, target_session, due_fired_at, security_json"
+    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 
 

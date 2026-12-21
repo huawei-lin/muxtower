@@ -3,20 +3,26 @@ import { ApiError, createDaemonClient, unwrap } from '@/lib/api/client'
 import { useStreamStatus } from '@/lib/api/stream-status'
 import { DOWN_AFTER_MS, PROBE_EVERY_MS, REFRESH_EVERY_MS, nodesBack, probeOf, useFallback, type Probe } from './fallback'
 import { SETTLE_MS, onResume, settling } from '../resume'
-import { useDaemonsStore } from './store'
+import { markRejected, useDaemonsStore } from './store'
 import type { Daemon } from './types'
 
 const TICK_MS = 3_000
 const RESUME_PROBE_MS = 2_000 // after coming back: the hub is asked with a short wait, twice
 const RESUME_RETRY_MS = 1_000
 
-async function probe(hub: Daemon, timeoutMs = 5_000): Promise<Probe> {
+/** 'rejected': the hub itself refused this device's token (revoked): it is marked so and asked no more, as
+ *  every other call to it is (asking on a timer would count as guessing there, and at fail2ban). */
+async function probe(hub: Daemon, timeoutMs = 5_000): Promise<Probe | 'rejected'> {
   const client = createDaemonClient(hub)
   try {
     const res = await client.GET('/v1/me', { signal: AbortSignal.timeout(timeoutMs) })
     unwrap(res)
     return 'up'
   } catch (error) {
+    if (error instanceof ApiError && error.tokenRejected) {
+      markRejected(hub.id)
+      return 'rejected'
+    }
     if (error instanceof ApiError) return probeOf({ status: error.status, gate: error.blockedByGate })
     return probeOf({ error })
   }
@@ -53,7 +59,9 @@ export function useHubFallback() {
           if (hub.id in down) {
             if (now - (seen.probed ?? 0) < PROBE_EVERY_MS) continue
             seen.probed = now
-            if ((await probe(hub)) === 'down') continue
+            const probed = await probe(hub)
+            if (probed === 'rejected') setDown(hub.id, false) // up, and no longer this device's: nothing to go around
+            if (probed === 'down' || probed === 'rejected') continue
             const linked = await createDaemonClient(hub)
               .GET('/v1/nodes')
               .then(unwrap)

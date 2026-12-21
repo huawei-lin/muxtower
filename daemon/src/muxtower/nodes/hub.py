@@ -95,6 +95,7 @@ class Nodes:
         self.listed_as: Callable[[str, Session], str | None] = lambda node, s: f"{node}~{s.id}"
         self.linked: list[Callable[[str], None]] = []  # told a node's name each time it connects (event loop)
         self.plans: Callable[[str, Any], None] | None = None  # a node's `plan_usage` event (event loop)
+        self.security: Callable[[str, Any], None] | None = None  # a node's `security` event (event loop)
         self.removed: list[Callable[[str], None]] = []  # told a node's name when it is removed
         # Names a new node may not take besides the nodes' own (lowercased): the hub's name and every machine's label
         # (`nodes/labels.py`), so a name or a label always means one machine.
@@ -314,6 +315,8 @@ class Nodes:
             self._usage(name, data)
         elif kind == "plan_usage" and self.plans is not None:
             self.plans(name, data)
+        elif kind == "security" and self.security is not None:
+            self.security(name, data)
 
     def tell_all(self, kind: str, data: Any) -> None:
         """From any thread: an event to every node linked now."""

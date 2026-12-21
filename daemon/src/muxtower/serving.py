@@ -16,7 +16,7 @@ from muxtower.chips.routes import router as chips_router
 from muxtower.config import Settings
 from muxtower.continuing.routes import router as continue_router
 from muxtower.diagnostics.routes import router as diagnostics_router
-from muxtower.errors import STATUSES, Conflict, TooManyRequests
+from muxtower.errors import STATUSES, Conflict, Forbidden, TooManyRequests, Unauthorized
 from muxtower.hooks.routes import router as hooks_router
 from muxtower.inbox.routes import router as inbox_router
 from muxtower.infra.tmux import TmuxError
@@ -30,6 +30,9 @@ from muxtower.playbook.routes import router as playbook_router
 from muxtower.recovery.routes import router as recovery_router
 from muxtower.runtimes.routes import router as runtimes_router
 from muxtower.search.routes import router as search_router
+from muxtower.security.address import client_locator
+from muxtower.security.middleware import FailureCounter, mark
+from muxtower.security.routes import router as security_router
 from muxtower.sessions.media_routes import router as media_router
 from muxtower.sessions.routes import router as sessions_router
 from muxtower.settings.routes import router as settings_router
@@ -62,12 +65,19 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
             max_age=600,
         )
         app.add_middleware(PrivateNetworkAccess)  # outside CORS: it adds to the preflight's answer
-    app.add_middleware(LanHostCheck, lan=app.state.lan)  # outermost: LAN mode's listeners check Host first
+    app.add_middleware(LanHostCheck, lan=app.state.lan)  # LAN mode's listeners check Host first
+    # Outermost: every 401/403 the daemon answers, after the exception handlers and LAN's check (`security/`).
+    incidents = app.state.incidents
+    app.add_middleware(
+        FailureCounter, tracker=incidents.tracker, locate=client_locator(app.state.client_address), wake=incidents.wake
+    )
 
     handled: tuple[tuple[type[Exception], int], ...] = (*STATUSES, (TmuxError, 503))
     for error, status in handled:
 
-        def handler(_: Request, exc: Exception, status: int = status) -> JSONResponse:
+        def handler(request: Request, exc: Exception, status: int = status) -> JSONResponse:
+            if isinstance(exc, Unauthorized | Forbidden) and exc.mark is not None:
+                mark(request.scope, exc.mark)  # what the refusal means to the incident count
             headers = DAEMON_AUTH_HEADER if status == 401 else None
             if isinstance(exc, TooManyRequests) and exc.retry_after is not None:
                 headers = {"Retry-After": str(exc.retry_after)}
@@ -86,7 +96,7 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
                settings_router, chips_router, diagnostics_router, playbook_router, team_trust_router, search_router,
                listen_router, tts_router, triggers_router, attachments_router, continue_router,
                inbox_router, shared_router, side_chat_router, plan_usage_router, media_router, update_router,
-               account_login_router, slash_router, tokens_router, runtimes_router)  # fmt: skip
+               account_login_router, slash_router, tokens_router, runtimes_router, security_router)  # fmt: skip
     for router in routers:
         app.include_router(router)
 

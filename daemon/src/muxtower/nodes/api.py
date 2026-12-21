@@ -19,6 +19,7 @@ from muxtower.nodes.media import media_step
 from muxtower.nodes.processes import report
 from muxtower.nodes.protocol import CreateRequest
 from muxtower.nodes.shared import shared_step
+from muxtower.security.service import IncidentService
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.former_bridges import carrying
@@ -58,6 +59,7 @@ class NodeApi:
         self.account_logins: AccountLogins | None = None
         self.usage_now: Callable[[], MachineUsage] | None = None  # set once the usage sampler runs
         self.plans: PlanReader | None = None  # this machine's plans (`subscriptions/`), sent to the hub
+        self.incidents: IncidentService | None = None  # this daemon's security incidents, told to the hub
         self.recover: Callable[[list[str]], list[Session]] | None = None  # set by the recovery service
         self.resume_archived: Callable[[str, str | None], Session] | None = None  # likewise
         self.search: Callable[[str, int], list[dict[str, Any]]] | None = None  # full-text, set by the app

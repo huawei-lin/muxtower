@@ -1162,6 +1162,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/security/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description Security events from this daemon's audit log (incidents, pairing, devices revoked, hub and nodes joined or
+         *     left, the command's requests a device allowed or denied), newest first.
+         */
+        get: operations["list_events_v1_security_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/security/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Incidents
+         * @description This daemon's incidents, newest first; the open one as counted now.
+         */
+        get: operations["list_incidents_v1_security_incidents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/security/incidents/{incident_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Incident */
+        get: operations["get_incident_v1_security_incidents__incident_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions": {
         parameters: {
             query?: never;
@@ -2525,6 +2583,43 @@ export interface components {
             runtime: string;
             status: components["schemas"]["LoginStatus"];
         };
+        /** AddressCount */
+        AddressCount: {
+            /**
+             * Address
+             * @description an IP address (IPv6 as its /64), or `invalid` for a forwarded address that is no IP
+             */
+            address: string;
+            /** Attempts */
+            attempts: number;
+            /**
+             * First At
+             * Format: date-time
+             */
+            first_at: string;
+            kind: components["schemas"]["AddressKind"];
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+            /**
+             * Unforwarded
+             * @description a trusted proxy sent no X-Forwarded-For: this is the proxy's address, the client is unknown
+             */
+            unforwarded: boolean;
+            /**
+             * Via Proxy
+             * @description read from X-Forwarded-For, sent by a trusted proxy
+             */
+            via_proxy: boolean;
+        };
+        /**
+         * AddressKind
+         * @description Where an address is: this machine, a private network, a tailnet, the internet (or no IP: `invalid`).
+         * @enum {string}
+         */
+        AddressKind: "this_machine" | "private" | "tailnet" | "internet" | "invalid";
         /**
          * AgentState
          * @enum {string}
@@ -3403,6 +3498,12 @@ export interface components {
              */
             type: "error";
         };
+        /**
+         * FailureKind
+         * @description Which credential was wrong.
+         * @enum {string}
+         */
+        FailureKind: "device_token" | "pair_code" | "waiter_key" | "session_token" | "node_token" | "other";
         /** Features */
         Features: {
             /**
@@ -3803,6 +3904,8 @@ export interface components {
              * @description the project it is about, if any
              */
             project?: string | null;
+            /** @description the security incident this item tells of, as muxtower last wrote it (at most a minute old while it is open) */
+            security?: components["schemas"]["IncidentSummary"] | null;
             status: components["schemas"]["InboxStatus"];
             /** Text */
             text: string;
@@ -3861,6 +3964,72 @@ export interface components {
          * @enum {string}
          */
         InboxStatus: "open" | "handed" | "done";
+        /**
+         * IncidentState
+         * @enum {string}
+         */
+        IncidentState: "open" | "closed";
+        /**
+         * IncidentSummary
+         * @description An incident as the owner's Todo item shows it (`InboxItem.security`).
+         */
+        IncidentSummary: {
+            /**
+             * Addresses
+             * @description at most 8, most attempts first
+             */
+            addresses: components["schemas"]["AddressCount"][];
+            /**
+             * Addresses Capped
+             * @description more than 4096 distinct addresses: the count stops there
+             */
+            addresses_capped: boolean;
+            /** Addresses Distinct */
+            addresses_distinct: number;
+            /**
+             * Attempts
+             * @description failed attempts since it opened
+             */
+            attempts: number;
+            /** Attempts Last Hour */
+            attempts_last_hour: number;
+            /** Closed At */
+            closed_at?: string | null;
+            /**
+             * Daemon
+             * @description the node it happened on; null: the daemon serving this
+             */
+            daemon?: string | null;
+            /** Incident Id */
+            incident_id: number;
+            /**
+             * Last At
+             * Format: date-time
+             * @description the latest failed attempt
+             */
+            last_at: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /**
+             * Other Attempts
+             * @description attempts from addresses past the first 64
+             */
+            other_attempts: number;
+            /**
+             * Peak 10Min
+             * @description the most failed attempts in any 10 minutes of it
+             */
+            peak_10min: number;
+            /**
+             * Peak At
+             * Format: date-time
+             */
+            peak_at: string;
+            state: components["schemas"]["IncidentState"];
+        };
         /** IndexStatus */
         IndexStatus: {
             /**
@@ -3911,6 +4080,12 @@ export interface components {
              * @description the hub's address
              */
             url: string;
+        };
+        /** KindCount */
+        KindCount: {
+            /** Attempts */
+            attempts: number;
+            kind: components["schemas"]["FailureKind"];
         };
         /**
          * Listing
@@ -5144,6 +5319,132 @@ export interface components {
             here: components["schemas"]["IndexStatus"];
             /** Nodes */
             nodes?: components["schemas"]["NodeIndexStatus"][];
+        };
+        /**
+         * SecurityAction
+         * @description The audit actions that are security events. Anything else is never served.
+         * @enum {string}
+         */
+        SecurityAction: "security-incident-open" | "security-incident-step" | "security-incident-close" | "paired" | "pair-code" | "revoke-device" | "asked" | "allowed" | "denied" | "allowed pair request" | "hub-joined" | "hub-left" | "node-joined" | "node-removed" | "direct-token" | "direct-token-revoked";
+        /** SecurityEvent */
+        SecurityEvent: {
+            action: components["schemas"]["SecurityAction"];
+            /**
+             * Actor
+             * @description who did it: a device's name, `muxtower`, `hub`, a node's name
+             */
+            actor: string;
+            /**
+             * Asked
+             * @description for `asked`: what the command asked
+             */
+            asked?: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Detail
+             * @description as the audit log wrote it. Untrusted: it may hold names a device or a node chose; show it as text
+             */
+            detail?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Incident Id
+             * @description for an incident's events: which
+             */
+            incident_id?: number | null;
+        };
+        /** SecurityEvents */
+        SecurityEvents: {
+            /**
+             * Events
+             * @description newest first
+             */
+            events: components["schemas"]["SecurityEvent"][];
+            /**
+             * Next Before
+             * @description the `before` for the next page; null: no more
+             */
+            next_before: number | null;
+        };
+        /**
+         * SecurityIncident
+         * @description An incident in full: every address kept (up to 64) and the attempts by kind.
+         */
+        SecurityIncident: {
+            /**
+             * Addresses
+             * @description at most 8, most attempts first
+             */
+            addresses: components["schemas"]["AddressCount"][];
+            /**
+             * Addresses Capped
+             * @description more than 4096 distinct addresses: the count stops there
+             */
+            addresses_capped: boolean;
+            /** Addresses Distinct */
+            addresses_distinct: number;
+            /**
+             * Attempts
+             * @description failed attempts since it opened
+             */
+            attempts: number;
+            /** Attempts Last Hour */
+            attempts_last_hour: number;
+            /** By Kind */
+            by_kind: components["schemas"]["KindCount"][];
+            /** Closed At */
+            closed_at?: string | null;
+            /**
+             * Daemon
+             * @description the node it happened on; null: the daemon serving this
+             */
+            daemon?: string | null;
+            /** Incident Id */
+            incident_id: number;
+            /**
+             * Last At
+             * Format: date-time
+             * @description the latest failed attempt
+             */
+            last_at: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /**
+             * Other Attempts
+             * @description attempts from addresses past the first 64
+             */
+            other_attempts: number;
+            /**
+             * Peak 10Min
+             * @description the most failed attempts in any 10 minutes of it
+             */
+            peak_10min: number;
+            /**
+             * Peak At
+             * Format: date-time
+             */
+            peak_at: string;
+            state: components["schemas"]["IncidentState"];
+        };
+        /** SecurityIncidents */
+        SecurityIncidents: {
+            /**
+             * Incidents
+             * @description newest first
+             */
+            incidents: components["schemas"]["SecurityIncident"][];
+            /**
+             * Next Before
+             * @description the `before` for the next page; null: no more
+             */
+            next_before: number | null;
         };
         /**
          * SendInput
@@ -8997,6 +9298,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchStatus"];
+                };
+            };
+        };
+    };
+    list_events_v1_security_events_get: {
+        parameters: {
+            query?: {
+                /** @description audit ids below this one (a page's `next_before`) */
+                before?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityEvents"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_incidents_v1_security_incidents_get: {
+        parameters: {
+            query?: {
+                /** @description ids below this one (the `next_before` of a page) */
+                before?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIncidents"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_incident_v1_security_incidents__incident_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incident_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIncident"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

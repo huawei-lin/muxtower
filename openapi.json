@@ -65,6 +65,65 @@
         "title": "AccountLoginInfo",
         "type": "object"
       },
+      "AddressCount": {
+        "properties": {
+          "address": {
+            "description": "an IP address (IPv6 as its /64), or `invalid` for a forwarded address that is no IP",
+            "title": "Address",
+            "type": "string"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "first_at": {
+            "format": "date-time",
+            "title": "First At",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AddressKind"
+          },
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "unforwarded": {
+            "description": "a trusted proxy sent no X-Forwarded-For: this is the proxy's address, the client is unknown",
+            "title": "Unforwarded",
+            "type": "boolean"
+          },
+          "via_proxy": {
+            "description": "read from X-Forwarded-For, sent by a trusted proxy",
+            "title": "Via Proxy",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "address",
+          "kind",
+          "via_proxy",
+          "unforwarded",
+          "attempts",
+          "first_at",
+          "last_at"
+        ],
+        "title": "AddressCount",
+        "type": "object"
+      },
+      "AddressKind": {
+        "description": "Where an address is: this machine, a private network, a tailnet, the internet (or no IP: `invalid`).",
+        "enum": [
+          "this_machine",
+          "private",
+          "tailnet",
+          "internet",
+          "invalid"
+        ],
+        "title": "AddressKind",
+        "type": "string"
+      },
       "AgentState": {
         "enum": [
           "needs_permission",
@@ -1826,6 +1885,19 @@
         "title": "ErrorFrame",
         "type": "object"
       },
+      "FailureKind": {
+        "description": "Which credential was wrong.",
+        "enum": [
+          "device_token",
+          "pair_code",
+          "waiter_key",
+          "session_token",
+          "node_token",
+          "other"
+        ],
+        "title": "FailureKind",
+        "type": "string"
+      },
       "Features": {
         "properties": {
           "asr": {
@@ -2659,6 +2731,17 @@
             "description": "the project it is about, if any",
             "title": "Project"
           },
+          "security": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncidentSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the security incident this item tells of, as muxtower last wrote it (at most a minute old while it is open)"
+          },
           "status": {
             "$ref": "#/components/schemas/InboxStatus"
           },
@@ -2814,6 +2897,118 @@
         "title": "InboxStatus",
         "type": "string"
       },
+      "IncidentState": {
+        "enum": [
+          "open",
+          "closed"
+        ],
+        "title": "IncidentState",
+        "type": "string"
+      },
+      "IncidentSummary": {
+        "description": "An incident as the owner's Todo item shows it (`InboxItem.security`).",
+        "properties": {
+          "addresses": {
+            "description": "at most 8, most attempts first",
+            "items": {
+              "$ref": "#/components/schemas/AddressCount"
+            },
+            "title": "Addresses",
+            "type": "array"
+          },
+          "addresses_capped": {
+            "description": "more than 4096 distinct addresses: the count stops there",
+            "title": "Addresses Capped",
+            "type": "boolean"
+          },
+          "addresses_distinct": {
+            "title": "Addresses Distinct",
+            "type": "integer"
+          },
+          "attempts": {
+            "description": "failed attempts since it opened",
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "attempts_last_hour": {
+            "title": "Attempts Last Hour",
+            "type": "integer"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "daemon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the node it happened on; null: the daemon serving this",
+            "title": "Daemon"
+          },
+          "incident_id": {
+            "title": "Incident Id",
+            "type": "integer"
+          },
+          "last_at": {
+            "description": "the latest failed attempt",
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "other_attempts": {
+            "description": "attempts from addresses past the first 64",
+            "title": "Other Attempts",
+            "type": "integer"
+          },
+          "peak_10min": {
+            "description": "the most failed attempts in any 10 minutes of it",
+            "title": "Peak 10Min",
+            "type": "integer"
+          },
+          "peak_at": {
+            "format": "date-time",
+            "title": "Peak At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/IncidentState"
+          }
+        },
+        "required": [
+          "incident_id",
+          "state",
+          "opened_at",
+          "last_at",
+          "attempts",
+          "attempts_last_hour",
+          "peak_10min",
+          "peak_at",
+          "addresses",
+          "addresses_distinct",
+          "addresses_capped",
+          "other_attempts"
+        ],
+        "title": "IncidentSummary",
+        "type": "object"
+      },
       "IndexStatus": {
         "properties": {
           "size_bytes": {
@@ -2920,6 +3115,23 @@
           "code"
         ],
         "title": "JoinHub",
+        "type": "object"
+      },
+      "KindCount": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FailureKind"
+          }
+        },
+        "required": [
+          "kind",
+          "attempts"
+        ],
+        "title": "KindCount",
         "type": "object"
       },
       "Listing": {
@@ -5663,6 +5875,266 @@
           "here"
         ],
         "title": "SearchStatus",
+        "type": "object"
+      },
+      "SecurityAction": {
+        "description": "The audit actions that are security events. Anything else is never served.",
+        "enum": [
+          "security-incident-open",
+          "security-incident-step",
+          "security-incident-close",
+          "paired",
+          "pair-code",
+          "revoke-device",
+          "asked",
+          "allowed",
+          "denied",
+          "allowed pair request",
+          "hub-joined",
+          "hub-left",
+          "node-joined",
+          "node-removed",
+          "direct-token",
+          "direct-token-revoked"
+        ],
+        "title": "SecurityAction",
+        "type": "string"
+      },
+      "SecurityEvent": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SecurityAction"
+          },
+          "actor": {
+            "description": "who did it: a device's name, `muxtower`, `hub`, a node's name",
+            "title": "Actor",
+            "type": "string"
+          },
+          "asked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for `asked`: what the command asked",
+            "title": "Asked"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "as the audit log wrote it. Untrusted: it may hold names a device or a node chose; show it as text",
+            "title": "Detail"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "incident_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for an incident's events: which",
+            "title": "Incident Id"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "actor",
+          "action"
+        ],
+        "title": "SecurityEvent",
+        "type": "object"
+      },
+      "SecurityEvents": {
+        "properties": {
+          "events": {
+            "description": "newest first",
+            "items": {
+              "$ref": "#/components/schemas/SecurityEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the `before` for the next page; null: no more",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "events",
+          "next_before"
+        ],
+        "title": "SecurityEvents",
+        "type": "object"
+      },
+      "SecurityIncident": {
+        "description": "An incident in full: every address kept (up to 64) and the attempts by kind.",
+        "properties": {
+          "addresses": {
+            "description": "at most 8, most attempts first",
+            "items": {
+              "$ref": "#/components/schemas/AddressCount"
+            },
+            "title": "Addresses",
+            "type": "array"
+          },
+          "addresses_capped": {
+            "description": "more than 4096 distinct addresses: the count stops there",
+            "title": "Addresses Capped",
+            "type": "boolean"
+          },
+          "addresses_distinct": {
+            "title": "Addresses Distinct",
+            "type": "integer"
+          },
+          "attempts": {
+            "description": "failed attempts since it opened",
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "attempts_last_hour": {
+            "title": "Attempts Last Hour",
+            "type": "integer"
+          },
+          "by_kind": {
+            "items": {
+              "$ref": "#/components/schemas/KindCount"
+            },
+            "title": "By Kind",
+            "type": "array"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "daemon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the node it happened on; null: the daemon serving this",
+            "title": "Daemon"
+          },
+          "incident_id": {
+            "title": "Incident Id",
+            "type": "integer"
+          },
+          "last_at": {
+            "description": "the latest failed attempt",
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "other_attempts": {
+            "description": "attempts from addresses past the first 64",
+            "title": "Other Attempts",
+            "type": "integer"
+          },
+          "peak_10min": {
+            "description": "the most failed attempts in any 10 minutes of it",
+            "title": "Peak 10Min",
+            "type": "integer"
+          },
+          "peak_at": {
+            "format": "date-time",
+            "title": "Peak At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/IncidentState"
+          }
+        },
+        "required": [
+          "incident_id",
+          "state",
+          "opened_at",
+          "last_at",
+          "attempts",
+          "attempts_last_hour",
+          "peak_10min",
+          "peak_at",
+          "addresses",
+          "addresses_distinct",
+          "addresses_capped",
+          "other_attempts",
+          "by_kind"
+        ],
+        "title": "SecurityIncident",
+        "type": "object"
+      },
+      "SecurityIncidents": {
+        "properties": {
+          "incidents": {
+            "description": "newest first",
+            "items": {
+              "$ref": "#/components/schemas/SecurityIncident"
+            },
+            "title": "Incidents",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the `before` for the next page; null: no more",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "incidents",
+          "next_before"
+        ],
+        "title": "SecurityIncidents",
         "type": "object"
       },
       "SendInput": {
@@ -12315,6 +12787,178 @@
         "summary": "Search Status",
         "tags": [
           "search"
+        ]
+      }
+    },
+    "/v1/security/events": {
+      "get": {
+        "description": "Security events from this daemon's audit log (incidents, pairing, devices revoked, hub and nodes joined or\nleft, the command's requests a device allowed or denied), newest first.",
+        "operationId": "list_events_v1_security_events_get",
+        "parameters": [
+          {
+            "description": "audit ids below this one (a page's `next_before`)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "audit ids below this one (a page's `next_before`)",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityEvents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Events",
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/v1/security/incidents": {
+      "get": {
+        "description": "This daemon's incidents, newest first; the open one as counted now.",
+        "operationId": "list_incidents_v1_security_incidents_get",
+        "parameters": [
+          {
+            "description": "ids below this one (the `next_before` of a page)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ids below this one (the `next_before` of a page)",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityIncidents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Incidents",
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/v1/security/incidents/{incident_id}": {
+      "get": {
+        "operationId": "get_incident_v1_security_incidents__incident_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityIncident"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Incident",
+        "tags": [
+          "security"
         ]
       }
     },

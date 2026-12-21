@@ -35,6 +35,7 @@ from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
+from muxtower.security.models import FailureKind, NotAGuess
 from muxtower.sessions import pane_threads
 from muxtower.sessions.interrupted import stored_options
 from muxtower.sessions.launch import launch_args
@@ -639,18 +640,22 @@ class SessionService:
         record = self.repo.get(session_id)
         if record is None or record.hook_token_hash is None:
             raise NotFound("unknown session")
-        if record.interrupted_at is not None or not secrets.compare_digest(record.hook_token_hash, _hash(hook_token)):
-            raise Unauthorized("bad hook token")
+        if not secrets.compare_digest(record.hook_token_hash, _hash(hook_token)):
+            raise Unauthorized("bad hook token", FailureKind.SESSION_TOKEN)
+        # From here the token is the session's own: its agent outliving the session, or its other harness. The
+        # same answers as before (fail2ban sees no change), marked as no guess.
+        if record.interrupted_at is not None:
+            raise Unauthorized("bad hook token", NotAGuess.STALE_OURS)
         runtime = self.runtime_of(record)
         key = runtime.config.hooks if runtime else None
         # A different harness would accept raw transcript_path without local validation.
         if isinstance(event, LocalReport):
             if record.source != SessionSource.LAUNCHED or record.interrupted_at is not None:
-                raise Unauthorized("inactive hook session")
+                raise Unauthorized("inactive hook session", NotAGuess.STALE_OURS)
             if event.harness != key or key not in FILE_HOOKS:
-                raise Unauthorized("wrong hook harness")
+                raise Unauthorized("wrong hook harness", NotAGuess.STALE_OURS)
         elif key in FILE_HOOKS:
-            raise Unauthorized("wrong hook harness")
+            raise Unauthorized("wrong hook harness", NotAGuess.STALE_OURS)
         live = self.live_of(session_id)
         result, seen = self._apply_hook(record, live, hook_token, event, None)
         # Outside the writer lock: the pane's open rollouts, read now; then everything checked again under it.
@@ -688,7 +693,7 @@ class SessionService:
         transcripts = self.transcript_key(record.runtime)
         with live.writing:
             if not self.holds_token(session_id, hook_token) or self.live.get(session_id) is not live:
-                raise Unauthorized("expired hook session")
+                raise Unauthorized("expired hook session", NotAGuess.STALE_OURS)  # its token held a moment ago
             if read is not None and read[0] != live.revision:
                 return None, None  # an identity changed since: the report is refused
             if read is not None and read[2] != live.evidence:

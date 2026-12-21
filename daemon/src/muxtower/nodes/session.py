@@ -51,7 +51,9 @@ class LinkSession:
         bus.subscribe("conversation:*", self.queue)
         bus.subscribe("fresh_start_failed:*", self.queue)
         self.dirty.set()
-        loops = (self.read(), self.pump(), self.report(), self.processes(), self.usage(), self.plans())
+        loops = (
+            self.read(), self.pump(), self.report(), self.processes(), self.usage(), self.plans(), self.security(),
+        )  # fmt: skip
         tasks = [asyncio.create_task(t) for t in loops]
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -111,6 +113,20 @@ class LinkSession:
                 sent = reader.version
                 reports = reader.told().model_dump(mode="json")
                 await self.ws.send(protocol.event("plan_usage", reports))
+            await asyncio.sleep(PLANS_SECONDS)
+
+    async def security(self) -> None:
+        """This daemon's security incidents (`security/`): its open one and the one that ended last, whole, on
+        every link and each time they are written. The hub tells the owner; an older hub ignores the event."""
+        incidents, sent = self.api.incidents, None
+        if incidents is None:
+            await asyncio.Event().wait()
+            return
+        while True:
+            if incidents.version != sent:
+                sent = incidents.version
+                told = [s.model_dump(mode="json") for s in incidents.told()]
+                await self.ws.send(protocol.event("security", told))
             await asyncio.sleep(PLANS_SECONDS)
 
     async def pump(self) -> None:
