@@ -35,7 +35,7 @@ from muxtower.runtimes.ghost import GhostConfig, ghost_only
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.interaction import Interaction, InteractionConfig
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
-from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
+from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, ModeInfo, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.runtimes.resets import reset_time, usable_formats
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
@@ -408,6 +408,10 @@ class PermissionMode(BaseModel):
     args: Annotated[list[str], ATOMIC]
     dangerous: bool = False  # nothing asked, or nothing sandboxed: warned about, never an agent's to pick
     usual: bool = False  # what the agent does when its own settings say nothing (its place in the order)
+    menu_order: int | None = Field(default=None, ge=0)  # presentation only, never used for permission checks
+
+    def info(self) -> ModeInfo:
+        return ModeInfo(id=self.id, label=self.label, dangerous=self.dangerous, menu_order=self.menu_order)
 
 
 @dataclass(frozen=True)

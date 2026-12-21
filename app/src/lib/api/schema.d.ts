@@ -4073,6 +4073,11 @@ export interface components {
             id: string;
             /** Label */
             label: string;
+            /**
+             * Menu Order
+             * @description Menu order from 1, omitted for runtime order. Zero shows only when selected.
+             */
+            menu_order?: number | null;
         };
         /** NewInboxItem */
         NewInboxItem: {
@@ -5457,6 +5462,13 @@ export interface components {
              */
             runtime_labels?: {
                 [key: string]: string;
+            };
+            /**
+             * Runtime Modes
+             * @description Permission menu labels and ordering by runtime, as in RuntimeInfo.
+             */
+            runtime_modes?: {
+                [key: string]: components["schemas"]["ModeInfo"][];
             };
             /** Section */
             section: string;

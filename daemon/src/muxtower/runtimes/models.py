@@ -71,6 +71,9 @@ class ModeInfo(BaseModel):
     id: str
     label: str
     dangerous: bool = False
+    menu_order: int | None = Field(
+        default=None, ge=0, description="Menu order from 1, omitted for runtime order. Zero shows only when selected."
+    )
 
 
 class RuntimeInfo(BaseModel):

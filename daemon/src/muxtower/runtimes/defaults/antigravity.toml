@@ -151,7 +151,7 @@ pattern = '^[\u2801-\u28ff]  Generating\.\.\.\n▸ [^\n]+\n─{8,}\n> *\n─{8,}
 # No trigger or launch override. Without a selection the CLI uses its own settings.
 [[permission_modes]]
 id = "plan"
-label = "Plan first"
+label = "Plan"
 args = ["--mode", "plan"]
 
 [[permission_modes]]
@@ -161,6 +161,6 @@ args = ["--mode", "accept-edits"]
 
 [[permission_modes]]
 id = "auto"
-label = "Auto (requires sandbox)"
+label = "Auto"
 args = ["--mode", "auto"]
 dangerous = true

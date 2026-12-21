@@ -3544,6 +3544,19 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "menu_order": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Menu order from 1, omitted for runtime order. Zero shows only when selected.",
+            "title": "Menu Order"
           }
         },
         "required": [
@@ -6507,6 +6520,17 @@
             },
             "description": "per_runtime: each runtime's label (RuntimeInfo.label), to show for its name",
             "title": "Runtime Labels",
+            "type": "object"
+          },
+          "runtime_modes": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/ModeInfo"
+              },
+              "type": "array"
+            },
+            "description": "Permission menu labels and ordering by runtime, as in RuntimeInfo.",
+            "title": "Runtime Modes",
             "type": "object"
           },
           "section": {

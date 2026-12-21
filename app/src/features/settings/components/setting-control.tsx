@@ -4,6 +4,7 @@ import { Input, Textarea } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { AGENTS_OWN, AGENT_DEFAULT_LABEL, permissionMenu } from '@/lib/permission-modes'
 import type { SettingView } from '@/lib/api/types'
 
 type Change = (value: unknown) => void
@@ -104,6 +105,7 @@ function SwitchedChoice({ setting: s, busy, onChange }: { setting: SettingView; 
 
 /** A choice per runtime (its own permission modes); unset, its default. Each pick sends the whole mapping. */
 function PerRuntimeControl({ setting: s, busy, onChange }: { setting: SettingView; busy: boolean; onChange: Change }) {
+  const launch = s.key === 'launch.mode'
   const value = (s.value ?? {}) as Record<string, string>
   const pick = (runtime: string, mode: string) => {
     const { [runtime]: _, ...rest } = value
@@ -111,24 +113,29 @@ function PerRuntimeControl({ setting: s, busy, onChange }: { setting: SettingVie
   }
   return (
     <div className="grid w-full grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1">
-      {Object.entries(s.runtime_choices ?? {}).map(([runtime, modes]) => (
-        <Fragment key={runtime}>
-          <span className={ink.meta}>{s.runtime_labels?.[runtime] || runtime}</span>
-          <Select
-            aria-label={`${s.label}: ${s.runtime_labels?.[runtime] || runtime}`}
-            value={value[runtime] ?? ''}
-            disabled={busy}
-            onChange={(e) => pick(runtime, e.target.value)}
-          >
-            <option value="">the default</option>
-            {modes.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </Select>
-        </Fragment>
-      ))}
+      {Object.entries(s.runtime_choices ?? {}).map(([runtime, ids]) => {
+        if (!ids.length) return null
+        const selected = value[runtime] ?? ''
+        const modes = s.runtime_modes?.[runtime] ?? ids.map((id) => ({ id, label: id, dangerous: false }))
+        return (
+          <Fragment key={runtime}>
+            <span className={ink.meta}>{s.runtime_labels?.[runtime] || runtime}</span>
+            <Select
+              aria-label={`${s.label}: ${s.runtime_labels?.[runtime] || runtime}`}
+              value={launch && selected === AGENTS_OWN ? '' : selected}
+              disabled={busy}
+              onChange={(e) => pick(runtime, e.target.value)}
+            >
+              <option value="">{launch ? AGENT_DEFAULT_LABEL : 'the default'}</option>
+              {permissionMenu(modes, selected).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </Select>
+          </Fragment>
+        )
+      })}
     </div>
   )
 }

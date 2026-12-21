@@ -459,12 +459,17 @@ bottom_lines = 6
 # one, Claude Code's own settings decide (`defaultMode` in ~/.claude/settings.json).
 [[permission_modes]]
 id = "plan"
-label = "Plan first"
+label = "Plan"
 args = ["--permission-mode", "plan"]
 
 [[permission_modes]]
+id = "dontAsk"
+label = "Don't Ask"
+args = ["--permission-mode", "dontAsk"]
+
+[[permission_modes]]
 id = "default"
-label = "Ask before acting"
+label = "Manual"
 args = ["--permission-mode", "default"]
 usual = true
 
