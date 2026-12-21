@@ -74,6 +74,12 @@ def test_shipped_runtimes_declare_busy_input_and_overrides_inherit_it(tmp_path: 
     assert [s.key for s in shipped["codex"].config.busy_input.queue] == ["Tab"]
     assert [s.key for s in shipped["codex"].config.busy_input.steer] == ["Enter"]
 
+    assert shipped["antigravity"].config.busy_input is not None
+    assert [s.key for s in shipped["antigravity"].config.busy_input.steer] == ["M-m"]
+    assert shipped["antigravity"].config.busy_input.queue == []
+    assert shipped["antigravity"].config.send_queued is not None
+    assert [s.key for s in shipped["antigravity"].config.send_queued.keys] == ["M-m"]
+
     assert shipped["opencode"].config.busy_input is None
 
     # An older user override file inherits `busy_input` automatically (`SHIPPED`).
@@ -142,6 +148,38 @@ def test_codex_tui_queues_with_tab_and_steers_with_enter(
     res = client.post(f"/v1/sessions/{sid}/input", json={"text": "start", "enter": True}, headers=auth)
     assert res.status_code == 204
     assert pane.sent == [("text", "start"), ("key", "Enter")]
+
+
+def test_antigravity_queues_by_default_and_steers_with_alt_m_when_enabled(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+) -> None:
+    pane, sid = _pane(app, tmux, "agy", screens.AGY_BUSY)
+
+    # Default (off): plain Enter queues in Antigravity CLI.
+    res = client.post(f"/v1/sessions/{sid}/input", json={"text": "hold on", "enter": True}, headers=auth)
+    assert res.status_code == 204
+    assert pane.sent == [("text", "hold on"), ("key", "Enter")]
+
+    # Global steer on: Alt+m (M-m) sends immediately while busy.
+    _set_steer(client, auth, True)
+    pane.sent.clear()
+    res = client.post(f"/v1/sessions/{sid}/input", json={"text": "switch plan", "enter": True}, headers=auth)
+    assert res.status_code == 204
+    assert pane.sent == [("text", "switch plan"), ("key", "M-m")]
+
+    # Also works when a queued message is already shown above the box.
+    pane.screen = screens.AGY_QUEUED
+    pane.sent.clear()
+    res = client.post(f"/v1/sessions/{sid}/input", json={"text": "urgent", "enter": True}, headers=auth)
+    assert res.status_code == 204
+    assert pane.sent == [("text", "urgent"), ("key", "M-m")]
+
+    # Idle: plain Enter even with steer on.
+    pane.screen = screens.AGY_READY
+    pane.sent.clear()
+    res = client.post(f"/v1/sessions/{sid}/input", json={"text": "next task", "enter": True}, headers=auth)
+    assert res.status_code == 204
+    assert pane.sent == [("text", "next task"), ("key", "Enter")]
 
 
 def test_custom_runtime_steers_on_screen_or_hook_busy_and_guards_dialogs(

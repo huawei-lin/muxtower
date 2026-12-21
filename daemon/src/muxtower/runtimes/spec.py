@@ -743,7 +743,7 @@ class RuntimeConfig(BaseModel):
     # takes its place, or (`panel_rule`) sits right above it, framed by rule lines. While the box shows,
     # rules for a dialog see only that framed panel, or nothing: the words a dialog uses, quoted in a reply
     # or a diff above the box, do not make one.
-    sleep_empty_box: str | None = None  # a visibly empty editor for runtimes without submit rules
+    sleep_empty_box: Annotated[str | None, SHIPPED] = None  # a visibly empty editor for runtimes without submit rules
     prompt: str | None = None
     prompt_last_lines: int = Field(default=12, ge=1)
     panel_rule: str | None = None  # a line that frames the box and a panel above it, e.g. '^─{8,}\s*$'

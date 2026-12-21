@@ -95,9 +95,8 @@ export function useCloseSettledNotifications(settled: Settled, version: unknown)
   useEffect(() => onResume(() => void closeSettled(latest.current)), [])
 }
 
-/** Keep a freshly shown "done" notification visible briefly so a session already open on screen does not
- *  dismiss its own completion banner before the owner sees it. */
-export const DONE_CLOSE_GRACE_MS = 15_000
+/** Keep a freshly shown "done" notification visible briefly before sweeping it when settled. */
+export const DONE_CLOSE_GRACE_MS = 8_000
 
 const isRecentDone = (n: ShownNotification | undefined, now: number) => {
   if (!n) return false

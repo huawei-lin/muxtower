@@ -57,7 +57,8 @@ FIELDS: tuple[Field, ...] = (
           group="notifications.agent_started"),
     Field("sessions.steer", "Messages", "Steer while working", "bool", "now",
           "send messages into a running turn using each agent's steer shortcut (Claude Code: ctrl+x ctrl+s, "
-          "Codex: enter), falling back to normal send; off: queue until the current step finishes (Codex: tab)",
+          "Codex: enter, Antigravity: alt+m), falling back to normal send; off: queue until the current step "
+          "finishes (Codex: tab)",
           group="sessions.new"),
     Field("recovery.mode", "After a restart", "Interrupted sessions", "choice", "now",
           "ask: listed to start again; auto: started again at once; off: let go", ("ask", "auto", "off"),

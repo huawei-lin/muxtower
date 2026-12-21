@@ -169,9 +169,9 @@ describe('clearTags', () => {
   })
 })
 
-it('a replacement alerts again when the owner is needed or a turn finishes', () => {
+it('a replacement alerts again only when the owner is needed', () => {
   expect(alertsAgain('attention')).toBe(true)
-  expect(alertsAgain('done')).toBe(true)
+  expect(alertsAgain('done')).toBe(false)
 })
 
 it("a trigger's push replaces its own last one, apart from other triggers and from sessions", () => {

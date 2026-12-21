@@ -336,7 +336,7 @@ def test_permission_menus_share_the_runtime_labels(make_app: Callable[..., FastA
     labels = {m["id"]: m["label"] for m in by_name["claude-code"]}
     assert labels["default"] == "Manual" and labels["dontAsk"] == "Don't Ask"
     assert labels["plan"] == "Plan" and labels["bypassPermissions"] == "Bypass permissions"
-    assert [m["label"] for m in by_name["antigravity"]] == ["Plan", "Accept edits", "Auto"]
+    assert [m["label"] for m in by_name["antigravity"]] == ["Plan", "Accept edits", "Auto", "Bypass permissions"]
     assert not by_name["opencode"]
 
 
@@ -354,7 +354,7 @@ def test_codex_menu_preserves_the_legacy_mode_and_the_permission_ranking() -> No
 
 def test_removed_mode_does_not_come_back_in_the_settings_picker(make_app: Callable[..., FastAPI]) -> None:
     app = make_app()
-    saved = {"antigravity": "bypass", "codex": "on-request"}
+    saved = {"antigravity": "removed-mode", "codex": "on-request"}
     with app.state.feature_settings.db.connect() as conn:
         conn.execute(
             "INSERT INTO settings_values (key, value, updated_at, updated_by) VALUES ('launch.mode', ?, '2026', 'old')",

@@ -151,22 +151,17 @@ class PushService:
         questions, plans, trust, a message to deliver), never a finished turn. A turn's summary cannot say
         whom it asks (a teammate's report ends with a question too). Nor for one whose turns are read as they
         end (`auto_read`: its turn is settled already), the assistant (its replies are
-        the conversation itself), or one the owner hid.
-
-        Sessions that were recently viewed still notify when a turn finishes so desktop notifications pop up
-        reliably; those are not tracked for immediate background clearing so the banner is not dismissed or
-        replaced by a quiet clear notice while on screen."""
+        the conversation itself), a session someone is watching, or one the owner hid."""
         view = self.sessions.find(session_id)
         if view is None or view.needs_attention or view.state == AgentState.BUSY or view.role == SessionRole.CONCIERGE:
             return 0
         if view.notify != NotifyLevel.ALL or view.auto_read:
             return 0
-        if view.hidden:
-            return 0
         marks = self.sessions.marks
-        watching = bool(marks and marks.seen_within(session_id, WATCHING_SECONDS))
+        if view.hidden or (marks and marks.seen_within(session_id, WATCHING_SECONDS)):
+            return 0
         title, body = done_text(view)
-        return self._send(view, "done", title, body, lambda sub: sub.done, remember=not watching)
+        return self._send(view, "done", title, body, lambda sub: sub.done)
 
     def notify_interrupted(self, count: int) -> int:
         """A restart interrupted sessions here (`recovery/`): to every device, once per restart."""

@@ -3,8 +3,8 @@ label = "Antigravity CLI"
 binary = "agy"
 icon = "triangle.svg"
 prompt_args = ["--prompt-interactive={prompt}"]
-# A single empty line, optionally showing the mode hint. Never a wrapped draft.
-sleep_empty_box = '^>(?: | +Auto mode: edits & safe commands auto-approved \(shift\+tab to cycle\))?\n─{8,} *$'
+# A single empty line, optionally showing any mode hint. Never a wrapped draft.
+sleep_empty_box = '^>(?: | +[^\n]+ \(shift\+tab to cycle\))?\n─{8,} *$'
 resume = ["--conversation"]
 fork_command = "/fork"
 interrupt = [{ key = "Escape" }]
@@ -190,12 +190,21 @@ state = "idle"
 last_lines = 5
 pattern = '(?m)^>[^\n]*\n─{8,}\n(?:  ● \[\d\d:\d\d:\d\d\] [^\n]+\n─{8,}\n)?\? for shortcuts(?: [^\n]*)?\Z'
 
-# A queued follow-up replaces the cancel hint. Require the spinner and queue directly above the empty box.
+# A queued follow-up replaces the cancel hint. Require the spinner and queued preview directly above the empty box.
 [[rules]]
 name = "queued-generation"
 state = "busy"
-last_lines = 6
-pattern = '^[\u2801-\u28ff]  Generating\.\.\.\n▸ [^\n]+\n─{8,}\n> *\n─{8,}\n *Press up to edit queued messages$'
+last_lines = 12
+pattern = '^[\u2801-\u28ff]  [^\n]+\n(?:▸ [^\n]+\n){1,5}─{8,}\n>(?: | +[^\n]+ \(shift\+tab to cycle\))?\n─{8,}\n *Press up to edit queued messages$'
+
+[busy_input]
+# While working (under Antigravity's default queuedMessages = "queue"), Enter queues and Alt+m steers.
+steer = [{ key = "M-m" }]
+
+[send_queued]
+shown = '(?m)^▸ [^\n]+\(alt\+m to send immediately\)[ \t]*(?:\n▸ [^\n]+)*\n─{8,}'
+box_empty = '^─{8,}[^\n]*\n>(?:[ \t\u00a0]*(?:[^\n]+ \(shift\+tab to cycle\))?)?\n─{8,}'
+keys = [{ key = "M-m" }]
 
 # No trigger or launch override. Without a selection the CLI uses its own settings.
 [[permission_modes]]
