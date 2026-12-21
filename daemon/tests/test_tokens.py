@@ -926,3 +926,65 @@ def test_public_steps_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stor
     log.hardlink_to(private)
     usage_of(store, watched).poll()
     assert len(store.responses("s1")) == 2
+
+
+def test_agy_checkpoint_compaction_and_model_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store: TokenStore
+) -> None:
+    from muxtower.agents.agy_files import LOGS, PUBLIC, default_home
+    from muxtower.runtimes.spec import load_runtimes
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    spec = load_runtimes(None)["antigravity"].config.usage
+    assert spec is not None
+    directory = default_home().joinpath("brain", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", *LOGS)
+    directory.mkdir(parents=True)
+    before = dict(
+        type="PLANNER_RESPONSE",
+        source="MODEL",
+        step_index=10,
+        created_at="2026-12-21T23:30:00Z",
+        model="gemini-4-neon-high",
+        input_tokens=40_000,
+        cache_read_tokens=260_000,
+        output_tokens=1_200,
+    )
+    checkpoint = dict(
+        type="CHECKPOINT",
+        source="SYSTEM",
+        status="DONE",
+        step_index=11,
+        created_at="2026-12-21T23:38:58Z",
+        input_tokens=40_000,
+        cache_read_tokens=260_000,
+        output_tokens=1_200,
+        content="# Resuming from a compaction",
+    )
+    after = dict(
+        type="PLANNER_RESPONSE",
+        source="MODEL",
+        step_index=12,
+        created_at="2026-12-21T23:40:00Z",
+        model="gemini-4-neon-high",
+        input_tokens=18_000,
+        cache_read_tokens=12_000,
+        output_tokens=400,
+    )
+    log = write(directory / PUBLIC, json.dumps(before), json.dumps(checkpoint), json.dumps(after))
+    watched = [watch(log, spec)]
+    tokens = usage_of(store, watched)
+    assert tokens.poll()
+    # Checkpoint does not double-count tokens.
+    assert len(store.responses("s1")) == 2
+    context = tokens.context("s1")
+    assert context is not None
+    assert context.tokens == 30_000
+    assert context.window == 1_000_000
+    assert context.threshold == 300_000
+    assert context.threshold_source == "observed"
+    assert context.fresh_start_tokens == 30_000
+    # Survives daemon restart via persisted reader state.
+    reloaded = usage_of(store, watched)
+    reloaded.poll()
+    again = reloaded.context("s1")
+    assert again is not None and again.threshold == 300_000 and again.fresh_start_tokens == 30_000

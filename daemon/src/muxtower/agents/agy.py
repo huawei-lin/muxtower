@@ -23,10 +23,43 @@ def argument(value: object) -> str | None:
 
 
 def detail(args: object) -> str | None:
-    if isinstance(args, dict):
-        for key in ("CommandLine", "Path", "AbsolutePath", "TargetFile", "Query", "Url", "Prompt"):
-            if value := argument(args.get(key)):
-                return truncate(value)
+    if not isinstance(args, dict):
+        return None
+    for key in (
+        "CommandLine",
+        "Path",
+        "AbsolutePath",
+        "TargetFile",
+        "Query",
+        "query",
+        "Url",
+        "url",
+        "Prompt",
+        "prompt",
+        "Description",
+        "Role",
+        "brief",
+        "toolSummary",
+    ):
+        if value := argument(args.get(key)):
+            return truncate(value)
+    if (action := argument(args.get("Action") or args.get("action"))) is not None:
+        target = argument(args.get("TaskId") or args.get("name"))
+        return truncate(f"{action} {target}" if target else action)
+    if isinstance(questions := args.get("questions"), list) and questions:
+        first = questions[0]
+        q_text = argument(first.get("question")) if isinstance(first, dict) else argument(first)
+        if q_text:
+            return truncate(q_text)
+    if isinstance(steps := args.get("steps"), list) and steps:
+        active = next(
+            (argument(s.get("title")) for s in steps if isinstance(s, dict) and s.get("status") == "in_progress"),
+            None,
+        )
+        if active:
+            return truncate(active)
+        done = sum(1 for s in steps if isinstance(s, dict) and s.get("status") == "done")
+        return truncate(f"{done}/{len(steps)} steps")
     return None
 
 

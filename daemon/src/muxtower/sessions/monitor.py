@@ -329,6 +329,8 @@ class Monitor(Reconciler):
                 state_event = False
                 for event in events:
                     if event.hook_event_name == TRANSCRIPT:
+                        if event.transcript_path:
+                            live.remembered_transcript = event.transcript_path
                         if not newer_hint:
                             live.hook_transcript = event.transcript_path
                         continue  # Metadata alone must never replay an action or move a session.

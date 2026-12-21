@@ -106,3 +106,43 @@ def test_route_ignores_untrusted_fields(
     app.state.monitor.tick()
     assert sessions.get(sid).state == AgentState.NEEDS_TRUST
     assert not pane.sent
+
+
+def test_http_hooks_deduplicate_persisted_transcript_hints(
+    app: FastAPI, client: TestClient, tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    agy_install.configure("hook", False, tmp_path / "state")
+    sessions = app.state.sessions
+    sid = sessions.create(CreateSession(runtime="antigravity", cwd=str(tmp_path))).id
+    pane = tmux.pane(sessions.record(sid).pane)
+    headers = {"X-Muxtower-Session": sid, "Authorization": "Bearer " + pane.env[HOOK_TOKEN_ENV]}
+
+    cid1 = "11111111-2222-4333-8444-555555555555"
+    cid2 = "22222222-3333-4444-8555-666666666666"
+    for cid in (cid1, cid2):
+        folder = tmp_path / ".gemini/antigravity-cli/brain" / cid / ".system_generated/logs"
+        folder.mkdir(parents=True)
+        (folder / "transcript.jsonl").write_text("")
+
+    path1 = str(tmp_path / ".gemini/antigravity-cli/brain" / cid1 / ".system_generated/logs/transcript.jsonl")
+    path2 = str(tmp_path / ".gemini/antigravity-cli/brain" / cid2 / ".system_generated/logs/transcript.jsonl")
+    events_file = sessions.hook_files / f"{sid}.events"
+
+    for _ in range(5):
+        body = {"hookEventName": "PreToolUse", "conversationId": cid1, "transcriptPath": path1}
+        assert client.post(agy_bridge.HOOK_PATH, json=body, headers=headers).status_code == 200
+        # Simulate monitor clearing live.hook_transcript when AgyProcesses owns the presence lock.
+        sessions.live_of(sid).hook_transcript = None
+
+    lines = events_file.read_text().splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["conversationId"] == cid1
+
+    # A new conversation ID appends one more line, not duplicates.
+    body2 = {"hookEventName": "PreToolUse", "conversationId": cid2, "transcriptPath": path2}
+    assert client.post(agy_bridge.HOOK_PATH, json=body2, headers=headers).status_code == 200
+    assert client.post(agy_bridge.HOOK_PATH, json=body2, headers=headers).status_code == 200
+    lines = events_file.read_text().splitlines()
+    assert len(lines) == 2
+    assert json.loads(lines[1])["conversationId"] == cid2

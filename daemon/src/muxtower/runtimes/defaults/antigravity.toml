@@ -59,6 +59,37 @@ last_lines = 12
 
 [usage]
 reader = "agy-jsonl"
+context_window = 1000000
+
+[[usage.models]]
+match = "gemini-4-neon"
+context_window = 1000000
+
+[[usage.models]]
+match = "gemini-4-carbon"
+context_window = 1000000
+
+[[usage.models]]
+match = "gemini-helium"
+context_window = 1000000
+
+[[usage.models]]
+match = "gemini-4-hydrogen"
+context_window = 1000000
+
+[[usage.models]]
+match = "gemini-pro-orchestrator"
+context_window = 1000000
+
+[[usage.models]]
+match = "claude-opus-5-5"
+context_window = 1000000
+auto_compact = 400000
+
+[[usage.models]]
+match = "claude-sonnet-5-5"
+context_window = 1000000
+auto_compact = 400000
 
 [menu]
 cursor = ">"
@@ -222,7 +253,7 @@ pattern = '(?m)^>[^\n]*\n─{8,}\n(?:(?:[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧
 name = "queued-generation"
 state = "busy"
 last_lines = 12
-pattern = '^[\u2801-\u28ff]  [^\n]+\n(?:▸ [^\n]+\n){1,5}─{8,}\n>(?: | +[^\n]+ \(shift\+tab to cycle\))?\n─{8,}\n *Press up to edit queued messages$'
+pattern = '(?m)^[\u2801-\u28ff]  [^\n]+\n(?:▸ [^\n]+\n){1,5}─{8,}\n>(?: | +[^\n]+ \(shift\+tab to cycle\))?\n─{8,}\n *Press up to edit queued messages\Z'
 
 [busy_input]
 # While working (under Antigravity's default queuedMessages = "queue"), Enter queues and Alt+m steers.

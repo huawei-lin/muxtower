@@ -289,15 +289,30 @@ class AgyTranscriptReader:
     subagents_counted = False
 
     def __init__(self, state: dict[str, Any] | None = None) -> None:
+        said = state or {}
         self._reading: Reading | None = None
-        if state and state.get("at"):
-            self._reading = Reading(state.get("tokens"), _when(state["at"]), state.get("model"))
+        if said.get("at"):
+            self._reading = Reading(said.get("tokens"), _when(said["at"]), said.get("model"))
+        self._compactions = _compactions(said.get("observed"), self._reading)
+        fresh = said.get("fresh")
+        self._fresh = (
+            (_int(fresh.get("tokens")), _when(fresh.get("at")))
+            if isinstance(fresh, dict) and _int(fresh.get("tokens"))
+            else None
+        )
+        self._compacted_since = said.get("compacted_since") is True
 
     def feed(self, line: bytes) -> Response | None:
-        if b'"input_tokens"' not in line:
+        if b'"input_tokens"' not in line and b'"CHECKPOINT"' not in line:
             return None
         row = _json(line)
-        if not row or row.get("type") != "PLANNER_RESPONSE" or row.get("source") != "MODEL":
+        if not row:
+            return None
+        if row.get("type") == "CHECKPOINT":
+            if row.get("source") == "SYSTEM" and row.get("status") == "DONE":
+                self._compacted(row)
+            return None
+        if row.get("type") != "PLANNER_RESPONSE" or row.get("source") != "MODEL":
             return None
         step, stamp, model = row.get("step_index"), row.get("created_at"), row.get("model")
         counts = [row.get(key) for key in ("input_tokens", "cache_read_tokens", "output_tokens")]
@@ -312,15 +327,32 @@ class AgyTranscriptReader:
         if at.tzinfo is None:
             return None
         inp, cached, out = map(_int, counts)
-        self._reading = Reading(inp + cached, at, model)
+        context = inp + cached
+        self._reading = Reading(context, at, model)
+        if self._compacted_since:
+            self._fresh, self._compacted_since = (context, at), False
+        if (seen := self._compactions.get(model)) is not None and at > seen.at:
+            seen.after = max(seen.after, context)
         # A session can span multiple conversations, each numbering its own steps from zero.
         return Response(f"step:{stamp}:{step}", at, model, inp, cached, 0, out)
+
+    def _compacted(self, row: dict[str, Any]) -> None:
+        stamp = row.get("created_at")
+        at = _when(stamp)
+        last = self._reading
+        model = last.model if last else None
+        self._reading = Reading(None, at, model)
+        self._compacted_since = True
+        if last is not None and last.tokens and model:
+            known = self._compactions.get(model)
+            if known is None or at > known.at:
+                self._compactions[model] = Compaction(last.tokens, at)
 
     def reading(self) -> Reading | None:
         return self._reading
 
     def observed(self) -> dict[str, tuple[int, datetime]]:
-        return {}
+        return {m: (c.tokens, c.at) for m, c in self._compactions.items() if c.after <= c.tokens}
 
     def peaks(self) -> dict[str, int]:
         return {}
@@ -329,11 +361,20 @@ class AgyTranscriptReader:
         return None
 
     def fresh(self) -> tuple[int, datetime] | None:
-        return None
+        return self._fresh
 
     def state(self) -> dict[str, Any]:
         r = self._reading
-        return {"tokens": r.tokens, "at": r.at.isoformat(), "model": r.model} if r else {}
+        found: dict[str, Any] = {"tokens": r.tokens, "at": r.at.isoformat(), "model": r.model} if r else {}
+        if self._fresh is not None:
+            found["fresh"] = {"tokens": self._fresh[0], "at": self._fresh[1].isoformat()}
+        if self._compacted_since:
+            found["compacted_since"] = True
+        if self._compactions:
+            found["observed"] = {
+                m: {"tokens": c.tokens, "at": c.at.isoformat(), "after": c.after} for m, c in self._compactions.items()
+            }
+        return found
 
 
 TOTALS = ("input_tokens", "cached_input_tokens", "output_tokens")
