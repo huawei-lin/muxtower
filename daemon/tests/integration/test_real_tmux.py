@@ -810,3 +810,42 @@ def test_real_tmux_tui_fork_command_and_unicode_prompt(tmp_path: Path) -> None:
     finally:
         app.state.forker.close()
         _drop(socket)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux /proc executable names")
+def test_public_transcript_survives_cli_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from muxtower.agents.agy_files import default_home
+    from muxtower.agents.agy_processes import AgyProcesses
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    reader = AgyProcesses(default_home(), Path("/proc"), "agy", "antigravity")
+    cid = str(uuid.uuid4())
+    lock = reader.home / "presence" / f"{cid}.lock"
+    log = reader.home / "brain" / cid / ".system_generated/logs/transcript.jsonl"
+    lock.parent.mkdir(parents=True)
+    log.parent.mkdir(parents=True)
+    lock.touch()
+    log.touch()
+    binary = tmp_path / "agy"
+    shutil.copyfile(sys.executable, binary)
+    binary.chmod(0o700)
+    socket = f"mxt-update-{uuid.uuid4().hex[:8]}"
+    try:
+        cmd = [
+            "tmux", "-L", socket, "new-session", "-d", "-P", "-F", "#{pane_pid}", "--",
+            str(binary), "-I", "-S", "-c", "import sys,time; lock=open(sys.argv[1]); time.sleep(60)", str(lock),
+        ]  # fmt: skip
+        pid = int(subprocess.check_output(cmd))
+        deadline = time.monotonic() + 5
+        while reader.transcript(pid) != str(log):
+            assert time.monotonic() < deadline, "the pane never opened its lock"
+            time.sleep(0.05)
+        # The updater renames and unlinks the old binary while the pane keeps running.
+        old = tmp_path / "agy.1234567890123456789.old"
+        pretend = binary.rename(old.with_name(old.name + " (deleted)"))
+        assert reader.transcript(pid) is None  # a literal suffix on a linked file is not kernel evidence
+        pretend.rename(old).unlink()
+        assert reader.transcript(pid) == str(log)
+        assert AgyProcesses(reader.home, reader.proc, "other", reader.runtime).transcript(pid) is None
+    finally:
+        _drop(socket)
