@@ -37,7 +37,7 @@ def todo_tool(inbox: InboxService, forward: Forward) -> Tool:
             return answer
 
         me = inbox.teams.find(sid)
-        if me.session.archived_at or me.session.interrupted_at or me.session.id != sid:
+        if me.session.archived_at or me.session.pane_stopped or me.session.id != sid:
             raise Invalid("add_todo requires an active session")
         if me.project.strip() in ("", "?"):
             raise Invalid("add_todo requires a project")

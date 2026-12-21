@@ -299,6 +299,7 @@ class SessionSettings(BaseModel):
     folder): the app's New session, and an agent's start_session without cwd. Unset, or not a folder
     here: the home folder. `muxtower run` starts where it is run, as ever."""
 
+    sleep_after_hours: int = Field(default=0, ge=0, le=87600)  # zero keeps idle processes running
     default_cwd: str | None = None
 
     def folder(self) -> str:

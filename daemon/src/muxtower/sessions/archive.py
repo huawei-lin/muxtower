@@ -45,6 +45,7 @@ def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None) -> 
             "capabilities": READ_ONLY.model_copy(update={"conversation": readable, "resume": blocked is None}),
             "resume_blocked": blocked,
             "archived_at": record.archived_at,
+            "sleeping": False,
             "tmux_socket": None,
             "tmux_session": None,
             "tmux_pane": None,

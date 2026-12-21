@@ -224,7 +224,7 @@ class Reconciler:
                 return "skip"
             record.account = account
         record.pane, record.tmux_session = PaneRef(pane.socket, pane.pane_id), pane.session_name
-        record.server_id, record.interrupted_at = server, None
+        record.server_id, record.interrupted_at, record.sleeping = server, None, False
         # The token its process holds; a pane an older muxtower started also has it in tmux's environment.
         held = svc.tmux.agent_env(PaneRef(pane.socket, pane.pane_id), (HOOK_TOKEN_ENV, MCP_TOKEN_ENV))
         token = held.get(HOOK_TOKEN_ENV) or marks.env.get(HOOK_TOKEN_ENV)

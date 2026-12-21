@@ -59,7 +59,7 @@ class Archiver:
             return False
         own = directory.source_of(session.id)
         transcript = directory.local.transcript_of(session.id) if own is None else None
-        if transcript is None and own is None and session.interrupted_at:
+        if transcript is None and own is None and session.pane_stopped:
             transcript = directory.interrupted_transcript(session.id)  # its agent not running: by its own id
         stored = None
         if transcript is None and own is None:

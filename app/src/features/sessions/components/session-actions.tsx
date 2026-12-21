@@ -115,11 +115,12 @@ export function SessionActions({
   }
   const archive: SessionAction = { id: 'archive', label: 'Archive', icon: Archive, tone: 'neutral', run: () => setDialog('archive') }
   // One a restart interrupted (its recovery failed): started again, or archived with its history.
-  const actions: SessionAction[] = session.interrupted_at
-    ? [{ id: 'resume', label: 'Start again', icon: RotateCcw, tone: 'accent', run: () => recover.mutate([session.id]) }, archive]
-    : session.archived_at
-      ? [...resumeArchived(), ...continued(false), remove]
-      : liveActions()
+  const actions: SessionAction[] =
+    session.interrupted_at || session.sleeping
+      ? [{ id: 'resume', label: 'Start again', icon: RotateCcw, tone: 'accent', run: () => recover.mutate([session.id]) }, archive]
+      : session.archived_at
+        ? [...resumeArchived(), ...continued(false), remove]
+        : liveActions()
 
   /** Continue in terminal: a session only in the Claude app or on claude.ai, closed there and resumed in a
    *  terminal on its machine; on an archived one, a continue that closed it but did not start it (Retry). */

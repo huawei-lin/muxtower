@@ -36,6 +36,6 @@ describe('standingOf', () => {
   })
 
   it('has a label for each', () => {
-    expect(Object.values(STANDING_LABEL)).toEqual(['Interrupted', 'Archived', 'Offline'])
+    expect(Object.values(STANDING_LABEL)).toEqual(['Sleeping', 'Interrupted', 'Archived', 'Offline'])
   })
 })

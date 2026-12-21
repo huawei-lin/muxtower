@@ -209,7 +209,7 @@ async def terminate_session(
         if session.archived_at:
             directory.terminate(session_id)
             audit.record(device.name, "delete", session_id)
-        elif not session.capabilities.terminate and not session.interrupted_at:
+        elif not session.capabilities.terminate and not session.pane_stopped:
             raise Conflict("this session was not started by muxtower: archive it (POST /archive) to end it")
         else:
             archiver.archive(session_id)

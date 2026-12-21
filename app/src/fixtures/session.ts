@@ -17,6 +17,7 @@ const LABELS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'C
 export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Partial<Session>): Session {
   return {
     runtime: 'claude-code',
+    sleeping: false,
     runtime_label: LABELS[fields.runtime ?? 'claude-code'] ?? null,
     runtime_icon: RUNTIME_ICONS[fields.runtime ?? 'claude-code']?.id ?? null,
     source: 'launched',

@@ -143,6 +143,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         accounts: Callable[[Session], str | None] | None = None,
     ) -> None:
         self.side_chat_clear: Callable[[str], None] | None = None
+        self.wake_for_input: Callable[[str], None] | None = None
         self.local = local
         self.terminal = terminal
         self.approvals = approvals
@@ -469,7 +470,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 key = self.local.transcript_key(session.runtime)
                 return self.transcripts.window(session_id, record.transcript, around, limit, key)
             return self.archive_store.conversation(session_id, around - 1 if around else after, limit)
-        if session.interrupted_at and self.source_of(session_id) is None:
+        if session.pane_stopped and self.source_of(session_id) is None:
             # Its agent not running: read from where its conversation is kept, as an archived one's.
             kept = self.interrupted_transcript(session_id) or self.stored_locator(session_id, session.runtime)
             if kept is None or self.transcripts is None:
@@ -831,6 +832,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         The owner decides what to do with those held messages.
         """
         with self._input_lock(session_id):
+            if self.wake_for_input and body.text is not None and body.enter and body.dialog_rule is None:
+                self.wake_for_input(session_id)
             if body.text is not None and self._linker(session_id) is not None:
                 return self._send_or_hold_linked(session_id, body)
             if body.text is not None:
@@ -1073,7 +1076,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if session is None or session.archived_at:
             self.forget_input(session_id)
             return
-        if session.interrupted_at:  # kept for the owner (`input_ended`), and for its archived view's notice
+        if session.pane_stopped:  # kept for the owner (`input_ended`), and for its archived view's notice
             self._require_owner(session_id)
             return
         if self._linker(session_id) is not None:

@@ -133,7 +133,7 @@ export function forgetSessionAttachments(daemonId: string, sessionId: string) {
 export function forgetEndedAttachments(daemonId: string, sessions: Session[]) {
   if (!useAttachmentDrafts.getState().size) return
   for (const session of sessions) {
-    if ((session.archived_at || session.interrupted_at) && attachmentDraft(`${daemonId}/${session.id}`))
+    if ((session.archived_at || (session.interrupted_at && !session.sleeping)) && attachmentDraft(`${daemonId}/${session.id}`))
       forgetSessionAttachments(daemonId, session.id)
   }
 }

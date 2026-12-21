@@ -87,10 +87,11 @@ def cmd_status(_: argparse.Namespace, daemon: Daemon) -> int:
     if not sessions:
         print("no sessions; start one with `muxtower run claude`")
     for s in sessions:
-        if s.interrupted_at:
+        if s.interrupted_at and not s.sleeping:
             continue  # listed below, to start again
         flag = "!" if s.needs_attention else " "
-        print(f" {flag} {s.name:<24} {s.state:<17} {s.runtime:<12} {s.source}")
+        status = "sleeping" if s.sleeping else s.state
+        print(f" {flag} {s.name:<24} {status:<17} {s.runtime:<12} {s.source}")
     if summary := _left_out(listed):
         print(f"  {summary}")
     offer(daemon, sessions)
@@ -125,7 +126,7 @@ def cmd_attach(args: argparse.Namespace, daemon: Daemon) -> int:
             return 1
         sessions = [sessions[int(choice) - 1]]
     session = sessions[0]
-    if session.interrupted_at:
+    if session.pane_stopped:
         session = next(iter(start_again(daemon, [session])), session)
         print(f"started {session.name} again")
     return _attach(session)

@@ -39,6 +39,8 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
     while True:
         me, target = teams.find(caller.session_id), teams.find(sid)
         s = target.session
+        if s.sleeping:
+            raise Conflict("this session is sleeping")
         if s.interrupted_at or s.archived_at:
             raise Conflict("this session is interrupted" if s.interrupted_at else "this session is archived")
         if not me.project or "folder" in (me.project_source, target.project_source) or me.project != target.project:

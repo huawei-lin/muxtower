@@ -97,6 +97,7 @@ from muxtower.notify.service import PushService
 from muxtower.notify.webpush_sender import WebPushSender, subject
 from muxtower.origins import OriginPolicy
 from muxtower.playbook.service import PlaybookStore
+from muxtower.recovery.idle import IdleSessions
 from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
 from muxtower.runtimes.icons import RuntimeIcons
@@ -323,6 +324,8 @@ def create_app(
         sessions, settings.recovery, lambda sid: isinstance(directory.source_of(sid), NodeSource),
         node_sessions.recover, archive, processes,
     )  # fmt: skip
+    idle_sessions = IdleSessions(directory, recovery, monitor, settings.sessions.sleep_after_hours)
+    directory.wake_for_input = idle_sessions.wake
     stored_finder.transcript = recovery.resumability.transcript
     recovery.node_online = node_sessions.online
     recovery.ask_node_resume = node_sessions.resume_archived
@@ -471,6 +474,7 @@ def create_app(
                 "tokens": token_usage.service.run_loop(bus, token_usage.kept),
                 "stored-finds": asyncio.to_thread(stored_finder.backfill),  # once: those kept before it looked
                 "usage": usage.run_loop(),
+                "idle-sessions": idle_sessions.run(),
                 "recovery": recovery.run_loop(bus),
                 "search-index": _indexing(indexer),
                 "listen": listen.run_loop(bus),
@@ -752,6 +756,7 @@ def create_app(
         settings=settings, daemon_name=daemon_name, machine_labels=machine_labels, tokens=tokens,
         origins=OriginPolicy(allowed_origins), bus=bus,
         sessions=sessions, monitor=monitor, directory=directory, remote_control=remote_control,
+        idle_sessions=idle_sessions,
         placements=placements, archiver=archiver, launcher=launcher, nodes=nodes, hub=hub, summaries=summaries,
         concierge=concierge, teams=teams, remote_places=remote_places, team_tasks=team_tasks, usage=usage,
         plan_book=plan_book, plan_reader=plan_reader, recovery=recovery, writes=writes, continuer=continuer,
