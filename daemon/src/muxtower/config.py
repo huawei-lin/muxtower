@@ -308,6 +308,7 @@ class SessionSettings(BaseModel):
     here: the home folder. `muxtower run` starts where it is run, as ever. `steer`: when working, submit
     owner messages with each agent's steer shortcut instead of queuing them."""
 
+    sleep_after_hours: int = Field(default=0, ge=0, le=87600)  # zero keeps idle processes running
     default_cwd: str | None = None
     steer: bool = False
 

@@ -236,6 +236,7 @@ function Composer({
   // Send pressed while files are still uploading: it goes once they are done (or failed, or removed).
   const [waiting, setWaiting] = useState<AbortSignal>()
   const submit = () => {
+    if (send.isPending) return
     if (textDialog) {
       if (dialogDraft.trim() && !send.isPending)
         send.mutate(

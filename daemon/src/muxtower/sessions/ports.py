@@ -53,6 +53,7 @@ class SessionRecord:
     server_id: str | None = None  # the tmux server it ran in (`TmuxPort.server_id`)
     account: AccountBinding | None = None
     launch_home: str | None = None
+    sleeping: bool = False  # intentionally stopped, only resumed by the owner
     interrupted_at: datetime | None = None  # its machine restarted under it: kept to be resumed (`recovery/`)
     last_active_at: datetime | None = None  # last real activity: preserved across daemon restarts and recovery
     interrupted_busy: bool = False  # actively busy when interrupted: auto-recovery continues its work once ready

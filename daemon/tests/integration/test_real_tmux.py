@@ -908,3 +908,72 @@ def test_cached_commands_in_live_pane(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         worker.join()
+
+
+def test_idle_sleep_closes_the_real_pane_and_replays_only_the_new_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    socket = f"mxt-sleep-{uuid.uuid4().hex[:8]}"
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    agent = tmp_path / "editor"
+    agent.write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$*" >> launches\n'
+        'sleep 0.3\nprintf "Ready> "\n'
+        'while IFS= read -r text; do printf "%s\\n" "$text" >> received; done\n'
+    )
+    agent.chmod(0o700)
+    (runtimes / "editor.toml").write_text(
+        f'name = "editor"\nbinary = "{agent}"\nresume = ["--resume"]\n'
+        'prompt = "^Ready>"\nsleep_empty_box = "^Ready> *$"\ndefault_state = "idle"\n'
+    )
+    settings = load_settings(
+        config_file=tmp_path / "none.toml",
+        env={},
+        overrides={
+            "state_dir": tmp_path / "state",
+            "config_dir": tmp_path / "config",
+            "tmux_socket": socket,
+            "adopt_sockets": [],
+            "serve_ui": False,
+            "sessions": {"sleep_after_hours": 24},
+        },
+    )
+    app = create_app(settings, run_loops=False)
+    client = TestClient(app)
+    _, token = app.state.tokens.create("phone")
+    auth = {"Authorization": f"Bearer {token}"}
+    try:
+        created = client.post("/v1/sessions", json={"runtime": "editor", "cwd": str(tmp_path)}, headers=auth)
+        assert created.is_success, created.text
+        sid = created.json()["id"]
+        service = app.state.sessions
+        record = service.record(sid)
+        record.agent_id = "kept-conversation"
+        service.repo.upsert(record)
+        monkeypatch.setattr(app.state.directory, "interrupted_transcript", lambda sid: str(tmp_path / "launches"))
+        until = time.monotonic() + 4
+        while "Ready>" not in (service.tmux.capture(record.pane) or ""):
+            assert time.monotonic() < until
+            time.sleep(0.05)
+        app.state.monitor.tick()
+        assert app.state.idle_sessions.sleep(sid, datetime.now(UTC) + timedelta(hours=25))
+        assert service.tmux.pane_info(record.pane) is None
+        assert app.state.recovery.check() == 0
+        assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["sleeping"]
+        assert not (tmp_path / "received").exists()
+        sent = client.post(f"/v1/sessions/{sid}/input", headers=auth, json={"text": "new message", "enter": True})
+        assert sent.status_code == 204, sent.text
+        until = time.monotonic() + 3
+        while not (tmp_path / "received").exists():
+            assert time.monotonic() < until
+            time.sleep(0.05)
+        assert (tmp_path / "received").read_text().splitlines() == ["new message"]
+        assert (tmp_path / "launches").read_text().splitlines() == ["", "--resume kept-conversation"]
+        assert not service.record(sid).sleeping
+    finally:
+        _drop(socket)

@@ -6202,6 +6202,12 @@
             "title": "Side Chat",
             "type": "boolean"
           },
+          "sleeping": {
+            "default": false,
+            "description": "Sending a message wakes this idle session.",
+            "title": "Sleeping",
+            "type": "boolean"
+          },
           "source": {
             "$ref": "#/components/schemas/SessionSource"
           },

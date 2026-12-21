@@ -596,6 +596,27 @@ class SessionService:
         if closing is not None and self.stopping is not None:
             self.stopping.after_close(closing)
 
+    def sleep_pane(self, record: SessionRecord) -> None:
+        """Persist the recovery information before closing just the verified pane, never its siblings."""
+        from muxtower.sessions.exits import launched
+
+        closing = self._closing(record)
+        pane = self.tmux.pane_info(record.pane)
+        if not pane or pane.dead or pane.attached or not launched(record, pane):
+            raise Conflict("the session changed while preparing to sleep")
+        record.sleeping = True
+        self.interrupt(record)
+        try:
+            self.tmux.kill_pane(record.pane)
+        finally:
+            remaining = self.tmux.pane_info(record.pane)
+            if remaining and not remaining.dead and launched(record, remaining):
+                record.sleeping, record.interrupted_at = False, None
+                self.repo.upsert(record)
+                raise Conflict("the session is still running")
+        if closing is not None and self.stopping is not None:
+            self.stopping.after_close(closing)
+
     def _closing(self, record: SessionRecord) -> Closing | None:
         """What runs in its pane, read before it closes, when its runtime escalates."""
         runtime = self.runtime_of(record)

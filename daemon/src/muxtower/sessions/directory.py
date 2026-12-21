@@ -147,6 +147,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         accounts: Callable[[Session], str | None] | None = None,
     ) -> None:
         self.side_chat_clear: Callable[[str], None] | None = None
+        self.wake_for_input: Callable[[str], None] | None = None
         self.local = local
         self.terminal = terminal
         self.approvals = approvals
@@ -962,6 +963,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         """
         body = self._with_steer_default(body)
         with self._input_lock(session_id):
+            if self.wake_for_input and body.text is not None and body.enter and body.dialog_rule is None:
+                self.wake_for_input(session_id)
             shown: Classification | None = None
             if body.text is not None and self._linker(session_id) is not None:
                 return self._send_or_hold_linked(session_id, body)

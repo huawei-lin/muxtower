@@ -117,6 +117,9 @@ class Monitor(Reconciler):
         self.wake()
 
     # Viewers (open terminal views) make the loop also capture colors + scrollback for that session.
+    def viewed(self, session_id: str) -> bool:
+        return session_id in self._viewers
+
     def add_viewer(self, session_id: str, history: int) -> None:
         self._viewers[session_id].append(history)
 

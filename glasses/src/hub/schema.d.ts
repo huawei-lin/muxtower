@@ -5355,6 +5355,12 @@ export interface components {
              * @default false
              */
             side_chat: boolean;
+            /**
+             * Sleeping
+             * @description Sending a message wakes this idle session.
+             * @default false
+             */
+            sleeping: boolean;
             source: components["schemas"]["SessionSource"];
             state: components["schemas"]["AgentState"];
             state_source: components["schemas"]["StateSource"];

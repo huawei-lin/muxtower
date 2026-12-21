@@ -1,7 +1,7 @@
 import time
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
-from muxtower.errors import BoxTaken, NotFound
+from muxtower.errors import BoxTaken, Conflict, NotFound
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Runtime, Step
 from muxtower.sessions.monitor import Monitor
@@ -79,6 +79,8 @@ class TerminalService:
 
     def send(self, session_id: str, body: SendInput) -> None:
         record = self.sessions.record(session_id)
+        if record.sleeping:
+            raise Conflict("send a message to resume this sleeping session")
         tmux = self.sessions.tmux
         runtime = self.sessions.runtime_of(record)
         # Re-read live state before typing so the user's own text cannot match a working rule on screen.
