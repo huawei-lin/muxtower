@@ -1,7 +1,8 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
+import { useBackLayer } from './back-stack'
 
 export const Dialog = DialogPrimitive.Root
 export const DialogTrigger = DialogPrimitive.Trigger
@@ -34,8 +35,16 @@ export function returnTarget(): HTMLElement | null {
   return usable ? null : lastOutside // null: Radix's own (what had focus) is right
 }
 
+/** While mounted (inside an open dialog's content), the dialog is a layer of the back stack: Back closes it
+ *  as its Close button would. */
+export function BackLayer({ close }: { close: RefObject<HTMLElement | null> }) {
+  useBackLayer(true, () => close.current?.click())
+  return null
+}
+
 /** Bottom sheet on phones, centered dialog from `sm` up. Esc closes it, its edits dropped (a dialog keeps
- *  nothing it was not told to save), except while a list inside it is open: then only the list. */
+ *  nothing it was not told to save), except while a list inside it is open: then only the list. Back closes
+ *  it too (`back`), keeping the page under it. */
 export function DialogContent({
   className,
   title,
@@ -45,8 +54,12 @@ export function DialogContent({
   onCloseAutoFocus,
   titleIcon,
   fill = false,
+  back = true,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
+  /** Back closes it (a layer of the back stack). False only for a dialog that is a page of its own, which
+   *  Back leaves as it leaves any page (the phone's Todo sheet). */
+  back?: boolean
   /** A list that runs edge to edge under the title (rows ruled across): no side padding around it, the list
    *  scrolling on its own, the sheet tall on a phone. */
   fill?: boolean
@@ -56,6 +69,7 @@ export function DialogContent({
   titleIcon?: ReactNode
 }) {
   const [returnTo] = useState(returnTarget)
+  const closer = useRef<HTMLButtonElement>(null)
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-overlay" />
@@ -90,10 +104,15 @@ export function DialogContent({
               <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
             )}
           </div>
-          <DialogPrimitive.Close className="rounded-md p-1 text-fg-muted hover:bg-surface-muted hover:text-fg" aria-label="Close">
+          <DialogPrimitive.Close
+            ref={closer}
+            className="rounded-md p-1 text-fg-muted hover:bg-surface-muted hover:text-fg"
+            aria-label="Close"
+          >
             <X className="size-5" />
           </DialogPrimitive.Close>
         </div>
+        {back ? <BackLayer close={closer} /> : null}
         {fill ? <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">{children}</div> : children}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

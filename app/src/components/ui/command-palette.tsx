@@ -2,6 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Search } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { useBackLayer } from './back-stack'
 import { returnTarget } from './dialog'
 import { ink, look } from './intents'
 
@@ -60,6 +61,7 @@ export function CommandPalette({
     const now = document.activeElement
     setReturnTo({ open, to: open ? (returnTarget() ?? (now instanceof HTMLElement && now !== document.body ? now : null)) : returnTo.to })
   }
+  useBackLayer(open, () => onOpenChange(false))
   const shape = items.map((i) => i.id).join('\n')
   useEffect(() => setActive(0), [shape])
   useEffect(() => {
