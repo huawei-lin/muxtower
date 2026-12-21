@@ -27,7 +27,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.sessions.inline import Inline
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews
-from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, kind_of
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, TranscriptKind, kind_of
 from muxtower.sessions.transcript_reads import TAILS as TAILS
 from muxtower.sessions.transcript_reads import TranscriptReads
 
@@ -70,12 +70,19 @@ class _Followed:
     key: str | None  # its format (`transcript_formats.py`), as its session's runtime names it
     offset: int = 0
     partial: bytes = b""
+    base_bytes: int = 0  # total bytes of immutable prefix segments preceding the leaf file
     version: FileVersion | None = None
     warned: float = -WARN_EVERY  # monotonic: when it was last told it could not be read
     builder: TranscriptFormat = field(init=False)
 
     def __post_init__(self) -> None:
         self.builder = builder_for(self.path, self.key)
+
+
+def _has_complete_line(kind: TranscriptKind, path: str) -> bool:
+    """True once the file's first line (metadata header) has been flushed with a trailing LF."""
+    with kind.open(path) as f:
+        return f.readline(4 * 1024 * 1024).endswith(b"\n")
 
 
 def _queued(payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -136,7 +143,7 @@ class Transcripts(TranscriptReads):
         try:
             kind = kind_of(followed.key, followed.path)
             if kind.public and not kind.public(followed.path):
-                followed.offset, followed.partial, followed.builder = 0, b"", kind.builder()
+                followed.offset, followed.partial, followed.base_bytes, followed.builder = 0, b"", 0, kind.builder()
                 return []
             st = os.stat(followed.path)
             size = st.st_size
@@ -144,7 +151,8 @@ class Transcripts(TranscriptReads):
             followed.version = FileVersion.of(followed.path, st)
             rewritten = (kind.public or kind.located_images) and old and not old.continues(followed.version)
             if rewritten or size < followed.offset:  # rewritten: start over
-                followed.offset, followed.partial, followed.builder = 0, b"", builder_for(followed.path, followed.key)
+                followed.offset, followed.partial, followed.base_bytes = 0, b"", 0
+                followed.builder = builder_for(followed.path, followed.key)
             if size == followed.offset:
                 return []
             if followed.offset == 0:
@@ -162,27 +170,58 @@ class Transcripts(TranscriptReads):
         return self._feed(followed, chunk)
 
     def _first(self, followed: _Followed, size: int) -> list[ConversationItem]:
-        # A tail can start after the metadata that identifies a helper.
+        # A tail can start after the metadata that identifies a helper or a paginated fork base.
         kind = kind_of(followed.key, followed.path)
+        if (kind.parent or kind.prefixes) and not _has_complete_line(kind, followed.path):
+            return []  # wait until line 1 is complete so metadata is never missed
         if kind.parent and kind.parent(followed.path) is not None:
             return []  # stay at offset zero so later appends are checked too
-        for tail in (*TAILS, size):
+        prefixes = kind.prefixes(followed.path) if kind.prefixes else []
+        segments: list[tuple[str, int, bool]] = [(p, end, False) for p, end in prefixes]
+        segments.append((followed.path, size, True))
+        base_bytes = sum(end for _, end, is_leaf in segments if not is_leaf)
+        total = base_bytes + size
+        followed.base_bytes = base_bytes
+        for tail in (*TAILS, total):
             followed.builder = builder_for(followed.path, followed.key)
-            with kind.open(followed.path) as f:
-                if size > tail:
-                    f.seek(size - tail)
-                    f.readline()  # skip the cut line
-                chunk = f.read()
-                followed.offset = f.tell()
-            items = self._feed(followed, chunk)
-            if len(followed.builder.items) >= FIRST_ITEMS or size <= tail:
+            followed.partial = b""
+            start = max(0, total - tail)
+            pos = 0
+            touched: dict[int, ConversationItem] = {}
+            for seg_path, seg_end, is_leaf in segments:
+                seg_start = pos
+                pos += seg_end
+                if pos <= start:
+                    continue
+                read_from = max(0, start - seg_start)
+                with kind.open(seg_path) as f:
+                    if read_from > 0:
+                        f.seek(read_from)
+                        f.readline()  # skip the cut line
+                    actual_start = f.tell()
+                    remaining = seg_end - actual_start if not is_leaf else None
+                    if remaining is not None and remaining <= 0:
+                        continue
+                    chunk = f.read(remaining) if remaining is not None else f.read()
+                    if is_leaf:
+                        followed.offset = f.tell()
+                if is_leaf:
+                    *lines, followed.partial = chunk.split(b"\n")
+                else:
+                    *lines, _ = chunk.split(b"\n")
+                if isinstance(followed.builder, LocatedImages):
+                    followed.builder.byte_offset = seg_start + actual_start
+                for item in followed.builder.feed_lines(lines):
+                    touched[item.seq] = item
+            items = [touched[s] for s in sorted(touched)]
+            if len(followed.builder.items) >= FIRST_ITEMS or total <= tail:
                 return items
         return items
 
     def _feed(self, followed: _Followed, chunk: bytes) -> list[ConversationItem]:
         *lines, followed.partial = chunk.split(b"\n")
         if isinstance(followed.builder, LocatedImages):
-            followed.builder.byte_offset = followed.offset - len(chunk)
+            followed.builder.byte_offset = followed.base_bytes + followed.offset - len(chunk)
         return followed.builder.feed_lines(lines)
 
     def conversation(self, session_id: str, path: str, after: int, limit: int, key: str | None) -> Conversation:

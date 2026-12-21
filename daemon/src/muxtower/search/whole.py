@@ -33,12 +33,23 @@ class WholeFiles:
                 self.deferred = True
                 return 0, 0
         assert t.path is not None
+        kind = kind_of(t.transcript_format, t.path)
+        prefixes = kind.prefixes(t.path) if kind.prefixes else []
+        total = sum(end for _, end in prefixes) + size
+        if total > ROLLOUT_MAX:
+            return 0, 0
         try:
-            with open(t.path, "rb") as f:
-                builder = kind_of(t.transcript_format, t.path).builder()
-                items = builder.feed_lines(f.read().splitlines())
+            builder = kind.builder()
+            for seg_path, seg_end in prefixes:
+                with kind.open(seg_path) as f:
+                    *prefix_lines, _ = f.read(seg_end).split(b"\n")
+                    if prefix_lines:
+                        builder.feed_lines(prefix_lines)
+            with kind.open(t.path) as f:
+                builder.feed_lines(f.read().splitlines())
         except OSError:
             return 0, 0
+        items = builder.after(0, len(builder.items) or 1)
         added = self.index.add(Source(t.key, t.session, size, 0, stamp), item_rows(items), replace=True)
         self._rebuilt[t.key] = monotonic()
-        return added, size
+        return added, total

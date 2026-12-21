@@ -118,3 +118,112 @@ def identify(home: str, path: str) -> tuple[str, bool, bool] | None:
     if not payload or not (thread := _thread_id(path, payload)):
         return None
     return thread, child_of(payload) is not None, attached(payload)
+
+
+MAX_HISTORY_BASE_DEPTH = 16
+
+
+def _codex_home(path: str) -> Path | None:
+    """The Codex home owning a rollout under `<home>/sessions/...`."""
+    current = Path(path).parent
+    for _ in range(8):
+        if current.name == "sessions":
+            return current.parent
+        if current.parent == current:
+            break
+        current = current.parent
+    return None
+
+
+def _find_rollout(path: str, thread_id: str) -> str | None:
+    """Resolve `thread_id` to a rollout file in the same Codex home (or folder) as `path`."""
+    try:
+        if str(UUID(thread_id)) != thread_id:
+            return None
+    except ValueError:
+        return None
+    suffix = f"-{thread_id}.jsonl"
+    home = _codex_home(path)
+    if home is not None:
+        found = indexed(str(home), thread_id)
+        if found and found.endswith(suffix) and managed_path(str(home), found):
+            return found
+        sessions = home / "sessions"
+        same_dir = Path(path).parent
+        for group in (
+            same_dir.glob(f"rollout-*{suffix}"),
+            sessions.glob(f"*/*/*/rollout-*{suffix}"),
+            sessions.glob(f"rollout-*{suffix}"),
+        ):
+            for candidate in group:
+                cand_str = str(candidate)
+                if managed_path(str(home), cand_str):
+                    return cand_str
+        return None
+    same_dir = Path(path).parent
+    try:
+        root = same_dir.resolve(strict=True)
+    except OSError:
+        return None
+    for candidate in same_dir.glob(f"rollout-*{suffix}"):
+        try:
+            if not candidate.is_symlink() and candidate.resolve(strict=True).parent == root and candidate.is_file():
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def _history_base(payload: dict[str, Any]) -> tuple[str, int] | None:
+    """Codex 0.179+ paginated forks point at an immutable byte prefix of their parent rollout."""
+    base = payload.get("history_base")
+    if not isinstance(base, dict):
+        return None
+    thread_id = base.get("thread_id")
+    end = base.get("end_byte_offset")
+    if not isinstance(thread_id, str) or type(end) is not int or end < 0:
+        return None
+    return thread_id, end
+
+
+def rollout_prefixes(path: str) -> list[tuple[str, int]]:
+    """Ordered `(parent_path, end_byte_offset)` prefixes for a paginated Codex fork, oldest first.
+    Bounded by depth and inode cycle detection; stops cleanly if an ancestor is missing, unreadable,
+    or a helper thread."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return []
+    seen: set[tuple[int, int]] = {(st.st_dev, st.st_ino)}
+    chain: list[tuple[str, int]] = []
+    current = path
+    for _ in range(MAX_HISTORY_BASE_DEPTH):
+        payload = metadata(current)
+        if payload is None or child_of(payload) is not None:
+            break
+        ref = _history_base(payload)
+        if ref is None:
+            break
+        parent_id, end_offset = ref
+        parent_path = _find_rollout(current, parent_id)
+        if parent_path is None:
+            break
+        try:
+            pst = os.stat(parent_path)
+        except OSError:
+            break
+        if not stat.S_ISREG(pst.st_mode):
+            break
+        key = (pst.st_dev, pst.st_ino)
+        if key in seen:
+            break
+        parent_meta = metadata(parent_path)
+        if parent_meta is None or child_of(parent_meta) is not None:
+            break
+        seen.add(key)
+        bound = min(end_offset, pst.st_size)
+        if bound > 0:
+            chain.append((parent_path, bound))
+        current = parent_path
+    chain.reverse()
+    return chain

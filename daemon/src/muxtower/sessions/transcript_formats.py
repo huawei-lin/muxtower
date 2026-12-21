@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, Protocol
 
 from muxtower.agents.agy import AgyTranscript, conversation_id, working_dir
 from muxtower.agents.agy_files import open_public, public_file
-from muxtower.agents.codex.metadata import identify, indexed, rollout_parent
+from muxtower.agents.codex.metadata import identify, indexed, rollout_parent, rollout_prefixes
 
 if TYPE_CHECKING:
     from muxtower.sessions.models import ConversationItem
@@ -70,6 +70,8 @@ class TranscriptKind:
     located_images: bool = False
     identify: Callable[[str, str], tuple[str, bool, bool] | None] | None = None
     indexed: Callable[[str, str], str | None] | None = None
+    # Ordered `(path, end_byte_offset)` immutable prefix segments preceding this file (e.g., paginated forks).
+    prefixes: Callable[[str], list[tuple[str, int]]] | None = None
 
     def open(self, path: str) -> BinaryIO:
         return self.opener(path) if self.opener else open(path, "rb")
@@ -161,6 +163,7 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
         located_images=True,
         identify=identify,
         indexed=indexed,
+        prefixes=rollout_prefixes,
     ),
     "opencode-db": TranscriptKind(
         "opencode-db",
