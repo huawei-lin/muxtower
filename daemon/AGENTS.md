@@ -168,10 +168,10 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 
 ## Auth & security
 
-- No user accounts (see `../docs/design.md` → Auth). Every route except `GET /v1/health`, `POST /v1/pair/claim`, `POST /v1/nodes/claim` and the static UI requires a valid device token; hook routes require that session's hook token; `/v1/nodes/link` requires a node token, which opens nothing else.
+- No user accounts (see `../docs/design.md` → Auth). Every route except `GET /v1/health`, `POST /v1/pair/claim`, `POST /v1/pair/requests`, `POST /v1/pair/requests/status`, `POST /v1/nodes/claim` and the static UI requires a valid device token; hook routes require that session's hook token; `/v1/nodes/link` requires a node token, which opens nothing else.
 - CORS: `cors.allowed_origins` defaults to `*` (safe: bearer tokens only, `allow_credentials=False`); allowed request headers are `Authorization`, `Content-Type` and the opt-in `cors.extra_headers` (a gate's credential header). WebSocket accepts same-origin or listed `Origin`s (any by default).
 - Tokens accepted as `Authorization: Bearer`, WS subprotocol `bearer.<token>`, or `?access_token=` (never `?token=`, which gates count as a guess); the access log filter redacts it. Every 401 the daemon sends carries `X-Muxtower-Auth`, so clients can tell a revoked token from a gate in front.
-- Pairing claim is rate-limited and single-use; failed token checks are rate-limited per client IP.
+- Pairing claim is rate-limited and single-use; failed token checks are rate-limited per client IP. A pairing request (`auth/requests.py`) is inert, kept in memory, and seen or decided only by a device (never the command's token: 409); its secrets travel in bodies only.
 - Never launch anything but a registered runtime binary (or the configured summarizer CLI); no shell strings from the API.
 - Text muxtower types into a session for anyone but the owner (an agent's send_message, send_task or start_session, a
   trigger's, the Inbox's, a relay) is refused when a line of it would start with one of the session's runtime

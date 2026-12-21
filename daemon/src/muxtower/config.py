@@ -46,6 +46,9 @@ class PairingSettings(BaseModel):
     # Shared mode: the token value every claim hands out (it is also accepted as a device named "shared").
     shared_token: str | None = None
     code_ttl_seconds: int = 300
+    # Pairing by request (`auth/requests.py`): a device that is not paired asks, a paired one allows. A value that
+    # is no true/false turns it off, logged (`_bad_pairing_requests`).
+    requests: bool = True
 
 
 class RemoteControlSettings(BaseModel):
@@ -498,6 +501,7 @@ _ENV_KEYS: dict[str, tuple[str, ...]] = {
     "MUXTOWER_CORS_ALLOWED_ORIGINS": ("cors", "allowed_origins"),
     "MUXTOWER_PAIRING_MODE": ("pairing", "mode"),
     "MUXTOWER_PAIRING_SHARED_TOKEN": ("pairing", "shared_token"),
+    "MUXTOWER_PAIRING_REQUESTS": ("pairing", "requests"),
     "MUXTOWER_ADOPT_SOCKETS": ("adopt_sockets",),
     "MUXTOWER_TRUSTED_PROXIES": ("trusted_proxies",),
     "MUXTOWER_REMOTE_CONTROL_ENABLED": ("remote_control", "enabled"),
@@ -549,6 +553,7 @@ def load_settings(
             _set_nested(data, tuple(dotted.split(".")), value)
 
     _drop_bad_concierge_name(data)
+    _bad_pairing_requests(data)
     settings = Settings.model_validate(data)
     settings.set_by_file = set(_dotted(data))
     settings.config_file = config_file
@@ -566,6 +571,27 @@ def _drop_bad_concierge_name(data: dict[str, Any]) -> None:
     except ValueError as exc:
         logger.warning("ignoring concierge.name: %s; the default applies", exc)
         del concierge["name"]
+
+
+_TRUE = ("true", "1", "yes", "on")
+_FALSE = ("false", "0", "no", "off")
+
+
+def _bad_pairing_requests(data: dict[str, Any]) -> None:
+    """`pairing.requests` that is no true/false (a typo, a number) turns pairing by request off, logged: an optional
+    feature's bad entry disables it and never stops the daemon, and off is the safe side of a public route."""
+    pairing = data.get("pairing")
+    if not isinstance(pairing, dict) or "requests" not in pairing:
+        return
+    value = pairing["requests"]
+    if isinstance(value, bool):
+        return
+    text = str(value).strip().lower() if isinstance(value, str) else None
+    if text in _TRUE or text in _FALSE:
+        pairing["requests"] = text in _TRUE
+        return
+    logger.warning("pairing.requests is %r, not true or false: pairing by request is off", value)
+    pairing["requests"] = False
 
 
 def _dotted(data: dict[str, Any], prefix: str = "") -> list[str]:

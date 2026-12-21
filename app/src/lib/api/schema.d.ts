@@ -636,6 +636,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/pair/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Pair Request
+         * @description Public: a device that is not paired asks to be. Nothing is pushed or listed: a paired device sees it only by
+         *     scanning its QR (`id`, `approve_secret`) or typing its short code. 409 when nothing here could allow it.
+         */
+        post: operations["create_pair_request_v1_pair_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pair/requests/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Allow Pair Request
+         * @description A paired device allows it: `targets` are its codes for its other daemons (`POST /v1/pair/codes` at each);
+         *     this daemon adds its own. The owner is told on every device, with how to revoke it.
+         */
+        post: operations["allow_pair_request_v1_pair_requests_allow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pair/requests/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny Pair Request */
+        post: operations["deny_pair_request_v1_pair_requests_deny_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pair/requests/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find Pair Request
+         * @description A paired device's view of a waiting request, by its QR or its short code; 404 when none waits so here (a
+         *     device asks each daemon it has, never the address in a QR).
+         */
+        post: operations["find_pair_request_v1_pair_requests_find_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pair/requests/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pair Request Status
+         * @description Public: the waiting device's poll (every 2 s). Once allowed, `targets` holds a one-time code per daemon, to
+         *     claim at each (`POST /v1/pair/claim`). 404: gone (make a new one); 401: the wrong `waiter_key`.
+         */
+        post: operations["pair_request_status_v1_pair_requests_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plan-usage": {
         parameters: {
             query?: never;
@@ -4281,6 +4382,154 @@ export interface components {
              */
             expires_at: string;
         };
+        /** PairRequestAllow */
+        PairRequestAllow: {
+            /**
+             * Device Name
+             * @description the allowing device's name for it, if renamed
+             */
+            device_name?: string | null;
+            /** Id */
+            id: string;
+            /** Targets */
+            targets?: components["schemas"]["PairTarget"][];
+        };
+        /** PairRequestCreate */
+        PairRequestCreate: {
+            /** Device Name */
+            device_name: string;
+        };
+        /**
+         * PairRequestCreated
+         * @description To the waiting device only. The QR carries `id` and `approve_secret` (in a URL fragment); `waiter_key` never
+         *     leaves the waiting device: it alone reads the answer.
+         */
+        PairRequestCreated: {
+            /** Approve Secret */
+            approve_secret: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Match Code
+             * @description four digits both screens show, to compare before allowing
+             */
+            match_code: string;
+            /**
+             * Short Code
+             * @description typed on a paired device instead of scanning, e.g. K7QM-3XPA
+             */
+            short_code: string;
+            /** Waiter Key */
+            waiter_key: string;
+        };
+        /** PairRequestDeny */
+        PairRequestDeny: {
+            /** Id */
+            id: string;
+        };
+        /**
+         * PairRequestFind
+         * @description A paired device names a request: by its QR (`id` and `approve_secret`) or by its short code.
+         */
+        PairRequestFind: {
+            /** Approve Secret */
+            approve_secret?: string | null;
+            /** Id */
+            id?: string | null;
+            /** Short Code */
+            short_code?: string | null;
+        };
+        /** PairRequestPoll */
+        PairRequestPoll: {
+            /** Id */
+            id: string;
+            /** Waiter Key */
+            waiter_key: string;
+        };
+        /**
+         * PairRequestState
+         * @enum {string}
+         */
+        PairRequestState: "pending" | "allowed" | "denied";
+        /** PairRequestStatus */
+        PairRequestStatus: {
+            /**
+             * Device Name
+             * @description the name to pair with (the allowing device may have renamed it)
+             */
+            device_name: string;
+            /**
+             * Expires At
+             * Format: date-time
+             * @description when this answer stops being given
+             */
+            expires_at: string;
+            /** Match Code */
+            match_code: string;
+            state: components["schemas"]["PairRequestState"];
+            /**
+             * Targets
+             * @description once allowed: one code per daemon
+             */
+            targets?: components["schemas"]["PairTarget"][] | null;
+        };
+        /**
+         * PairRequestView
+         * @description What a paired device is shown before it allows: everything here but `match_code` came from whoever made it.
+         */
+        PairRequestView: {
+            /**
+             * Caution
+             * @description words the device shows before Allow, when set
+             */
+            caution?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Device Name
+             * @description as the waiting device named itself: untrusted
+             */
+            device_name: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /** Match Code */
+            match_code: string;
+            /**
+             * Source
+             * @description the client address the request came from
+             */
+            source: string;
+            source_kind: components["schemas"]["SourceKind"];
+            state: components["schemas"]["PairRequestState"];
+        };
+        /**
+         * PairTarget
+         * @description One daemon to pair with: a one-time code (`POST /v1/pair/claim` there), never a token.
+         */
+        PairTarget: {
+            /** Code */
+            code: string;
+            /** Name */
+            name?: string | null;
+            /**
+             * Url
+             * @description the daemon's address; null: the one the waiting device opened (the request's own)
+             */
+            url?: string | null;
+        };
         /**
          * PendingAction
          * @description What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen.
@@ -5666,6 +5915,11 @@ export interface components {
              */
             kind: "webhook";
         };
+        /**
+         * SourceKind
+         * @enum {string}
+         */
+        SourceKind: "this_machine" | "private" | "tailnet" | "internet";
         /**
          * Spoken
          * @description A spoken summary kept: of which reply (its hash), when, what was said, the reply itself, and the
@@ -7817,6 +8071,171 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    create_pair_request_v1_pair_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairRequestCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    allow_pair_request_v1_pair_requests_allow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairRequestAllow"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairRequestView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deny_pair_request_v1_pair_requests_deny_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairRequestDeny"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairRequestView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    find_pair_request_v1_pair_requests_find_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairRequestFind"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairRequestView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pair_request_status_v1_pair_requests_status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairRequestPoll"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairRequestStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

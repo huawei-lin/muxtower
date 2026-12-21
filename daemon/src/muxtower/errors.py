@@ -70,7 +70,9 @@ class Unauthorized(Exception):
 
 
 class TooManyRequests(Exception):
-    pass
+    def __init__(self, detail: str = "too many requests", *, retry_after: int | None = None) -> None:
+        super().__init__(detail)
+        self.retry_after = retry_after  # seconds, sent as Retry-After when known
 
 
 class TooLarge(Exception):

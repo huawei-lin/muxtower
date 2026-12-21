@@ -27,3 +27,9 @@ class ClientAddress:
             if not self._is_trusted(hop):
                 return hop
         return peer
+
+    def unforwarded(self, conn: HTTPConnection) -> bool:
+        """The peer is a trusted proxy that sent no X-Forwarded-For: the client is then the proxy's own address (or
+        a process on this machine calling directly: the two cannot be told apart)."""
+        peer = conn.client.host if conn.client else "unknown"
+        return self._is_trusted(peer) and not conn.headers.get("x-forwarded-for", "").strip()

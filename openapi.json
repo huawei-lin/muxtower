@@ -3986,6 +3986,339 @@
         "title": "PairCode",
         "type": "object"
       },
+      "PairRequestAllow": {
+        "properties": {
+          "device_name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the allowing device's name for it, if renamed",
+            "title": "Device Name"
+          },
+          "id": {
+            "maxLength": 64,
+            "title": "Id",
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/PairTarget"
+            },
+            "maxItems": 31,
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PairRequestAllow",
+        "type": "object"
+      },
+      "PairRequestCreate": {
+        "properties": {
+          "device_name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Device Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_name"
+        ],
+        "title": "PairRequestCreate",
+        "type": "object"
+      },
+      "PairRequestCreated": {
+        "description": "To the waiting device only. The QR carries `id` and `approve_secret` (in a URL fragment); `waiter_key` never\nleaves the waiting device: it alone reads the answer.",
+        "properties": {
+          "approve_secret": {
+            "title": "Approve Secret",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "match_code": {
+            "description": "four digits both screens show, to compare before allowing",
+            "title": "Match Code",
+            "type": "string"
+          },
+          "short_code": {
+            "description": "typed on a paired device instead of scanning, e.g. K7QM-3XPA",
+            "title": "Short Code",
+            "type": "string"
+          },
+          "waiter_key": {
+            "title": "Waiter Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "approve_secret",
+          "waiter_key",
+          "short_code",
+          "match_code",
+          "expires_at"
+        ],
+        "title": "PairRequestCreated",
+        "type": "object"
+      },
+      "PairRequestDeny": {
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PairRequestDeny",
+        "type": "object"
+      },
+      "PairRequestFind": {
+        "description": "A paired device names a request: by its QR (`id` and `approve_secret`) or by its short code.",
+        "properties": {
+          "approve_secret": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 16,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approve Secret"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "short_code": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Code"
+          }
+        },
+        "title": "PairRequestFind",
+        "type": "object"
+      },
+      "PairRequestPoll": {
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "title": "Id",
+            "type": "string"
+          },
+          "waiter_key": {
+            "maxLength": 64,
+            "minLength": 16,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Waiter Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "waiter_key"
+        ],
+        "title": "PairRequestPoll",
+        "type": "object"
+      },
+      "PairRequestState": {
+        "enum": [
+          "pending",
+          "allowed",
+          "denied"
+        ],
+        "title": "PairRequestState",
+        "type": "string"
+      },
+      "PairRequestStatus": {
+        "properties": {
+          "device_name": {
+            "description": "the name to pair with (the allowing device may have renamed it)",
+            "title": "Device Name",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "when this answer stops being given",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "match_code": {
+            "title": "Match Code",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PairRequestState"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PairTarget"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "once allowed: one code per daemon",
+            "title": "Targets"
+          }
+        },
+        "required": [
+          "state",
+          "expires_at",
+          "match_code",
+          "device_name"
+        ],
+        "title": "PairRequestStatus",
+        "type": "object"
+      },
+      "PairRequestView": {
+        "description": "What a paired device is shown before it allows: everything here but `match_code` came from whoever made it.",
+        "properties": {
+          "caution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "words the device shows before Allow, when set",
+            "title": "Caution"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_name": {
+            "description": "as the waiting device named itself: untrusted",
+            "title": "Device Name",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "match_code": {
+            "title": "Match Code",
+            "type": "string"
+          },
+          "source": {
+            "description": "the client address the request came from",
+            "title": "Source",
+            "type": "string"
+          },
+          "source_kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PairRequestState"
+          }
+        },
+        "required": [
+          "id",
+          "device_name",
+          "match_code",
+          "source",
+          "source_kind",
+          "state",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "PairRequestView",
+        "type": "object"
+      },
+      "PairTarget": {
+        "description": "One daemon to pair with: a one-time code (`POST /v1/pair/claim` there), never a token.",
+        "properties": {
+          "code": {
+            "maxLength": 32,
+            "minLength": 4,
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the daemon's address; null: the one the waiting device opened (the request's own)",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "PairTarget",
+        "type": "object"
+      },
       "PendingAction": {
         "description": "What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen.",
         "properties": {
@@ -6890,6 +7223,16 @@
         },
         "title": "Source",
         "type": "object"
+      },
+      "SourceKind": {
+        "enum": [
+          "this_machine",
+          "private",
+          "tailnet",
+          "internet"
+        ],
+        "title": "SourceKind",
+        "type": "string"
       },
       "Spoken": {
         "description": "A spoken summary kept: of which reply (its hash), when, what was said, the reply itself, and the\nlanguage it is in (a tag: zh, en, \u2026).",
@@ -10728,6 +11071,215 @@
           }
         },
         "summary": "Create Pair Code",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/pair/requests": {
+      "post": {
+        "description": "Public: a device that is not paired asks to be. Nothing is pushed or listed: a paired device sees it only by\nscanning its QR (`id`, `approve_secret`) or typing its short code. 409 when nothing here could allow it.",
+        "operationId": "create_pair_request_v1_pair_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairRequestCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Pair Request",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/pair/requests/allow": {
+      "post": {
+        "description": "A paired device allows it: `targets` are its codes for its other daemons (`POST /v1/pair/codes` at each);\nthis daemon adds its own. The owner is told on every device, with how to revoke it.",
+        "operationId": "allow_pair_request_v1_pair_requests_allow_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairRequestAllow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairRequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allow Pair Request",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/pair/requests/deny": {
+      "post": {
+        "operationId": "deny_pair_request_v1_pair_requests_deny_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairRequestDeny"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairRequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deny Pair Request",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/pair/requests/find": {
+      "post": {
+        "description": "A paired device's view of a waiting request, by its QR or its short code; 404 when none waits so here (a\ndevice asks each daemon it has, never the address in a QR).",
+        "operationId": "find_pair_request_v1_pair_requests_find_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairRequestFind"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairRequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find Pair Request",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/v1/pair/requests/status": {
+      "post": {
+        "description": "Public: the waiting device's poll (every 2 s). Once allowed, `targets` holds a one-time code per daemon, to\nclaim at each (`POST /v1/pair/claim`). 404: gone (make a new one); 401: the wrong `waiter_key`.",
+        "operationId": "pair_request_status_v1_pair_requests_status_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairRequestPoll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairRequestStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pair Request Status",
         "tags": [
           "devices"
         ]

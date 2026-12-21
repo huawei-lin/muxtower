@@ -28,6 +28,8 @@ from muxtower.attachments.store import AttachmentStore
 from muxtower.auth.confirm import CliConfirmations
 from muxtower.auth.latch import LATCH_FILE, PairingLatch
 from muxtower.auth.pairing import PairingService
+from muxtower.auth.request_source import OwnAddresses
+from muxtower.auth.requests import PairRequests
 from muxtower.auth.routes import confirms
 from muxtower.auth.stream_cookie import StreamCookieSigner
 from muxtower.builders import (
@@ -633,6 +635,12 @@ def create_app(
     pairing_latch = PairingLatch(
         settings.state_dir / LATCH_FILE, lambda: confirms(tokens), lambda: audit.ever("paired")
     )
+    pairing = PairingService(db, tokens, settings.pairing, daemon_name)
+    # Pairing by request: a device paired here allows it, and its code here is made by that device.
+    pair_requests = PairRequests(
+        settings.pairing.requests, lambda: confirms(tokens) > 0,
+        lambda device: pairing.create_code(device).code, daemon_name,
+    )  # fmt: skip
     cli_confirmations = CliConfirmations(tell_owner, settle, lambda: bus.publish("inbox", None))
     # LAN mode follows the network once `muxtower serve` attaches its server (`lan/`); its keys: the file only.
     lan = LanService(
@@ -777,7 +785,7 @@ def create_app(
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push,
-        pairing=PairingService(db, tokens, settings.pairing, daemon_name),
+        pairing=pairing, pair_requests=pair_requests, own_addresses=OwnAddresses(),
         pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner, lan=lan,
         stream_cookies=StreamCookieSigner(settings.state_dir), client_address=ClientAddress(settings.trusted_proxies),
     )  # fmt: skip
