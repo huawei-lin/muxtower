@@ -35,7 +35,7 @@ async function open(page: Page) {
         ...base,
         id: 'fits-alone',
         name: 'Check the pricing page',
-        team_role: 'release coordinator for the web',
+        team_role: 'release coordinator for the web site and its docs',
         cwd: '/home/dev/code/acme-pricing-page',
       })
     },
@@ -65,6 +65,9 @@ function measure(link: Locator) {
         visible: getComputedStyle(box).display !== 'none' && shown.width > 0,
         cut: natural > parseFloat(getComputedStyle(text).width) + 0.01,
         width: shown.width,
+        // Its laid-out width and the least it keeps (`folderLeast`, resolved to px), both unrounded.
+        layout: parseFloat(getComputedStyle(box).width),
+        least: parseFloat(getComputedStyle(box).minWidth) || 0,
         right: shown.right,
         text: text.textContent,
       }
@@ -132,7 +135,7 @@ for (const width of [368, 1280]) {
     await expect(folder).toHaveAttribute('data-revealed', '')
     const shown = await measure(link)
     expect(shown.role?.visible, 'the role leaves').toBe(false)
-    expect(shown.folder?.text).toBe('acme-pricing-page')
+    expect(shown.folder?.text, 'its whole path').toBe('~/code/acme-pricing-page')
     expect(shown.folder?.cut, 'the folder whole').toBe(false)
     expect(shown.lineOverflow).toBeLessThanOrEqual(0)
     expect(shown.pageOverflow).toBeLessThanOrEqual(0)
@@ -142,8 +145,11 @@ for (const width of [368, 1280]) {
     await expect(folder).not.toHaveAttribute('data-revealed')
     const back = await measure(link)
     expect(back.role?.visible).toBe(true)
-    expect(back.role?.cut).toBe(false)
     expect(back.folder?.cut).toBe(true)
+    // The role here is long enough to be cut at every width: it gives way only once the folder is at its least
+    // (its first characters kept, `folderLeast`), never before.
+    expect(back.role?.cut, 'the long role is cut').toBe(true)
+    expect(Math.abs(back.folder!.layout - back.folder!.least), 'a cut role: the folder at its least').toBeLessThanOrEqual(0.5)
   })
 }
 
@@ -160,7 +166,7 @@ test('a folder too long even for the line to itself shows as much as fits, and i
   expect(shown.role?.visible).toBe(false)
   expect(shown.folder!.width, 'wider than it was').toBeGreaterThan(before)
   expect(shown.lineOverflow).toBeLessThanOrEqual(0)
-  await expect(page.getByRole('tooltip')).toHaveText(FOLDER)
+  await expect(page.getByRole('tooltip')).toHaveText(`~/code/${FOLDER}`)
   await page.screenshot({
     path: test.info().outputPath('row-368-hover-tip.png'),
     clip: (await link.boundingBox())! && { ...(await link.boundingBox())!, height: (await link.boundingBox())!.height + 40 },

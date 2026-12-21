@@ -24,6 +24,7 @@ from muxtower.config import Settings
 from muxtower.errors import Conflict, Invalid
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
+from muxtower.runtimes.models import ModeInfo
 from muxtower.settings.catalog import ARGS_PREFIX, BY_KEY, FIELDS, args_field
 from muxtower.settings.catalog import Field as CatalogField
 from muxtower.settings.models import SettingView, Source
@@ -54,7 +55,7 @@ def _put(settings: Settings, key: str, value: Any) -> None:
 class SettingsService:
     def __init__(
         self, settings: Settings, db: Database, audit: AuditLog | None = None,
-        modes: Callable[[], dict[str, list[str]]] = dict,
+        runtime_modes: dict[str, list[ModeInfo]] | None = None,
         labels: Callable[[], dict[str, str]] = dict,
         defaults: dict[str, Callable[[], Any]] | None = None,
         choices: dict[str, Callable[[], dict[str, str]]] | None = None,
@@ -66,7 +67,8 @@ class SettingsService:
         offers: dict[str, Callable[["SettingsService"], bool]] | None = None,
     ) -> None:  # fmt: skip
         self.settings = settings
-        self.modes = modes  # each runtime's permission mode ids, least to most permissive: a per_runtime's choices
+        self.runtime_modes = runtime_modes or {}
+        self.modes = {name: [m.id for m in modes] for name, modes in self.runtime_modes.items()}
         self.labels = labels  # each runtime's label, by name
         self.from_runtimes = defaults or {}  # a default the runtimes give (`triggers.start_mode`), by key
         self.choices_of = choices or {}  # a choice's choices the runtimes give (value → label), by key
@@ -87,7 +89,7 @@ class SettingsService:
                     _put(settings, key, self._valid(key, value, strict=key != MODE_KEY))
                 except Invalid as exc:  # a value this version no longer takes: the default (or the file's) stays
                     logger.warning("ignoring the stored %s", exc)
-        for dropped in settings.launch.without(modes()):
+        for dropped in settings.launch.without(self.modes):
             logger.warning("%s: no such runtime here, or a mode it does not have: left out", dropped)
         self.running = {f.key: _get(settings, f.key) for f in self.fields()}  # as the daemon started
         self.listeners: list[Callable[[str, Any], None]] = []  # (key, value now) after a `now` setting changes
@@ -99,13 +101,13 @@ class SettingsService:
         for field in FIELDS:
             listed.append(field)
             if field.key == MODE_KEY:
-                listed += [args_field(runtime, labels.get(runtime, runtime)) for runtime in self.modes()]
+                listed += [args_field(runtime, labels.get(runtime, runtime)) for runtime in self.modes]
         return listed
 
     def _field(self, key: str) -> CatalogField | None:
         if key.startswith(ARGS_PREFIX):
             runtime = key.removeprefix(ARGS_PREFIX)
-            return args_field(runtime, self.labels().get(runtime, runtime)) if runtime in self.modes() else None
+            return args_field(runtime, self.labels().get(runtime, runtime)) if runtime in self.modes else None
         return BY_KEY.get(key)
 
     def _field_of(self, key: str) -> CatalogField:
@@ -118,7 +120,7 @@ class SettingsService:
     def locked(self, key: str) -> bool:
         """Set in the config file (or the environment): under its own key, or one it had before."""
         by_file = self.settings.set_by_file
-        keys = old_keys_for(self.modes())
+        keys = old_keys_for(self.modes)
         return key in by_file or any(new == key and old in by_file for old, (new, _, _) in keys.items())
 
     def explicit(self, key: str) -> tuple[bool, Any, str | None]:
@@ -138,7 +140,7 @@ class SettingsService:
         """Sets each (None: back to its default), all or none: an unknown key, one the config file sets
         or a value it does not take changes nothing. An old launch key stands for its new one."""
         checked: dict[str, Any] = {}
-        runtimes = self.modes()
+        runtimes = self.modes
         for key, value in aliased(values, self.settings.launch.mode, runtimes).items():
             field = self._field_of(key)
             if self.locked(key):
@@ -215,7 +217,7 @@ class SettingsService:
         if per_runtime and strict and len(result) != len(value):  # an entry dropped as no mode name (`LaunchSettings`)
             raise Invalid(f"{key}: a mode name for each runtime")
         if per_runtime and strict:
-            modes = self.modes()
+            modes = self.modes
             for runtime, mode in result.items():
                 if runtime not in modes:
                     raise Invalid(f"{key}: no runtime {runtime!r} here (there are: {', '.join(sorted(modes))})")
@@ -234,7 +236,7 @@ class SettingsService:
         with self.db.connect() as conn:
             rows = conn.execute("SELECT key, value, updated_at FROM settings_values").fetchall()
         found = {row["key"]: (json.loads(row["value"]), row["updated_at"]) for row in rows}
-        return folded(found, self.modes())
+        return folded(found, self.modes)
 
     def _view(self, field: CatalogField, stored: dict[str, Any]) -> SettingView:
         key = field.key
@@ -256,7 +258,8 @@ class SettingsService:
         return SettingView(
             key=key, section=field.section, label=label, help=note or field.help, kind=field.kind,
             choices=list(given or field.choices), choice_labels=list(given.values() if given else field.labels),
-            runtime_choices=self.modes() if per_runtime else {}, runtime_labels=self.labels() if per_runtime else {},
+            runtime_modes=self.runtime_modes if per_runtime else {},
+            runtime_choices=self.modes if per_runtime else {}, runtime_labels=self.labels() if per_runtime else {},
             value=value, default=default, source=source, applies=field.applies,
             pending=field.applies == "restart" and value != self.running.get(key), hub_only=field.hub_only,
             group=field.group, more=field.more and not note, switch_off=field.switch_off, switch_none=field.switch_none,

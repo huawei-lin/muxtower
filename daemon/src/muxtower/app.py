@@ -203,7 +203,7 @@ def create_app(
     accounts = valid_accounts(settings.accounts, runtimes, Path.home())
     db = Database(settings.db_path)
     tokens = build_token_service(settings, db)  # migrates the database first
-    modes = {name: [m.id for m in rt.config.permission_modes] for name, rt in runtimes.items()}
+    modes = {name: [m.info() for m in rt.config.permission_modes] for name, rt in runtimes.items()}
     # The app's changes, before anything reads them.
     labels = {name: rt.config.display_label for name, rt in runtimes.items()}
     shipped_triggers = shipped_start_modes({name: rt.config for name, rt in runtimes.items()})
@@ -224,7 +224,7 @@ def create_app(
         return name in runtimes and runtime_usable(runtimes[name])
 
     feature_settings = SettingsService(
-        settings, db, modes=lambda: modes, labels=lambda: labels,
+        settings, db, runtime_modes=modes, labels=lambda: labels,
         defaults={"triggers.start_mode": lambda: shipped_triggers, "concierge.enabled": concierge_default},
         choices={"summaries.provider": lambda: summarizers, **concierge_rows["choices"]},
         switch_on={"summaries.provider": lambda: first_usable(runtimes, summarizers)},

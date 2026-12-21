@@ -4,7 +4,7 @@ import { Banner } from '@/components/ui/banner'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import type { RuntimeInfo } from '@/lib/api/types'
-import { AGENTS_OWN } from '../model/launch'
+import { AGENTS_OWN, AGENT_DEFAULT_LABEL, permissionMenu } from '@/lib/permission-modes'
 import { Label } from '@/components/ui/label'
 import { ink } from '@/components/ui/intents'
 
@@ -41,8 +41,7 @@ export function LaunchOptions({
   const fallback = runtime?.default_mode ?? AGENTS_OWN
   const shown = mode ?? fallback
   const dangerous = modes.find((m) => m.id === shown)?.dangerous
-  const label = (id: string) =>
-    id === AGENTS_OWN ? "Agent's default (from its own settings)" : (modes.find((m) => m.id === id)?.label ?? id)
+  const label = (id: string) => (id === AGENTS_OWN ? AGENT_DEFAULT_LABEL : (modes.find((m) => m.id === id)?.label ?? id))
 
   const supportsModel = Boolean(runtime?.supports_model && onModel)
   const models = runtime?.models ?? []
@@ -66,7 +65,7 @@ export function LaunchOptions({
           Permission mode
           <Select value={shown} onChange={(e) => onMode(e.target.value === fallback ? null : e.target.value)} aria-label="Permission mode">
             <option value={AGENTS_OWN}>{label(AGENTS_OWN)}</option>
-            {modes.map((m) => (
+            {permissionMenu(modes, shown, fallback).map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
                 {m.id === fallback ? ' (this daemon’s default)' : ''}

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { FitLine, fitLayout, fitModes, type FitRank } from './fit-line'
+import { CutHead, FitLine, fitLayout, fitModes, type FitRank } from './fit-line'
+import { HELD_OPEN_MS, HOLD_MS } from './press'
 
 // jsdom lays nothing out: each text's own width and the width it has (cut, and revealed) are given here, by its
 // field's key.
@@ -139,5 +140,148 @@ describe('FitLine', () => {
     fireEvent.pointerOver(field('folder'), { pointerType: 'mouse' })
     expect(field('folder')).toHaveAttribute('data-revealed')
     expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  const withWhole = () =>
+    render(
+      <FitLine
+        ranks={RANKS}
+        fields={[
+          { key: 'role', children: 'tech lead' },
+          { key: 'folder', end: true, children: 'acme-launch-plan-worktree', whole: '~/code/acme-launch-plan-worktree' },
+        ]}
+      />,
+    )
+
+  it('revealed, a field with a whole shows it in its place, and in the tip where it is still cut', () => {
+    withWhole()
+    fireEvent.pointerOver(field('folder'), { pointerType: 'mouse' })
+    expect(field('folder')).toHaveAttribute('data-revealed')
+    expect(field('folder').querySelector('[data-fit-text]')).toHaveTextContent('~/code/acme-launch-plan-worktree')
+    expect(screen.getByRole('tooltip')).toHaveTextContent('~/code/acme-launch-plan-worktree')
+  })
+
+  it('not cut but with a whole: only a tip, nothing in the line moving', () => {
+    widths.inner.folder = 300
+    withWhole()
+    fireEvent.pointerOver(field('folder'), { pointerType: 'mouse' })
+    expect(field('folder')).not.toHaveAttribute('data-revealed')
+    expect(field('role')).not.toHaveAttribute('data-gone')
+    expect(field('folder').querySelector('[data-fit-text]')).toHaveTextContent(/^acme-launch-plan-worktree$/)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('~/code/acme-launch-plan-worktree')
+    fireEvent.pointerOut(field('folder'), { pointerType: 'mouse' })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  describe('a held finger', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      return () => vi.useRealTimers()
+    })
+    const hold = (el: HTMLElement) => {
+      fireEvent.pointerDown(el, { pointerType: 'touch', clientX: 10, clientY: 10 })
+      act(() => void vi.advanceTimersByTime(HOLD_MS))
+      fireEvent.pointerUp(el, { pointerType: 'touch' })
+      fireEvent.pointerLeave(el, { pointerType: 'touch' }) // a finger leaves as it lifts
+    }
+
+    it('reveals a cut field as a mouse does, with its whole, for a while; the hold’s click goes no further', () => {
+      const clicked = vi.fn()
+      render(
+        <div onClick={clicked}>
+          <FitLine
+            ranks={RANKS}
+            fields={[
+              { key: 'role', children: 'tech lead' },
+              { key: 'folder', end: true, children: 'acme-launch-plan-worktree', whole: '~/code/acme-launch-plan-worktree' },
+            ]}
+          />
+        </div>,
+      )
+      hold(field('folder'))
+      expect(field('folder')).toHaveAttribute('data-revealed')
+      expect(field('role')).toHaveAttribute('data-gone')
+      expect(field('folder').querySelector('[data-fit-text]')).toHaveTextContent('~/code/acme-launch-plan-worktree')
+      fireEvent.click(field('folder'))
+      expect(clicked).not.toHaveBeenCalled()
+      act(() => void vi.advanceTimersByTime(HELD_OPEN_MS))
+      expect(field('folder')).not.toHaveAttribute('data-revealed')
+      expect(field('role')).not.toHaveAttribute('data-gone')
+      // A plain tap afterwards is the row's.
+      fireEvent.pointerDown(field('folder'), { pointerType: 'touch' })
+      fireEvent.pointerUp(field('folder'), { pointerType: 'touch' })
+      fireEvent.click(field('folder'))
+      expect(clicked).toHaveBeenCalledTimes(1)
+    })
+
+    it('on a field with nothing cut, the long press is the row’s: its menu (contextmenu) and click go on', () => {
+      widths.inner.folder = 300 // the folder fits: only a mouse would get its path in a tip
+      const menu = vi.fn()
+      render(
+        <div onContextMenu={menu}>
+          <FitLine
+            ranks={RANKS}
+            fields={[
+              { key: 'role', children: 'tech lead' },
+              { key: 'folder', end: true, children: 'acme-launch-plan-worktree', whole: '~/code/acme-launch-plan-worktree' },
+            ]}
+          />
+        </div>,
+      )
+      for (const key of ['role', 'folder']) {
+        fireEvent.pointerDown(field(key), { pointerType: 'touch', clientX: 10, clientY: 10 })
+        act(() => void vi.advanceTimersByTime(HOLD_MS))
+        expect(field(key)).not.toHaveAttribute('data-revealed')
+        expect(screen.queryByRole('tooltip')).toBeNull()
+        fireEvent.contextMenu(field(key))
+        fireEvent.pointerUp(field(key), { pointerType: 'touch' })
+      }
+      expect(menu).toHaveBeenCalledTimes(2)
+    })
+
+    it('on a cut field the long press is its own: the row’s menu does not open', () => {
+      const menu = vi.fn()
+      render(
+        <div onContextMenu={menu}>
+          <FitLine
+            ranks={RANKS}
+            fields={[
+              { key: 'role', children: 'tech lead' },
+              { key: 'folder', end: true, children: 'acme-launch-plan-worktree' },
+            ]}
+          />
+        </div>,
+      )
+      fireEvent.pointerDown(field('folder'), { pointerType: 'touch', clientX: 10, clientY: 10 })
+      act(() => void vi.advanceTimersByTime(HOLD_MS))
+      expect(field('folder')).toHaveAttribute('data-revealed')
+      expect(fireEvent.contextMenu(field('folder'))).toBe(false)
+      expect(menu).not.toHaveBeenCalled()
+    })
+
+    it('a finger that moves (a scroll) reveals nothing', () => {
+      line()
+      fireEvent.pointerDown(field('folder'), { pointerType: 'touch', clientX: 10, clientY: 10 })
+      fireEvent.pointerMove(field('folder'), { pointerType: 'touch', clientX: 10, clientY: 40 })
+      act(() => void vi.advanceTimersByTime(HOLD_MS))
+      expect(field('folder')).not.toHaveAttribute('data-revealed')
+    })
+  })
+})
+
+describe('CutHead', () => {
+  it('no head: the tail as plain text', () => {
+    const { container } = render(<CutHead head="" tail="acme-web" />)
+    expect(container.innerHTML).toBe('acme-web')
+  })
+
+  it('the head in parts cut at separators, laid out right to left; a screen reader hears it as written', () => {
+    const { container } = render(<CutHead head="acme-web-" tail="logo-prompt" />)
+    const head = container.querySelector<HTMLElement>('[data-head]')!
+    expect(head).toHaveAttribute('dir', 'rtl')
+    expect(head).toHaveAttribute('aria-hidden', 'true')
+    expect([...head.children].map((c) => c.textContent)).toEqual(['web-', 'acme-'])
+    expect(container.querySelector('[data-tail]')).toHaveTextContent('logo-prompt')
+    expect(container.textContent?.replace(/\u200b/g, '')).toContain('acme-web-logo-prompt') // the sr-only head, then the tail
   })
 })

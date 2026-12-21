@@ -159,7 +159,10 @@ def test_a_hub_and_a_node_of_either_age_change_launch_settings_over_the_link(
     client, auth = _client(hub)
     # This hub to this node: the node's own keys, as its settings list them.
     listed = client.get("/v1/settings", params={"node": "laptop"}, headers=auth).json()["settings"]
-    assert "launch.mode" in {s["key"] for s in listed}
+    menu = next(s for s in listed if s["key"] == "launch.mode")
+    assert menu["runtime_modes"]["claude-code"] == [
+        m.info().model_dump() for m in load_runtimes(None)["claude-code"].config.permission_modes
+    ]
     client.patch(
         "/v1/settings",
         params={"node": "laptop"},
@@ -317,3 +320,21 @@ def test_changing_node_launch_mode_updates_hub_advertised_default_mode_immediate
     laptop = next(n for n in nodes if n["name"] == node_name)
     codex_rt = next(r for r in laptop["runtimes"] if r["name"] == "codex")
     assert codex_rt["default_mode"] == "agent"
+
+
+def test_permission_menus_share_the_runtime_labels(make_app: Callable[..., FastAPI]) -> None:
+    client, auth = _client(make_app())
+    runtimes = client.get("/v1/runtimes", headers=auth).json()
+    by_name = {rt["name"]: rt["permission_modes"] for rt in runtimes}
+    settings = client.get("/v1/settings", headers=auth).json()["settings"]
+    for setting in settings:
+        if setting["kind"] == "per_runtime":
+            assert setting["runtime_modes"] == by_name
+            for name, modes in by_name.items():
+                assert [m["id"] for m in modes] == setting["runtime_choices"][name]
+                assert all("args" not in m for m in modes)
+    labels = {m["id"]: m["label"] for m in by_name["claude-code"]}
+    assert labels["default"] == "Manual" and labels["dontAsk"] == "Don't Ask"
+    assert labels["plan"] == "Plan" and labels["bypassPermissions"] == "Bypass permissions"
+    assert [m["label"] for m in by_name["antigravity"]] == ["Plan", "Accept edits", "Auto"]
+    assert not by_name["opencode"]

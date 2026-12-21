@@ -1,5 +1,5 @@
 import { usePress } from '@react-aria/interactions'
-import { useEffect, useRef, type DOMAttributes } from 'react'
+import { useEffect, useRef, type DOMAttributes, type PointerEvent, type SyntheticEvent } from 'react'
 
 /** Still this long, a held key starts repeating (a tap sends it once, on release). */
 export const HOLD_MS = 350
@@ -83,7 +83,7 @@ export function useHold(ms: number, onHold: (x: number, y: number) => void) {
     held: () => was.current,
     release: () => void (was.current = false),
     props: {
-      onPointerDown: (e: React.PointerEvent) => {
+      onPointerDown: (e: PointerEvent) => {
         if (e.pointerType === 'mouse') return
         was.current = false
         const { clientX: x, clientY: y } = e
@@ -95,12 +95,50 @@ export function useHold(ms: number, onHold: (x: number, y: number) => void) {
           latest.current(x, y)
         }, ms)
       },
-      onPointerMove: (e: React.PointerEvent) => {
+      onPointerMove: (e: PointerEvent) => {
         const start = from.current
         if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > MOVE_PX) stop() // a scroll
       },
       onPointerUp: stop,
       onPointerCancel: stop,
+    },
+  }
+}
+
+/** How long something opened by a held finger stays open (`useHeldOpen`: a row's mark, a cut field). */
+export const HELD_OPEN_MS = 2500
+
+/** Something in a row that a held finger opens (a mark into its words, a cut field in full), the way a mouse
+ *  opens it by pointing: `open` after `HOLD_MS` held still, `close` `HELD_OPEN_MS` later. `open` returns false
+ *  when there was nothing to open (a field that is not cut): the hold is then not its own, and the long press
+ *  goes on to the row (its menu, from `contextmenu`). When it opened something, the hold is its own: the click
+ *  it ends with and the long-press menu go no further (the row's link, its menu); a plain tap or click is the
+ *  row's. Spread `props` on the element; give it `select-none` and `[-webkit-touch-callout:none]` too, or the
+ *  hold selects its text. */
+export function useHeldOpen(open: () => boolean | void, close: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const shut = useRef(close)
+  shut.current = close
+  const opened = useRef(false)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const hold = useHold(HOLD_MS, () => {
+    opened.current = open() !== false
+    if (!opened.current) return
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => shut.current(), HELD_OPEN_MS)
+  })
+  const swallow = (e: SyntheticEvent) => {
+    if (!hold.held() || !opened.current) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  return {
+    ...hold.props,
+    onClickCapture: swallow,
+    onContextMenu: swallow, // the browser's long-press menu, and the row's
+    onPointerDown: (e: PointerEvent) => {
+      hold.release()
+      hold.props.onPointerDown(e)
     },
   }
 }
@@ -111,10 +149,10 @@ export function useHold(ms: number, onHold: (x: number, y: number) => void) {
 export function useTapOrSwipe(swipePx: number, on: { tap: () => void; swipe: () => void }) {
   const from = useRef<{ x: number; y: number } | null>(null)
   return {
-    onPointerDown: (e: React.PointerEvent) => {
+    onPointerDown: (e: PointerEvent) => {
       from.current = (e.target as Element).closest('button') ? null : { x: e.clientX, y: e.clientY }
     },
-    onPointerUp: (e: React.PointerEvent) => {
+    onPointerUp: (e: PointerEvent) => {
       const start = from.current
       from.current = null
       if (!start) return

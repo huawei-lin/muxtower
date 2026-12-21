@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from muxtower.runtimes.models import ModeInfo
+
 Source = Literal["default", "app", "config_file"]
 
 
@@ -19,6 +21,9 @@ class SettingView(BaseModel):
     )
     runtime_choices: dict[str, list[str]] = Field(
         default_factory=dict, description="per_runtime: each runtime's choices (its permission modes); value maps some"
+    )
+    runtime_modes: dict[str, list[ModeInfo]] = Field(
+        default_factory=dict, description="Permission menu labels and ordering by runtime, as in RuntimeInfo."
     )
     runtime_labels: dict[str, str] = Field(
         default_factory=dict, description="per_runtime: each runtime's label (RuntimeInfo.label), to show for its name"

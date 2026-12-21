@@ -6,7 +6,7 @@ from typing import Protocol
 
 from muxtower.errors import Conflict, ConflictCode, Invalid
 from muxtower.runtimes.model_discovery import read_cli_defaults
-from muxtower.runtimes.models import EffortInfo, ModeInfo, ModelInfo, RuntimeInfo
+from muxtower.runtimes.models import EffortInfo, ModelInfo, RuntimeInfo
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.folders import complete_folders
 from muxtower.sessions.launch import normalize_effort, normalize_model, prepare_cwd
@@ -81,9 +81,7 @@ class Launcher:
                     available=shutil.which(rt.config.binary) is not None,
                     has_hooks=rt.config.hooks is not None,
                     headless=rt.name in self.starters,
-                    permission_modes=[
-                        ModeInfo(id=m.id, label=m.label, dangerous=m.dangerous) for m in rt.config.permission_modes
-                    ],
+                    permission_modes=[m.info() for m in rt.config.permission_modes],
                     default_mode=local.launch_defaults(rt.name)[0],
                     supports_model=bool(rt.config.model_args) or rt.name in self.starters,
                     models=models,

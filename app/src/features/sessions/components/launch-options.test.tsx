@@ -116,3 +116,21 @@ describe('how a new session starts', () => {
     expect(screen.queryByText(/Extra arguments/)).toBeNull()
   })
 })
+
+it('orders the terminal presets without changing the permission ranking or losing a saved custom default', () => {
+  const runtime = {
+    ...claude,
+    permission_modes: [
+      { id: 'read', dangerous: false, label: 'Read Only', menu_order: 2 },
+      { id: 'ask', dangerous: false, label: 'Ask for approval', menu_order: 1 },
+      { id: 'legacy', dangerous: false, label: 'Legacy', menu_order: 0 },
+    ],
+  }
+  const props = { mode: null, onMode: () => {}, extra: '', onExtra: () => {} }
+  const { rerender } = render(<LaunchOptions runtime={runtime} {...props} />)
+  const select = screen.getByRole('combobox', { name: 'Permission mode' })
+  expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual(["Agent's default", 'Ask for approval', 'Read Only'])
+  expect(runtime.permission_modes[0].id).toBe('read')
+  rerender(<LaunchOptions runtime={{ ...runtime, default_mode: 'legacy' }} {...props} />)
+  expect(select).toHaveValue('legacy')
+})

@@ -1,18 +1,18 @@
 import type { LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { RowTip } from './row-tip'
 import { cn } from '@/lib/cn'
-import { HOLD_MS, useHold } from './press'
+import { HELD_OPEN_MS, useHeldOpen } from './press'
 
 /** How long a label opened by a held finger stays open. */
-export const CHIP_OPEN_MS = 2500
+export const CHIP_OPEN_MS = HELD_OPEN_MS
 
 /**
  * A small mark in a row (16 px, muted) that says what it means by growing into a capsule with its words
  * before it: while a mouse points at it, or after a finger holds it (it is no stop of its own: its row's
- * focus shows every mark of the row open, `MarkStrip`) (`HOLD_MS`; it
- * closes again after `CHIP_OPEN_MS`). The hold is the chip's: the click it ends with and the long-press menu
- * the browser would open go no further (a row's link, its menu); a plain tap or click is the row's. It is
+ * focus shows every mark of the row open, `MarkStrip`) (`useHeldOpen`: `HOLD_MS`; it closes again after
+ * `CHIP_OPEN_MS`), the click and the long-press menu that hold ends with going no further; a plain tap or click
+ * is the row's. It is
  * part of the row's text for screen readers (`role="img"`, named by its label). In a `MarkStrip`, so it
  * grows over what is beside it instead of moving it. The capsule grows with a spring (`ease-spring`), at once under reduced motion. `icon` is drawn at 16 px; `mark` stands in for it (a
  * mask icon).
@@ -30,18 +30,10 @@ export function IconChip({
   detail?: string
 }) {
   const [held, setHeld] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const hold = useHold(HOLD_MS, () => {
-    setHeld(true)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => setHeld(false), CHIP_OPEN_MS)
-  })
-  const swallow = (e: MouseEvent) => {
-    if (!hold.held()) return
-    e.preventDefault()
-    e.stopPropagation()
-  }
+  const hold = useHeldOpen(
+    () => setHeld(true),
+    () => setHeld(false),
+  )
   return (
     <span
       role="img"
@@ -54,17 +46,7 @@ export function IconChip({
         'transition-[padding,background-color,box-shadow] duration-400 ease-spring motion-reduce:transition-none',
         'hover:bg-surface hover:px-1.5 hover:shadow-sm hover:ring-1 hover:ring-border data-open:bg-surface data-open:px-1.5 data-open:shadow-sm data-open:ring-1 data-open:ring-border',
       )}
-      {...hold.props}
-      onClickCapture={swallow}
-      onContextMenu={(e) => {
-        if (!hold.held()) return
-        e.preventDefault() // the browser's long-press menu, and the row's
-        e.stopPropagation()
-      }}
-      onPointerDown={(e) => {
-        hold.release()
-        hold.props.onPointerDown(e)
-      }}
+      {...hold}
     >
       <span
         aria-hidden

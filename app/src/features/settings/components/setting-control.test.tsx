@@ -80,3 +80,31 @@ it('a row of choice buttons with long labels goes under its label when narrow; s
   expect(isWide(view({ kind: 'multiline' }))).toBe(true)
   expect(isWide(view({ kind: 'text' }))).toBe(false)
 })
+
+it('shows the terminal menu for each agent and submits the original ids', () => {
+  const change = draw({
+    key: 'launch.mode',
+    kind: 'per_runtime',
+    value: { b: 'legacy' },
+    runtime_choices: { a: ['read', 'ask', 'legacy'], b: ['ask', 'legacy'], c: [] },
+    runtime_modes: {
+      a: [
+        { id: 'read', dangerous: false, label: 'Read Only', menu_order: 2 },
+        { id: 'ask', dangerous: false, label: 'Ask for approval', menu_order: 1 },
+        { id: 'legacy', dangerous: false, label: 'Legacy', menu_order: 0 },
+      ],
+      b: [
+        { id: 'ask', dangerous: false, label: 'Manual' },
+        { id: 'legacy', dangerous: false, label: 'Saved custom mode', menu_order: 0 },
+      ],
+    },
+  })
+  const a = screen.getByRole('combobox', { name: 'Thing: a' })
+  const b = screen.getByRole('combobox', { name: 'Thing: b' })
+  expect([...a.querySelectorAll('option')].map((o) => o.textContent)).toEqual(["Agent's default", 'Ask for approval', 'Read Only'])
+  expect(b).toHaveDisplayValue('Saved custom mode')
+  expect(b).toHaveTextContent('Manual')
+  expect(screen.queryByRole('combobox', { name: 'Thing: c' })).toBeNull()
+  fireEvent.change(a, { target: { value: 'read' } })
+  expect(change).toHaveBeenCalledWith({ a: 'read', b: 'legacy' })
+})

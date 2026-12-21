@@ -1,5 +1,6 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { HOLD_MS } from '@/components/ui/press'
 import { describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
@@ -43,6 +44,20 @@ describe('SessionListRow', () => {
     expect(await screen.findByRole('menu')).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: /Pin/ })).toBeInTheDocument()
     expect(screen.getByRole('menuitemradio', { name: /All/ })).toBeInTheDocument()
+  })
+
+  it('a long press on its role or folder (nothing cut) still opens its menu', async () => {
+    for (const key of ['role', 'folder']) {
+      const row = await renderRow()
+      const field = row.querySelector<HTMLElement>(`[data-row-line="place"] [data-field="${key}"]`)!
+      fireEvent.pointerDown(field, { pointerType: 'touch', clientX: 40, clientY: 30 })
+      await act(() => new Promise((done) => setTimeout(done, HOLD_MS + 20))) // held still past HOLD_MS
+      expect(field).not.toHaveAttribute('data-revealed')
+      expect(fireEvent.contextMenu(field, { clientX: 40, clientY: 30 })).toBe(false) // the row's, not the browser's
+      fireEvent.pointerUp(field, { pointerType: 'touch' })
+      expect(await screen.findByRole('menu')).toBeInTheDocument()
+      cleanup()
+    }
   })
 
   it('makes its ⋯ menu only once a mouse points at it or it takes focus (a long list draws no menus)', async () => {

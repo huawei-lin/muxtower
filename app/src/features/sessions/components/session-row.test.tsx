@@ -5,7 +5,7 @@ import { HOLD_MS, TIP_HOVER_MS } from '@/components/ui/press'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { wrapper } from '@/test/render'
-import { SessionRow } from './session-row'
+import { SessionRow, type RowContext } from './session-row'
 import rowSource from './session-row.tsx?raw'
 import { ink } from '@/components/ui/intents'
 
@@ -27,8 +27,8 @@ const base = {
   updated_at: '2026-10-25T10:00:00Z',
 } as unknown as Session
 
-async function renderRow(session: Session = base) {
-  const root = createRootRoute({ component: () => <SessionRow entry={{ key: `${daemon.id}/s1`, daemon, session }} /> })
+async function renderRow(session: Session = base, context?: RowContext) {
+  const root = createRootRoute({ component: () => <SessionRow entry={{ key: `${daemon.id}/s1`, daemon, session }} context={context} /> })
   const page = createRoute({ getParentRoute: () => root, path: 'd/$daemonId/s/$sessionId' })
   const router = createRouter({ routeTree: root.addChildren([page]), history: createMemoryHistory() })
   const Wrapper = wrapper()
@@ -112,14 +112,24 @@ describe('SessionRow', () => {
     for (const c of ink.faint.split(' ')) expect(said.className).toContain(c) // faint, as "No role"
   })
 
-  it('the folder gives way before the role: it shrinks to its icon and a letter, the role is only capped', async () => {
+  it('the folder gives way before the role: it shrinks to its icon and its first 5 characters, the role is only capped', async () => {
     await renderRow({ ...base, cwd: '/home/dev/code/acme-launch-plan-with-a-very-long-worktree-name' } as Session)
     const role = line('place').querySelector<HTMLElement>('[data-field="role"]')!
     const folder = line('place').querySelector<HTMLElement>('[data-field="folder"]')!
     expect(folder.className).toContain('shrink-1000')
-    expect(folder.style.minWidth).toBe('2rem')
+    expect(folder.style.minWidth).toBe('4.25rem') // folderLeast: no siblings, the name whole (1 + 0.75 + 5 × 0.5)
     expect(role.className).toContain('shrink-0')
-    expect(role.style.maxWidth).toBe('calc(100% - 2.5rem)')
+    expect(role.style.maxWidth).toBe('calc(100% - 4.75rem)')
+  })
+
+  it('among siblings the folder shows the part that tells it apart, its shared head first to give way', async () => {
+    await renderRow({ ...base, cwd: '/home/dev/code/acme-web-logo-prompt' } as Session, {
+      folders: () => ({ head: 'acme-web-', tail: 'logo-prompt' }),
+    })
+    const folder = line('place').querySelector<HTMLElement>('[data-field="folder"]')!
+    expect(folder.querySelector('[data-tail]')).toHaveTextContent('logo-prompt')
+    expect(folder.querySelector('[data-head]')).toHaveAttribute('dir', 'rtl')
+    expect(folder.style.minWidth).toBe('5rem') // its head's ellipsis too
   })
 
   it('without a folder the role has the line', async () => {

@@ -66,7 +66,7 @@ def test_above_the_default_without_escalation_starts_in_the_default_and_says_so(
     rig = Rig(make_app(launch={"claude_code_mode": "default"}), tmux)
     held = _modes(rig)["claude-code"]
     assert (held["mode"], held["label"], held["configured"], held["held"]) == (
-        "default", "Ask before acting", "auto", "auto is above it"
+        "default", "Manual", "auto", "auto is above it"
     )  # fmt: skip
     fired = _fire_start(rig, tmp_path)
     assert fired["outcome"] == "started"
